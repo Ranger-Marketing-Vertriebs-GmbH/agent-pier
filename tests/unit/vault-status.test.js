@@ -16,6 +16,7 @@ import {
   createVaultBackend,
 } from "../../server/features/ssh/key-backend-vault.js";
 import { createFileKeyBackend } from "../../server/features/ssh/key-backend-file.js";
+import { VaultAccess } from "../../server/features/ssh/vault-access.js";
 
 const PUBLIC_KEY =
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
@@ -315,6 +316,69 @@ test("the vault backend reports reachability from its operations", async (t) => 
   // An error before the vault is asked says nothing about it.
   await assert.rejects(backend.has({ id: "x" }), { code: "SSH_AGENT_KEY_UNSUPPORTED" });
   assert.deepEqual(seen, [false, true]);
+});
+
+// An agent of protocol 10 that answers the version and refuses everything else as a
+// vault does without the access key.
+async function protocol10Agent(t) {
+  const dir = fs.mkdtempSync("/tmp/apv-");
+  const socket = path.join(dir, "v.sock");
+  const u32 = (value) => {
+    const buffer = Buffer.alloc(4);
+    buffer.writeUInt32BE(value);
+    return buffer;
+  };
+  const text = (value) => Buffer.concat([u32(value.length), Buffer.from(value)]);
+  const frame = (body) => Buffer.concat([u32(body.length), body]);
+  const server = net.createServer((client) => {
+    client.on("error", () => {});
+    client.on("data", (chunk) => {
+      if (chunk.includes(Buffer.from("version@agentpier.dev")))
+        client.write(
+          frame(
+            Buffer.concat([
+              Buffer.from([29]),
+              u32(10),
+              text(""),
+              text(""),
+              u32(0),
+              text(""),
+              u32(0),
+              text(""),
+              u32(0),
+              u32(1),
+            ]),
+          ),
+        );
+      else client.end(frame(Buffer.concat([Buffer.from([28]), text("access-denied")])));
+    });
+  });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  t.after(() => {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return { dir, socket };
+}
+
+test("a reachable protocol 10 vault needs no update; the probe renews the access", async (t) => {
+  const agent = await protocol10Agent(t);
+  const access = new VaultAccess({ dataDir: agent.dir, socket: agent.socket, log: {} });
+  const seen = [];
+  const backend = createVaultBackend({
+    socket: agent.socket,
+    timeoutMs: 500,
+    access,
+    onReachability: (reachable) => seen.push(reachable),
+  });
+  const read = await status({ keyBackend: backend }).value.read();
+  assert.deepEqual([read.reachable, read.updateNeeded], [true, false]);
+  assert.equal(access.protocol, 10);
+  assert.equal(access.digestKnown, true);
+  // A refused access key is an answer: the vault runs.
+  await assert.rejects(backend.generate(), { code: "SSH_VAULT_ACCESS_DENIED" });
+  assert.equal(access.refused, true);
+  assert.deepEqual(seen, [true, true]);
 });
 
 test("an in-flight probe does not overwrite a newer observation", async () => {

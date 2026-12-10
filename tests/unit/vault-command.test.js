@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
@@ -76,7 +77,7 @@ test("install writes the enrollment, the service file and the runtime", async (t
     "systemctl enable dev.agentpier.vault.service",
     "systemctl restart dev.agentpier.vault.service",
   ]);
-  assert.match(f.output(), /protocol version 9/);
+  assert.match(f.output(), /protocol version 10/);
   assert.match(
     f.output(),
     /Restart AgentPier to move the keys, SFTP passwords and API tokens into the vault\./,
@@ -380,7 +381,7 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
         passwordlessSudo: false,
         checked: true,
         reachable: true,
-        protocolVersion: 9,
+        protocolVersion: 10,
         relaySocket: relaySocketFor(entry.socket),
         passwords: 0,
         forwarderSocket: forwarderSocketFor(entry.socket),
@@ -392,7 +393,7 @@ test("status reports service, enrollment and the vault's answer, also as JSON", 
   });
   f.lines.length = 0;
   assert.equal(await runVaultCommand(["status"], f.options), 0);
-  assert.match(f.output(), /answers, protocol version 9/);
+  assert.match(f.output(), /answers, protocol version 10/);
   assert.ok(
     f
       .output()
@@ -407,7 +408,10 @@ test("status shows the relay socket and the number of stored passwords", async (
   assert.equal(await install(f), 0);
   const [entry] = f.readEnrollment().instances;
   const hostKey = sshKeyPair().public.split(/\s+/).slice(0, 2).join(" ");
-  const client = new VaultClient({ socket: entry.socket });
+  const client = new VaultClient({
+    socket: entry.socket,
+    access: accessForSocket(entry.socket),
+  });
   const accessId = randomUUID();
   for (const port of [22, 2222])
     await client.putPassword(

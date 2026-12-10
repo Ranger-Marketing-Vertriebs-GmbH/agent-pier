@@ -12,6 +12,7 @@ import ssh2 from "ssh2";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { openSftp } from "../../server/features/sftp/sftp-client.js";
 import { sshKeyPair, startSftpServer } from "../helpers/sftp-server.js";
@@ -58,7 +59,7 @@ async function fixture(t, { password = PASSWORD } = {}) {
       ...extra,
     });
   const row = (id) => catalog.read().sftpHosts.find((item) => item.id === id);
-  const client = new VaultClient({ socket });
+  const client = new VaultClient({ socket, access: accessForSocket(socket) });
   return { target, store, stop, create, row, client };
 }
 

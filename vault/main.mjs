@@ -288,6 +288,7 @@ async function serveRelayOf(instance, passwords, auditFile, serveRelay) {
       uid,
       instanceId,
       log,
+      accessDigest: instance.accessDigest,
     });
     release(relay.server, relay.waiting);
     return hostKey;
@@ -310,7 +311,15 @@ function serveForwarderOf(instance, auditFile, { TokenFiles, serveForwarder }) {
     // serveForwarder installs its own permanent error listener.
     forwarder.server.removeAllListeners("error");
     forwarder.server.off("connection", forwarder.hold);
-    serveForwarder({ server: forwarder.server, tokens, auditFile, uid, instanceId, log });
+    serveForwarder({
+      server: forwarder.server,
+      tokens,
+      auditFile,
+      uid,
+      instanceId,
+      log,
+      accessDigest: instance.accessDigest,
+    });
     release(forwarder.server, forwarder.waiting);
     return tokens;
   } catch {
@@ -505,6 +514,7 @@ async function main() {
       forwarder: instance.forwarder ? { socket: instance.forwarder.socket } : null,
       mail,
       mailRelay: instance.mail ? { socket: instance.mail.socket } : null,
+      accessDigest: instance.accessDigest,
     });
     release(instance.server, instance.waiting);
   }

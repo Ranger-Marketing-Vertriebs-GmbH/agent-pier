@@ -19,6 +19,7 @@ import { serveMailRelay } from "../../vault/mail-relay.mjs";
 import { createTlsTransport } from "../../vault/mail-transport.mjs";
 import { startFakeImap } from "../helpers/fake-imap-server.js";
 import { startFakeSmtp } from "../helpers/fake-smtp-server.js";
+import { registerAccess } from "../helpers/vault-agent-client.js";
 
 const owner = { role: "owner" };
 const user = "owner@example.com";
@@ -44,6 +45,7 @@ async function serveVaultIn(dir, mail, ca) {
     instanceId: "a",
     mail,
     mailRelay: { socket: mailSocketFor(agentSocket) },
+    accessDigest: registerAccess(agentSocket, dir),
   });
   serveMailRelay({
     server: servers[1],

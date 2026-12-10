@@ -4,6 +4,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import test, { after } from "node:test";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import {
   mailRelayRequest,
@@ -37,9 +38,12 @@ test("the daemon serves the mail relay socket of an instance", async (t) => {
   assert.equal(fs.statSync(mailSocket).mode & 0o777, 0o600);
   assert.doesNotMatch(d.stderr(), /mail relay/);
 
-  const client = new VaultClient({ socket: entry.socket });
+  const client = new VaultClient({
+    socket: entry.socket,
+    access: accessForSocket(entry.socket),
+  });
   const info = await client.versionInfo();
-  assert.equal(info.version, 9);
+  assert.equal(info.version, 10);
   assert.equal(info.mailSocket, mailSocket);
   assert.equal(info.mailPasswords, 0);
 

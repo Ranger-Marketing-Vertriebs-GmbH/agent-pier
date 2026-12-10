@@ -1,7 +1,9 @@
 // SSH agent protocol server of one vault instance: lists, signs, removes, generates and
 // imports keys held by KeyFiles, and stores, lists and removes SFTP password records
 // held by PasswordFiles and mail password records held by MailFiles. No reply ever
-// carries private-key material or a password.
+// carries private-key material or a password. A connection is served only after it
+// sent the installation's access key (access-gate.mjs); only the version is answered
+// before that.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -12,9 +14,16 @@ import {
   AgentFrameReader,
   agentMessage,
   agentReply,
+  encodeFrame,
   WireReader,
   wireString,
 } from "../server/features/ssh/ssh-agent-protocol.js";
+import {
+  ACCESS_DENIED,
+  ACCESS_EXTENSION,
+  ACCESS_FIRST_MS,
+} from "../server/features/ssh/vault-access-wire.js";
+import { createAccessGate } from "./access-gate.mjs";
 import { appendAudit } from "./audit.mjs";
 
 const run = promisify(execFile);
@@ -36,7 +45,21 @@ export const defaultLimits = { maxConnections: 64, idleTimeoutMs: 60_000 };
 // vault renews itself) with the headers AgentPier-Vault-Renew and
 // AgentPier-Vault-Generation (the reply unchanged), protocol 9 the mail records and the
 // mail relay socket; the reply gains the mail socket and the mail record count.
-const protocolVersion = 9;
+// Protocol 10 requires the installation's access key: a connection is served only after
+// its access@agentpier.dev extension carried the key whose digest the enrollment names
+// (version@agentpier.dev is answered before); the reply gains u32 digestKnown, 1 when
+// the instance has a valid digest.
+const protocolVersion = 10;
+
+// The one reply to a connection that did not open with the key: the same for a wrong,
+// a missing or no key at all. The connection ends after it.
+const deniedReply = () =>
+  encodeFrame(
+    Buffer.concat([
+      Buffer.from([agentMessage.EXTENSION_FAILURE]),
+      wireString(ACCESS_DENIED),
+    ]),
+  );
 
 function fingerprintOf(blob) {
   const digest = createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");
@@ -107,9 +130,19 @@ export function serveVault({
   forwarder = null,
   mail = null,
   mailRelay = null,
-  // The digest of the installation's access key; checked from vault protocol 10 on.
-  accessDigest: _accessDigest = null,
+  // The digest of the installation's access key; null refuses every keyed request.
+  accessDigest = null,
+  // How long a connection may take to send the key before it is closed.
+  firstFrameMs = ACCESS_FIRST_MS,
 }) {
+  const gate = createAccessGate({
+    digest: accessDigest,
+    kind: "agent",
+    auditFile,
+    uid,
+    instanceId,
+    log,
+  });
   const audit = (action, blob) =>
     appendAudit(auditFile, { action, uid, instanceId, fingerprint: fingerprintOf(blob) });
   const auditPassword = (action, details) =>
@@ -295,6 +328,7 @@ export function serveVault({
           u32(tokens?.count() ?? 0),
           wireString(mailRelay?.socket ?? ""),
           u32(mail?.count() ?? 0),
+          u32(gate.known ? 1 : 0),
         ]),
       );
     if (name?.startsWith("password-")) return password(name, reader);
@@ -339,6 +373,22 @@ export function serveVault({
     }
   }
 
+  // What the access check makes of a message: null to serve it as usual (the version
+  // at any time, anything once the connection is accepted), otherwise the reply and
+  // whether it accepts the connection or ends it. Nothing of what was sent is kept.
+  function admit(message, accepted) {
+    const reader = new WireReader(message, 1);
+    const name = message[0] === agentMessage.EXTENSION ? reader.text() : undefined;
+    if (name === "version@agentpier.dev") return null;
+    if (name === ACCESS_EXTENSION) {
+      const key = reader.text();
+      if (reader.done && gate.accepts(key))
+        return { reply: agentReply.success(), accept: true };
+    } else if (accepted) return null;
+    gate.deny();
+    return { reply: deniedReply(), end: true };
+  }
+
   async function answer(message) {
     try {
       return await handle(message);
@@ -356,8 +406,13 @@ export function serveVault({
     const frames = new AgentFrameReader({ maxMessage });
     const pending = [];
     let busy = false;
+    let accepted = false;
+    let ended = false;
     socket.setTimeout(limits.idleTimeoutMs, () => socket.destroy());
     socket.on("error", () => socket.destroy());
+    // A connection that has not sent the key in time is closed; it is not audited.
+    const deadline = setTimeout(() => socket.destroy(), firstFrameMs);
+    socket.on("close", () => clearTimeout(deadline));
     const drained = () =>
       new Promise((resolve) => {
         const done = () => {
@@ -377,15 +432,28 @@ export function serveVault({
       busy = true;
       socket.pause();
       while (pending.length > 0 && !socket.destroyed) {
-        const reply = await answer(pending.shift());
+        const message = pending.shift();
+        const gated = admit(message, accepted);
+        if (gated?.end) {
+          ended = true;
+          pending.length = 0;
+          socket.end(gated.reply);
+          break;
+        }
+        if (gated?.accept) {
+          accepted = true;
+          clearTimeout(deadline);
+        }
+        const reply = gated ? gated.reply : await answer(message);
         if (socket.destroyed) break;
         if (!socket.write(reply)) await drained();
         if (pending.length > 0) await new Promise(setImmediate);
       }
       busy = false;
-      if (!socket.destroyed) socket.resume();
+      if (!socket.destroyed && !ended) socket.resume();
     }
     socket.on("data", (chunk) => {
+      if (ended) return;
       try {
         pending.push(...frames.push(chunk));
       } catch {

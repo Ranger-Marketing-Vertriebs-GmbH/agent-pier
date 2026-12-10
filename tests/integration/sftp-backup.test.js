@@ -11,6 +11,7 @@ import { projectScope } from "../../server/features/memory/project-scope.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { wireSshVault } from "../../server/features/ssh/vault-status.js";
 import { queuePasswordRemoval } from "../../server/features/ssh/vault-password-removals.js";
@@ -388,7 +389,10 @@ async function daemon(t) {
       await running.ready;
     },
     records: (id, instance = a) =>
-      new VaultClient({ socket: instance.socket }).listPasswords(id),
+      new VaultClient({
+        socket: instance.socket,
+        access: accessForSocket(instance.socket),
+      }).listPasswords(id),
   };
 }
 

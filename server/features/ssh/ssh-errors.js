@@ -19,6 +19,13 @@ export function publicSshError(error) {
 export const vaultUnreachable = () =>
   sshProblem("SSH_VAULT_UNREACHABLE", serverMessages.ssh.vaultUnreachable, 503);
 
+/**
+ * The vault refused this installation's access key (vault-client.js): a key it does not
+ * know, or an enrollment without the key's digest.
+ */
+export const vaultAccessDenied = () =>
+  sshProblem("SSH_VAULT_ACCESS_DENIED", serverMessages.ssh.vaultAccessDenied, 503);
+
 /** The vault does not hold the host's key. */
 export const keyNotInVault = () =>
   sshProblem("SSH_KEY_NOT_FOUND", serverMessages.ssh.keyNotFound, 409);
@@ -41,6 +48,7 @@ export const vaultNoRelay = () =>
 export const isKeyBackendProblem = (error) =>
   Number.isInteger(error?.status) &&
   (error.code === "SSH_VAULT_UNREACHABLE" ||
+    error.code === "SSH_VAULT_ACCESS_DENIED" ||
     error.code === "SSH_KEY_NOT_FOUND" ||
     error.code === "SSH_PASSWORD_NOT_IN_VAULT" ||
     error.code === "SSH_VAULT_NO_RELAY");

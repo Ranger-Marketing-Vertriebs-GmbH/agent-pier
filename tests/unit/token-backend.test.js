@@ -127,6 +127,7 @@ test("versionInfo reads a protocol 2 reply without forwarder fields", async () =
     tokens: null,
     mailSocket: null,
     mailPasswords: null,
+    digestKnown: null,
   });
   const empty = await stubVault(versionReply(3, "", "", 1, "", 0));
   assert.deepEqual(await new VaultClient({ socket: empty }).versionInfo(), {
@@ -138,6 +139,7 @@ test("versionInfo reads a protocol 2 reply without forwarder fields", async () =
     tokens: 0,
     mailSocket: null,
     mailPasswords: null,
+    digestKnown: null,
   });
   const served = await stubVault(versionReply(3, "", "", 1, "/run/v/501-a.http.sock", 7));
   const info = await new VaultClient({ socket: served }).versionInfo();
@@ -162,6 +164,7 @@ test("versionInfo reads a protocol 8 reply without mail fields", async () => {
     tokens: 4,
     mailSocket: null,
     mailPasswords: null,
+    digestKnown: null,
   });
 });
 

@@ -14,6 +14,7 @@ import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import { SshPasswordStore } from "../../server/features/ssh/ssh-password-store.js";
+import { accessForSocket } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
 import { drainPasswordRemovals } from "../../server/features/ssh/vault-password-removals.js";
@@ -57,7 +58,10 @@ async function enrolledWithKeys(t, { orphan = false, platform = "linux" } = {}) 
   let orphanKey = null;
   if (orphan) {
     const text = keyPair(f.root, "orphan");
-    orphanKey = await new VaultClient({ socket: enrollment.socket }).importKey(text);
+    orphanKey = await new VaultClient({
+      socket: enrollment.socket,
+      access: accessForSocket(enrollment.socket),
+    }).importKey(text);
   }
   await f.stopDaemon();
   const keyFolder = path.join(f.paths.stateDir, String(f.uid), enrollment.instanceId);
@@ -493,7 +497,10 @@ async function enrolledWithPasswords(t, { extra = [] } = {}) {
         password,
       }),
     );
-  const client = new VaultClient({ socket: enrollment.socket });
+  const client = new VaultClient({
+    socket: enrollment.socket,
+    access: accessForSocket(enrollment.socket),
+  });
   const rows = catalog.read().sftpHosts;
   const binding = (row, revision = row.credentialRevision) => ({
     accessId: row.id,
@@ -792,7 +799,12 @@ test("export removes the instance's agent and relay sockets", async (t) => {
   for (let tries = 0; ; tries += 1) {
     try {
       if (
-        (await new VaultClient({ socket: enrollment.socket }).versionInfo()).relaySocket
+        (
+          await new VaultClient({
+            socket: enrollment.socket,
+            access: accessForSocket(enrollment.socket),
+          }).versionInfo()
+        ).relaySocket
       )
         break;
     } catch (error) {
@@ -1164,7 +1176,10 @@ test("export writes an email password back as the file the server reads", async 
   const [row] = JSON.parse(
     fs.readFileSync(path.join(f.dataDir, "mail", "accounts.json"), "utf8"),
   ).accounts;
-  const client = new VaultClient({ socket: enrollment.socket });
+  const client = new VaultClient({
+    socket: enrollment.socket,
+    access: accessForSocket(enrollment.socket),
+  });
   await client.putMail(mailBinding(row, row.credentialRevision), word);
   const passwordFile = path.join(
     f.dataDir,

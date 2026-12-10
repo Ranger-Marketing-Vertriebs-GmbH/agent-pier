@@ -6,7 +6,8 @@
 // the one derived from the agent socket) new passwords are written as files, as in file
 // mode; a password already in the vault never falls back to a file.
 import fs from "node:fs";
-import { vaultUnreachable } from "./ssh-errors.js";
+import { vaultAccessDenied, vaultUnreachable } from "./ssh-errors.js";
+import { accessForSocket } from "./vault-access.js";
 import { VaultClient } from "./vault-client.js";
 import { relaySocketFor } from "./vault-relay-wire.js";
 
@@ -38,6 +39,10 @@ export function hasPasswordFile(passwords, accessId, revision) {
   }
 }
 
+// A refusal, also of the access key, is an answer: the vault runs.
+const answered = (error) =>
+  error?.code === "SSH_VAULT_REFUSED" || error?.code === "SSH_VAULT_ACCESS_DENIED";
+
 const sameRelay = (a, b) => a?.socket === b?.socket && a?.hostKey === b?.hostKey;
 
 // The relay the vault names, when it is the one this instance's agent socket implies.
@@ -54,19 +59,21 @@ function relayOf(info, agentSocket) {
 // that saw another relay than the last one (it appeared, went, or changed socket or
 // host key); a probe the vault did not answer changes nothing.
 export function createVaultPasswordBackend({ socket, passwords }) {
-  const client = new VaultClient({ socket });
+  const access = accessForSocket(socket);
+  const client = new VaultClient({ socket, access });
   // One vault call; a vault that does not answer becomes the API problem (503).
   async function ask(call) {
     try {
       return await call();
     } catch (error) {
       if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+      if (error?.code === "SSH_VAULT_ACCESS_DENIED") throw vaultAccessDenied();
       throw error;
     }
   }
   // Asks the vault and keeps what it says about the relay.
   async function probe() {
-    const info = await ask(() => client.versionInfo());
+    const info = await ask(() => (access ? access.refresh() : client.versionInfo()));
     const relay = relayOf(info, socket);
     const changed = !sameRelay(relay, backend.relay);
     backend.relay = relay;
@@ -134,7 +141,7 @@ export function createVaultPasswordBackend({ socket, passwords }) {
         return result;
       } catch (error) {
         if (error?.code === "SSH_VAULT_UNREACHABLE") backend.onReachability?.(false);
-        else if (error?.code === "SSH_VAULT_REFUSED") backend.onReachability?.(true);
+        else if (answered(error)) backend.onReachability?.(true);
         throw error;
       }
     };

@@ -1,5 +1,6 @@
 {
   "files": [
+    "vault/access-gate.mjs",
     "vault/agent-server.mjs",
     "vault/audit.mjs",
     "vault/forwarder.mjs",

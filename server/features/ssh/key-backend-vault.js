@@ -3,6 +3,7 @@
 import { publicKeyBlob, signatureAlgorithm } from "./ssh-agent-keys.js";
 import { WireReader } from "./ssh-agent-protocol.js";
 import { codedError } from "./ssh-agent-shared.js";
+import { accessForSocket } from "./vault-access.js";
 import { VaultClient } from "./vault-client.js";
 
 /**
@@ -21,6 +22,10 @@ import { VaultClient } from "./vault-client.js";
  */
 export const VAULT_PROTOCOL = 9;
 
+// A refusal, also of the access key, is an answer: the vault runs.
+const answered = (error) =>
+  error?.code === "SSH_VAULT_REFUSED" || error?.code === "SSH_VAULT_ACCESS_DENIED";
+
 const unsupported = () =>
   codedError("SSH_AGENT_KEY_UNSUPPORTED", "The SSH key cannot be used with the vault");
 
@@ -33,8 +38,14 @@ function blobOf(key, options) {
 // `backend.onReachability(reachable)`, when set (also by `createVaultBackend`'s option),
 // hears every vault operation's outcome: false when the vault did not answer, true when
 // it did (also with a refusal). Errors found before the vault is asked report nothing.
-export function createVaultBackend({ socket, timeoutMs, onReachability = null }) {
-  const client = new VaultClient({ socket, timeoutMs });
+// `access` (the instance's VaultAccess) keys every request; the probe renews it.
+export function createVaultBackend({
+  socket,
+  timeoutMs,
+  onReachability = null,
+  access = accessForSocket(socket),
+}) {
+  const client = new VaultClient({ socket, timeoutMs, access });
   const has = async (blob) =>
     (await client.identities()).some((candidate) => candidate.equals(blob));
   const backend = {
@@ -65,7 +76,7 @@ export function createVaultBackend({ socket, timeoutMs, onReachability = null })
     // Resolves with the vault's protocol version.
     async probe() {
       try {
-        return await client.version();
+        return access ? (await access.refresh()).version : await client.version();
       } catch {
         throw codedError("SSH_VAULT_UNREACHABLE", "The SSH key vault is not reachable");
       }
@@ -80,7 +91,7 @@ export function createVaultBackend({ socket, timeoutMs, onReachability = null })
         return result;
       } catch (error) {
         if (error?.code === "SSH_VAULT_UNREACHABLE") backend.onReachability?.(false);
-        else if (error?.code === "SSH_VAULT_REFUSED") backend.onReachability?.(true);
+        else if (answered(error)) backend.onReachability?.(true);
         throw error;
       }
     };

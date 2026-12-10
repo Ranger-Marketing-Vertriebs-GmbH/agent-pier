@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -19,9 +19,17 @@ import {
   WireReader,
   wireString,
 } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { ensureAccessKey } from "../../server/features/ssh/vault-access-key.js";
+import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
+import { VaultAccess } from "../../server/features/ssh/vault-access.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { ed25519KeyText, widenedRsaKeyText } from "../helpers/openssh-key-text.js";
-import { exchange, extension } from "../helpers/vault-agent-client.js";
+import {
+  accessFrame,
+  exchange,
+  extension,
+  keyedExchange,
+} from "../helpers/vault-agent-client.js";
 
 // The vault runs in this process, so OpenSSH tools must not block the event loop.
 const run = promisify(execFile);
@@ -46,8 +54,12 @@ async function vault({
   forwarder = null,
   withMail = true,
   mailRelay = null,
+  withDigest = true,
+  firstFrameMs,
 } = {}) {
   const dir = fs.mkdtempSync(path.join(base, "v-"));
+  // The installation's access key lives in the data folder, as the server keeps it.
+  const key = ensureAccessKey(dir);
   const keyFiles = new KeyFiles({ root: path.join(dir, "keys"), maxKeys });
   const passwords = withPasswords
     ? new PasswordFiles({ root: path.join(dir, "passwords") })
@@ -73,9 +85,17 @@ async function vault({
     forwarder,
     mail,
     mailRelay,
+    accessDigest: withDigest ? accessDigest(key) : null,
+    ...(firstFrameMs ? { firstFrameMs } : {}),
   });
   await new Promise((resolve) => server.listen(socket, resolve));
+  const access = new VaultAccess({ dataDir: dir, socket, log: { warn() {} } });
   return {
+    key,
+    access,
+    // The server's client: keyed by the access, as the backends build it.
+    client: () => new VaultClient({ socket, access }),
+    exchange: (payloads, options) => keyedExchange(socket, key, payloads, options),
     keyFiles,
     passwords,
     mail,
@@ -135,11 +155,12 @@ function publicLine(frame) {
 }
 
 const relayHostKey = `ssh-ed25519 ${blobOf(ed25519KeyText()).toString("base64")}`;
-// The version reply without a relay, a forwarder, a mail socket or records: u32 9, two
-// empty strings, u32 0, an empty string, u32 0, an empty string and u32 0.
-const plainVersion = [29, 0, 0, 0, 9, ...Array(28).fill(0)];
+// The version reply without a relay, a forwarder, a mail socket or records: u32 10, two
+// empty strings, u32 0, an empty string, u32 0, an empty string, u32 0 and u32 1 (the
+// digest is known).
+const plainVersion = [29, 0, 0, 0, 10, ...Array(28).fill(0), 0, 0, 0, 1];
 
-// The fields of the version reply, which must end after the mail record count.
+// The fields of the version reply, which must end after digestKnown.
 async function versionFields(socket) {
   const { frames } = await exchange(socket, [extension("version@agentpier.dev")]);
   const reader = new WireReader(frames[0], 1);
@@ -152,15 +173,16 @@ async function versionFields(socket) {
     reader.u32(),
     reader.text(),
     reader.u32(),
+    reader.u32(),
   ];
   assert.ok(reader.done);
   return values;
 }
 
-test("version extension answers 9, the relay socket, its host key and the record count", async () => {
+test("version extension answers 10, the relay socket, its host key and the record count", async () => {
   const v = await vault({ relay: { socket: "/tmp/r.sock", hostKey: relayHostKey } });
-  assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 9,
+  assert.deepEqual(await v.client().versionInfo(), {
+    version: 10,
     relaySocket: "/tmp/r.sock",
     relayHostKey,
     passwords: 0,
@@ -168,11 +190,12 @@ test("version extension answers 9, the relay socket, its host key and the record
     tokens: 0,
     mailSocket: null,
     mailPasswords: 0,
+    digestKnown: true,
   });
-  assert.equal(await new VaultClient({ socket: v.socket }).version(), 9);
+  assert.equal(await v.client().version(), 10);
   v.passwords.put(passwordRecord());
   v.passwords.put(passwordRecord({ accessId: randomUUID() }));
-  assert.equal((await new VaultClient({ socket: v.socket }).versionInfo()).passwords, 2);
+  assert.equal((await v.client().versionInfo()).passwords, 2);
   await v.close();
 });
 
@@ -181,7 +204,7 @@ test("the version reply ends with the forwarder socket and the token count", asy
   const v = await vault({ tokens, forwarder: { socket: "/tmp/f.http.sock" } });
   t.after(() => v.close());
   const fieldsOf = () => versionFields(v.socket);
-  assert.deepEqual(await fieldsOf(), [9, "", "", 0, "/tmp/f.http.sock", 0, "", 0]);
+  assert.deepEqual(await fieldsOf(), [10, "", "", 0, "/tmp/f.http.sock", 0, "", 0, 1]);
   tokens.put({
     ref: randomUUID(),
     kind: "plane",
@@ -189,15 +212,15 @@ test("the version reply ends with the forwarder socket and the token count", asy
     placement: { in: "header", name: "x-api-key", prefix: "" },
     secret: "made-up",
   });
-  assert.deepEqual(await fieldsOf(), [9, "", "", 0, "/tmp/f.http.sock", 1, "", 0]);
+  assert.deepEqual(await fieldsOf(), [10, "", "", 0, "/tmp/f.http.sock", 1, "", 0, 1]);
 });
 
 test("without a relay the version reply carries empty relay fields", async () => {
   const v = await vault();
-  const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
+  const { frames } = await v.exchange([extension("version@agentpier.dev")]);
   assert.deepEqual([...frames[0]], plainVersion);
-  assert.deepEqual(await new VaultClient({ socket: v.socket }).versionInfo(), {
-    version: 9,
+  assert.deepEqual(await v.client().versionInfo(), {
+    version: 10,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
@@ -205,13 +228,14 @@ test("without a relay the version reply carries empty relay fields", async () =>
     tokens: 0,
     mailSocket: null,
     mailPasswords: 0,
+    digestKnown: true,
   });
   await v.close();
   // A daemon without password storage answers the same and refuses password requests.
   const bare = await vault({ withPasswords: false });
-  const client = new VaultClient({ socket: bare.socket });
+  const client = bare.client();
   assert.deepEqual(await client.versionInfo(), {
-    version: 9,
+    version: 10,
     relaySocket: null,
     relayHostKey: null,
     passwords: 0,
@@ -219,50 +243,45 @@ test("without a relay the version reply carries empty relay fields", async () =>
     tokens: 0,
     mailSocket: null,
     mailPasswords: 0,
+    digestKnown: true,
   });
   await assert.rejects(client.listPasswords(accessId), { code: "SSH_VAULT_REFUSED" });
   await bare.close();
 });
 
-test("ssh-add -L lists a generated key and ssh-keygen verifies its signature", async () => {
+test("a generated key is listed and signs for the keyed client, never for plain OpenSSH", async () => {
   const v = await vault();
-  const { frames } = await exchange(v.socket, [extension("generate@agentpier.dev")]);
+  const { frames } = await v.exchange([extension("generate@agentpier.dev")]);
   const line = publicLine(frames[0]);
   assert.match(line, /^ssh-ed25519 [A-Za-z0-9+/]+$/);
   assert.deepEqual(
     fs.readdirSync(v.keyFiles.root).filter((n) => n.startsWith(".")),
     [],
   );
+  const blob = Buffer.from(line.split(" ")[1], "base64");
+  const client = v.client();
+  assert.ok((await client.identities()).some((listed) => listed.equals(blob)));
+  const data = Buffer.from("hello vault");
+  const reply = new WireReader(await client.sign(blob, data));
+  assert.equal(reply.text(), "ssh-ed25519");
+  assert.equal(ssh2.utils.parseKey(line).verify(data, reply.string()), true);
+  // OpenSSH's own tools send no access key: no identities and no signature.
   const env = { ...process.env, SSH_AUTH_SOCK: v.socket };
-  const listed = await run("/usr/bin/ssh-add", ["-L"], { env });
-  assert.equal(listed.stdout.trim().split(" ").slice(0, 2).join(" "), line);
+  await assert.rejects(run("/usr/bin/ssh-add", ["-L"], { env }));
   const pub = path.join(base, "gen.pub");
-  const data = path.join(base, "gen.txt");
+  const file = path.join(base, "gen.txt");
   fs.writeFileSync(pub, `${line}\n`);
-  fs.writeFileSync(data, "hello vault");
-  await run("/usr/bin/ssh-keygen", ["-Y", "sign", "-n", "t", "-f", pub, data], { env });
-  const allowed = path.join(base, "allowed");
-  fs.writeFileSync(allowed, `me ${line}\n`);
-  const verify = run("/usr/bin/ssh-keygen", [
-    "-Y",
-    "verify",
-    "-f",
-    allowed,
-    "-I",
-    "me",
-    "-n",
-    "t",
-    "-s",
-    `${data}.sig`,
-  ]);
-  verify.child.stdin.end("hello vault");
-  await verify;
+  fs.writeFileSync(file, "hello vault");
+  await assert.rejects(
+    run("/usr/bin/ssh-keygen", ["-Y", "sign", "-n", "t", "-f", pub, file], { env }),
+  );
+  assert.equal(fs.existsSync(`${file}.sig`), false);
   await v.close();
 });
 
 test("import returns the public key and never the private key", async () => {
   const v = await vault();
-  const { frames, bytes } = await exchange(v.socket, [
+  const { frames, bytes } = await v.exchange([
     extension("import@agentpier.dev", ed.text),
     Buffer.from([agentMessage.REQUEST_IDENTITIES]),
   ]);
@@ -273,7 +292,7 @@ test("import returns the public key and never the private key", async () => {
   const body = ed.text.split("\n").slice(1, 3).join("\n");
   assert.equal(bytes.includes(Buffer.from(body)), false);
   assert.equal(frames[1][0], 12);
-  const bad = await exchange(v.socket, [extension("import@agentpier.dev", "nonsense")]);
+  const bad = await v.exchange([extension("import@agentpier.dev", "nonsense")]);
   assert.deepEqual([...bad.frames[0]], [5]);
   await v.close();
 });
@@ -283,7 +302,7 @@ test("REMOVE_IDENTITY removes a stored key and fails for an unknown one", async 
   const { blob } = v.keyFiles.put(ed.text);
   const remove = (b) =>
     Buffer.concat([Buffer.from([agentMessage.REMOVE_IDENTITY]), wireString(b)]);
-  const { frames } = await exchange(v.socket, [
+  const { frames } = await v.exchange([
     remove(blob),
     remove(blob),
     remove(Buffer.from("x")),
@@ -299,7 +318,7 @@ test("REMOVE_IDENTITY removes a stored key and fails for an unknown one", async 
 test("ADD_IDENTITY, REMOVE_ALL_IDENTITIES, unknown extensions and unknown blobs fail", async () => {
   const v = await vault();
   v.keyFiles.put(ed.text);
-  const { frames } = await exchange(v.socket, [
+  const { frames } = await v.exchange([
     Buffer.from([17, 0]),
     Buffer.from([19]),
     extension("nope@agentpier.dev"),
@@ -319,8 +338,7 @@ test("RSA honours the SHA-2 flags and signs SHA-1 with flags 0", async () => {
   v.keyFiles.put(rsa.text);
   const blob = blobOf(rsa.text);
   const data = Buffer.from("payload");
-  const { frames } = await exchange(
-    v.socket,
+  const { frames } = await v.exchange(
     [0, 2, 4].map((flags) => signRequest(blob, data, flags)),
   );
   const names = frames.map((f) => {
@@ -337,7 +355,7 @@ test("a key file whose content does not match its blob yields failure", async ()
   const { blob } = v.keyFiles.put(ed.text);
   const name = fs.readdirSync(v.keyFiles.root).find((n) => n.endsWith(".key"));
   fs.writeFileSync(path.join(v.keyFiles.root, name), rsa.text);
-  const { frames } = await exchange(v.socket, [signRequest(blob, Buffer.from("d"), 0)]);
+  const { frames } = await v.exchange([signRequest(blob, Buffer.from("d"), 0)]);
   assert.deepEqual([...frames[0]], [5]);
   assert.equal(fs.existsSync(v.auditFile), false);
   await v.close();
@@ -346,7 +364,7 @@ test("a key file whose content does not match its blob yields failure", async ()
 test("each signature appends one audit line", async () => {
   const v = await vault();
   const { blob } = v.keyFiles.put(ed.text);
-  await exchange(v.socket, [
+  await v.exchange([
     signRequest(blob, Buffer.from("a"), 0),
     signRequest(blob, Buffer.from("b"), 0),
     signRequest(Buffer.from("unknown"), Buffer.from("c"), 0),
@@ -386,7 +404,7 @@ test("no message returns private material", async () => {
         const payloads = messages.map(([type, body]) =>
           Buffer.concat([Buffer.from([type]), Buffer.from(body)]),
         );
-        const { frames, bytes } = await exchange(v.socket, payloads);
+        const { frames, bytes } = await v.exchange(payloads);
         assert.equal(frames.length, payloads.length);
         for (const secret of secrets) assert.equal(bytes.includes(secret), false);
       },
@@ -403,14 +421,14 @@ const removeRequest = (blob) =>
 
 test("generate, import and remove each write one audit record with its action", async () => {
   const v = await vault();
-  const { frames } = await exchange(v.socket, [
+  const { frames } = await v.exchange([
     extension("generate@agentpier.dev"),
     extension("import@agentpier.dev", ed.text),
     extension("import@agentpier.dev", "nonsense"),
   ]);
   const generated = Buffer.from(publicLine(frames[0]).split(" ")[1], "base64");
   const imported = blobOf(ed.text);
-  await exchange(v.socket, [
+  await v.exchange([
     signRequest(imported, Buffer.from("d"), 0),
     removeRequest(imported),
     removeRequest(imported),
@@ -460,7 +478,7 @@ test("an import text over 32 KiB is refused at once and nothing is stored", asyn
   const junk = `-----BEGIN RSA PRIVATE KEY-----\n${"a:b\n".repeat(16 * 1024)}`;
   const padded = `${ed.text}${" ".repeat(33 * 1024)}`;
   const started = Date.now();
-  const { frames } = await exchange(v.socket, [
+  const { frames } = await v.exchange([
     extension("import@agentpier.dev", junk),
     extension("import@agentpier.dev", padded),
     extension("version@agentpier.dev"),
@@ -478,7 +496,7 @@ test("an import text over 32 KiB is refused at once and nothing is stored", asyn
 test("a key beyond the instance's cap is refused, an existing one is still accepted", async () => {
   const v = await vault({ maxKeys: 2 });
   const third = keyPair("third", ["ed25519", "-N", ""]);
-  const { frames } = await exchange(v.socket, [
+  const { frames } = await v.exchange([
     extension("import@agentpier.dev", ed.text),
     extension("import@agentpier.dev", rsa.text),
     extension("import@agentpier.dev", third.text),
@@ -511,7 +529,7 @@ test("1000 keys are accepted and listed in one reply the server's client reads; 
     v.keyFiles,
     Array.from({ length: 999 }, () => ed25519KeyText()),
   );
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const last = ed25519KeyText();
   assert.match(await client.importKey(last), /^ssh-ed25519 /);
   const listed = await client.identities();
@@ -540,7 +558,7 @@ test("large RSA keys reach the listing size limit before the key count", async (
     size += listingEntry(blobOf(text));
   }
   plant(v.keyFiles, [...big, ...small]);
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   await assert.rejects(client.importKey(rsa.text), { code: "SSH_VAULT_REFUSED" });
   assert.ok(v.logged.includes("request failed: VAULT_KEY_LIMIT"));
   assert.match(await client.importKey(ed.text), /^ssh-ed25519 /);
@@ -554,7 +572,7 @@ test("an instance over a limit still lists, signs and removes", async (t) => {
   t.after(() => v.close());
   const texts = Array.from({ length: 1001 }, () => ed25519KeyText());
   plant(v.keyFiles, texts);
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   assert.equal((await client.identities()).length, 1001);
   const blob = blobOf(texts[0]);
   const data = Buffer.from("still signs");
@@ -571,7 +589,7 @@ test("an RSA key larger than 16384 bits is refused before any signing", async (t
   t.after(() => v.close());
   const huge = widenedRsaKeyText(rsa.text, 16392);
   const started = Date.now();
-  const { frames } = await exchange(v.socket, [extension("import@agentpier.dev", huge)]);
+  const { frames } = await v.exchange([extension("import@agentpier.dev", huge)]);
   assert.equal(frames[0][0], 5);
   assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
   assert.ok(v.logged.includes("request failed: VAULT_KEY_TOO_LARGE"), v.logged.join());
@@ -601,7 +619,7 @@ test("connections beyond maxConnections are dropped, the daemon stays up and ser
   assert.ok(v.logged.includes("socket error: EMFILE"));
   for (const client of held) client.destroy();
   await new Promise((resolve) => setTimeout(resolve, 100));
-  const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
+  const { frames } = await v.exchange([extension("version@agentpier.dev")]);
   assert.deepEqual([...frames[0]], plainVersion);
   await v.close();
 });
@@ -624,7 +642,12 @@ test("a client that sends without reading is not read further while its replies 
   client.pause();
   const request = Buffer.from([0, 0, 0, 1, agentMessage.REQUEST_IDENTITIES]);
   // 20,000 listings of one RSA key would be about 6 MB of replies if all were queued.
-  client.write(Buffer.concat(Array.from({ length: 20_000 }, () => request)));
+  client.write(
+    Buffer.concat([
+      encodeFrame(accessFrame(v.key)),
+      ...Array.from({ length: 20_000 }, () => request),
+    ]),
+  );
   await new Promise((resolve) => setTimeout(resolve, 500));
   const [served] = v.connections;
   assert.equal(served.isPaused(), true, "the daemon stopped reading");
@@ -649,7 +672,13 @@ test("a queue of slow requests on one connection does not hold another connectio
       return [];
     },
   };
-  serveVault({ server, keyFiles: slowKeys, auditFile: path.join(dir, "audit.log") });
+  const key = ensureAccessKey(dir);
+  serveVault({
+    server,
+    keyFiles: slowKeys,
+    auditFile: path.join(dir, "audit.log"),
+    accessDigest: accessDigest(key),
+  });
   await new Promise((resolve) => server.listen(socket, resolve));
   const order = [];
   const busy = net.connect(socket);
@@ -666,7 +695,8 @@ test("a queue of slow requests on one connection does not hold another connectio
   );
   const queued = 10;
   const listing = Buffer.from([0, 0, 0, 1, agentMessage.REQUEST_IDENTITIES]);
-  let received = 0;
+  // The access frame's SUCCESS reply (5 bytes) comes first.
+  let received = -5;
   let counted = 0;
   const done = new Promise((resolve) => {
     busy.on("data", (chunk) => {
@@ -682,7 +712,12 @@ test("a queue of slow requests on one connection does not hold another connectio
       resolve();
     }),
   );
-  busy.write(Buffer.concat(Array.from({ length: queued }, () => listing)));
+  busy.write(
+    Buffer.concat([
+      encodeFrame(accessFrame(key)),
+      ...Array.from({ length: queued }, () => listing),
+    ]),
+  );
   // The second request is on its way while the first connection's queue is worked off.
   await new Promise((resolve) => setTimeout(resolve, 5));
   other.write(encodeFrame(extension("version@agentpier.dev")));
@@ -698,7 +733,7 @@ const byRevision = (a, b) => (a.revision < b.revision ? -1 : 1);
 test("password-put, -list and -remove round-trip through VaultClient", async (t) => {
   const v = await vault();
   t.after(() => v.close());
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const records = [passwordRecord(), passwordRecord({ port: 22 }), passwordRecord()];
   for (const { password, ...binding } of records)
     await client.putPassword(binding, password);
@@ -729,7 +764,7 @@ test("password-put, -list and -remove round-trip through VaultClient", async (t)
 test("a conflicting or invalid put and a remove naming both revision forms fail", async (t) => {
   const v = await vault();
   t.after(() => v.close());
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const record = passwordRecord();
   await client.putPassword(bindingOf(record), record.password);
   const refused = { code: "SSH_VAULT_REFUSED" };
@@ -775,7 +810,7 @@ test("a conflicting or invalid put and a remove naming both revision forms fail"
       wireString(password),
       ...extra,
     ]);
-  const { frames } = await exchange(v.socket, [
+  const { frames } = await v.exchange([
     raw(Buffer.from([0xff])),
     raw(Buffer.from("fine"), Buffer.from([1])),
     extension("password-put@agentpier.dev", randomUUID()),
@@ -793,10 +828,10 @@ test("no reply carries a stored password", async (t) => {
   const v = await vault({ relay: { socket: "/tmp/r.sock", hostKey: relayHostKey } });
   t.after(() => v.close());
   v.keyFiles.put(ed.text);
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const record = passwordRecord();
   await client.putPassword(bindingOf(record), record.password);
-  const { frames, bytes } = await exchange(v.socket, [
+  const { frames, bytes } = await v.exchange([
     extension("version@agentpier.dev"),
     extension("password-list@agentpier.dev", accessId),
     Buffer.from([agentMessage.REQUEST_IDENTITIES]),
@@ -817,7 +852,7 @@ test("no reply carries a stored password", async (t) => {
 test("password-put and password-remove each write one audit line without host or password", async (t) => {
   const v = await vault();
   t.after(() => v.close());
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const record = passwordRecord();
   await client.putPassword(bindingOf(record), record.password);
   // A put of the same binding changes nothing and writes no line, whatever password
@@ -831,7 +866,7 @@ test("password-put and password-remove each write one audit line without host or
     code: "SSH_VAULT_REFUSED",
   });
   // A malformed request is audited without the ids it could not name.
-  await exchange(v.socket, [extension("password-put@agentpier.dev", "not-an-id")]);
+  await v.exchange([extension("password-put@agentpier.dev", "not-an-id")]);
   await client.removePasswords(accessId, { revision: record.revision });
   const common = { action: "password-put", uid: 501, instanceId: "inst" };
   const lines = auditLines(v.auditFile);
@@ -878,12 +913,12 @@ function mailBinding(overrides = {}) {
   };
 }
 
-test("version answers 9 with the mail socket and the mail record count", async (t) => {
+test("version answers 10 with the mail socket and the mail record count", async (t) => {
   const v = await vault({ mailRelay: { socket: "/tmp/f.mail.sock" } });
   t.after(() => v.close());
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   assert.deepEqual(await versionFields(v.socket), [
-    9,
+    10,
     "",
     "",
     0,
@@ -891,16 +926,18 @@ test("version answers 9 with the mail socket and the mail record count", async (
     0,
     "/tmp/f.mail.sock",
     0,
+    1,
   ]);
   await client.putMail(mailBinding(), mailWord);
   assert.deepEqual(await versionFields(v.socket), [
-    9,
+    10,
     "",
     "",
     0,
     "",
     0,
     "/tmp/f.mail.sock",
+    1,
     1,
   ]);
   const info = await client.versionInfo();
@@ -912,7 +949,7 @@ test("version answers 9 with the mail socket and the mail record count", async (
 test("mail-put stores, mail-list names the binding, mail-remove removes", async (t) => {
   const v = await vault({ mailRelay: { socket: "/tmp/f.mail.sock" } });
   t.after(() => v.close());
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const binding = mailBinding();
   const { accountId } = binding;
   await client.putMail(binding, mailWord);
@@ -974,7 +1011,7 @@ test("mail-put stores, mail-list names the binding, mail-remove removes", async 
 test("an invalid or malformed mail request fails and stores nothing", async (t) => {
   const v = await vault();
   t.after(() => v.close());
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const refused = { code: "SSH_VAULT_REFUSED" };
   for (const change of [
     { accountId: "x" },
@@ -1016,7 +1053,7 @@ test("an invalid or malformed mail request fails and stores nothing", async (t) 
       wireString(word),
       ...extra,
     ]);
-  const { frames, bytes } = await exchange(v.socket, [
+  const { frames, bytes } = await v.exchange([
     raw(Buffer.from("fine")),
     raw(Buffer.from([0xff])),
     raw(Buffer.from("fine"), Buffer.from([1])),
@@ -1041,15 +1078,148 @@ test("an invalid or malformed mail request fails and stores nothing", async (t) 
 test("without a mail store every mail request fails", async (t) => {
   const v = await vault({ withMail: false });
   t.after(() => v.close());
-  const client = new VaultClient({ socket: v.socket });
+  const client = v.client();
   const refused = { code: "SSH_VAULT_REFUSED" };
   const binding = mailBinding();
   await assert.rejects(client.putMail(binding, mailWord), refused);
   await assert.rejects(client.listMail(binding.accountId), refused);
   await assert.rejects(client.removeMail(binding.accountId), refused);
-  assert.deepEqual(await versionFields(v.socket), [9, "", "", 0, "", 0, "", 0]);
+  assert.deepEqual(await versionFields(v.socket), [10, "", "", 0, "", 0, "", 0, 1]);
   const info = await client.versionInfo();
   assert.equal(info.mailSocket, null);
   assert.equal(info.mailPasswords, 0);
   assert.equal(fs.existsSync(v.auditFile), false);
+});
+
+// The one reply of a refused connection: EXTENSION_FAILURE and the text access-denied.
+const deniedFrame = [28, ...wireString("access-denied")];
+const newKey = () => randomBytes(32).toString("base64url");
+
+test("protocol 10: the version is answered without the key and says the digest is known", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const { frames } = await exchange(v.socket, [extension("version@agentpier.dev")]);
+  assert.deepEqual([...frames[0]], plainVersion);
+  const info = await new VaultClient({ socket: v.socket }).versionInfo();
+  assert.equal(info.version, 10);
+  assert.equal(info.digestKnown, true);
+});
+
+test("a request without the access frame, or with a wrong key, is refused and the connection closed", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  const { blob } = v.keyFiles.put(ed.text);
+  const requests = [
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+    signRequest(blob, Buffer.from("d"), 0),
+    removeRequest(blob),
+    extension("generate@agentpier.dev"),
+    extension("import@agentpier.dev", rsa.text),
+    extension("password-list@agentpier.dev", accessId),
+    extension("password-put@agentpier.dev", "x"),
+    extension("mail-list@agentpier.dev", accessId),
+    Buffer.from([agentMessage.ADD_IDENTITY, 0]),
+  ];
+  const wrong = newKey();
+  for (const request of requests)
+    for (const opening of [
+      [],
+      [accessFrame(wrong)],
+      [extension("access@agentpier.dev")],
+    ]) {
+      // A request after the refusal is never answered: the connection has ended.
+      const { frames, bytes } = await exchange(v.socket, [
+        ...opening,
+        request,
+        Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+      ]);
+      assert.deepEqual(
+        frames.map((frame) => [...frame]),
+        [deniedFrame],
+      );
+      assert.equal(bytes.includes(Buffer.from(wrong)), false);
+    }
+  // A version first does not open the connection either.
+  const { frames } = await exchange(v.socket, [
+    extension("version@agentpier.dev"),
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+  ]);
+  assert.deepEqual(
+    frames.map((frame) => frame[0]),
+    [29, 28],
+  );
+  assert.deepEqual(v.keyFiles.list().length, 1);
+  // Refusals are audited (at most one line a minute), never with what was sent.
+  const lines = auditLines(v.auditFile);
+  assert.deepEqual(
+    lines.map(({ action, kind, count }) => ({ action, kind, count })),
+    [{ action: "access-denied", kind: "agent", count: 1 }],
+  );
+  const audit = fs.readFileSync(v.auditFile, "utf8");
+  assert.equal(audit.includes(wrong), false);
+  assert.equal(audit.includes(v.key), false);
+  assert.equal(audit.includes(accessDigest(v.key)), false);
+  assert.equal(v.logged.join("\n").includes(wrong), false);
+});
+
+test("the right key opens one connection, not the next one", async (t) => {
+  const v = await vault();
+  t.after(() => v.close());
+  v.keyFiles.put(ed.text);
+  const a = await exchange(v.socket, [
+    accessFrame(v.key),
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+    Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+  ]);
+  assert.deepEqual(
+    a.frames.map((frame) => frame[0]),
+    [6, 12, 12],
+  );
+  const b = await exchange(v.socket, [Buffer.from([agentMessage.REQUEST_IDENTITIES])]);
+  assert.deepEqual(
+    b.frames.map((frame) => [...frame]),
+    [deniedFrame],
+  );
+});
+
+test("a connection that sends no key within the deadline is closed without an audit line", async (t) => {
+  const v = await vault({ firstFrameMs: 100 });
+  t.after(() => v.close());
+  for (const opening of [[], [extension("version@agentpier.dev")]]) {
+    const client = net.connect(v.socket);
+    client.on("error", () => {});
+    // Reads the version reply, so the close is seen.
+    client.resume();
+    const started = Date.now();
+    client.on("connect", () => {
+      for (const payload of opening) client.write(encodeFrame(payload));
+    });
+    await new Promise((resolve) => client.on("close", resolve));
+    const took = Date.now() - started;
+    assert.ok(took >= 90 && took < 2000, `closed after ${took} ms`);
+  }
+  assert.equal(fs.existsSync(v.auditFile), false);
+  // A keyed connection outlives the deadline.
+  const client = v.client();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.deepEqual(await client.identities(), []);
+});
+
+test("an instance without a digest says so and refuses every request, the right key too", async (t) => {
+  const v = await vault({ withDigest: false });
+  t.after(() => v.close());
+  const info = await new VaultClient({ socket: v.socket }).versionInfo();
+  assert.equal(info.version, 10);
+  assert.equal(info.digestKnown, false);
+  for (const opening of [[], [accessFrame(v.key)]]) {
+    const { frames } = await exchange(v.socket, [
+      ...opening,
+      Buffer.from([agentMessage.REQUEST_IDENTITIES]),
+    ]);
+    assert.deepEqual(
+      frames.map((frame) => [...frame]),
+      [deniedFrame],
+    );
+  }
+  await assert.rejects(v.client().identities(), { code: "SSH_VAULT_ACCESS_DENIED" });
 });

@@ -385,12 +385,20 @@ export function serveMailRelay({
  * after closing the mail socket when the mail folder cannot be used.
  */
 export function serveMailOf(instance, auditFile, { log, closeAndRemove, release }) {
-  const { mail, instanceId, uid } = instance;
+  const { mail, instanceId, uid, accessDigest } = instance;
   try {
     const records = new MailFiles({ root: path.join(instance.keyRoot, "mail") });
     // The mail socket keeps the permanent error listener bound in main.mjs.
     mail.server.off("connection", mail.hold);
-    serveMailRelay({ server: mail.server, records, auditFile, uid, instanceId, log });
+    serveMailRelay({
+      server: mail.server,
+      records,
+      auditFile,
+      uid,
+      instanceId,
+      log,
+      accessDigest,
+    });
     release(mail.server, mail.waiting);
     return records;
   } catch {
