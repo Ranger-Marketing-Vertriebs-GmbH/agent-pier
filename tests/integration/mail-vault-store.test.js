@@ -408,9 +408,14 @@ test("an account without a revision asks for its password", async (t) => {
     [false, "missing", null],
   );
   assert.deepEqual(store.vaultCounts(), { inVault: 0 });
+  // The key tells an agent MAIL_AUTH_FAILED, not a retry with CONFLICT.
   await assert.rejects(
     store.withImap(id, (c) => c.list()),
-    { status: 409, message: serverMessages.mail.passwordUnavailable },
+    {
+      status: 409,
+      key: "mailAuthFailed",
+      message: serverMessages.mail.passwordUnavailable,
+    },
   );
   await assert.rejects(store.update(id, { name: "Renamed" }, owner), {
     status: 400,
@@ -423,6 +428,45 @@ test("an account without a revision asks for its password", async (t) => {
   assert.deepEqual([saved.hasPassword, saved.passwordStorage], [true, "vault"]);
   assert.equal(mail.list(id).length, 1);
   assert.ok((await listFolders(store, id)).includes("INBOX"));
+});
+
+test("in file mode an account without a revision also asks for its password", async (t) => {
+  const dir = fs.mkdtempSync("/tmp/apv-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dataDir = path.join(dir, "data");
+  const store = new MailAccountStore({ dataDir, audit: { append() {} } });
+  await store.ready;
+  const { id } = await store.create(
+    {
+      name: "Work",
+      address: user,
+      preset: "generic",
+      imap: { host: "127.0.0.1", port: 993, security: "tls" },
+      smtp: { host: "127.0.0.1", port: 465, security: "tls" },
+      password: word,
+    },
+    owner,
+  );
+  assert.equal(store.get(id).passwordStorage, null);
+  // A credential backup restored on a machine without the vault.
+  const rows = catalog(dataDir).accounts.map((row) => ({
+    ...row,
+    credentialRevision: null,
+  }));
+  store.save(rows);
+  const view = store.get(id);
+  assert.deepEqual(
+    [view.hasPassword, view.passwordStorage, view.passwordFileReason],
+    [false, "missing", null],
+  );
+  await assert.rejects(
+    store.withImap(id, (c) => c.list()),
+    {
+      status: 409,
+      key: "mailAuthFailed",
+      message: serverMessages.mail.passwordUnavailable,
+    },
+  );
 });
 
 test("testInput runs a typed password in the server and a saved one through the vault", async (t) => {

@@ -1,7 +1,7 @@
 // The connections of the vault's mail relay to a mail server: TLS 1.2 or later from
-// the first byte or as an upgrade of a plain socket after STARTTLS, with the system's
-// roots and the certificate checked against the bound host name. `ca` replaces the
-// roots in tests only; the daemon uses `tlsTransport`.
+// the first byte or as an upgrade of a plain socket after STARTTLS, with the default
+// (bundled) roots of the vault's Node and the certificate checked against the bound
+// host name. `ca` replaces the roots in tests only; the daemon uses `tlsTransport`.
 import net from "node:net";
 import tls from "node:tls";
 

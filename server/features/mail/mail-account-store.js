@@ -36,7 +36,8 @@ const fieldNames = [
   "saveSent",
 ];
 
-const mailPasswordMessages = {
+// Also given to the backend's own password store (mail-vault-wiring.js).
+export const mailPasswordMessages = {
   notFound: serverMessages.mail.accountNotFound,
   unavailable: serverMessages.mail.passwordUnavailable,
   invalid: serverMessages.mail.invalidPassword,
@@ -187,11 +188,11 @@ export class MailAccountStore {
     return row;
   }
 
-  // Where the account's password lives: null in file mode; else "missing" (no
-  // revision), "file" or "vault".
+  // Where the account's password lives: "missing" (no revision, in either mode, such
+  // as after a restore without it), null in file mode, else "file" or "vault".
   passwordStorage(row) {
-    if (this.passwordBackend.mode !== "vault") return null;
     if (!row.credentialRevision) return "missing";
+    if (this.passwordBackend.mode !== "vault") return null;
     return this.passwordBackend.location(row.id, row.credentialRevision);
   }
 
@@ -372,7 +373,11 @@ export class MailAccountStore {
 
   secret(row) {
     const revision = row.credentialRevision;
-    if (!revision) throw problem(serverMessages.mail.passwordUnavailable, 409);
+    // An agent is told MAIL_AUTH_FAILED (do not retry; tell the owner), not CONFLICT.
+    if (!revision)
+      throw Object.assign(problem(serverMessages.mail.passwordUnavailable, 409), {
+        key: "mailAuthFailed",
+      });
     if (this.passwordStorage(row) !== "vault")
       return this.passwords.read(row.id, revision);
     if (!this.passwordBackend.socket) throw mailVaultUnreachable();

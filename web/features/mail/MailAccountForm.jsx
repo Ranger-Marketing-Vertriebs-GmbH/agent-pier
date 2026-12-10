@@ -182,9 +182,11 @@ export default function MailAccountForm({ account = null, close, saved }) {
                 ? copy.appPasswordLength
                 : account
                   ? required
-                    ? account.passwordStorage === "vault"
-                      ? copy.passwordAgainVault
-                      : copy.passwordAgain
+                    ? account.hasPassword === false
+                      ? copy.passwordStorage.missing
+                      : account.passwordStorage === "vault"
+                        ? copy.passwordAgainVault
+                        : copy.passwordAgain
                     : copy.passwordKeep
                   : null
             }

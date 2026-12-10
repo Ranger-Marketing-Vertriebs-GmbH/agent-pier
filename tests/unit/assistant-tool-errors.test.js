@@ -4,6 +4,7 @@ import { assistantProblem } from "../../server/features/assistants/assistant-val
 import { toolError, toolReason } from "../../server/features/assistants/tool-errors.js";
 import { serverCatalogs } from "../../server/lib/i18n/catalogs.js";
 import { mailError } from "../../server/features/mail/mail-connection.js";
+import { MailAccountStore } from "../../server/features/mail/mail-account-store.js";
 
 const sessionCodes = {
   sessionsNotEnabled: ["SESSIONS_NOT_ENABLED", 403],
@@ -66,6 +67,22 @@ const mailCodes = {
   mailSourceEmpty: "MAIL_SOURCE_EMPTY",
   mailSaveRefused: "MAIL_SAVE_REFUSED",
 };
+
+test("an email account without a saved password tells the agent not to retry", () => {
+  // A row a restore left without its password; secret() needs nothing else.
+  const error = (() => {
+    try {
+      MailAccountStore.prototype.secret.call({}, { id: "a", credentialRevision: null });
+    } catch (caught) {
+      return caught;
+    }
+  })();
+  const mapped = toolError(error);
+  assert.deepEqual(
+    [mapped.status, mapped.code, mapped.reason],
+    [409, "MAIL_AUTH_FAILED", toolReason("MAIL_AUTH_FAILED")],
+  );
+});
 
 test("mail problems carry stable codes, fixed English reasons and owner copy", () => {
   for (const [key, code] of Object.entries(mailCodes)) {

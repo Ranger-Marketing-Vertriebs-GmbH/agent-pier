@@ -81,7 +81,8 @@ export function mailAccountRows(fsImpl, real) {
  *   missing: [{ accountId, revision }] }: `aside` is null, "kept" for an identical file,
  * or the path the different file was moved to; `dropped` counts the other revisions of
  * known accounts; `missing` are accounts whose current revision is neither a record
- * nor a password file (accounts without a revision are not listed).
+ * nor a password file (accounts without a revision are not listed; their records go to
+ * the orphans).
  */
 export function writeVaultMail(options, { real, owner, records, rows }) {
   const { fs: fsImpl } = options;
@@ -97,7 +98,9 @@ export function writeVaultMail(options, { real, owner, records, rows }) {
   const result = { written: [], orphans: [], dropped: 0, missing: [] };
   for (const record of records) {
     const { accountId, revision, imap, smtp, imapUser, smtpUser, password } = record;
-    if (!current.has(accountId)) {
+    // An account without a revision (restored without its password) keeps its records
+    // aside too, as the SFTP export does.
+    if (!current.has(accountId) || current.get(accountId) === null) {
       const text = JSON.stringify(
         { accountId, revision, imap, smtp, imapUser, smtpUser, password },
         null,
@@ -141,7 +144,7 @@ export function mailLines({ written, orphans, dropped, missing }) {
   }
   if (orphans.length)
     lines.push(
-      "Email password records of accounts AgentPier does not know were written to (they hold the password in plain text; delete them once they are not needed):",
+      "Email password records of accounts AgentPier does not know, or that have no saved password, were written to (they hold the password in plain text; delete them once they are not needed):",
       ...orphans.map((file) => `  ${file}`),
     );
   if (dropped)

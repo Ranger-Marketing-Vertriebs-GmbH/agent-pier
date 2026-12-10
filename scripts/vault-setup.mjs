@@ -515,6 +515,8 @@ export async function vaultStatus(options) {
       passwords: info?.passwords ?? null,
       forwarderSocket: info?.forwarderSocket ?? null,
       tokens: info?.tokens ?? null,
+      mailSocket: info?.mailSocket ?? null,
+      mailPasswords: info?.mailPasswords ?? null,
     });
   }
   return status;
@@ -559,6 +561,13 @@ export function formatStatus(status) {
       lines.push(`    forwarder: none (${tokens})`);
     else if (instance.reachable)
       lines.push("    forwarder: none (HTTP tokens stay in files)");
+    const mail = `${instance.mailPasswords} stored password${instance.mailPasswords === 1 ? "" : "s"}`;
+    if (instance.mailSocket)
+      lines.push(`    mail relay ${instance.mailSocket} (${mail})`);
+    else if (Number.isInteger(instance.mailPasswords))
+      lines.push(`    mail relay: none (${mail})`);
+    else if (instance.reachable)
+      lines.push("    mail relay: none (email passwords stay in files)");
     if (instance.passwordlessSudo)
       lines.push("    warning: this user can run sudo without a password");
   }
