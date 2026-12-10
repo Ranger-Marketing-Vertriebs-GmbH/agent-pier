@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import http from "node:http";
+import { ssh as enSsh } from "../../server/lib/i18n/en/ssh.js";
 import test from "node:test";
 import {
   createServiceDoor,
@@ -542,6 +543,7 @@ test("vault failures map: unknown-token 502 missing, busy 503, timeout 504, too-
     tls: [502, "api_error", unreached],
     unreachable: [502, "api_error", unreached],
     "Some Thing!": [502, "api_error", unreached],
+    "access-denied": [503, "api_error", enSsh.vaultAccessDenied],
   };
   for (const [vaultCode, [status, type, message]] of Object.entries(expected)) {
     code = vaultCode;

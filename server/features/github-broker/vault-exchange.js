@@ -13,6 +13,7 @@ import {
   sendWithAccess,
 } from "../ssh/vault-access.js";
 import { keyedControlValue } from "../ssh/vault-access-wire.js";
+import { ssh as sshText } from "../../lib/i18n/en/ssh.js";
 import { VAULT_ERROR_HEADER, VAULT_TOKEN_HEADER } from "../ssh/vault-token-wire.js";
 
 const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
@@ -46,6 +47,8 @@ const answers = {
   unreachable: [502, "GitHub could not be reached through the key vault."],
   tls: [502, "The key vault could not verify GitHub's certificate."],
   reflected: [502, "GitHub's answer was withheld: it repeated the token."],
+  // After the one re-probe: the vault refuses this installation's access key.
+  "access-denied": [503, sshText.vaultAccessDenied],
 };
 const otherFailure = [502, "The key vault could not forward the request."];
 
