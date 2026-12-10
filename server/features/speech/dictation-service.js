@@ -206,7 +206,7 @@ class Dictation {
         this.fail(
           liveFailure({
             status: response.statusCode,
-            // Only the vault names its own refusals; Deepgram's header means nothing.
+            // Only the vault names its own refusals; the Deepgram header means nothing.
             vaultError: vault ? response.headers?.["agentpier-vault-error"] : undefined,
           }),
         );
