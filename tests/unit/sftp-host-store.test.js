@@ -82,7 +82,9 @@ test("key SFTP host counts as a key user", async (t) => {
   ]);
   await assert.rejects(store.keyStore.remove(host.keyId), { status: 409 });
   const connection = store.sftpConnection(host.id);
-  assert.ok(Buffer.isBuffer(connection.privateKey));
+  assert.equal(connection.privateKey, undefined);
+  assert.equal(connection.agent.publicKey, host.publicKey);
+  assert.equal(typeof connection.agent.sign, "function");
   assert.equal(connection.password, undefined);
   assert.equal(stored().sftpHosts[0].keyId, host.keyId);
   assert.ok(!JSON.stringify(store.list()).includes("PRIVATE KEY"));

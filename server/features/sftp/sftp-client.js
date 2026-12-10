@@ -31,7 +31,10 @@ function connectProblem(error, hostRejected) {
 
 function authMethods({ username, password, privateKey, agent }) {
   if (privateKey) return [{ type: "publickey", username, key: privateKey }];
-  if (agent) return [{ type: "agent", username, agent: new HostKeyAgent(agent) }];
+  if (agent) {
+    const { publicKey, sign } = agent;
+    return [{ type: "agent", username, agent: new HostKeyAgent({ publicKey, sign }) }];
+  }
   return passwordMethods(username, password);
 }
 
@@ -277,10 +280,11 @@ class SftpSession {
 }
 
 /**
- * Opens an SFTP session with `connection` (sftpConnection). A key the vault holds
- * (`connection.agent`) first checks that the vault answers, so a stopped vault fails
- * with its own translated problem instead of a refused sign-in. A password in the vault
- * (`connection.relay`) is reached through the vault's SFTP relay (relayTarget).
+ * Opens an SFTP session with `connection` (sftpConnection). A key sign-in
+ * (`connection.agent`) first checks that the key backend answers and holds the key, so a
+ * stopped vault or a missing key fails with its own translated problem instead of a
+ * refused sign-in. A password in the vault (`connection.relay`) is reached through the
+ * vault's SFTP relay (relayTarget).
  */
 export async function openSftp(connection, options = {}) {
   if (connection?.relay) {

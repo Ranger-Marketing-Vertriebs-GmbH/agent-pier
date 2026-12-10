@@ -11,6 +11,10 @@ import { promisify } from "node:util";
 import { openSftp } from "../../server/features/sftp/sftp-client.js";
 import { sftpProblem } from "../../server/features/sftp/sftp-errors.js";
 import { sshKeyPair, startSftpServer } from "../helpers/sftp-server.js";
+import { signUserauth } from "../../server/features/ssh/ssh-agent-keys.js";
+import ssh2 from "ssh2";
+
+const rsaKeyPair = () => ssh2.utils.generateKeyPairSync("rsa", { bits: 2048 });
 
 async function server(t, options) {
   const fixture = await startSftpServer(options);
@@ -98,6 +102,48 @@ test("key login", async (t) => {
     privateKey: Buffer.from(key.private),
   });
   assert.equal(await sftp.realpath("."), "/");
+});
+
+test("key login through a signing function", async (t) => {
+  for (const type of ["ed25519", "rsa"]) {
+    const key = type === "rsa" ? rsaKeyPair() : sshKeyPair();
+    const fixture = await server(t, { users: { deploy: { publicKey: key.public } } });
+    const publicKey = key.public.split(/\s+/).slice(0, 2).join(" ");
+    const flags = [];
+    const sign = async (data, flag) => {
+      flags.push(flag);
+      return signUserauth(key.private, data, flag);
+    };
+    const sftp = await session(t, fixture, {
+      password: undefined,
+      agent: { publicKey, sign, probe: async () => {} },
+    });
+    assert.equal(await sftp.realpath("."), "/", type);
+    assert.equal(flags.length, 1, type);
+    // ssh2 asks an RSA key for rsa-sha2-*, never SHA-1.
+    if (type === "rsa") assert.ok([2, 4].includes(flags[0]));
+  }
+});
+
+test("a signing function that fails keeps the key login from succeeding", async (t) => {
+  const key = sshKeyPair();
+  const fixture = await server(t, { users: { deploy: { publicKey: key.public } } });
+  const publicKey = key.public.split(/\s+/).slice(0, 2).join(" ");
+  const error = await openSftp({
+    host: fixture.host,
+    port: fixture.port,
+    username: "deploy",
+    hostKey: fixture.hostKey,
+    agent: {
+      publicKey,
+      sign: async () => {
+        throw new Error("refused");
+      },
+    },
+  }).catch((caught) => caught);
+  // As with any agent failure: the sign-in fails, never with the signer's message.
+  assert.equal(error.code, "SFTP_FAILED");
+  assert.ok(!String(error.message).includes("refused"));
 });
 
 test("keyboard-interactive password login", async (t) => {

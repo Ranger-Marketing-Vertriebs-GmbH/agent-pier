@@ -1,6 +1,8 @@
+import { serverMessages } from "../../lib/i18n/de.js";
 import { authorizeSsh } from "./ssh-capability.js";
-import { sshProblem } from "./ssh-errors.js";
-import { nativeSftpHost } from "./ssh-agent-policy.js";
+import { sshProblem, vaultUnreachable } from "./ssh-errors.js";
+import { decideAccessSignature, nativeSftpHost } from "./ssh-agent-policy.js";
+import { publicKeyBlob } from "./ssh-agent-keys.js";
 import { helperCommand } from "./ssh-sessions.js";
 import { readSessionAliases } from "./ssh-session-config.js";
 import { sftpRecordFields } from "../sftp/sftp-session-audit.js";
@@ -129,8 +131,83 @@ async function listHosts(management, capability, signal) {
   };
 }
 
+const MAX_SIGN_DATA = 8192;
+const signRefused = () =>
+  sshProblem("SSH_SIGN_REFUSED", serverMessages.ssh.signRefused, 403);
+
+function signInput({ data, flags }) {
+  const bytes =
+    typeof data === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(data)
+      ? Buffer.from(data, "base64")
+      : null;
+  const valid =
+    bytes &&
+    bytes.length >= 1 &&
+    bytes.length <= MAX_SIGN_DATA &&
+    Number.isInteger(flags) &&
+    flags >= 0 &&
+    flags <= 0xffffffff;
+  if (!valid) throw sshProblem("SSH_INVALID_ARGUMENT", "Invalid SSH tool arguments.");
+  return { bytes, flags };
+}
+
+/** The key, user and pinned host key of an assigned key SFTP access, or null. */
+function signingHost(store, accessId) {
+  const row = store.get(accessId);
+  if (row?.type !== "sftp" || row.auth !== "key" || row.keyMissing) return null;
+  const key = store.keyStore.get(row.keyId);
+  return {
+    key: { id: row.keyId, publicKey: key.publicKey },
+    host: {
+      username: row.username,
+      keyBlob: publicKeyBlob(key.publicKey),
+      hostKeyBlob: publicKeyBlob(row.hostKey),
+      legacy: row.legacyAlgorithms === true,
+    },
+  };
+}
+
+/**
+ * Signs one SFTP key sign-in of an access assigned to the session: `data` (base64) must
+ * be a userauth request for that access's user, key and host key (decideAccessSignature).
+ * Answers the agent signature blob in base64, never the key id. Every refusal is
+ * SSH_SIGN_REFUSED without its reason; a vault that does not answer stays
+ * SSH_VAULT_UNREACHABLE.
+ */
+async function sign(management, capability, input, signal) {
+  const { bytes, flags } = signInput(input);
+  const { session } = await management.context(capability, signal);
+  const { grants, store } = management;
+  if (!(await grants.effective(session)).includes(input.accessId)) throw signRefused();
+  let target;
+  try {
+    target = signingHost(store, input.accessId);
+  } catch {
+    throw signRefused();
+  }
+  if (!target) throw signRefused();
+  const decision = decideAccessSignature({
+    host: target.host,
+    keyBlob: target.host.keyBlob,
+    data: bytes,
+    flags,
+  });
+  if (!decision.ok) throw signRefused();
+  let signature;
+  try {
+    signature = await store.keyBackend.sign(target.key, bytes, flags, {
+      allowSha1: target.host.legacy,
+      keyBlob: target.host.keyBlob,
+    });
+  } catch (error) {
+    if (error?.code === "SSH_VAULT_UNREACHABLE") throw vaultUnreachable();
+    throw signRefused();
+  }
+  return { signature: Buffer.from(signature).toString("base64") };
+}
+
 /** Answers one of `sessionRequests` for the capability's session. */
-export async function sessionRequest(management, capability, name, signal) {
+export async function sessionRequest(management, capability, name, input, signal) {
   if (name === "session") {
     const { session, project } = await management.context(capability, signal);
     return {
@@ -141,5 +218,6 @@ export async function sessionRequest(management, capability, name, signal) {
     };
   }
   if (name === "list_hosts") return listHosts(management, capability, signal);
+  if (name === "sign") return sign(management, capability, input, signal);
   throw sshProblem("SSH_INVALID_ARGUMENT", "Unknown SSH management tool.");
 }

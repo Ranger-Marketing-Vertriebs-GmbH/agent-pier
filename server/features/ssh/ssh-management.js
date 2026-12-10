@@ -290,7 +290,8 @@ export class SshManagement {
     const signal = externalSignal
       ? AbortSignal.any([externalSignal, AbortSignal.timeout(30000)])
       : AbortSignal.timeout(30000);
-    if (sessionRequests.has(name)) return sessionRequest(this, capability, name, signal);
+    if (sessionRequests.has(name))
+      return sessionRequest(this, capability, name, input, signal);
     const context = await this.rebound(capability, signal),
       projectId = context.project.projectId;
     if (name === "ssh_list_keys") {

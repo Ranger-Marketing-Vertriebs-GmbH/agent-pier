@@ -14,6 +14,7 @@ export const ssh = Object.freeze({
     "Dieser Schlüssel liegt im Key-Vault und kann nicht heruntergeladen werden. Um alle Schlüssel und Passwörter zurück in Dateien zu holen, führt ein Administrator den Befehl unter „Schlüssel und Passwörter zurück in Dateien exportieren“ in den SSH-Einstellungen aus.",
   managementRequired: "Der SSH-Katalog benötigt seinen Verwaltungsdienst.",
   keyNotFound: "SSH-Schlüssel nicht gefunden.",
+  signRefused: "Diese Anmeldung mit dem SSH-Schlüssel des Zugangs wird nicht signiert.",
   vaultUnreachable: "Der Key-Vault läuft nicht. Starte den Dienst dev.agentpier.vault.",
   vaultSocketUnusable:
     "Der Socket-Pfad des Key-Vaults ist nicht verwendbar. Richte den Key-Vault neu ein.",

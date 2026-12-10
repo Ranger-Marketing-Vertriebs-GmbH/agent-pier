@@ -12,6 +12,7 @@ export const ssh = Object.freeze({
     "This key is kept in the key vault and cannot be downloaded. To turn all keys and passwords back into files, an administrator runs the command under “Export keys and passwords back to files” in the SSH settings.",
   managementRequired: "SSH catalog requires its management service.",
   keyNotFound: "SSH key not found.",
+  signRefused: "This sign-in is not signed with the access's SSH key.",
   vaultUnreachable:
     "The key vault is not running. Start the service dev.agentpier.vault.",
   vaultSocketUnusable:
