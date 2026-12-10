@@ -74,14 +74,18 @@ export function vaultExportCommand({
 /**
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
  * exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault,
- * tokensInVault, tokensNeedingAttention, tokensLeftAsFiles, tokensFileReason }`. In vault mode it
- * probes the vault, at most once per 5 s (concurrent readers share one probe).
+ * tokensInVault, tokensNeedingAttention, tokensLeftAsFiles, tokensFileReason,
+ * mailPasswordsInVault }`. In vault mode it probes the vault, at most once per 5 s
+ * (concurrent readers share one probe).
  * `enrollment` is this instance's entry (vault-enrollment.js) or null;
  * `passwordsNeedingAttention()` counts the SFTP passwords that could not move into the
  * vault (always 0 in file mode); `passwordRelay()` whether the vault serves the relay
  * that holds SFTP passwords (`passwordsInVault`, last known while it does not answer).
  * `setTokenCounts(counts)` names the function the token fields come from
  * (vault-token-wiring.js); until then, and while it fails, they are 0 and null.
+ * `setMailCounts(count)` names the function that counts the mail passwords in the vault
+ * (mail-vault-wiring.js; 0 in file mode, without one or while it fails). `changed()`
+ * announces a change that no probe sees (a mail password saved or moved).
  */
 export function createVaultStatus({
   dataDir,
@@ -109,6 +113,7 @@ export function createVaultStatus({
   // older answer never overwrites newer news.
   let generation = 0;
   let tokenCounts = null;
+  let mailCount = null;
 
   // Remembers what was seen; true when that differs from before.
   function record(next) {
@@ -168,13 +173,17 @@ export function createVaultStatus({
       passwordsNeedingAttention: vault ? count(passwordsNeedingAttention) : 0,
       passwordsInVault: vault && passwordRelay() === true,
       ...(await tokenFields(tokenCounts)),
+      mailPasswordsInVault: vault && mailCount ? countOf(count(mailCount)) : 0,
     };
   }
 
   const setTokenCounts = (counts) => {
     tokenCounts = typeof counts === "function" ? counts : null;
   };
-  return { read, observe, setTokenCounts };
+  const setMailCounts = (counts) => {
+    mailCount = typeof counts === "function" ? counts : null;
+  };
+  return { read, observe, setTokenCounts, setMailCounts, changed: announce };
 }
 
 const tokenReasons = new Set([

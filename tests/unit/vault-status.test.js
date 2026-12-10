@@ -78,6 +78,7 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       tokensNeedingAttention: 0,
       tokensLeftAsFiles: 0,
       tokensFileReason: null,
+      mailPasswordsInVault: 0,
     },
   );
   assert.deepEqual(changes, []);
@@ -538,4 +539,25 @@ test("wireSshVault gives the status a token backend of the key backend's mode", 
   );
   assert.equal(vault.tokenBackend.mode, "vault");
   assert.equal(vault.tokenBackend.onReachability, vault.observe);
+});
+
+test("the status counts mail passwords in the vault", async () => {
+  const { value, changes } = status();
+  assert.equal((await value.read()).mailPasswordsInVault, 0);
+  value.setMailCounts(() => 3);
+  assert.equal((await value.read()).mailPasswordsInVault, 3);
+  value.setMailCounts(() => {
+    throw new Error("x");
+  });
+  assert.equal((await value.read()).mailPasswordsInVault, 0);
+  value.changed();
+  assert.equal(changes.length, 1);
+});
+
+test("file mode counts no mail passwords in the vault", async () => {
+  const { value } = status({
+    keyBackend: createFileKeyBackend({ dataDir: os.tmpdir() }),
+  });
+  value.setMailCounts(() => 3);
+  assert.equal((await value.read()).mailPasswordsInVault, 0);
 });

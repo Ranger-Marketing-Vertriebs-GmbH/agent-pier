@@ -137,3 +137,106 @@ export async function removeMailAccount(store, id) {
     store.onStorageChange?.();
   }
 }
+
+const unreachableAtStart =
+  "Mail password files stay on disk until the next start: the key vault is not reachable.";
+
+// Accounts whose current revision is a file the vault could take.
+const fileRows = (store) =>
+  store
+    .rows()
+    .filter(
+      (row) =>
+        row.credentialRevision &&
+        store.passwordBackend.location(row.id, row.credentialRevision) === "file" &&
+        store.passwordBackend.fileReason(row) === null,
+    );
+
+// Moves one account: true once the catalog names the fresh revision the vault proved.
+// A vault that does not answer rejects, which ends the run; the queued id lets the
+// drain remove a stray record.
+async function moveOne(store, row) {
+  const { id, credentialRevision: revision } = row;
+  let password;
+  try {
+    password = store.passwords.read(id, revision);
+  } catch {
+    return false;
+  }
+  queueMailRemoval(store, id);
+  const next = randomUUID();
+  try {
+    if (!(await store.passwordBackend.offer(row, next, password))) return false;
+    store.save(
+      store
+        .rows()
+        .map((item) => (item.id === id ? { ...item, credentialRevision: next } : item)),
+    );
+    return true;
+  } catch (error) {
+    if (error?.code === "MAIL_VAULT_UNREACHABLE") throw error;
+    return false;
+  }
+}
+
+async function move(store) {
+  const { passwordBackend: backend, log } = store;
+  const moved = [];
+  const kept = [];
+  if (backend?.mode !== "vault") return { moved, kept, skipped: true };
+  let answered = false;
+  try {
+    // Nothing to move asks nothing of the vault.
+    if (!fileRows(store).length) return { moved, kept, skipped: false };
+    await backend.probe();
+    answered = true;
+    // After the probe: a vault that needs an update takes nothing.
+    for (const row of fileRows(store))
+      ((await moveOne(store, row)) ? moved : kept).push(row.id);
+  } catch (error) {
+    log.warn(
+      error?.code === "MAIL_VAULT_UNREACHABLE"
+        ? unreachableAtStart
+        : `Mail password files stay on disk until the next start (${error?.code || "error"}).`,
+    );
+  }
+  if (kept.length)
+    log.warn(
+      `${kept.length} mail password files could not be moved into the key vault and stay on disk.`,
+    );
+  if (moved.length) {
+    try {
+      store.onStorageChange?.();
+    } catch {}
+  }
+  return { moved, kept, skipped: !answered };
+}
+
+/**
+ * Moves the password files of `store` into the vault at a start in vault mode, in the
+ * store's turn. Per account whose current revision is a file the vault can take: read
+ * the file (unreadable: kept), queue the id, offer the password under a fresh revision,
+ * and commit that revision once the vault proved it. The file goes only with the drain
+ * that follows (MailAccountStore#ready), so the catalog always names a password that
+ * exists. Resolves with the ids moved and kept; `skipped` when the backend is not the
+ * vault's or the vault did not answer. Never rejects; logs counts only.
+ */
+export function moveMailPasswords(store) {
+  return exclusive(store, () => move(store));
+}
+
+/** Removes the password folders that the drain left empty; in the store's turn. */
+export function removeEmptyMailFolders(store) {
+  return exclusive(store, () => {
+    let rows = [];
+    try {
+      rows = store.rows();
+    } catch {}
+    for (const row of rows) {
+      try {
+        const folder = store.passwords.hostDirectory(row.id);
+        if (fs.existsSync(folder) && !fs.readdirSync(folder).length) fs.rmdirSync(folder);
+      } catch {}
+    }
+  });
+}

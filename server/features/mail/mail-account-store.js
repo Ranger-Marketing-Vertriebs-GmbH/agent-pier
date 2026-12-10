@@ -15,7 +15,10 @@ import {
 import { relayCredential } from "./mail-relay-client.js";
 import { MailTextCache } from "./mail-text-cache.js";
 import {
+  drainMailRemovals,
   exclusive,
+  moveMailPasswords,
+  removeEmptyMailFolders,
   removeMailAccount,
   saveMailPassword,
 } from "./mail-vault-passwords.js";
@@ -58,6 +61,7 @@ export class MailAccountStore {
     passwordBackend = undefined,
     log = console,
     onStorageChange = null,
+    barrier = null,
   }) {
     this.root = path.join(path.resolve(dataDir), "mail");
     this.file = path.join(this.root, "accounts.json");
@@ -87,7 +91,20 @@ export class MailAccountStore {
     });
     /** Called with an account id before the account is removed (grants, cards). */
     this.onRemoved = null;
-    this.ready = Promise.resolve().then(() => this.recover());
+    // In vault mode the start moves password files into the vault, with the queued
+    // removals reconciled before and after; a vault that is down never fails it.
+    this.ready = Promise.resolve()
+      .then(() => this.recover())
+      .then(() => {
+        if (this.passwordBackend.mode !== "vault") return;
+        const settle = async () => {
+          await drainMailRemovals(this);
+          await moveMailPasswords(this);
+          await drainMailRemovals(this);
+          await removeEmptyMailFolders(this);
+        };
+        return (barrier ? barrier.run(settle) : settle()).catch(() => {});
+      });
   }
 
   // Adds the accounts a restore left, then drops passwords of writes that crashed
