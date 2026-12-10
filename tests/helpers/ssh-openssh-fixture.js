@@ -104,6 +104,7 @@ async function setUp({ openssh, keyBackend, cleanups }) {
   const store = new SshAccessStore({
     dataDir,
     catalog,
+    agentHome: home,
     ...(keyBackend ? { keyBackend } : {}),
   });
   const grants = new SshSessions({ dataDir, store });

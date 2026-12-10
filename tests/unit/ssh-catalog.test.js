@@ -102,7 +102,7 @@ test("stores publish project ownership atomically and rollback prepared identity
     }),
     { status: 409 },
   );
-  const connection = store.connection(host.id);
+  const connection = await store.connection(host.id);
   const pin = fs.readFileSync(path.join(connection.cwd, "known_hosts"), "utf8");
   const replacement = await store.keyStore.create({
     name: "Replacement",
@@ -211,7 +211,7 @@ test("connection revision describes its captured endpoint across a concurrent pu
   const get = store.get.bind(store);
   let reads = 0;
   store.get = (id) => (reads++ === 0 ? original : get(id));
-  const connection = store.connection(original.id);
+  const connection = await store.connection(original.id);
   t.after(connection.cleanup);
   assert.equal(connection.args.at(-1), "old.example.test");
   assert.equal(connection.revision, originalRevision);

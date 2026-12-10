@@ -18,6 +18,8 @@ export const ssh = Object.freeze({
   keyNotFound: "SSH-Schlüssel nicht gefunden.",
   signRefused: "Diese Anmeldung mit dem SSH-Schlüssel des Zugangs wird nicht signiert.",
   vaultUnreachable: "Der Key-Vault läuft nicht. Starte den Dienst dev.agentpier.vault.",
+  callAgentUnavailable:
+    "Der Server konnte für diese SSH-Verbindung keinen Agenten öffnen. Bitte gleich noch einmal versuchen.",
   vaultSocketUnusable:
     "Der Socket-Pfad des Key-Vaults ist nicht verwendbar. Richte den Key-Vault neu ein.",
   keySaveFailed: "Der SSH-Schlüssel konnte nicht gespeichert werden.",

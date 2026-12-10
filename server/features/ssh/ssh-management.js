@@ -70,7 +70,7 @@ export class SshManagement {
       onAccessChanged,
     });
     this.catalog = new SshCatalog({ dataDir });
-    this.store = new SshAccessStore({ dataDir, catalog: this.catalog });
+    this.store = new SshAccessStore({ dataDir, catalog: this.catalog, agentHome: home });
     this.grants = new SshSessions({ dataDir, store: this.store });
     this.pending = new Set();
     this.sessionPending = new Map();

@@ -211,7 +211,7 @@ test("SSH and SFTP host may share endpoint", async (t) => {
 test("connection() refuses SFTP with SSH_HOST_TYPE", async (t) => {
   const { store } = fixture(t);
   const host = await store.create(sftp());
-  assert.throws(() => store.connection(host.id), {
+  await assert.rejects(store.connection(host.id), {
     code: "SSH_HOST_TYPE",
     status: 409,
     message: serverMessages.ssh.sftpOnly,
@@ -281,7 +281,7 @@ test("SSH rows keep their revision", async (t) => {
     .update(JSON.stringify(["a.test", 22, "u", ssh.keyId, hostKey]))
     .digest("hex");
   assert.equal(store.revision(ssh.id), expected);
-  const connection = store.connection(ssh.id);
+  const connection = await store.connection(ssh.id);
   connection.cleanup();
   assert.equal(connection.revision, expected);
   assert.equal(ssh.type, "ssh");

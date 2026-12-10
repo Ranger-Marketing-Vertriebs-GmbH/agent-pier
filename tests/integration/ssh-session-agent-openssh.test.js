@@ -14,7 +14,9 @@ import {
   supportsSessionBind,
 } from "../../server/features/ssh/ssh-openssh-version.js";
 import { resolveOpenSshBinaries } from "../../server/features/ssh/ssh-session-config.js";
+import { runSshCommand } from "../../server/features/ssh/ssh-run.js";
 import { startExecServer } from "../helpers/ssh-exec-server.js";
+import { vaultStubBackend } from "../helpers/ssh-vault-stub-backend.js";
 import {
   exec,
   freePort,
@@ -429,5 +431,104 @@ describe("session SSH agent with real OpenSSH", { skip: unsupported }, () => {
     // The login shell's startup files may print too.
     assert.match(stdout, /^sshd-ok$/m);
     assert.ok(s.audit().some((row) => row.action === "ssh.connected"));
+  });
+});
+
+// Every `-o` value and plain argument of one connection that names `socket`.
+const naming = (args, socket) => args.filter((arg) => arg.split("=").includes(socket));
+const agentOption = (args) =>
+  args.find((arg) => arg.startsWith("IdentityAgent=")).slice("IdentityAgent=".length);
+
+describe("the server's own ssh in vault mode", { skip: unsupported }, () => {
+  let f;
+  let keyBackend;
+  const savedSock = process.env.SSH_AUTH_SOCK;
+  before(async () => {
+    delete process.env.SSH_AUTH_SOCK;
+    const folder = fs.mkdtempSync("/tmp/apv-");
+    keyBackend = vaultStubBackend(folder);
+    f = await openSshFixture({ openssh, keyBackend });
+    const close = f.close;
+    f.close = async () => {
+      await close();
+      fs.rmSync(folder, { recursive: true, force: true });
+    };
+  });
+  after(async () => {
+    if (savedSock !== undefined) process.env.SSH_AUTH_SOCK = savedSock;
+    await f?.close();
+  });
+
+  const markers = () => {
+    const folder = path.join(f.dataDir, "ssh", "call-agents");
+    return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+  };
+
+  test("Test connection signs in through a call agent, not the vault socket", async (t) => {
+    const signed = keyBackend.signed;
+    const runs = [];
+    const run = f.store.run;
+    f.store.run = (command, args, options) => {
+      runs.push(args);
+      return run(command, args, options);
+    };
+    t.after(() => (f.store.run = run));
+    assert.deepEqual(await f.store.test(f.host.id), { ok: true });
+    assert.equal(keyBackend.signed, signed + 1);
+    assert.deepEqual(naming(runs[0], keyBackend.agentSocket), []);
+    const socket = agentOption(runs[0]);
+    assert.ok(socket.startsWith(path.join(f.home, ".agentpier-ssh") + path.sep));
+    assert.equal(fs.existsSync(path.dirname(socket)), false);
+    assert.deepEqual(markers(), []);
+  });
+
+  test("an agent's SSH run signs in through its own call agent", async () => {
+    const signed = keyBackend.signed;
+    const connection = await f.store.connection(f.host.id);
+    let result;
+    try {
+      assert.deepEqual(naming(connection.args, keyBackend.agentSocket), []);
+      assert.equal(JSON.stringify(connection).includes(keyBackend.agentSocket), false);
+      result = await runSshCommand(connection, "echo vault-run", { timeoutMs: 20_000 });
+    } finally {
+      await connection.cleanup();
+    }
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "vault-run");
+    assert.equal(keyBackend.signed, signed + 1);
+    assert.equal(fs.existsSync(path.dirname(agentOption(connection.args))), false);
+    assert.deepEqual(markers(), []);
+  });
+
+  test("the call agent signs for no other user of the same host", async () => {
+    const connection = await f.store.connection(f.host.id);
+    const args = [...connection.args];
+    args[args.indexOf("-l") + 1] = "otheruser";
+    try {
+      const result = await runSshCommand({ ...connection, args }, "echo no", {
+        timeoutMs: 20_000,
+      });
+      assert.notEqual(result.exitCode, 0);
+      assert.match(result.stderr, /Permission denied/);
+    } finally {
+      await connection.cleanup();
+    }
+  });
+});
+
+describe("the server's own ssh in file mode", { skip: unsupported }, () => {
+  test("names no agent and opens no call agent", async (t) => {
+    const f = await openSshFixture({ openssh });
+    t.after(() => f.close());
+    const connection = await f.store.connection(f.host.id);
+    t.after(() => connection.cleanup());
+    assert.equal(agentOption(connection.args), "none");
+    assert.equal(
+      connection.args[connection.args.indexOf("-i") + 1],
+      `../../identities/${f.key.id}/identity`,
+    );
+    assert.equal(fs.existsSync(path.join(f.dataDir, "ssh", "call-agents")), false);
+    assert.equal(fs.existsSync(path.join(f.home, ".agentpier-ssh")), false);
+    assert.deepEqual(await f.store.test(f.host.id), { ok: true });
   });
 });

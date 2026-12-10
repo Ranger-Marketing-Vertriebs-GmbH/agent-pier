@@ -355,7 +355,7 @@ export class AgentSsh {
         throw this.refuse(caller, cls, input, "sshVaultUnreachable", { problem: error });
       }
       try {
-        connection = this.catalog.connection(host.id);
+        connection = await this.catalog.connection(host.id);
       } catch {
         throw this.refuse(caller, cls, input, "sshHostUnavailable");
       }

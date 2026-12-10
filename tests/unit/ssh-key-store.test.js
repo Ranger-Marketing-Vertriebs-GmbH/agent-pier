@@ -47,11 +47,11 @@ test("named keys are reusable, renamed across hosts, retained after host deletio
   const first = await store.create({ ...input, keyId: key.id });
   const second = await store.create({ ...input, name: "Second", keyId: key.id });
   assert.equal(first.fingerprint, second.fingerprint);
-  const identity = (id) => {
-    const c = store.connection(id);
+  const identity = async (id) => {
+    const c = await store.connection(id);
     return path.resolve(c.cwd, c.args[c.args.indexOf("-i") + 1]);
   };
-  assert.equal(identity(first.id), identity(second.id));
+  assert.equal(await identity(first.id), await identity(second.id));
   assert.throws(() => store.keyStore.remove(key.id), { status: 409 });
   assert.equal(store.keyStore.rename(key.id, { name: "Renamed" }).name, "Renamed");
   assert.equal(store.get(first.id).keyName, "Renamed");
@@ -63,7 +63,7 @@ test("named keys are reusable, renamed across hosts, retained after host deletio
   const other = await store.keyStore.create({ name: "Replacement" });
   await store.update(second.id, { keyId: other.id });
   assert.equal(store.get(second.id).fingerprint, other.fingerprint);
-  const file = identity(first.id);
+  const file = await identity(first.id);
   store.remove(first.id);
   assert.equal(fs.existsSync(file), true);
   const restarted = new SshAccessStore({ dataDir });

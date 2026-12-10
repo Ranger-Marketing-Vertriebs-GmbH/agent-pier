@@ -13,6 +13,7 @@ import { verifySessionBind } from "./ssh-agent-keys.js";
 import {
   agentIdentities,
   agentRefusalCodes,
+  decideAccessSignature,
   decideSignature,
 } from "./ssh-agent-policy.js";
 import { AgentFrameReader, agentReply, parseAgentRequest } from "./ssh-agent-protocol.js";
@@ -122,6 +123,8 @@ export class SessionAgentSocket {
     idleMs = 600000,
     maxMessage = 262144,
     maxQueued = 256,
+    unbound = false,
+    maxAccepted = Infinity,
   }) {
     this.socketPath = socketPath;
     this.root = root;
@@ -133,6 +136,13 @@ export class SessionAgentSocket {
     this.idleMs = idleMs;
     this.maxMessage = maxMessage;
     this.maxQueued = maxQueued;
+    // A one-access agent of the server's own `ssh` (ssh-call-agent.js): a sign request
+    // without a bind is decided for its one host (OpenSSH before 8.9 sends none).
+    this.unbound = unbound === true;
+    // After that many connections the listener closes, which removes the socket file.
+    this.maxAccepted = maxAccepted;
+    this.accepted = 0;
+    this.stopped = null;
     this.connections = new Set();
     this.server = null;
     this.closed = false;
@@ -179,14 +189,24 @@ export class SessionAgentSocket {
     for (const socket of this.connections) socket.destroy();
     this.connections.clear();
     // Node removes the socket file; the folders stay for a restart at the same path.
-    if (server) await new Promise((resolve) => server.close(() => resolve()));
+    if (this.stopped) await this.stopped;
+    else if (server) await new Promise((resolve) => server.close(() => resolve()));
+  }
+
+  // Stops taking connections; the accepted ones keep running.
+  stopListening() {
+    const server = this.server;
+    if (!server || this.stopped) return;
+    this.stopped = new Promise((resolve) => server.close(() => resolve()));
   }
 
   connection(socket) {
-    if (this.closed) {
+    if (this.closed || this.accepted >= this.maxAccepted) {
       socket.destroy();
       return;
     }
+    this.accepted += 1;
+    if (this.accepted >= this.maxAccepted) this.stopListening();
     this.connections.add(socket);
     const state = {
       binding: null,
@@ -306,13 +326,11 @@ export class SessionAgentSocket {
     const binding = state.forwarded
       ? { ...state.binding, forwarding: true }
       : state.binding;
-    const decision = decideSignature({
-      binding,
-      keyBlob: request.keyBlob,
-      data: request.data,
-      flags: request.flags,
-      hosts,
-    });
+    const input = { keyBlob: request.keyBlob, data: request.data, flags: request.flags };
+    const decision =
+      this.unbound && !binding && hosts.length === 1
+        ? decideAccessSignature({ ...input, host: hosts[0] })
+        : decideSignature({ ...input, binding, hosts });
     if (!decision.ok) return this.denied(decision.code);
     let signature;
     try {

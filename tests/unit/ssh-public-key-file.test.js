@@ -32,8 +32,12 @@ function fixture(t, { vault = false } = {}) {
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const hostKey = keyLine(dataDir, "host");
   const generated = vault ? keyLine(dataDir, "vault-key") : null;
+  // Vault mode's call agents listen below a short stand-in home (sun_path).
+  const agentHome = fs.mkdtempSync("/tmp/apv-");
+  t.after(() => fs.rmSync(agentHome, { recursive: true, force: true }));
   const store = new SshAccessStore({
     dataDir,
+    agentHome,
     ...(vault ? { keyBackend: vaultBackend(generated) } : {}),
   });
   const input = {
@@ -99,7 +103,7 @@ test("vault mode restores an empty or missing identity.pub from the catalog befo
     () => fs.writeFileSync(file, "ssh-ed25519 AAAAother\n"),
   ]) {
     damage();
-    const connection = store.connection(access.id);
+    const connection = await store.connection(access.id);
     t.after(() => connection.cleanup());
     const used = path.resolve(
       connection.cwd,
@@ -117,7 +121,7 @@ test("vault mode leaves an intact identity.pub untouched", async (t) => {
   const file = publicFile(dataDir, access.keyId);
   const before = fs.statSync(file);
   const writes = watchWrites(t);
-  const connection = store.connection(access.id);
+  const connection = await store.connection(access.id);
   t.after(() => connection.cleanup());
   t.mock.restoreAll();
   const after = fs.statSync(file);
@@ -135,7 +139,7 @@ test("file mode does not read identity.pub when connecting", async (t) => {
   const file = publicFile(dataDir, access.keyId);
   fs.writeFileSync(file, "");
   const reads = t.mock.method(fs, "readFileSync");
-  const connection = store.connection(access.id);
+  const connection = await store.connection(access.id);
   t.after(() => connection.cleanup());
   assert.equal(
     reads.mock.calls.some(({ arguments: [target] }) => String(target) === file),
@@ -163,7 +167,7 @@ async function replacedWithoutReading(t, damage) {
   fs.rmSync(file);
   const check = damage(file, dataDir);
   const reads = t.mock.method(fs, "readFileSync");
-  const connection = store.connection(access.id);
+  const connection = await store.connection(access.id);
   t.after(() => connection.cleanup());
   const readIt = reads.mock.calls.some(
     ({ arguments: [target] }) => String(target) === file,
@@ -208,6 +212,6 @@ test("vault mode refuses a directory at identity.pub and leaves it", async (t) =
   fs.rmSync(file);
   fs.mkdirSync(file);
   fs.writeFileSync(path.join(file, "inside"), "kept");
-  assert.throws(() => store.connection(access.id), { status: 409 });
+  await assert.rejects(store.connection(access.id), { status: 409 });
   assert.equal(fs.readFileSync(path.join(file, "inside"), "utf8"), "kept");
 });
