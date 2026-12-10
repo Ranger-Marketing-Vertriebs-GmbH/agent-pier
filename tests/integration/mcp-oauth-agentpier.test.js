@@ -456,14 +456,18 @@ test("a passing failure of the token endpoint keeps the login and answers 503", 
   oauth.expireAccessTokens();
   agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
   // An OAuth `server_error` and a plain error page: the SDK reads both as a refresh
-  // that did not work and asks for a browser; the tokens stay.
+  // that did not work and asks for a browser; the tokens stay. A server's own OAuth
+  // error counts on any status.
   for (const [status, error] of [
     [500, "server_error"],
     [502, null],
     [429, "slow_down"],
+    [408, null],
+    [400, "server_error"],
+    [400, "temporarily_unavailable"],
   ]) {
     oauth.state.tokenFailure = status;
-    oauth.state.tokenFailureError = error;
+    oauth.state.grantFailureError = error;
     const failed = await post();
     assert.equal(failed.status, 503, `${status} ${error}`);
     assert.equal(failed.headers.get("retry-after"), "30");
@@ -471,7 +475,7 @@ test("a passing failure of the token endpoint keeps the login and answers 503", 
     assert.deepEqual(agentpier.vault.get(server.id).tokens, tokens);
     assert.equal((await holders.decorate([server]))[0].oauthStatus, "connected");
   }
-  assert.equal(refreshes(oauth).length, 3);
+  assert.equal(refreshes(oauth).length, 6);
   // A token endpoint that does not answer at all.
   oauth.state.tokenFailure = null;
   agentpier.fetchFn = (target, init) =>
@@ -486,7 +490,7 @@ test("a passing failure of the token endpoint keeps the login and answers 503", 
   const answered = await post();
   assert.equal(answered.status, 200);
   await answered.body?.cancel();
-  assert.equal(refreshes(oauth).length, 4);
+  assert.equal(refreshes(oauth).length, 7);
   assert.notEqual(
     agentpier.vault.get(server.id).tokens.access_token,
     tokens.access_token,
@@ -543,4 +547,115 @@ test("starting a login shares the renewal that runs", async (t) => {
   assert.deepEqual(again, { connected: true });
   assert.equal(refreshes(oauth).length, before + 2);
   assert.equal(second, agentpier.vault.get(server.id).tokens.access_token);
+});
+
+// Two logins of one server: the record holds the first (due for renewal); the second
+// is still valid at the authorization server and stands for a login that lands later.
+async function twoLogins(t) {
+  const setup = await agentPierMcp(t);
+  const { login, agentpier, server } = setup;
+  await login();
+  const first = agentpier.vault.get(server.id).tokens;
+  await agentpier.logout(server.id);
+  await login();
+  const second = agentpier.vault.get(server.id).tokens;
+  agentpier.vault.patch(server.id, { tokens: first, obtainedAt: Date.now() - 7_200_000 });
+  return { ...setup, first, second };
+}
+
+// Holds the next renewal's first request (discovery) until `release()`.
+function holdDiscovery(agentpier) {
+  let reached, release;
+  const held = new Promise((resolve) => (reached = resolve));
+  const gate = new Promise((resolve) => (release = resolve));
+  let first = true;
+  agentpier.fetchFn = async (target, init) => {
+    if (first) {
+      first = false;
+      reached();
+      await gate;
+    }
+    return fetch(target, init);
+  };
+  return { held, release };
+}
+
+test("a login that lands during a renewal's discovery keeps its refresh token", async (t) => {
+  const { oauth, agentpier, server, second } = await twoLogins(t);
+  const before = refreshes(oauth).length;
+  const { held, release } = holdDiscovery(agentpier);
+  const renewing = agentpier.token(server);
+  await held;
+  agentpier.vault.patch(server.id, { tokens: second, obtainedAt: Date.now() });
+  release();
+  // The renewal sends nothing; its callers get the new login's token.
+  assert.equal(await renewing, second.access_token);
+  assert.equal(refreshes(oauth).length, before);
+  assert.deepEqual(agentpier.vault.get(server.id).tokens, second);
+  // The new login's refresh token still works.
+  agentpier.fetchFn = undefined;
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  assert.notEqual(await agentpier.token(server), second.access_token);
+  assert.ok(refreshes(oauth).every((entry) => !entry.refused));
+});
+
+test("a renewal that fails after a new login landed answers with that login", async (t) => {
+  const { oauth, agentpier, server, second } = await twoLogins(t);
+  const before = refreshes(oauth).length;
+  oauth.state.tokenDelayMs = 100;
+  oauth.state.tokenFailure = 400;
+  const renewing = agentpier.token(server);
+  while (refreshes(oauth).length === before)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  agentpier.vault.patch(server.id, { tokens: second, obtainedAt: Date.now() });
+  assert.equal(await renewing, second.access_token);
+  assert.deepEqual(agentpier.vault.get(server.id).tokens, second);
+});
+
+test("a renewal overtaken by a removal registers no client", async (t) => {
+  const { oauth, login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  const registrations = () => oauth.log.filter((entry) => entry.path === "/register");
+  const before = registrations().length;
+  const { held, release } = holdDiscovery(agentpier);
+  const renewing = agentpier.token(server);
+  await held;
+  await agentpier.forget(server.id);
+  release();
+  await assert.rejects(renewing, { code: "LOGIN_REQUIRED" });
+  assert.equal(registrations().length, before);
+  assert.equal(agentpier.vault.get(server.id), null);
+});
+
+test("a browser login after a passing failure keeps the login and its client", async (t) => {
+  const { oauth, login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  const held = agentpier.vault.get(server.id);
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  oauth.state.tokenFailure = 503;
+  // AgentPier's redirect changed meanwhile: the browser login registers anew.
+  const moved = "http://127.0.0.1:4390/api/mcp-servers/oauth/callback";
+  const started = await agentpier.start(server, { redirectUrl: moved });
+  assert.ok(started.authorizationUrl);
+  const record = agentpier.vault.get(server.id);
+  assert.deepEqual(record.tokens, held.tokens);
+  assert.deepEqual(record.client, held.client);
+  // Abandoned: the held login still renews with its own client.
+  oauth.state.tokenFailure = null;
+  assert.notEqual(await agentpier.token(server), held.tokens.access_token);
+  assert.ok(
+    refreshes(oauth).every(
+      (entry) => !entry.refused || entry.refused.startsWith("status"),
+    ),
+  );
+  // Completed: the new registration comes with the new tokens.
+  const callback = await approve(started.authorizationUrl);
+  const pending = agentpier.take(callback.searchParams.get("state"));
+  await agentpier.complete(pending, server, callback.searchParams.get("code"));
+  const done = agentpier.vault.get(server.id);
+  assert.equal(done.client.redirectUrl, moved);
+  assert.notEqual(done.client.info.client_id, held.client.info.client_id);
+  agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+  assert.ok(await agentpier.token(server));
 });

@@ -334,3 +334,19 @@ test("a close during the listen leaves no listener behind", async (t) => {
   const again = await proxy.start();
   assert.equal((await fetch(`${again}/mcp/x`)).status, 404);
 });
+
+test("a start during a close listens only after the close", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-proxy-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const proxy = new RuntimeProxy({ dataDir, warn: () => {} });
+  t.after(() => proxy.close());
+  const listening = proxy.start();
+  let closed = false;
+  const closing = proxy.close().then(() => (closed = true));
+  const again = await proxy.start();
+  assert.equal(closed, true);
+  await listening;
+  await closing;
+  assert.equal(proxy.url, again);
+  assert.equal((await fetch(`${again}/mcp/x`)).status, 404);
+});

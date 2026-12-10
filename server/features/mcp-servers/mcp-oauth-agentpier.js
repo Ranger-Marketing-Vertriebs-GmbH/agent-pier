@@ -168,15 +168,21 @@ async function passing(response) {
 
 /**
  * The SDK's OAuthClientProvider over one server's vault record. A renewal's provider
- * (`renews`: the tokens it renews) writes nothing once the record's tokens are no
- * longer those (a logout, a removal or a new login came first). A marker does not
- * count: the renewal's rotated tokens are then the live ones and land over it. A
- * login's provider (`login`) neither renews nor drops the tokens held.
+ * (`renews`: the tokens it renews) sends and writes nothing, and registers no client,
+ * once the record's tokens are no longer those (a logout, a removal or a new login
+ * came first). A marker does not count: the renewal's rotated tokens are then the live
+ * ones and land over it. A login's provider (`login`) neither renews nor drops the
+ * tokens held, and keeps a new registration (`client`) for its pending login, which
+ * writes it with its tokens.
  */
 class VaultProvider {
-  constructor(vault, server, { redirectUrl, state, verifier, renews, login } = {}) {
+  constructor(
+    vault,
+    server,
+    { redirectUrl, state, verifier, renews, login, client } = {},
+  ) {
     Object.assign(this, { vault, server, redirect: redirectUrl, stateValue: state });
-    Object.assign(this, { verifier, renews, login });
+    Object.assign(this, { verifier, renews, login, client });
     this.authorizationUrl = null;
   }
   /** Whether this renewal's tokens were replaced or dropped meanwhile. */
@@ -205,6 +211,8 @@ class VaultProvider {
   // A registration is kept for the redirect and URL it was made for; a new one of
   // either registers again (the authorization server knows only the old redirect).
   clientInformation() {
+    if (this.overtaken) throw failure("OVERTAKEN");
+    if (this.client) return this.client.info;
     const record = this.vault.get(this.server.id);
     const client = record?.client;
     if (!client || client.url !== this.server.url) return undefined;
@@ -213,14 +221,15 @@ class VaultProvider {
   }
   saveClientInformation(info) {
     if (this.overtaken) return;
-    this.vault.patch(this.server.id, {
-      client: { info, redirectUrl: this.redirect, url: this.server.url },
-    });
+    const client = { info, redirectUrl: this.redirect, url: this.server.url };
+    if (this.login || this.client) this.client = client;
+    else this.vault.patch(this.server.id, { client });
   }
-  // A marker has no tokens here: the server never renews a login the vault holds.
+  // A marker has no tokens here: the server never renews a login the vault holds. An
+  // overtaken renewal sends no refresh token: only the one it renews was its own.
   tokens() {
     const record = this.vault.get(this.server.id);
-    if (this.login || loginRef(record)) return undefined;
+    if (this.login || loginRef(record) || this.overtaken) return undefined;
     return record?.url === this.server.url ? record.tokens : undefined;
   }
   // A new login over a marker is a file login again until it is sealed anew;
@@ -238,6 +247,7 @@ class VaultProvider {
       held: true,
       relogin: undefined,
       vault: undefined,
+      ...(this.client && { client: this.client }),
       ...(this.grant && { grant: this.grant }),
     });
   }
@@ -254,8 +264,10 @@ class VaultProvider {
   invalidateCredentials(scope) {
     const record = this.vault.get(this.server.id);
     if (!record || this.overtaken) return;
-    if (scope === "all" || scope === "client")
-      this.vault.patch(this.server.id, { client: undefined });
+    if (scope === "all" || scope === "client") {
+      this.client = undefined;
+      if (!this.login) this.vault.patch(this.server.id, { client: undefined });
+    }
     if ((scope === "all" || scope === "tokens") && !this.login)
       this.vault.patch(this.server.id, { tokens: undefined, obtainedAt: undefined });
   }
@@ -276,7 +288,8 @@ export class AgentPierMcpOAuth {
     // `fetch` and `lookup` replace the checked request and the DNS lookup in tests;
     // `logins` is the login vault (mcp-login-vault.js) in vault mode.
     Object.assign(this, { vault, logins, fetchFn: fetch, lookup, now });
-    this.pending = new Map(); // state -> { serverId, name, url, verifier, redirectUrl, startedAt }
+    // state -> { serverId, name, url, verifier, redirectUrl, client, startedAt }
+    this.pending = new Map();
   }
   held(serverId) {
     return this.vault.held(serverId);
@@ -351,6 +364,7 @@ export class AgentPierMcpOAuth {
       url: server.url,
       verifier: provider.verifier,
       redirectUrl,
+      client: provider.client,
       startedAt: this.now(),
     });
     return { authorizationUrl: provider.authorizationUrl.href, state };
@@ -373,6 +387,7 @@ export class AgentPierMcpOAuth {
     const provider = new VaultProvider(this.vault, server, {
       redirectUrl: login.redirectUrl,
       verifier: login.verifier,
+      client: login.client,
     });
     const result = await auth(
       provider,
@@ -490,6 +505,8 @@ export class AgentPierMcpOAuth {
     try {
       result = await auth(provider, this.#options(server, provider));
     } catch (error) {
+      // The tokens changed meanwhile: the caller reads the ones held now.
+      if (provider.overtaken) return;
       // A revoked or reused refresh token: the SDK invalidated the tokens.
       if (!this.vault.get(server.id)?.tokens) throw failure("LOGIN_REQUIRED");
       throw Object.assign(failure("REFRESH_FAILED"), { cause: error });
