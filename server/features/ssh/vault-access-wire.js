@@ -20,6 +20,7 @@ export const RELAY_LINE_MAX = 128;
 export const ACCESS_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const digestPattern = /^[0-9a-f]{64}$/;
 const relayLinePattern = /^([0-9a-f-]{36}\.[0-9a-f-]{36}) ([A-Za-z0-9_-]{43})$/;
+const relayLoginPattern = /^[0-9a-f-]{36}\.[0-9a-f-]{36}$/;
 const keyedPathPrefix = "/.vault/access/";
 const keyedPathTail = "/tokens";
 
@@ -43,6 +44,8 @@ export function accessMatches(key, digest) {
 /** The forwarder's control header value: the key first, then the refs. */
 export function keyedControlValue(key, refs) {
   if (!validAccessKey(key)) throw new TypeError("Invalid vault access key");
+  if (!Array.isArray(refs) || refs.length === 0)
+    throw new TypeError("A keyed control value needs refs");
   return `${key},${refs.join(",")}`;
 }
 
@@ -82,6 +85,9 @@ export function splitKeyedTokenPath(url) {
 
 /** The relay's first line: the login, then the key. */
 export function relayAccessLine(login, key) {
+  if (typeof login !== "string" || !relayLoginPattern.test(login))
+    throw new TypeError("Invalid relay login");
+  if (!validAccessKey(key)) throw new TypeError("Invalid vault access key");
   return `${login} ${key}\n`;
 }
 

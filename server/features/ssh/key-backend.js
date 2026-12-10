@@ -40,7 +40,7 @@ export function createKeyBackend({
       createVaultBackend({ socket: enrollment.socket, onReachability }),
       {
         enrollment,
-        access: vaultAccessFor(enrollment.socket, { dataDir }),
+        access: vaultAccessFor(enrollment.socket, { dataDir, log }),
       },
     );
   return createFileKeyBackend({ dataDir });
