@@ -62,7 +62,11 @@ function run(file, args, { input } = {}) {
           stderr,
         }),
     );
-    child.stdin.end(input ?? "");
+    // A child that ends without reading its input (`ssh -V`) may be gone before this
+    // write: the EPIPE is not the test's failure, the exit code tells the outcome.
+    child.stdin.on("error", () => {});
+    if (input === undefined) child.stdin.end();
+    else child.stdin.end(input);
   });
 }
 
