@@ -202,6 +202,19 @@ test("a relay that drops the connection while the vault refuses the key says so"
   );
   assert.equal(failed.code, "SFTP_BUSY");
   assert.equal(checks, 2);
+  // A cancelled call does not wait for the check: it ends as cancelled.
+  const controller = new AbortController();
+  const hanging = rejection(
+    openSftp(
+      checked(() => {
+        controller.abort();
+        return new Promise(() => {});
+      }),
+      { signal: controller.signal },
+    ),
+  );
+  assert.equal((await hanging).code, "SFTP_CANCELLED");
+  assert.equal(checks, 3);
 });
 
 test("the password backend's access check learns a refusal from the vault", async (t) => {

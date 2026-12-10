@@ -174,6 +174,23 @@ test("createKeyBackend sets access in vault mode only", (t) => {
   assert.equal(fs.existsSync(path.join(fileDir, "vault-access")), false);
 });
 
+test("a client that throws at once does not leave its failed probe behind", async (t) => {
+  const dir = dataDir(t);
+  let calls = 0;
+  const instance = new VaultAccess({
+    dataDir: dir,
+    socket: path.join(dir, "s.sock"),
+    client: () => {
+      calls += 1;
+      if (calls === 1) throw new Error("no client");
+      return { versionInfo: async () => ({ version: 10, digestKnown: true }) };
+    },
+  });
+  await assert.rejects(instance.refresh(), { message: "no client" });
+  assert.equal((await instance.refresh()).version, 10);
+  assert.equal(calls, 2);
+});
+
 test("a rejected refresh reaches the caller and changes no state", async (t) => {
   const dir = dataDir(t);
   const unreachable = () =>
