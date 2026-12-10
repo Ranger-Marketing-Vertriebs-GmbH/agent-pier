@@ -163,7 +163,8 @@ test("a handshake the vault refuses for the key is not repeated; the access is p
   await new Promise((resolve) => ws.once("close", resolve));
   assert.equal(errors.length, 1);
   assert.equal(handshakes, 1);
-  for (let i = 0; i < 100 && vault.probes === 0; i++) await delay(10);
+  // The probe's answer lands a tick after the probe itself.
+  for (let i = 0; i < 100 && access.protocol !== 10; i++) await delay(10);
   assert.equal(vault.probes, 1);
   assert.equal(access.protocol, 10);
 });
