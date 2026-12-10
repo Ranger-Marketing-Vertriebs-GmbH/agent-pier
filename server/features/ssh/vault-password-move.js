@@ -24,6 +24,10 @@ import {
 } from "./vault-password-removals.js";
 
 const unreachable = (error) => error?.code === "SSH_VAULT_UNREACHABLE";
+const denied = (error) => error?.code === "SSH_VAULT_ACCESS_DENIED";
+// Failures that say nothing about one access: the whole run stops (vault-move.js).
+const stopsRun = (error) =>
+  unreachable(error) || denied(error) || error?.code === "SSH_VAULT_NO_RELAY";
 
 const bindingFields = ["host", "port", "username", "hostKey"];
 
@@ -48,8 +52,8 @@ class NotProven extends Error {}
 
 /**
  * Moves one access in a transaction of its own; resolves with "moved", "kept" or
- * "gone" (the catalog changed meanwhile). A vault that does not answer or that lost its
- * relay rejects, which ends the run.
+ * "gone" (the catalog changed meanwhile). A vault that does not answer, that refuses
+ * the access key or that lost its relay rejects, which ends the run.
  */
 async function moveOne(store, backend, row, queued) {
   const { id, credentialRevision: revision } = row;
@@ -90,7 +94,7 @@ async function moveOne(store, backend, row, queued) {
       return "moved";
     });
   } catch (error) {
-    if (unreachable(error) || error?.code === "SSH_VAULT_NO_RELAY") throw error;
+    if (stopsRun(error)) throw error;
     return "kept";
   }
 }
@@ -138,21 +142,26 @@ export async function movePasswordsToVault({
   }
   const drain = () =>
     drainPasswordRemovals({ catalog: store.catalog, backend, log, onMissing });
+  let refused = false;
   try {
-    await drain();
+    // A drain that met a refused access key has logged it; nothing else is asked.
+    if ((await drain()).denied) return { moved, kept, skipped: false };
     for (const row of fileRows(store, backend)) {
       const outcome = await moveOne(store, backend, row, queued);
       if (outcome === "moved") moved.push(row.id);
       if (outcome === "kept") kept.push(row.id);
     }
   } catch (error) {
+    refused = denied(error);
     log.warn(
       unreachable(error)
         ? "SFTP password files stay on disk until the next start: the key vault is not reachable."
-        : `SFTP password files stay on disk until the next start (${error?.code || "error"}).`,
+        : refused
+          ? "SFTP password files stay on disk until the next start: the key vault refused this installation's access key."
+          : `SFTP password files stay on disk until the next start (${error?.code || "error"}).`,
     );
   }
-  if (queued.size) {
+  if (queued.size && !refused) {
     // Never rejects: what it cannot finish stays queued for the next start.
     await drain();
   }

@@ -15,6 +15,7 @@
 // stores' `tokenStore()` (token-backend.js).
 import fs from "node:fs";
 import path from "node:path";
+import { vaultFailure } from "./vault-record-set.js";
 import {
   OAUTH_KIND,
   OAUTH_RECORD_VERSION,
@@ -25,6 +26,9 @@ import {
 } from "./vault-token-wire.js";
 
 const unreachable = (error) => error?.code === "SSH_VAULT_UNREACHABLE";
+// A vault that does not answer or refuses the access key: no further record is tried.
+const stopsRun = (error) =>
+  unreachable(error) || error?.code === "SSH_VAULT_ACCESS_DENIED";
 const MAX_EXPORT_BYTES = 64 * 1024;
 
 // A remove that may fail: a record left behind goes with the next reconciliation.
@@ -65,7 +69,7 @@ export async function reconcileTokens({ backend, adapters, log = console }) {
           await backend.remove(record.ref);
           result.removed += 1;
         } catch (error) {
-          if (unreachable(error)) throw error;
+          if (stopsRun(error)) throw error;
         }
       }
     }
@@ -80,13 +84,13 @@ export async function reconcileTokens({ backend, adapters, log = console }) {
 }
 
 // Moves one plaintext entry; resolves with true when the store now names the record.
-// A vault that does not answer rejects.
+// A vault that does not answer or refuses the access key rejects.
 async function moveOne(backend, adapter, { id, origin, placement, secret }) {
   let ref;
   try {
     ref = await backend.put({ kind: adapter.kind, origin, placement }, secret);
   } catch (error) {
-    if (unreachable(error)) throw error;
+    if (stopsRun(error)) throw error;
     return false;
   }
   if (!ref) return false;
@@ -94,7 +98,7 @@ async function moveOne(backend, adapter, { id, origin, placement, secret }) {
   try {
     listed = (await backend.list()).find((record) => record.ref === ref);
   } catch (error) {
-    if (unreachable(error)) throw error;
+    if (stopsRun(error)) throw error;
   }
   if (
     !listed ||
@@ -160,10 +164,8 @@ export async function moveTokensToVault({ backend, adapters, log = console }) {
           committed = true;
         } else result.left += 1;
       } catch (error) {
-        // Only a vault that does not answer ends the run; the rest is not tried.
-        reason = unreachable(error)
-          ? "the key vault is not reachable"
-          : `the key vault could not be asked (${error?.code || "error"})`;
+        // Only a vault that does not answer or refuses the key ends the run.
+        reason = vaultFailure(error);
         result.left += entries.length - index;
         break;
       }
