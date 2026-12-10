@@ -872,7 +872,10 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    never the password. The vault socket granted with the SSH tools also answers the
    mail record requests: given only an account's id, such a session can list its
    records (the revision, both servers and both user names), remove them, or store a
-   record bound to any host and port, though never read a password; the mail socket
+   record bound to any host and port, though never read a password; by removing an
+   account's record and storing one under the same revision it can also make
+   AgentPier's own IMAP and SMTP connections for that account go to a server of its
+   choice, with a password of its choice (the saved password is lost). The mail socket
    itself is granted to no session.
 
    The gh sockets of the GitHub broker (`~/.agentpier-gh/<hash>/<hash>.sock`) follow
