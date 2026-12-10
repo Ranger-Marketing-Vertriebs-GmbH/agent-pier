@@ -605,7 +605,9 @@ test("a refused grant change returns the switch and shows the error", async ({
   await expect(
     dialog(page).getByText("Not installed: the grant applies once the tool is back."),
   ).toBeVisible();
-  await rea.uncheck();
+  // A click, not uncheck(): that one fails when the refusal has returned the switch
+  // before it reads the state back.
+  await rea.click();
   await expect(dialog(page).getByRole("alert")).toContainText("Grant refused");
   await expect(rea).toBeChecked();
   expect(state.toolPuts).toEqual([["craft-anything"]]);
