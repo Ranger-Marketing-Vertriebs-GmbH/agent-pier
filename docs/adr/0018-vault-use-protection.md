@@ -208,10 +208,9 @@ a password, stay on the vault's side (ADR 0009).
 - **The call agent's race.** The call agent takes one connection, not one signature. A
   process of the user that learns its socket path (for example with `lsof` on macOS)
   and connects first can get signatures with that call's key on that connection until
-  the server's call ends (at most 120 s): with a session-bind only for the host's pinned
-  key; without one, which the agent accepts whatever OpenSSH version is installed, for
-  that host's user and key, and such a signature works on any host that accepts that
-  user and key. The server's own `ssh` then fails.
+  the server's call ends (at most 120 s). On OpenSSH 8.9 or newer each signature is
+  bound to the call's host key; on older OpenSSH there is no bind, and such a signature
+  works on any host that accepts that user and key. The server's own `ssh` then fails.
 - **A relay refusal of the key** closes the connection before the SSH handshake, like
   a full relay. After such a drop the server asks the vault once (2 s) whether it
   accepts the key: `SSH_VAULT_ACCESS_DENIED` when it does not, `SFTP_BUSY` when it does

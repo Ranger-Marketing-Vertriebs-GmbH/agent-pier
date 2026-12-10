@@ -5,7 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { agentHosts } from "../../server/features/ssh/ssh-agent-policy.js";
-import { agentMessage } from "../../server/features/ssh/ssh-agent-protocol.js";
+import {
+  agentMessage,
+  wireString,
+} from "../../server/features/ssh/ssh-agent-protocol.js";
 import { signUserauth } from "../../server/features/ssh/ssh-agent-keys.js";
 import {
   CALL_AGENT_OWNER,
@@ -69,6 +72,25 @@ async function open(t, keyBackend = backend(), options = {}) {
 
 const sid = () => randomBytes(32);
 
+// OpenSSH 8.9 added the session-bind; the call agent follows the installed client.
+const modern = { openssh: { major: 10, minor: 2 } };
+const old = { openssh: { major: 8, minor: 4 } };
+
+// A publickey-hostbound userauth request naming `hostKeyBlob`.
+function hostbound({ sessionId, keyBlob, hostKeyBlob }) {
+  return Buffer.concat([
+    wireString(sessionId),
+    Buffer.from([50]),
+    wireString("deploy"),
+    wireString("ssh-connection"),
+    wireString("publickey-hostbound-v00@openssh.com"),
+    Buffer.from([1]),
+    wireString("ssh-ed25519"),
+    wireString(keyBlob),
+    wireString(hostKeyBlob),
+  ]);
+}
+
 test("the call agent lives in the home layout, owner-only, and lists one key", async (t) => {
   const agent = await open(t);
   assert.ok(agent.socketPath.startsWith(path.join(home, ".agentpier-ssh") + path.sep));
@@ -106,9 +128,28 @@ test("refuses a bound request whose host key differs", async (t) => {
   assert.deepEqual(keyBackend.calls, []);
 });
 
-test("without a bind it signs for the host's user and key only", async (t) => {
+test("with a bind-capable OpenSSH a request without a bind is refused", async (t) => {
   const keyBackend = backend();
-  const agent = await open(t, keyBackend);
+  const agent = await open(t, keyBackend, modern);
+  const client = await AgentClient.connect(agent.socketPath);
+  t.after(() => client.close());
+  const data = userauth({ sessionId: sid(), keyBlob: userKey.blob });
+  assert.equal(await client.signRaw(userKey.blob, data, 4), agentMessage.FAILURE);
+  assert.deepEqual(keyBackend.calls, []);
+});
+
+test("an unknown OpenSSH version counts as one without a bind, as for session agents", async (t) => {
+  const agent = await open(t, backend(), { openssh: null });
+  const client = await AgentClient.connect(agent.socketPath);
+  t.after(() => client.close());
+  const data = userauth({ sessionId: sid(), keyBlob: userKey.blob });
+  const blob = await client.sign(userKey.blob, data, 4);
+  assert.equal(verifyWithPublic(userKey.publicLine, data, blob), true);
+});
+
+test("without a bind (OpenSSH before 8.9) it signs for the host's user and key only", async (t) => {
+  const keyBackend = backend();
+  const agent = await open(t, keyBackend, old);
   const client = await AgentClient.connect(agent.socketPath);
   t.after(() => client.close());
   const data = userauth({ sessionId: sid(), keyBlob: userKey.blob });
@@ -116,7 +157,51 @@ test("without a bind it signs for the host's user and key only", async (t) => {
   assert.equal(verifyWithPublic(userKey.publicLine, data, blob), true);
   const other = userauth({ sessionId: sid(), user: "root", keyBlob: userKey.blob });
   assert.equal(await client.signRaw(userKey.blob, other, 4), agentMessage.FAILURE);
+  // Another key blob, in the request or in the userauth data.
+  const otherKey = generateKey(home, `other-user-${randomBytes(4).toString("hex")}`);
+  const foreign = userauth({ sessionId: sid(), keyBlob: otherKey.blob });
+  assert.equal(await client.signRaw(otherKey.blob, foreign, 4), agentMessage.FAILURE);
+  assert.equal(await client.signRaw(userKey.blob, foreign, 4), agentMessage.FAILURE);
+  // A hostbound request for another host key; the pinned one signs.
+  const elsewhere = hostbound({
+    sessionId: sid(),
+    keyBlob: userKey.blob,
+    hostKeyBlob: otherHostKey.blob,
+  });
+  assert.equal(await client.signRaw(userKey.blob, elsewhere, 4), agentMessage.FAILURE);
   assert.equal(keyBackend.calls.length, 1);
+  const pinned = hostbound({
+    sessionId: sid(),
+    keyBlob: userKey.blob,
+    hostKeyBlob: hostKey.blob,
+  });
+  await client.sign(userKey.blob, pinned, 4);
+  assert.equal(keyBackend.calls.length, 2);
+});
+
+test("an SSH access without Legacy refuses a SHA-1 RSA signature, bound or not", async (t) => {
+  const rsa = generateKey(home, `user-rsa-${randomBytes(4).toString("hex")}`, "rsa");
+  const [rsaAccess] = agentHosts([{ ...row, publicKey: rsa.publicLine }], [row.id], {
+    interactiveHosts: true,
+  });
+  for (const options of [modern, old]) {
+    const calls = [];
+    const keyBackend = {
+      mode: "vault",
+      async sign(key, data, flags, signOptions) {
+        calls.push(key);
+        return signUserauth(rsa.privateText, data, flags, signOptions);
+      },
+    };
+    const agent = await open(t, keyBackend, { ...options, access: rsaAccess });
+    const client = await AgentClient.connect(agent.socketPath);
+    t.after(() => client.close());
+    const sessionId = sid();
+    if (options === modern) await client.bind({ hostKey, sessionId });
+    const data = userauth({ sessionId, keyBlob: rsa.blob, algorithm: "ssh-rsa" });
+    assert.equal(await client.signRaw(rsa.blob, data, 0), agentMessage.FAILURE);
+    assert.deepEqual(calls, []);
+  }
 });
 
 test("refuses a second connection", async (t) => {
