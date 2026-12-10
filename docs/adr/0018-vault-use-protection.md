@@ -77,7 +77,7 @@ Two parts on one branch.
    `list_hosts`, `sftp_connection`, `authorize` and `sign` over the SSH management
    socket; each checks the capability, the session and its current grants. `sign` signs
    only an SSH user-authentication request for an access assigned to the session, with
-   that access's user and key (SHA-1 only for hosts with legacy algorithms).
+   that access's user and key (an SFTP access signs with SHA-1 when the server asks for it and has no Legacy switch).
    `sftp_connection` names how to sign in: `sign`, `door` (a password in the vault), or
    the password itself when the password of an assigned access is a file. A private
    key is never handed out. At most 8 pending requests per session and 256 in all.
@@ -141,9 +141,9 @@ Two parts on one branch.
     `ssh_test_host` and the agents' `agentpier_ssh` point `IdentityAgent` at a one-shot
     call agent in a folder no session is granted: one key, one host and user, one
     connection, closed after use and after at most 120 s, at most 32 at once. It signs
-    a request with a session-bind only for that host's pinned key and one without (what
-    OpenSSH older than 8.9 sends, accepted whatever version is installed) only for that
-    host's user and key.
+    a request with a session-bind only for that host's pinned key. With OpenSSH 8.9 or
+    newer it refuses a request without a bind; with an older or undetected OpenSSH,
+    which sends none, it signs such a request only for that host's user and key.
 
 ## Trust boundary
 
@@ -204,7 +204,10 @@ a password, stay on the vault's side (ADR 0009).
   the key and keep the server out without being served: 64 on the agent socket and on
   the mail relay, 16 on the relay, 864 on the forwarder; each unkeyed connection lives
   at most 5 s (agent socket, relay, mail relay) or 10 s (forwarder) but can be
-  opened again at once. The same holds for the server's relay door (64).
+  opened again at once. The same holds for the server's relay door (64). A session can
+  likewise hold the connections of the SSH management socket (512; a connection that
+  sends no request is closed after about 5 s): the SSH tools of other sessions then
+  fail with `SSH_UNAVAILABLE` and their running transfers end as failed, not revoked.
 - **The call agent's race.** The call agent takes one connection, not one signature. A
   process of the user that learns its socket path (for example with `lsof` on macOS)
   and connects first can get signatures with that call's key on that connection until

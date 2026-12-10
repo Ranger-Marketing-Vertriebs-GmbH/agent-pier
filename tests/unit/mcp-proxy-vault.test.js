@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { mcpRoute } from "../../server/features/mcp-servers/mcp-proxy.js";
 import { RuntimeProxy } from "../../server/features/model-logins/runtime-proxy.js";
+import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
 import { MCP_HEADER_KIND } from "../../server/features/ssh/vault-token-wire.js";
 import { forwarderLimits } from "../../vault/forwarder.mjs";
 import { startForwarder } from "../helpers/vault-forwarder-fixture.js";
@@ -25,8 +26,8 @@ const names = ["x-alpha", "x-beta", "authorization"];
 const values = [firstValue, secondValue, thirdValue];
 const serverId = "srv-headers";
 
-async function vaultProxy(t, { transport = "http", limits } = {}) {
-  const f = await startForwarder(t, limits ? { limits } : {});
+async function vaultProxy(t, { transport = "http", limits, digest } = {}) {
+  const f = await startForwarder(t, { ...(limits ? { limits } : {}), digest });
   const up = await startFakeMcpUpstream(t);
   const refs = names.map((name, i) => {
     const ref = randomUUID();
@@ -380,4 +381,15 @@ test("a client's vault control headers never reach the vault", async (t) => {
   assert.equal(names.filter((name) => name === "agentpier-vault-token").length, 1);
   assert.equal(names.includes("agentpier-vault-error"), false);
   assert.equal(sent[0]["AgentPier-Vault-Token"], "a,b");
+});
+
+test("a vault that refuses the access key is named, not the MCP server", async (t) => {
+  // The forwarder knows the digest of another key than the one the proxy sends.
+  const other = accessDigest(randomBytes(32).toString("base64url"));
+  const { post } = await vaultProxy(t, { digest: other });
+  const refused = await post(initialize);
+  assert.equal(refused.status, 503);
+  const body = await refused.json();
+  assert.equal(body.error.code, "agentpier_vault_access_denied");
+  assert.match(body.error.message, /refuses the access key/);
 });

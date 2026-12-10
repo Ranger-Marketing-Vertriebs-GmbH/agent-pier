@@ -249,6 +249,11 @@ const vaultAnswers = {
     { "retry-after": "30" },
   ],
   unreachable: [502, "agentpier_vault_unreachable", "The key vault is not reachable."],
+  "access-denied": [
+    503,
+    "agentpier_vault_access_denied",
+    "The key vault refuses the access key of this installation. Run the setup command of the key vault again.",
+  ],
   busy: [
     503,
     "agentpier_vault_busy",
@@ -271,7 +276,7 @@ function vaultFailure(error) {
   if (error?.code === "VAULT_UNREACHABLE") return "unreachable";
   if (error?.code !== "VAULT_FORWARD") return "other";
   if (error.vaultCode === "unknown-token") return "missing";
-  return ["busy", "too-large", "timeout"].includes(error.vaultCode)
+  return ["busy", "too-large", "timeout", "access-denied"].includes(error.vaultCode)
     ? error.vaultCode
     : "other";
 }

@@ -234,8 +234,8 @@ class Execution {
  * downloads through `writeLocal`), each capped to its planned size; deletes follow,
  * files before folders and deepest first. The first error stops the transfer and its
  * own temporary file is removed (`reopen` opens a session for that after a drop).
- * `stillAuthorized` is awaited before each file and every 2 s; `false` or an error
- * revokes.
+ * `stillAuthorized` is awaited before each file and every 2 s; `false` revokes, and
+ * an answer that does not come counts as unknown (SftpGate: three in a row fail the run).
  */
 export async function runTransfer(
   session,
