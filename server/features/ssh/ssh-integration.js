@@ -15,9 +15,7 @@ import { createSshProjectBinding } from "./ssh-project-scope.js";
 import { prepareSshDiscovery } from "./ssh-discovery.js";
 import { SFTP_HINT_ENV, SFTP_RELAY_HINT_ENV, SSH_VAULT_HINT_ENV } from "./ssh-hook.js";
 import { addGrant } from "../nono/sandbox-grants.js";
-import { enrollmentFile } from "./vault-enrollment.js";
 import { relayProxyScript } from "./ssh-session-config.js";
-import { relaySocketFor } from "./vault-relay-wire.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
 const main = fileURLToPath(new URL("./ssh-mcp.js", import.meta.url));
@@ -25,25 +23,6 @@ const supported = (session) =>
   isCodingCli(session?.tool) &&
   session.purpose !== "login" &&
   !session.pipeline?.headless;
-// In vault mode the SFTP tools' key sign-in and the console helper run inside the
-// session and connect to the vault's socket; both first read the enrollment, which
-// also checks its folder. The session can then use, not read, every key of the
-// instance, for any host. The relay socket stays granted to the session's own SFTP
-// tools; the ProxyCommand helper of plain sftp and scp goes through the server's relay
-// door (granted below for every launch). File mode adds nothing (the store grant
-// covers the files).
-function vaultGrants(keyBackend) {
-  if (keyBackend?.mode !== "vault") return [];
-  const relay = relaySocketFor(keyBackend.agentSocket);
-  return [
-    { access: "socket", path: keyBackend.agentSocket },
-    {
-      access: "read",
-      path: path.dirname(keyBackend.enrollment?.file ?? enrollmentFile),
-    },
-    ...(relay ? [{ access: "socket", path: relay }] : []),
-  ];
-}
 export class SshIntegration {
   constructor({ dataDir, accounts, onProject, accesses }) {
     this.dataDir = path.resolve(dataDir);
@@ -96,8 +75,8 @@ export class SshIntegration {
     await this.onProject?.(project);
     // Every host this session may reach: the ids assigned to it explicitly, plus
     // the ones it inherits from its project. A sandboxed session that can reach
-    // none is not given the SSH tools at all, because the grants below cannot be
-    // narrowed to match — see the comment on the store grant.
+    // none is not given the SSH tools at all: they would only hold sockets and a
+    // capability that serve nothing.
     const reachable = new Set([
       ...(sshAccessIds || []),
       ...(this.accesses?.list() || [])
@@ -157,37 +136,23 @@ export class SshIntegration {
       );
       prepareSshDiscovery({ tool: selected.tool, folder: plugin, args, env });
       // The CLI spawns the SSH MCP server itself and it reads its generation
-      // credential out of the session's own capability folder.
+      // credential out of the session's own capability folder. Everything else (the
+      // store, the session records, the key vault) it reaches only through the
+      // server's sockets below, so no grant names `<dataDir>/ssh`, `<dataDir>/sessions`,
+      // the vault enrollment or a vault socket (ssh-session-grants-guard.test.js).
       return [
         { access: "allow", path: folder },
-        // authorizeSsh re-reads the session record on every call, so a grant
-        // that only covers the file present at launch is not enough: a session
-        // record is written to a temporary file and renamed into place on every
-        // status update, which replaces what a single-file grant named.
-        { access: "read", path: path.join(this.dataDir, "sessions") },
         { access: "read", path: process.execPath },
         { access: "read", path: main },
-        // Key generation, key import, host scanning and host registration are
-        // management tools, and the MCP server forwards those over this socket
-        // instead of touching the store. File access to the socket path confers
-        // nothing, so it is declared as its own capability.
+        // Every tool of the MCP server (the management tools, the host list, the
+        // SFTP tools' connections and signatures) goes over this socket instead of
+        // touching the store. File access to the socket path confers nothing, so
+        // it is declared as its own capability.
         { access: "socket", path: sshManagementSocket(this.dataDir) },
         // Plain sftp and scp reach a password access in the vault through the
         // ProxyCommand helper, which connects to the server's relay door.
         { access: "socket", path: sshRelayDoorSocket(this.dataDir) },
         { access: "read", path: relayProxyScript },
-        // The whole store, because it cannot be narrowed while the server still
-        // starts: SshAccessStore and SshSessions create and chmod their own
-        // directories under `<dataDir>/ssh` at module load, before any tool call
-        // and before the broker is reachable, and `ssh` then reads the identity
-        // files below that root. The MCP server is a child of the sandboxed CLI
-        // and can hold no capability the CLI does not also hold, so this grant
-        // is what a sandboxed session with the SSH tools costs. Brokering the
-        // rest of the store is the only way to narrow it; `docs/sandbox.md`
-        // records that as deferred, and the gate above is why a session that can
-        // reach no host never pays the price.
-        { access: "allow", path: path.join(this.dataDir, "ssh") },
-        ...vaultGrants(this.accesses?.keyBackend),
       ].reduce((granted, grant) => addGrant(granted, grant), {
         ...launch,
         args,

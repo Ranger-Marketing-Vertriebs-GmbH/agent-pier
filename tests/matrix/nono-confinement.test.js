@@ -203,9 +203,21 @@ test(
     const folder = capabilityFolder(dataDir, input.id);
     const credential = path.join(folder, `${prepared.sshTools.generation}.json`);
     // The MCP server is started the way the sandboxed CLI starts it, carrying
-    // only what the adapter declared. Its stores create and chmod their own
-    // directories as the module loads, so a missing grant is an EPERM at
-    // startup rather than a failed tool call.
+    // only what the adapter declared: its capability folder, node, its entry, the
+    // management socket, the relay door and the ProxyCommand helper. It reads no
+    // store, session record or vault, so nothing under `<dataDir>/ssh` or
+    // `<dataDir>/sessions` is granted, and a module that still touched them would
+    // fail here with EPERM at startup rather than as a failed tool call.
+    for (const store of ["ssh", "sessions"]) {
+      const folder = path.join(dataDir, store);
+      assert.equal(
+        prepared.sandboxGrants.some(
+          (grant) => grant.path === folder || grant.path.startsWith(folder + path.sep),
+        ),
+        false,
+        folder,
+      );
+    }
     const output = run({
       cwd: input.cwd,
       profile,
@@ -231,6 +243,8 @@ test(
     });
     assert.doesNotMatch(output, /EPERM|operation not permitted/i);
     assert.match(output, /"jsonrpc":"2\.0"/);
+    // The MCP created no store folder of its own.
+    assert.equal(fs.existsSync(path.join(dataDir, "ssh", "identities")), false);
   },
 );
 
