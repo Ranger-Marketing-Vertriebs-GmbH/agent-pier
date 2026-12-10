@@ -22,6 +22,7 @@
     "server/features/ssh/ssh-agent-keys.js",
     "server/features/ssh/ssh-agent-protocol.js",
     "server/features/ssh/ssh-agent-shared.js",
+    "server/features/ssh/vault-access-wire.js",
     "server/features/ssh/vault-mail-wire.js",
     "server/features/ssh/vault-relay-wire.js",
     "server/features/ssh/vault-token-wire.js"

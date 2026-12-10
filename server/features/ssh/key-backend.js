@@ -6,6 +6,8 @@
 // backend.agentSocket                string | null: an SSH agent serving this instance's keys
 // backend.enrollment                 the vault backend only: the enrollment entry it was
 //                                    built from (vault-enrollment.js)
+// backend.access                     the vault backend only: the instance's VaultAccess
+//                                    (vault-access.js)
 // await backend.generate()           { publicKey }; the file backend throws (the key store
 //                                    creates its own files)
 // await backend.import(keyText)      { publicKey }; the file backend throws
@@ -21,6 +23,7 @@
 // `key` is `{ id, publicKey? }`, a catalog key row; `id` is enough for the file backend.
 import { createFileKeyBackend } from "./key-backend-file.js";
 import { createVaultBackend } from "./key-backend-vault.js";
+import { vaultAccessFor } from "./vault-access.js";
 import { readEnrollment } from "./vault-enrollment.js";
 
 // An enrolled instance always gets the vault backend, even when the vault is down: the
@@ -37,6 +40,7 @@ export function createKeyBackend({
       createVaultBackend({ socket: enrollment.socket, onReachability }),
       {
         enrollment,
+        access: vaultAccessFor(enrollment.socket, { dataDir }),
       },
     );
   return createFileKeyBackend({ dataDir });
