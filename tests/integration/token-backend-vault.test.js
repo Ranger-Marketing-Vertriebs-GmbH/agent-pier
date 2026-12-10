@@ -9,13 +9,23 @@ import { createFileTokenBackend } from "../../server/features/ssh/token-backend.
 import { VaultTokenClient } from "../../server/features/ssh/vault-token-client.js";
 import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import {
+  forgetVaultAccess,
+  vaultAccessFor,
+} from "../../server/features/ssh/vault-access.js";
+import { createVaultFetch } from "../../server/features/ssh/vault-fetch.js";
+import { createVaultWebSocket } from "../../server/features/ssh/vault-websocket.js";
+import { DEEPGRAM_KIND } from "../../server/features/ssh/vault-token-wire.js";
+import {
   MCP_HEADER_KIND,
   MODEL_KEY_KIND,
   OAUTH_KIND,
   validRef,
 } from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
-import { startDestination } from "../helpers/vault-forwarder-fixture.js";
+import {
+  startDestination,
+  startWebSocketDestination,
+} from "../helpers/vault-forwarder-fixture.js";
 import {
   keepAccessProtocol,
   startTokenVault,
@@ -58,7 +68,7 @@ test("put stores a record, answers its ref, and the access uses it", async (t) =
     code: "VAULT_FETCH_ORIGIN",
   });
   // It guards the WebSocket the access opens as well.
-  assert.throws(() => access.connect("wss://evil.example/x"), {
+  await assert.rejects(access.connect("wss://evil.example/x"), {
     code: "VAULT_FETCH_ORIGIN",
   });
   assert.equal(d.requests.length, 1);
@@ -67,6 +77,49 @@ test("put stores a record, answers its ref, and the access uses it", async (t) =
     forwarder: v.forwarderSocket,
     tokens: 1,
   });
+});
+
+// A server start: the vault's access state is new and has probed nothing yet.
+function freshAccess(v) {
+  forgetVaultAccess(v.agentSocket);
+  const access = vaultAccessFor(v.agentSocket, { dataDir: v.layout.dataDir });
+  assert.equal(access.protocol, null);
+  return access;
+}
+
+test("the first forwarder request after a start goes keyed through the product client", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const d = await startDestination(t);
+  const ref = await v.backend.put(bindingFor(d.origin), SECRET);
+  freshAccess(v);
+  const fetchImpl = createVaultFetch({ socket: v.forwarderSocket, ref });
+  const response = await fetchImpl(`${d.origin}/x`);
+  assert.equal(response.status, 200);
+  assert.equal(d.requests.length, 1);
+});
+
+test("the first WebSocket after a start goes keyed and is not refused", async (t) => {
+  const v = await startTokenVault(t, vault);
+  const d = await startWebSocketDestination(t);
+  const ref = await v.backend.put(
+    {
+      kind: DEEPGRAM_KIND,
+      origin: d.origin,
+      placement: { in: "header", name: "authorization", prefix: "Token " },
+    },
+    SECRET,
+  );
+  freshAccess(v);
+  const ws = await createVaultWebSocket({ socket: v.forwarderSocket, ref })(
+    `${d.origin.replace("http:", "ws:")}/v1/listen`,
+  );
+  t.after(() => ws.terminate());
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  assert.equal(d.handshakes.length, 1);
+  assert.equal(d.handshakes[0].headers.authorization, `Token ${SECRET}`);
 });
 
 test("a secret outside the limits stays with the store", async (t) => {

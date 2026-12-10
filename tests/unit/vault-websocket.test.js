@@ -55,7 +55,7 @@ test("connect refuses another origin before anything is sent", async (t) => {
   ]) {
     let refused = null;
     try {
-      connect(url);
+      await connect(url);
     } catch (error) {
       refused = error;
     }
@@ -74,7 +74,9 @@ test("wss counts as https and the path and query travel", async (t) => {
     ref: randomUUID(),
     origin: () => "https://api.deepgram.com",
   });
-  const one = secure("wss://api.deepgram.com/v1/listen?model=nova-3&keyterm=AgentPier");
+  const one = await secure(
+    "wss://api.deepgram.com/v1/listen?model=nova-3&keyterm=AgentPier",
+  );
   await opened(one);
   one.terminate();
   // A URL object works as well; ws: counts as http:.
@@ -83,12 +85,12 @@ test("wss counts as https and the path and query travel", async (t) => {
     ref: randomUUID(),
     origin: () => "http://127.0.0.1:9",
   });
-  const two = plain(new URL("ws://127.0.0.1:9/v1/listen?language=de"));
+  const two = await plain(new URL("ws://127.0.0.1:9/v1/listen?language=de"));
   await opened(two);
   two.terminate();
   // Without a held origin nothing is checked.
   const unknown = createVaultWebSocket({ socket: s.socket, ref: randomUUID() });
-  const three = unknown("wss://api.deepgram.com/v2/listen");
+  const three = await unknown("wss://api.deepgram.com/v2/listen");
   await opened(three);
   three.terminate();
   assert.deepEqual(
@@ -105,7 +107,7 @@ test("the control header names the ref and no Authorization is sent", async (t) 
     ref,
     origin: () => "https://api.deepgram.com",
   });
-  const ws = connect("wss://api.deepgram.com/v1/listen");
+  const ws = await connect("wss://api.deepgram.com/v1/listen");
   await opened(ws);
   ws.terminate();
   const [{ headers }] = s.handshakes;
@@ -120,7 +122,7 @@ test("the control header carries the key first only for a protocol-10 vault", as
   const ref = randomUUID();
   for (const protocol of [9, 10]) {
     const { access, key } = scriptedAccess(t, { protocol });
-    const ws = createVaultWebSocket({ socket: s.socket, ref, access })(
+    const ws = await createVaultWebSocket({ socket: s.socket, ref, access })(
       "wss://api.deepgram.com/v1/listen",
     );
     await opened(ws);
@@ -153,7 +155,7 @@ test("a handshake the vault refuses for the key is not repeated; the access is p
     fs.rmSync(folder, { recursive: true, force: true });
   });
   const { access, vault } = scriptedAccess(t, { protocol: 9, version: 10 });
-  const ws = createVaultWebSocket({ socket, ref: randomUUID(), access })(
+  const ws = await createVaultWebSocket({ socket, ref: randomUUID(), access })(
     "wss://api.deepgram.com/v1/listen",
   );
   const errors = [];

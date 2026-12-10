@@ -6,7 +6,7 @@
 // vault's access key first when the vault requires it (vault-access.js); a handshake the
 // vault refuses for the key is not repeated, it has the access probed again for the next.
 import WebSocket from "ws";
-import { accessForSocket, forwardAccessProblem } from "./vault-access.js";
+import { accessForSocket, accessReady, forwardAccessProblem } from "./vault-access.js";
 import { keyedControlValue } from "./vault-access-wire.js";
 import { VAULT_TOKEN_HEADER } from "./vault-token-wire.js";
 
@@ -14,10 +14,12 @@ import { VAULT_TOKEN_HEADER } from "./vault-token-wire.js";
 const httpSchemes = { "wss:": "https:", "ws:": "http:" };
 
 /**
- * `connect(url, options)` for the token record `ref` on the forwarder `socket`. When
- * `origin()` answers a string, a URL of another origin is refused before anything is
- * sent (`wss:` counts as `https:`, `ws:` as `http:`). `access` is the vault's access
- * state, by default the socket's.
+ * `connect(url, options)` for the token record `ref` on the forwarder `socket`; it
+ * resolves the WebSocket once the vault's access is known (vault-fetch.js does the
+ * same), so a first handshake after a start carries the key. When `origin()` answers a
+ * string, a URL of another origin is refused before anything is sent (`wss:` counts
+ * as `https:`, `ws:` as `http:`). `access` is the vault's access state, by default
+ * the socket's.
  */
 export function createVaultWebSocket({
   socket,
@@ -25,7 +27,7 @@ export function createVaultWebSocket({
   origin = () => null,
   access = accessForSocket(socket),
 }) {
-  return function connect(url, options = {}) {
+  return async function connect(url, options = {}) {
     let target;
     try {
       target = new URL(url);
@@ -46,6 +48,7 @@ export function createVaultWebSocket({
           code: "VAULT_FETCH_ORIGIN",
         });
     }
+    await accessReady(access);
     const key = access?.key() ?? null;
     const ws = new WebSocket(`ws+unix:${socket}:${target.pathname}${target.search}`, {
       headers: { [VAULT_TOKEN_HEADER]: key ? keyedControlValue(key, [ref]) : ref },

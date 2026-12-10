@@ -243,13 +243,13 @@ test("a user's dictation is audited with her id, the owner's without one", () =>
 
 const VAULT_REF = "3f2b6c1e-8d4a-4f7e-9b1c-2a5d6e7f8091";
 
-// An access whose connect records what it opens.
+// An access whose connect records what it opens; like the vault's, it resolves later.
 function vaultAccess() {
   const opened = [];
   return {
     opened,
     ref: VAULT_REF,
-    connect: (...args) => {
+    connect: async (...args) => {
       const upstream = new FakeUpstream();
       Object.assign(upstream, { args });
       opened.push(upstream);
@@ -258,11 +258,14 @@ function vaultAccess() {
   };
 }
 
-test("a vault lease connects through its access and sends no Authorization", () => {
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a vault lease connects through its access and sends no Authorization", async () => {
   const access = vaultAccess();
   const h = harness({ lease: { vaultRef: VAULT_REF, access } });
   const c = h.client();
   h.service.start({ holder: "a", client: c });
+  await settled();
   // The direct connect is not used; the access gets the URL alone, no headers.
   assert.equal(h.upstreams.length, 0);
   const [upstream] = access.opened;
@@ -307,6 +310,7 @@ test("a vault lease connects through its access and sends no Authorization", () 
   for (const [happen, code] of cases) {
     const next = h.client();
     h.service.start({ holder: "a", client: next });
+    await settled();
     const upstream = access.opened.at(-1);
     happen(upstream);
     assert.deepEqual(next.messages, [{ type: "error", code }]);
@@ -314,6 +318,16 @@ test("a vault lease connects through its access and sends no Authorization", () 
     upstream.emit("close", 1006);
     assert.equal(h.leases(), 0);
   }
+});
+
+test("a vault socket that opens after the dictation ended is closed at once", async () => {
+  const access = vaultAccess();
+  const h = harness({ lease: { vaultRef: VAULT_REF, access } });
+  const session = h.service.start({ holder: "a", client: h.client() });
+  session.abort();
+  await settled();
+  assert.ok(access.opened[0].terminated);
+  assert.equal(h.leases(), 0);
 });
 
 test("a vault lease without access fails with vaultDown and releases the lease", () => {
