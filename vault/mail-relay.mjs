@@ -19,7 +19,10 @@ import { createImapSignIn } from "./mail-imap.mjs";
 import { LineReader } from "./mail-lines.mjs";
 import { createSmtpSignIn } from "./mail-smtp.mjs";
 import { tlsTransport, transportFailure } from "./mail-transport.mjs";
-import { splitAccessWord } from "../server/features/ssh/vault-access-wire.js";
+import {
+  ACCESS_FIRST_MS,
+  splitAccessWord,
+} from "../server/features/ssh/vault-access-wire.js";
 import {
   mailRelayFailureLine,
   parseMailRelayRequest,
@@ -27,12 +30,16 @@ import {
 
 export const mailRelayLimits = Object.freeze({
   maxConnections: 32,
+  // The request line (with the access key) arrives within this, the sign-in within
+  // `signInMs` after it.
+  requestMs: ACCESS_FIRST_MS,
   signInMs: 15_000,
   idleMs: 120_000,
   maxMs: 900_000,
   maxLineBytes: 8192,
   maxLines: 256,
-  requestBytes: 128,
+  // The longest keyed line is 123 bytes (vault-mail-relay.test.js).
+  requestBytes: 192,
 });
 
 const signIns = { imap: createImapSignIn, smtp: createSmtpSignIn };
@@ -113,10 +120,11 @@ export function serveMailRelay({
     // The client's bytes read past its request line (and its EHLO line).
     let unread = Buffer.alloc(0);
     let idle = null;
-    const signIn = setTimeout(() => {
+    const expire = () => {
       if (phase === "request") client.destroy();
       else fail("timeout");
-    }, limits.signInMs);
+    };
+    let signIn = setTimeout(expire, limits.requestMs);
     const hard = setTimeout(destroyAll, limits.maxMs);
 
     function outcome(name) {
@@ -213,6 +221,8 @@ export function serveMailRelay({
     function begin(named) {
       ids = named;
       phase = "sign-in";
+      clearTimeout(signIn);
+      signIn = setTimeout(expire, limits.signInMs);
       if (sessions >= limits.maxConnections) return fail("busy");
       sessions += 1;
       counted = true;
