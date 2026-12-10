@@ -194,10 +194,12 @@ export function serveMailRelay({
         // An unreadable record is no record.
       }
       if (!record) return fail("unknown-record");
-      const target = record[ids.protocol];
+      // The request names one of two protocols; anything else never got here.
+      const imap = ids.protocol === "imap";
+      const target = imap ? record.imap : record.smtp;
       host = target.host;
-      machine = signIns[ids.protocol]({
-        user: ids.protocol === "imap" ? record.imapUser : record.smtpUser,
+      machine = (imap ? signIns.imap : signIns.smtp)({
+        user: imap ? record.imapUser : record.smtpUser,
         password: record.password,
         starttls: target.security === "starttls",
         maxLines: limits.maxLines,
