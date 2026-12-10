@@ -418,7 +418,9 @@ flow's address rule (`oauth-fetch.js`) when the login was made, not at each rene
   be read, no answer) keeps the tokens and answers 503 `agentpier_refresh_failed` like
   the vault, and a logout, removal or new login during a renewal wins: the renewal
   sends no other refresh token, registers no client and brings back no tokens. A
-  browser login keeps a new client registration until it completes (AGENTPIER-545).
+  browser login keeps a new client registration until it completes, completes with the
+  client it started with, and a refused code exchange drops neither the tokens nor the
+  client held (AGENTPIER-545).
 - **A vault put back to protocol 7** no longer reads version 2 records: the logins read
   missing (`update-needed`) until the vault is updated again; the record files stay.
 - **Status is as fresh as the last list** (at most 5 s old when the list is read, at

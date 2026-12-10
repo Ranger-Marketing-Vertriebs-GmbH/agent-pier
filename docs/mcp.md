@@ -621,7 +621,8 @@ shows **Login required**. A token endpoint that fails otherwise (5xx, 408, 429,
 gets 503 `agentpier_refresh_failed` with `retry-after: 30` and the next request tries
 again. All renewals of one login share one request, also the one **Log in** tries
 first; a browser login started then keeps the login held, and its client registration,
-until it completes. A logout, removal or new login during a renewal wins: the renewal
+until it completes, and a code exchange the authorization server refuses (an expired
+code, a forgotten registration) drops neither. A logout, removal or new login during a renewal wins: the renewal
 sends no other refresh token and brings back no tokens. Neither runtime ever holds the
 tokens:
 
