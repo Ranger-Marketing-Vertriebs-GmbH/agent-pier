@@ -55,6 +55,23 @@ async function chatFixture(page) {
     list,
     gap: () => list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
     top: () => list.evaluate((el) => el.scrollTop),
+    // Where a scroll comes to rest. WebKit on Linux animates a wheel step over
+    // many frames; a position read on the way is not one the view has to hold.
+    rest: () =>
+      list.evaluate(
+        (el) =>
+          new Promise((resolve) => {
+            let last = el.scrollTop;
+            let still = 0;
+            const frame = () => {
+              still = el.scrollTop === last ? still + 1 : 0;
+              last = el.scrollTop;
+              if (still >= 10) resolve(last);
+              else requestAnimationFrame(frame);
+            };
+            requestAnimationFrame(frame);
+          }),
+      ),
     // One more line of the streamed reply, as a working session sends it.
     async stream(line) {
       const from = text.length;
@@ -95,14 +112,13 @@ test("a short wheel step up stays put while the reply streams; the bottom follow
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -40);
   await expect.poll(chat.gap).toBeGreaterThan(30);
-  const before = await chat.top();
-  await expectStaysPut(chat, before, 4);
+  await expectStaysPut(chat, await chat.rest(), 4);
   // Further up, the jump control shows and keeps showing while output arrives.
   await page.mouse.wheel(0, -400);
   await expect.poll(chat.gap).toBeGreaterThan(300);
   const jump = page.getByRole("button", { name: "Jump to latest", exact: true });
   await expect(jump).toBeVisible();
-  await expectStaysPut(chat, await chat.top(), 10);
+  await expectStaysPut(chat, await chat.rest(), 10);
   await expect(jump).toBeVisible();
   // The control returns to the bottom and the view follows again.
   await jump.click();
