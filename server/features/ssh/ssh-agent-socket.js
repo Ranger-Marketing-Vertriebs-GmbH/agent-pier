@@ -129,6 +129,7 @@ export class SessionAgentSocket {
     maxQueued = 256,
     unbound = false,
     maxAccepted = Infinity,
+    onConnectionClosed = null,
   }) {
     this.socketPath = socketPath;
     this.root = root;
@@ -145,6 +146,8 @@ export class SessionAgentSocket {
     this.unbound = unbound === true;
     // After that many connections the listener closes, which removes the socket file.
     this.maxAccepted = maxAccepted;
+    // Hears each accepted connection's end (the call agent closes after its one).
+    this.onConnectionClosed = onConnectionClosed;
     this.accepted = 0;
     this.stopped = null;
     this.connections = new Set();
@@ -225,6 +228,11 @@ export class SessionAgentSocket {
     socket.once("close", () => {
       this.connections.delete(socket);
       state.frames = [];
+      try {
+        this.onConnectionClosed?.();
+      } catch {
+        // A listener never breaks the agent.
+      }
     });
     socket.on("data", (chunk) => {
       let frames;

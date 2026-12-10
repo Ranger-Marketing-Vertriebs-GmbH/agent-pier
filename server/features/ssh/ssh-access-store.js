@@ -481,8 +481,11 @@ export class SshAccessStore {
         ...(usesInteractiveShell(access) && { interactive: true }),
         // Callers need not wait; the returned promise settles once the agent is gone.
         cleanup: () => {
-          fs.rmSync(directory, { recursive: true, force: true });
-          return agent?.close().catch(() => {});
+          try {
+            return agent?.close().catch(() => {});
+          } finally {
+            fs.rmSync(directory, { recursive: true, force: true });
+          }
         },
         command: "ssh",
         cwd: directory,
