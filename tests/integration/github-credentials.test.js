@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { RepositoryStore } from "../../server/features/repositories/repository-store.js";
 import { GithubCredentials } from "../../server/features/repositories/github-credentials.js";
 function setup(t) {
@@ -410,12 +411,11 @@ test("corrupt or missing selection metadata disables existing session copies ins
     cwd: root,
     launch,
   });
-  fs.writeFileSync(path.join(first.env.GH_CONFIG_DIR, "selection.json"), "{broken");
-  fs.unlinkSync(path.join(second.env.GH_CONFIG_DIR, "selection.json"));
-  fs.writeFileSync(
-    path.join(third.env.GH_CONFIG_DIR, "selection.json"),
-    JSON.stringify({ id: "other", selections: [] }),
-  );
+  // The server's own copy; the one in the session folder is never read.
+  const kept = (id) => path.join(credentials.dataDir, "github-selections", `${id}.json`);
+  fs.writeFileSync(kept("corrupt"), "{broken");
+  fs.unlinkSync(kept("missing"));
+  fs.writeFileSync(kept("invalid"), JSON.stringify({ id: "other", selections: [] }));
   repositories.removeCredential(a.id);
   await credentials.sync();
   for (const prepared of [first, second, third]) {
@@ -457,4 +457,94 @@ test("corrupt or missing selection metadata disables existing session copies ins
     assert.equal(gh.stdout, "");
     assert.match(gh.stderr, /invalid config file/i);
   }
+});
+test("a session cannot take another connection's token by rewriting the selection in its own folder", async (t) => {
+  const { root, repositories, credentials } = setup(t);
+  const own = `own-${randomUUID()}`,
+    other = `other-${randomUUID()}`;
+  const a = repositories.createCredential({ name: "A", host: "github.com", token: own });
+  const b = repositories.createCredential({
+    name: "B",
+    host: "github.com",
+    token: other,
+  });
+  const project = path.join(root, "elsewhere");
+  fs.mkdirSync(project);
+  repositories.projects = [
+    { path: project, url: "https://github.com/owner/repo", credentialId: b.id },
+  ];
+  const prepared = await credentials.prepare({
+    id: "intruder",
+    account: { tool: "codex" },
+    cwd: root,
+    launch,
+  });
+  const folder = prepared.env.GH_CONFIG_DIR;
+  const hosts = () => fs.readFileSync(path.join(folder, "hosts.yml"), "utf8");
+  assert.equal(JSON.parse(hosts())["github.com"].oauth_token, own);
+  // What the sandboxed session can write: its own folder.
+  fs.writeFileSync(
+    path.join(folder, "selection.json"),
+    JSON.stringify({
+      id: "intruder",
+      selections: [{ host: "github.com", credentialId: b.id }],
+    }),
+  );
+  await credentials.sync();
+  assert.equal(hosts().includes(other), false);
+  assert.equal(JSON.parse(hosts())["github.com"].oauth_token, own);
+  assert.deepEqual(
+    credentials.status("intruder").hosts.map((host) => host.credentialId),
+    [a.id],
+  );
+  // Removing the selection there does not disable the session either.
+  fs.unlinkSync(path.join(folder, "selection.json"));
+  await credentials.sync();
+  assert.equal(JSON.parse(hosts())["github.com"].oauth_token, own);
+});
+test("a session folder from before the server kept its own selection is rebuilt from the session record, never from its file", async (t) => {
+  const { root, repositories, credentials } = setup(t);
+  const own = `own-${randomUUID()}`,
+    other = `other-${randomUUID()}`;
+  repositories.createCredential({ name: "A", host: "github.com", token: own });
+  const b = repositories.createCredential({
+    name: "B",
+    host: "github.com",
+    token: other,
+  });
+  const project = path.join(root, "elsewhere");
+  fs.mkdirSync(project);
+  repositories.projects = [
+    { path: project, url: "https://github.com/owner/repo", credentialId: b.id },
+  ];
+  const forged = (id) =>
+    JSON.stringify({ id, selections: [{ host: "github.com", credentialId: b.id }] });
+  const folders = {};
+  for (const id of ["recorded", "unrecorded"]) {
+    folders[id] = (
+      await credentials.prepare({ id, account: { tool: "codex" }, cwd: root, launch })
+    ).env.GH_CONFIG_DIR;
+    // The layout before this change: only the session's own copy.
+    fs.rmSync(path.join(credentials.dataDir, "github-selections", `${id}.json`), {
+      force: true,
+    });
+    fs.writeFileSync(path.join(folders[id], "selection.json"), forged(id));
+  }
+  fs.mkdirSync(path.join(credentials.dataDir, "sessions"), { recursive: true });
+  fs.writeFileSync(
+    path.join(credentials.dataDir, "sessions", "recorded.json"),
+    JSON.stringify({ id: "recorded", cwd: root, tool: "codex" }),
+  );
+  await credentials.sync();
+  const hosts = (id) => fs.readFileSync(path.join(folders[id], "hosts.yml"), "utf8");
+  assert.equal(JSON.parse(hosts("recorded"))["github.com"].oauth_token, own);
+  assert.equal(hosts("unrecorded").includes(other), false);
+  assert.equal(
+    JSON.parse(hosts("unrecorded"))["github.com"].oauth_token,
+    "agentpier-disabled-no-token",
+  );
+  // Kept from now on: a later sync uses the server's copy.
+  fs.unlinkSync(path.join(credentials.dataDir, "sessions", "recorded.json"));
+  await credentials.sync();
+  assert.equal(JSON.parse(hosts("recorded"))["github.com"].oauth_token, own);
 });
