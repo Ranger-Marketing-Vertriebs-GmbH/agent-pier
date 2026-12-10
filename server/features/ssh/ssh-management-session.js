@@ -1,6 +1,8 @@
 import { serverMessages } from "../../lib/i18n/de.js";
+import { problem } from "../../lib/storage.js";
 import { authorizeSsh } from "./ssh-capability.js";
-import { sshProblem, vaultUnreachable } from "./ssh-errors.js";
+import { sshProblem, vaultNoRelay, vaultUnreachable } from "./ssh-errors.js";
+import { sshRelayDoorSocket } from "./ssh-management-client.js";
 import { decideAccessSignature, nativeSftpHost } from "./ssh-agent-policy.js";
 import { publicKeyBlob } from "./ssh-agent-keys.js";
 import { helperCommand } from "./ssh-sessions.js";
@@ -206,6 +208,88 @@ async function sign(management, capability, input, signal) {
   return { signature: Buffer.from(signature).toString("base64") };
 }
 
+const notBound = () => problem(serverMessages.ssh.accessNotBound, 403);
+
+/**
+ * Whether `accessId` is assigned to the capability's session or inherited from its
+ * project, checked again after the (possibly slow) project lookup so that a stop, a
+ * revocation or a move to another project during it wins.
+ */
+async function assignedToSession(management, capability, accessId, signal) {
+  const { session } = await management.context(capability, signal);
+  const { dataDir, grants, store } = management;
+  if (!(await grants.effective(session)).includes(accessId)) return false;
+  const current = authorizeSsh(dataDir, capability);
+  const projectId = current.sshTools?.project?.projectId;
+  const inherited = Boolean(projectId) && store.get(accessId).projectId === projectId;
+  return inherited || grants.assigned(current).includes(accessId);
+}
+
+/**
+ * How the session's `sftp_*` tools sign in to an assigned SFTP host: `sign` (a key
+ * host; the server signs each sign-in, `sign`), `door` (a password in the vault, through
+ * the relay door with the relay login the server derives) or `password` (a password
+ * still in a file, the one credential that is handed out, and only for an assigned
+ * host). Never the key id, a key path, a private key or a vault socket.
+ */
+async function sftpConnectionAnswer(management, capability, { accessId }, signal) {
+  if (typeof accessId !== "string") throw notBound();
+  let assigned;
+  try {
+    assigned = await assignedToSession(management, capability, accessId, signal);
+  } catch (error) {
+    // An unknown access is not assigned either; capability problems stay as they are.
+    if (error?.status === 404) throw notBound();
+    throw error;
+  }
+  if (!assigned) throw notBound();
+  const { store, dataDir } = management;
+  const row = store.get(accessId);
+  if (row.type !== "sftp")
+    throw sshProblem("SSH_HOST_TYPE", serverMessages.ssh.sshOnly, 409);
+  const connection = store.sftpConnection(accessId);
+  const answer = {
+    revision: connection.revision,
+    host: connection.host,
+    port: connection.port,
+    username: connection.username,
+    hostKey: connection.hostKey,
+    remoteRoot: connection.remoteRoot,
+    legacy: row.legacyAlgorithms === true,
+  };
+  if (connection.agent)
+    return { ...answer, auth: "sign", publicKey: connection.agent.publicKey };
+  if (!connection.relay)
+    return { ...answer, auth: "password", password: connection.password };
+  let relay;
+  try {
+    relay = await connection.relay.info();
+  } catch {
+    throw vaultUnreachable();
+  }
+  if (!relay) throw vaultNoRelay();
+  return {
+    ...answer,
+    auth: "door",
+    door: { socket: sshRelayDoorSocket(dataDir), hostKey: relay.hostKey },
+    login: connection.relay.login,
+  };
+}
+
+/** Whether the session may still use `accessId` at `revision` (running SFTP jobs). */
+async function authorize(management, capability, { accessId, revision }, signal) {
+  if (typeof accessId !== "string") return { allowed: false };
+  try {
+    if (!(await assignedToSession(management, capability, accessId, signal)))
+      return { allowed: false };
+    return { allowed: management.store.revision(accessId) === revision };
+  } catch (error) {
+    // A revoked capability or a stopped session stays the 403 problem.
+    if (error?.status === 403 || error?.code === "SSH_UNAVAILABLE") throw error;
+    return { allowed: false };
+  }
+}
+
 /** Answers one of `sessionRequests` for the capability's session. */
 export async function sessionRequest(management, capability, name, input, signal) {
   if (name === "session") {
@@ -219,5 +303,8 @@ export async function sessionRequest(management, capability, name, input, signal
   }
   if (name === "list_hosts") return listHosts(management, capability, signal);
   if (name === "sign") return sign(management, capability, input, signal);
+  if (name === "sftp_connection")
+    return sftpConnectionAnswer(management, capability, input, signal);
+  if (name === "authorize") return authorize(management, capability, input, signal);
   throw sshProblem("SSH_INVALID_ARGUMENT", "Unknown SSH management tool.");
 }

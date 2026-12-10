@@ -1,6 +1,6 @@
 import { problem } from "../../lib/storage.js";
 import { sshManagementTools } from "./ssh-management-tools.js";
-import { sshManagementClient, sshManagementSocket } from "./ssh-management-client.js";
+import { sshManagementClient } from "./ssh-management-client.js";
 import { SftpSessionTools, sftpTools } from "../sftp/sftp-session-tools.js";
 
 /** The `agentpier_ssh` server's instructions (ssh-mcp.js); the first ~200 characters say what it is for. */
@@ -20,12 +20,17 @@ export const sshTools = [
   ...sftpTools,
 ];
 
+/**
+ * The tools of a session's SSH MCP server. Every request goes to the server's
+ * management socket `socket`, which authorizes it; nothing here reads the store, the
+ * session records or the vault.
+ */
 export class SshTools {
   constructor(options) {
-    const { dataDir, capability, grants, store } = options;
-    Object.assign(this, { dataDir, capability, grants, store });
-    // The server authorizes each request on the management socket.
-    const socket = options.socket ?? sshManagementSocket(dataDir);
+    const { dataDir, capability, socket } = options;
+    if (typeof socket !== "string" || !socket)
+      throw Error("SSH tools need the management socket.");
+    Object.assign(this, { dataDir, capability });
     this.manage = sshManagementClient(socket, capability);
     this.sftp = new SftpSessionTools({ ...options, manage: this.manage });
   }

@@ -524,8 +524,8 @@ export class SshAccessStore {
     return connectionRevision(this.row(id));
   }
   /**
-   * SFTP credentials for the calling process (the server, or a session's SSH MCP
-   * child); a password in the vault comes as its relay login (sftp-host-access.js).
+   * SFTP credentials for the server; a password in the vault comes as its relay login
+   * (sftp-host-access.js).
    */
   sftpConnection(id) {
     return sftpConnection(this, id);

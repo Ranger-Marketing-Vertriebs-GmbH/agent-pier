@@ -1,9 +1,8 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import path from "node:path";
-import { authorizeSsh } from "../ssh/ssh-capability.js";
 import { sshProblem } from "../ssh/ssh-errors.js";
-import { validateSshProjectBinding } from "../ssh/ssh-project-scope.js";
 import { openSftp } from "./sftp-client.js";
+import { sessionSftpConnection } from "./sftp-session-connection.js";
 import { SFTP_STATUSES, isSftpProblem, sftpProblem } from "./sftp-errors.js";
 import { AUTHORIZE_EVERY_MS, problemCode } from "./sftp-gate.js";
 import { SftpJobs } from "./sftp-jobs.js";
@@ -73,10 +72,12 @@ const transferOperations = { sftp_download: "download", sftp_upload: "upload" };
 /**
  * The `sftp_*` tools of a coding session's SSH MCP server. A host granted to the
  * session or inherited from its project is used directly (the CLI's own permission
- * prompt applies); every call re-authorizes the capability and the grant, and jobs
- * re-check both while they run. Credentials never leave this process. Transfers and
- * writes run as jobs that the call waits for up to `waitMs`; the application audits
- * each of them through the management socket (`sftp_record`).
+ * prompt applies). The server answers every question through the management socket
+ * (`manage`): the session and its launch folder (`session`), how to sign in to the
+ * host (`sftp_connection`, sftp-session-connection.js) and, while a job runs, whether
+ * it may go on (`authorize`); this process reads no store. Transfers and writes run as
+ * jobs that the call waits for up to `waitMs`; the application audits each of them
+ * (`sftp_record`).
  */
 export class SftpSessionTools {
   #runs = new Set();
@@ -84,15 +85,13 @@ export class SftpSessionTools {
   constructor({
     dataDir,
     capability,
-    grants,
-    store,
     manage,
     jobs = new SftpJobs(),
     open = openSftp,
     waitMs = 10000,
     authorizeEveryMs = AUTHORIZE_EVERY_MS,
   }) {
-    Object.assign(this, { dataDir, capability, grants, store, manage, jobs, open });
+    Object.assign(this, { dataDir, capability, manage, jobs, open });
     Object.assign(this, { waitMs, authorizeEveryMs });
     this.owner = capability.sessionId;
   }
@@ -117,9 +116,10 @@ export class SftpSessionTools {
       if (this.closing)
         throw sshProblem("SSH_UNAVAILABLE", serverMessages.ssh.sftpClosing, 409);
       const args = sftpArguments(name, input);
-      const session = authorizeSsh(this.dataDir, this.capability);
+      // The server's answer is the authorization: capability, session and project.
+      const session = await this.manage("session", {});
       if (name === "sftp_job") return await this.#jobTool(args);
-      const access = await this.#access(session, args.accessId);
+      const access = await this.#access(args.accessId);
       const sftp = await access.open();
       let handed = false;
       const hand = () => (handed = true);
@@ -140,23 +140,21 @@ export class SftpSessionTools {
     }
   }
 
-  async #access(session, accessId) {
-    const connection = await this.grants.resolve(session.id, accessId, { type: "sftp" });
-    const { revision, remoteRoot, ...credentials } = connection;
-    authorizeSsh(this.dataDir, this.capability);
-    if (this.store.revision && this.store.revision(accessId) !== revision)
-      throw revoked();
+  async #access(accessId) {
+    const answer = await this.manage("sftp_connection", { accessId });
+    const { manage, capability } = this;
+    const connection = sessionSftpConnection(answer, { manage, capability, accessId });
+    const { revision } = answer;
     return {
       accessId,
       revision,
-      root: remoteRoot ?? null,
-      open: () => this.open(credentials),
-      // The capability, the session's effective grants and the pinned host revision.
+      root: answer.remoteRoot ?? null,
+      open: () => this.open(connection),
+      // The capability, the session's effective grants and the pinned host revision;
+      // a server that does not answer counts as a refusal.
       stillAuthorized: async () => {
         try {
-          const current = authorizeSsh(this.dataDir, this.capability);
-          if (!(await this.grants.effective(current)).includes(accessId)) return false;
-          return !this.store.revision || this.store.revision(accessId) === revision;
+          return (await manage("authorize", { accessId, revision }))?.allowed === true;
         } catch {
           return false;
         }
@@ -168,11 +166,11 @@ export class SftpSessionTools {
     return remotePath(raw ?? ".", home);
   }
 
+  // `session.launchPath` is the launch folder the server validated (`session`).
   async #local(session, raw, write) {
-    const project = await validateSshProjectBinding(session.sshTools?.project);
     try {
       return localRoot({
-        root: project.launch.path,
+        root: session.launchPath,
         raw,
         write,
         protectedRoots: [this.dataDir],
@@ -302,7 +300,7 @@ export class SftpSessionTools {
         checksum: Boolean(args.checksum),
         hostId: access.accessId,
         hostRevision: access.revision,
-        projectId: session.sshTools?.project?.projectId ?? null,
+        projectId: session.projectId ?? null,
       },
       { signal: context.signal },
     );

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
+import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { SshTools } from "../../server/features/ssh/ssh-tools.js";
 
 const legacyArgs = ["PubkeyAcceptedAlgorithms=+ssh-rsa", "HostKeyAlgorithms=+ssh-rsa"];
@@ -49,9 +50,8 @@ test("only the owner switches legacy algorithms; agents see the flag and moves k
     );
   const tools = new SshTools({
     dataDir: f.dataDir,
+    socket: sshManagementSocket(f.dataDir),
     capability: origin.capability,
-    grants: f.management.grants,
-    store: f.management.store,
   });
   t.after(() => tools.close());
   const listed = await tools.call("ssh_list_hosts", {});
