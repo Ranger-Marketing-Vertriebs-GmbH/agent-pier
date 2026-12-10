@@ -35,3 +35,31 @@ export function importGraph(entry) {
     [...seen].map((file) => path.relative(ROOT, file).split(path.sep).join("/")),
   );
 }
+
+// Modules that read the store, the session records, the capability digests, the vault,
+// its enrollment or its sockets (plan-rulings.md); none of them may run inside a
+// session. The ProxyCommand helper is listed as well: the MCP and the console helper
+// never load it, and its own walk leaves out the entry itself.
+export const SESSION_FORBIDDEN = [
+  "server/features/ssh/ssh-access-store.js",
+  "server/features/ssh/ssh-sessions.js",
+  "server/features/ssh/ssh-capability.js",
+  "server/features/ssh/ssh-catalog.js",
+  "server/features/ssh/key-backend.js",
+  "server/features/ssh/key-backend-file.js",
+  "server/features/ssh/key-backend-vault.js",
+  "server/features/ssh/password-backend.js",
+  "server/features/ssh/password-backend-vault.js",
+  "server/features/ssh/vault-client.js",
+  "server/features/ssh/vault-enrollment.js",
+  "server/features/ssh/vault-token-client.js",
+  "server/features/ssh/vault-fetch.js",
+  "server/features/ssh/vault-relay-proxy.js",
+];
+
+/** The forbidden modules (SESSION_FORBIDDEN) that the in-session `entry` reaches. */
+export function forbiddenReached(entry) {
+  const graph = importGraph(entry);
+  graph.delete(path.relative(ROOT, path.resolve(ROOT, entry)).split(path.sep).join("/"));
+  return SESSION_FORBIDDEN.filter((file) => graph.has(file));
+}

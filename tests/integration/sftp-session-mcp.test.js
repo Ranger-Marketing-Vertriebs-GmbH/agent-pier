@@ -1,6 +1,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -134,7 +135,16 @@ async function transport(t, { auth = "password", inVault = false } = {}) {
   await request(1, "initialize", { protocolVersion: "2025-11-25" });
   write({ jsonrpc: "2.0", method: "notifications/initialized" });
   await request(2, "tools/list");
-  return { f, server, cli, host, request, write, order, stderr: () => stderr };
+  // Its whole stderr: the child's stdin ends (the server exits) and the test waits for
+  // its close, so a refusal written late is not missed.
+  const finalStderr = async () => {
+    child.stdin.end();
+    const timer = setTimeout(() => child.kill("SIGTERM"), 5000);
+    await closed;
+    clearTimeout(timer);
+    return stderr;
+  };
+  return { f, server, cli, host, request, write, order, finalStderr };
 }
 
 const text = (response) => JSON.parse(response.result.content[0].text);
@@ -165,7 +175,8 @@ test("sftp_job and a cancellation are answered while another call waits", async 
   assert.ok(Date.now() - started < 9000, "cancelled before the call's wait ended");
   assert.deepEqual(mcp.order.slice(-2), [11, 10]);
   assert.deepEqual(partFiles(mcp.server.root), []);
-  assert.equal(mcp.stderr().includes(GUARD_MARK), false, mcp.stderr());
+  const stderr = await mcp.finalStderr();
+  assert.equal(stderr.includes(GUARD_MARK), false, stderr);
 });
 
 for (const [name, options] of [
@@ -224,7 +235,8 @@ for (const [name, options] of [
       });
       assert.equal(refused.result.isError, true);
       assert.equal(text(refused).status, 403);
-      assert.equal(mcp.stderr().includes(GUARD_MARK), false, mcp.stderr());
+      const stderr = await mcp.finalStderr();
+      assert.equal(stderr.includes(GUARD_MARK), false, stderr);
     },
   );
 
@@ -233,10 +245,16 @@ test("the guard refuses the data folder's store and the vault's socket", async (
   const cli = await f.session("guarded");
   const vaultFolder = fs.mkdtempSync("/tmp/apv-guard-");
   t.after(() => fs.rmSync(vaultFolder, { recursive: true, force: true }));
+  // Other spellings of the data folder: its real path (macOS: `/private/var/...`) and a
+  // symlink outside every guarded folder.
+  const links = fs.mkdtempSync(path.join(os.tmpdir(), "guard-link-"));
+  t.after(() => fs.rmSync(links, { recursive: true, force: true }));
+  const link = path.join(links, "data");
+  fs.symlinkSync(f.dataDir, link);
   const probe = `
     import fs from "node:fs";
     import net from "node:net";
-    const [data, capability, vault] = process.argv.slice(1);
+    const [data, capability, vault, real, link] = process.argv.slice(1);
     const outcome = (run) => { try { run(); return "read"; } catch (error) { return error.code; } };
     const socket = await new Promise((resolve) => {
       try {
@@ -248,6 +266,8 @@ test("the guard refuses the data folder's store and the vault's socket", async (
     console.log(JSON.stringify({
       catalog: outcome(() => fs.readdirSync(data + "/ssh")),
       sessions: outcome(() => fs.readFileSync(data + "/sessions/guarded.json")),
+      realCatalog: outcome(() => fs.readdirSync(real + "/ssh")),
+      linkedCatalog: outcome(() => fs.readdirSync(link + "/ssh")),
       capability: outcome(() => fs.readFileSync(capability)),
       folder: outcome(() => fs.statSync(data)),
       socket,
@@ -264,6 +284,8 @@ test("the guard refuses the data folder's store and the vault's socket", async (
       f.dataDir,
       cli.credentialFile,
       vaultFolder,
+      fs.realpathSync(f.dataDir),
+      link,
     ],
     { env: guardedEnv(f, cli.credentialFile, vaultFolder) },
   );
@@ -275,9 +297,11 @@ test("the guard refuses the data folder's store and the vault's socket", async (
   assert.deepEqual(JSON.parse(out), {
     catalog: "EACCES",
     sessions: "EACCES",
+    realCatalog: "EACCES",
+    linkedCatalog: "EACCES",
     capability: "read",
     folder: "read",
     socket: "EACCES",
   });
-  assert.equal(err.split(GUARD_MARK).length - 1, 3);
+  assert.equal(err.split(GUARD_MARK).length - 1, 5, err);
 });

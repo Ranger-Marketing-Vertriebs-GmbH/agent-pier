@@ -299,9 +299,12 @@ test("the forwarder socket is in no session's sandbox grants", async (t) => {
     sandboxProfile: "codex-default",
     sshAccessIds: ["access-one"],
   });
-  assert.ok(prepared.sandboxGrants.some((grant) => grant.path === socket));
+  // No vault socket at all: neither the agent's nor the forwarder's.
+  assert.equal(prepared.sshTools.enabled, true);
   assert.deepEqual(
-    prepared.sandboxGrants.filter((grant) => grant.path.endsWith(".http.sock")),
+    prepared.sandboxGrants.filter(
+      (grant) => grant.path === socket || grant.path.endsWith(".http.sock"),
+    ),
     [],
   );
 });

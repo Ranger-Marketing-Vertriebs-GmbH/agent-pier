@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { pidStart } from "../../vendor/agentbus/core/proc.js";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
 import {
@@ -21,7 +22,6 @@ import {
 } from "../../server/features/ssh/ssh-management-client.js";
 import { writePrivate } from "../../server/lib/storage.js";
 import { relayProxyScript } from "../../server/features/ssh/ssh-session-config.js";
-import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 
 for (const tool of ["codex", "claude", "opencode"]) {
   test(`scoped SSH launch for ${tool} rotates and requires live initialization`, async (t) => {
@@ -154,15 +154,30 @@ test("a sandboxed session that can reach no host gets neither the SSH tools nor 
     sandboxProfile: "codex-default",
     sshAccessIds: [],
   });
-  // The store grant cannot be narrowed while the MCP server still starts, so a
-  // session that can reach no host is not given the tools at all.
+  // Its sockets and capability would serve nothing, so a session that can reach no
+  // host is not given the tools at all.
   assert.deepEqual(prepared, launch);
   assert.equal(prepared.sshTools, undefined);
   assert.equal(prepared.sandboxGrants, undefined);
   assert.equal(fs.existsSync(path.join(dataDir, "ssh", "capabilities")), false);
 });
 
-test("a sandboxed session with an assigned host grants the SSH store and the session records", async (t) => {
+// What a sandboxed SSH-tools launch is granted, in either key mode: its capability
+// folder, node and the MCP's entry, the management socket, the relay door and the
+// ProxyCommand helper. Never the store, the session records or the vault.
+const toolGrants = (dataDir, id) => [
+  { access: "allow", path: capabilityFolder(dataDir, id) },
+  { access: "read", path: process.execPath },
+  {
+    access: "read",
+    path: fileURLToPath(new URL("../../server/features/ssh/ssh-mcp.js", import.meta.url)),
+  },
+  { access: "socket", path: sshManagementSocket(dataDir) },
+  { access: "socket", path: sshRelayDoorSocket(dataDir) },
+  { access: "read", path: relayProxyScript },
+];
+
+test("a sandboxed session with an assigned host is granted no store and no session records", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-sandbox-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const integration = new SshIntegration({ dataDir, accesses: { list: () => [] } });
@@ -175,15 +190,11 @@ test("a sandboxed session with an assigned host grants the SSH store and the ses
     sshAccessIds: ["access-one"],
   });
   assert.equal(prepared.sshTools.enabled, true);
-  const granted = prepared.sandboxGrants.map((grant) => grant.path);
-  assert.ok(granted.includes(path.join(dataDir, "ssh")));
-  assert.ok(granted.includes(path.join(dataDir, "sessions")));
-  // Every management tool the session can call travels over this socket.
-  assert.ok(granted.includes(sshManagementSocket(dataDir)));
+  assert.deepEqual(prepared.sandboxGrants, toolGrants(dataDir, "sandboxed-assigned"));
 });
 
 for (const mode of ["vault", "file"])
-  test(`a sandboxed session in ${mode} mode ${mode === "vault" ? "is granted the vault socket and the enrollment" : "gets no vault grant"}`, async (t) => {
+  test(`a sandboxed session in ${mode} mode gets no vault grant`, async (t) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-vault-"));
     t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
     const enrollment = path.join(dataDir, "etc", "enrolled.json");
@@ -210,38 +221,12 @@ for (const mode of ["vault", "file"])
       sandboxProfile: "codex-default",
       sshAccessIds: ["access-one"],
     });
-    const extra = prepared.sandboxGrants.filter(
-      (grant) =>
-        grant.path.includes("agentpier-vault") ||
-        grant.path === path.dirname(enrollment) ||
-        grant.path === relayProxyScript,
-    );
-    // The proxy helper reaches the server's relay door in both modes.
-    assert.deepEqual(extra, [
-      { access: "read", path: relayProxyScript },
-      ...(mode === "vault"
-        ? [
-            { access: "socket", path: "/var/run/agentpier-vault/501-abc.sock" },
-            { access: "read", path: path.dirname(enrollment) },
-            { access: "socket", path: "/var/run/agentpier-vault/501-abc.relay.sock" },
-          ]
-        : []),
-    ]);
-    assert.deepEqual(
-      prepared.sandboxGrants
-        .filter((grant) => grant.access === "socket")
-        .slice(0, 2)
-        .map((grant) => grant.path),
-      [sshManagementSocket(dataDir), sshRelayDoorSocket(dataDir)],
-    );
-    assert.equal(
-      prepared.sandboxGrants.filter((grant) => grant.access === "socket").length,
-      mode === "vault" ? 4 : 2,
-      "the management and door sockets, plus the vault's and its relay's in vault mode",
-    );
+    // The proxy helper reaches the server's relay door in both modes; the vault's
+    // own sockets and its enrollment are never granted.
+    assert.deepEqual(prepared.sandboxGrants, toolGrants(dataDir, `sandboxed-${mode}`));
   });
 
-test("a sandboxed session inheriting a project host grants the SSH store", async (t) => {
+test("a sandboxed session inheriting a project host gets the SSH tools without the store", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-inherited-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   let projectId;
@@ -262,8 +247,8 @@ test("a sandboxed session inheriting a project host grants the SSH store", async
     sandboxProfile: "codex-default",
     sshAccessIds: [],
   });
-  const granted = prepared.sandboxGrants.map((grant) => grant.path);
-  assert.ok(granted.includes(path.join(dataDir, "ssh")));
+  assert.equal(prepared.sshTools.enabled, true);
+  assert.deepEqual(prepared.sandboxGrants, toolGrants(dataDir, "sandboxed-inherited"));
 });
 
 test("an unsandboxed session keeps the SSH tools without an assignment", async (t) => {
@@ -331,68 +316,4 @@ test("the scp -s hint goes only to sessions that reach an SFTP host through the 
   assert.equal((await prepare("file", ["keyed"])).env[SFTP_RELAY_HINT_ENV], undefined);
   assert.match(sshReminder("", { sftp: true, relay: true }), /scp -s/);
   assert.doesNotMatch(sshReminder("", { sftp: true, relay: false }), /scp -s/);
-});
-
-test("vault mode grants the relay socket and the proxy helper", async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-integration-relay-"));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const agentSocket = "/var/run/agentpier-vault/501-def.sock";
-  const grantsFor = async (keyBackend) =>
-    (
-      await new SshIntegration({
-        dataDir,
-        accesses: { list: () => [], keyBackend },
-      }).prepare({
-        id: `relay-${keyBackend.mode}`,
-        account: { id: "account", tool: "codex" },
-        cwd: dataDir,
-        launch: { command: "codex", args: [], env: {} },
-        sandboxProfile: "codex-default",
-        sshAccessIds: ["access-one"],
-      })
-    ).sandboxGrants;
-  const vault = await grantsFor({
-    mode: "vault",
-    agentSocket,
-    enrollment: { socket: agentSocket, file: path.join(dataDir, "enrolled.json") },
-  });
-  assert.ok(
-    vault.some(
-      (grant) => grant.access === "socket" && grant.path === relaySocketFor(agentSocket),
-    ),
-  );
-  assert.ok(
-    vault.some((grant) => grant.access === "read" && grant.path === relayProxyScript),
-  );
-  assert.ok(
-    vault.some((grant) => grant.access === "read" && grant.path === process.execPath),
-  );
-  const relayGrant = /\.relay\.sock$/;
-  const file = await grantsFor({ mode: "file", agentSocket: null });
-  assert.equal(
-    file.some((grant) => relayGrant.test(grant.path)),
-    false,
-  );
-  // The door and the proxy helper are granted in every mode.
-  for (const grants of [vault, file])
-    assert.ok(
-      grants.some(
-        (grant) =>
-          grant.access === "socket" && grant.path === sshRelayDoorSocket(dataDir),
-      ) &&
-        grants.some(
-          (grant) => grant.access === "read" && grant.path === relayProxyScript,
-        ),
-    );
-  // An agent socket the relay cannot sit beside (path too long) adds no relay grant.
-  const long = `/var/run/${"x".repeat(90)}.sock`;
-  const noRelay = await grantsFor({
-    mode: "vault",
-    agentSocket: long,
-    enrollment: { socket: long, file: path.join(dataDir, "enrolled.json") },
-  });
-  assert.equal(
-    noRelay.some((grant) => relayGrant.test(grant.path)),
-    false,
-  );
 });

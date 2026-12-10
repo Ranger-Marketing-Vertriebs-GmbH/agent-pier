@@ -4,7 +4,10 @@
 // connect on a path in or below a `deny` folder fails with EACCES, unless the path is
 // in or below an `allow` folder or is exactly one of `exact` (a folder's own metadata,
 // as a sandbox shows it). Each refusal is also written to stderr as one line starting
-// with `GUARD_MARK`, so a test sees attempts that the child's code caught.
+// with `GUARD_MARK`, so a test sees attempts that the child's code caught. Symlinked
+// spellings count too (macOS `/var/folders` is `/private/var/folders`): every entry
+// also stands for its real path, and an accessed path is also compared through the
+// real path of its nearest existing ancestor.
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -13,9 +16,33 @@ import { fileURLToPath } from "node:url";
 
 export const GUARD_MARK = "AGENTPIER-FS-GUARD refused";
 
-const config = JSON.parse(process.env.AGENTPIER_TEST_FS_GUARD || "null");
 const writeSync = fs.writeSync;
+const realpathSync = fs.realpathSync;
 const under = (file, folder) => file === folder || file.startsWith(folder + path.sep);
+
+// The real path of `file`, through its nearest existing ancestor; `file` itself when
+// nothing on the way resolves. Uses the unguarded `fs`.
+function realForm(file) {
+  for (let base = file; ; base = path.dirname(base)) {
+    try {
+      return path.join(realpathSync(base), path.relative(base, file));
+    } catch {
+      if (path.dirname(base) === base) return file;
+    }
+  }
+}
+
+// Each entry and its real path.
+const withReal = (list = []) => [
+  ...new Set(list.flatMap((entry) => [entry, realForm(path.resolve(entry))])),
+];
+
+const raw = JSON.parse(process.env.AGENTPIER_TEST_FS_GUARD || "null");
+const config = raw && {
+  deny: withReal(raw.deny),
+  allow: withReal(raw.allow),
+  exact: withReal(raw.exact),
+};
 
 function asPath(value) {
   if (typeof value === "string") return value;
@@ -29,9 +56,11 @@ function refusedPath(value) {
   const file = asPath(value);
   if (file === null) return null;
   const absolute = path.resolve(file);
-  if (!config.deny.some((folder) => under(absolute, folder))) return null;
-  if (config.allow.some((folder) => under(absolute, folder))) return null;
-  if (config.exact.includes(absolute)) return null;
+  const forms = [...new Set([absolute, realForm(absolute)])];
+  const any = (list, match) => forms.some((form) => list.some((e) => match(form, e)));
+  if (!any(config.deny, under)) return null;
+  if (any(config.allow, under)) return null;
+  if (any(config.exact, (form, entry) => form === entry)) return null;
   return absolute;
 }
 

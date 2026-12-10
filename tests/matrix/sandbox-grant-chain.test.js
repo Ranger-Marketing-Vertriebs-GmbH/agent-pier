@@ -3,10 +3,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { AgentBus } from "../../server/features/agentbus/agent-bus.js";
 import { MemoryIntegration } from "../../server/features/memory/memory-integration.js";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
+import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
+import {
+  sshManagementSocket,
+  sshRelayDoorSocket,
+} from "../../server/features/ssh/ssh-management-client.js";
+import { relayProxyScript } from "../../server/features/ssh/ssh-session-config.js";
 import { prepareRequests } from "../../server/features/requests/request-launch.js";
 import { addGrant } from "../../server/features/nono/sandbox-grants.js";
 import {
@@ -16,6 +23,9 @@ import {
 } from "../../server/features/nono/nono-launch.js";
 
 const SESSION = "grant-chain-session";
+const sshMcpEntry = fileURLToPath(
+  new URL("../../server/features/ssh/ssh-mcp.js", import.meta.url),
+);
 const upstream = { access: "allow", path: "/fixture/upstream" };
 const pairs = (args) =>
   args.reduce(
@@ -248,20 +258,25 @@ test("the SSH tools grant every path their MCP server reads at startup", async (
     cwd: context.cwd,
     launch: { command: path.join(context.root, "inert-cli"), args: [], env: {} },
   });
-  // The server builds its access store and its grant directory before it answers
-  // anything, and authorizes every call against the session record.
-  for (const required of [
+  // The server reads its capability out of the session's own folder and reaches
+  // everything else through the server's management socket; the ProxyCommand helper
+  // of plain sftp and scp goes through the relay door.
+  assert.deepEqual(granted.sandboxGrants, [
+    { access: "allow", path: capabilityFolder(dataDir, SESSION) },
+    { access: "read", path: process.execPath },
+    { access: "read", path: sshMcpEntry },
+    { access: "socket", path: sshManagementSocket(dataDir) },
+    { access: "socket", path: sshRelayDoorSocket(dataDir) },
+    { access: "read", path: relayProxyScript },
+  ]);
+  // Neither the store nor the session records, nor the data directory as a whole.
+  for (const denied of [
     path.join(dataDir, "ssh"),
-    path.join(dataDir, "ssh", "grants"),
     path.join(dataDir, "ssh", "identities"),
     path.join(dataDir, "sessions", `${SESSION}.json`),
+    path.join(dataDir, "memory"),
   ])
-    assert.ok(
-      covers(granted.sandboxGrants, required),
-      `expected a grant covering ${required}`,
-    );
-  // Reaching those paths must not widen into the data directory as a whole.
-  assert.equal(covers(granted.sandboxGrants, path.join(dataDir, "memory")), false);
+    assert.equal(covers(granted.sandboxGrants, denied), false, denied);
 });
 
 test("the Codex request wrapper keeps the executable it replaces granted", async (t) => {
