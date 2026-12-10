@@ -294,6 +294,45 @@ test("unbound, forwarded and ungranted requests fail with their codes", async (t
   assert.deepEqual(state.signed, []);
 });
 
+test("without the unbound option a request without a bind is still refused", async (t) => {
+  const { state } = await start(t, { unbound: false });
+  const client = await state.client();
+  const data = userauth({ sessionId: sessionId(), keyBlob: userKey.blob });
+  assert.equal(await client.signRaw(userKey.blob, data, 4), agentMessage.FAILURE);
+  assert.deepEqual(state.denied, ["SSH_AGENT_UNBOUND"]);
+  assert.deepEqual(state.signed, []);
+});
+
+test("unbound signs only for its single host; a forwarding bind still refuses", async (t) => {
+  const { state } = await start(t, { unbound: true });
+  const client = await state.client();
+  const data = userauth({ sessionId: sessionId(), keyBlob: userKey.blob });
+  const blob = await client.sign(userKey.blob, data, 4);
+  assert.equal(verifyWithPublic(userKey.publicLine, data, blob), true);
+  const forwarded = await state.client();
+  await forwarded.bind({ hostKey, sessionId: sessionId(), forwarding: true });
+  assert.equal(await forwarded.signRaw(userKey.blob, data, 4), agentMessage.FAILURE);
+  // With two granted hosts there is no single host to decide for.
+  state.grants = {
+    hosts: agentHosts(
+      [accessA, { ...accessA, id: "access-b" }],
+      ["access-a", "access-b"],
+    ),
+  };
+  assert.equal(await client.signRaw(userKey.blob, data, 4), agentMessage.FAILURE);
+  assert.deepEqual(state.denied, ["SSH_AGENT_FORWARDING", "SSH_AGENT_UNBOUND"]);
+});
+
+test("maxAccepted stops listening, removes the socket and keeps the first connection", async (t) => {
+  const { agent, socketPath, state } = await start(t, { maxAccepted: 1 });
+  const first = await state.client();
+  assert.equal((await first.identities()).length, 1);
+  assert.equal(fs.existsSync(socketPath), false);
+  await assert.rejects(AgentClient.connect(socketPath));
+  assert.equal((await first.identities()).length, 1);
+  await agent.close();
+});
+
 test("forwarding stays for the connection's life after a later normal bind", async (t) => {
   const { state } = await start(t);
   const client = await state.client();

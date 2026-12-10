@@ -41,8 +41,8 @@ function fixture(t) {
   };
 }
 const count = (args, option) => args.filter((arg) => arg === option).length;
-const argsOf = (store, id) => {
-  const connection = store.connection(id);
+const argsOf = async (store, id) => {
+  const connection = await store.connection(id);
   connection.cleanup();
   return connection.args;
 };
@@ -67,7 +67,7 @@ test("hosts are off by default and their connection adds no legacy options", asy
   assert.equal(access.legacyAlgorithms, false);
   const stored = JSON.parse(fs.readFileSync(path.join(dataDir, "ssh/accesses.json")))[0];
   assert.equal(Object.hasOwn(stored, "legacyAlgorithms"), false);
-  const args = argsOf(store, access.id);
+  const args = await argsOf(store, access.id);
   for (const option of legacyArgs) assert.equal(args.includes(option), false);
   assert.ok(!args.some((arg) => /ssh-rsa|Algorithms/.test(arg)));
   // Existing hosts keep their connection revision, so receipts stay valid.
@@ -84,7 +84,7 @@ test("an opted-in host adds both options exactly once and only for itself", asyn
   const modern = await store.create({ ...input, name: "Modern", host: "new.test" });
   assert.equal(legacy.legacyAlgorithms, true);
   assert.equal(store.get(legacy.id).legacyAlgorithms, true);
-  const args = argsOf(store, legacy.id);
+  const args = await argsOf(store, legacy.id);
   for (const option of legacyArgs) {
     assert.equal(count(args, option), 1, option);
     assert.equal(args[args.indexOf(option) - 1], "-o");
@@ -93,7 +93,7 @@ test("an opted-in host adds both options exactly once and only for itself", asyn
   }
   assert.equal(args.at(-1), "switch.example.test");
   for (const option of legacyArgs)
-    assert.equal(argsOf(store, modern.id).includes(option), false);
+    assert.equal((await argsOf(store, modern.id)).includes(option), false);
   // Test connection runs the same connection.
   await store.test(legacy.id);
   await store.test(modern.id);
@@ -113,13 +113,13 @@ test("editing the flag changes the revision and other edits keep it", async (t) 
   const renamed = await store.update(access.id, { name: "Renamed" });
   assert.equal(renamed.legacyAlgorithms, true);
   assert.equal(store.revision(access.id), revision);
-  assert.ok(argsOf(store, access.id).includes(legacyArgs[0]));
+  assert.ok((await argsOf(store, access.id)).includes(legacyArgs[0]));
   const disabled = await store.update(access.id, { legacyAlgorithms: false });
   assert.equal(disabled.legacyAlgorithms, false);
   assert.equal(store.revision(access.id), before);
   const stored = JSON.parse(fs.readFileSync(path.join(dataDir, "ssh/accesses.json")))[0];
   assert.equal(Object.hasOwn(stored, "legacyAlgorithms"), false);
-  assert.equal(argsOf(store, access.id).includes(legacyArgs[0]), false);
+  assert.equal((await argsOf(store, access.id)).includes(legacyArgs[0]), false);
 });
 
 test("rows from older releases read as off and invalid values are rejected", async (t) => {
@@ -130,7 +130,7 @@ test("rows from older releases read as off and invalid values are rejected", asy
   delete rows[0].legacyAlgorithms;
   fs.writeFileSync(file, JSON.stringify(rows));
   assert.equal(new SshAccessStore({ dataDir }).get(access.id).legacyAlgorithms, false);
-  assert.equal(argsOf(store, access.id).includes(legacyArgs[0]), false);
+  assert.equal((await argsOf(store, access.id)).includes(legacyArgs[0]), false);
   for (const value of ["yes", 1, null])
     await assert.rejects(store.create({ ...input, legacyAlgorithms: value }), {
       status: 400,
@@ -155,8 +155,8 @@ test("system OpenSSH accepts the options and enables ssh-rsa for the opted-in ho
   const { store, input } = fixture(t);
   const legacy = await store.create({ ...input, legacyAlgorithms: true });
   const modern = await store.create({ ...input, name: "Modern", host: "new.test" });
-  const resolved = (id) => {
-    const { args, cwd, cleanup } = store.connection(id);
+  const resolved = async (id) => {
+    const { args, cwd, cleanup } = await store.connection(id);
     try {
       const output = execFileSync("ssh", ["-G", ...args], { cwd, encoding: "utf8" });
       return Object.fromEntries(
@@ -169,11 +169,11 @@ test("system OpenSSH accepts the options and enables ssh-rsa for the opted-in ho
       cleanup();
     }
   };
-  const on = resolved(legacy.id);
+  const on = await resolved(legacy.id);
   assert.ok(on.pubkeyacceptedalgorithms.includes("ssh-rsa"));
   assert.ok(on.hostkeyalgorithms.includes("ssh-rsa"));
   // Without the switch, modern OpenSSH (8.8+) leaves ssh-rsa out.
-  const off = resolved(modern.id);
+  const off = await resolved(modern.id);
   const version = spawnSync("ssh", ["-V"], { encoding: "utf8" }).stderr;
   const [major, minor] = (/OpenSSH_(\d+)\.(\d+)/.exec(version) || [])
     .slice(1)

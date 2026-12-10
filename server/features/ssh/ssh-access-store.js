@@ -1,5 +1,6 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -27,12 +28,9 @@ import {
   drainPasswordRemovals,
   queuePasswordRemoval,
 } from "./vault-password-removals.js";
-import {
-  identityAgentOption,
-  identityAgentValue,
-  identityFileArgs,
-} from "./ssh-identity-args.js";
+import { identityFileArgs } from "./ssh-identity-args.js";
 import { sshClientArgs } from "./ssh-client-args.js";
+import { accessCallAgent } from "./ssh-call-agent.js";
 import { legacyAlgorithmsValue, usesLegacyAlgorithms } from "./ssh-legacy-algorithms.js";
 import { interactiveShellValue, usesInteractiveShell } from "./ssh-interactive-shell.js";
 import { runInteractiveSsh } from "./ssh-interactive-run.js";
@@ -60,8 +58,12 @@ export class SshAccessStore {
     keyBackend = createKeyBackend({ dataDir }),
     passwordBackend,
     log = console,
+    agentHome = os.homedir(),
   }) {
     this.log = log;
+    this.dataDir = dataDir;
+    // Where vault mode's call agents listen (ssh-call-agent.js); tests pass a short one.
+    this.agentHome = agentHome;
     this.catalog = catalog;
     // Where the managed private keys live (key-backend.js).
     this.keyBackend = keyBackend;
@@ -450,39 +452,56 @@ export class SshAccessStore {
     if (fs.existsSync(directory) && !fs.readdirSync(directory).length)
       fs.rmdirSync(directory);
   }
-  connection(id) {
+  /**
+   * One run of the server's own `ssh` for an SSH host: argv, cwd and `cleanup()`.
+   * Vault mode points OpenSSH at a call agent for this access only (ssh-call-agent.js),
+   * never at the vault's socket; cleanup() closes it. File mode reads the private file.
+   */
+  async connection(id) {
     const access = this.get(id);
     if (access.type === "sftp")
       throw sshProblem("SSH_HOST_TYPE", serverMessages.ssh.sftpOnly, 409);
     const { host, port, username } = endpoint(access);
-    // Checked before the invocation folder exists, so a refusal leaves nothing behind.
-    identityAgentOption(this.keyBackend);
-    if (this.keyBackend?.mode === "vault") this.keyStore.restorePublicFile(access.keyId);
-    const snapshots = privateDirectory(path.join(this.root, "connections"));
-    const directory = fs.mkdtempSync(path.join(snapshots, "invocation-"));
-    const pinnedHost = port === 22 ? host : `[${host}]:${port}`;
-    fs.writeFileSync(
-      path.join(directory, "known_hosts"),
-      `${pinnedHost} ${access.hostKey}\n`,
-      { mode: 0o600 },
-    );
-    return {
-      revision: connectionRevision(access),
-      ...(usesInteractiveShell(access) && { interactive: true }),
-      cleanup: () => fs.rmSync(directory, { recursive: true, force: true }),
-      command: "ssh",
-      cwd: directory,
-      args: sshClientArgs({
-        host,
-        port,
-        username,
-        knownHostsFile: "known_hosts",
-        identityAgent: identityAgentValue(this.keyBackend),
-        identityFile: identityFileArgs(this.keyBackend, access.keyId)[1],
-        legacy: usesLegacyAlgorithms(access),
-        interactive: usesInteractiveShell(access),
-      }),
-    };
+    const vault = this.keyBackend?.mode === "vault";
+    if (vault) this.keyStore.restorePublicFile(access.keyId);
+    // Opened before the invocation folder exists, so a refusal leaves nothing behind.
+    const agent = vault ? await accessCallAgent(this, access) : null;
+    let directory;
+    try {
+      const snapshots = privateDirectory(path.join(this.root, "connections"));
+      directory = fs.mkdtempSync(path.join(snapshots, "invocation-"));
+      const pinnedHost = port === 22 ? host : `[${host}]:${port}`;
+      fs.writeFileSync(
+        path.join(directory, "known_hosts"),
+        `${pinnedHost} ${access.hostKey}\n`,
+        { mode: 0o600 },
+      );
+      return {
+        revision: connectionRevision(access),
+        ...(usesInteractiveShell(access) && { interactive: true }),
+        // Callers need not wait; the returned promise settles once the agent is gone.
+        cleanup: () => {
+          fs.rmSync(directory, { recursive: true, force: true });
+          return agent?.close().catch(() => {});
+        },
+        command: "ssh",
+        cwd: directory,
+        args: sshClientArgs({
+          host,
+          port,
+          username,
+          knownHostsFile: "known_hosts",
+          identityAgent: agent ? agent.socketPath : "none",
+          identityFile: identityFileArgs(this.keyBackend, access.keyId)[1],
+          legacy: usesLegacyAlgorithms(access),
+          interactive: usesInteractiveShell(access),
+        }),
+      };
+    } catch (error) {
+      agent?.close().catch(() => {});
+      if (directory) fs.rmSync(directory, { recursive: true, force: true });
+      throw error;
+    }
   }
   /**
    * Before a connection signs in: in vault mode, a vault that does not answer fails

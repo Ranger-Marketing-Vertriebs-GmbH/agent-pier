@@ -56,8 +56,8 @@ function fixture(t, { exit = 0, flags = [] } = {}) {
     },
   };
 }
-const argsOf = (store, id) => {
-  const connection = store.connection(id);
+const argsOf = async (store, id) => {
+  const connection = await store.connection(id);
   connection.cleanup();
   return connection;
 };
@@ -81,7 +81,7 @@ test("the switch is off by default and adds -tt only for an opted-in SSH host", 
     store.revision(plain.id),
     connectionRevision({ host, port, username, keyId, hostKey }),
   );
-  const off = argsOf(store, plain.id);
+  const off = await argsOf(store, plain.id);
   assert.equal(off.interactive, undefined);
   assert.equal(off.args.includes("-tt"), false);
 
@@ -92,7 +92,7 @@ test("the switch is off by default and adds -tt only for an opted-in SSH host", 
     legacyAlgorithms: true,
   });
   assert.equal(opted.interactiveShell, true);
-  const on = argsOf(store, opted.id);
+  const on = await argsOf(store, opted.id);
   assert.equal(on.interactive, true);
   assert.equal(on.args.filter((arg) => arg === "-tt").length, 1);
   assert.ok(on.args.indexOf("-tt") < on.args.indexOf("--"));
@@ -181,7 +181,7 @@ test("console commands are plain lines; other control characters are refused", (
 test("system OpenSSH takes -tt and turns the escape character off", async (t) => {
   const { store, input } = fixture(t);
   const access = await store.create({ ...input, interactiveShell: true });
-  const { args, cwd, cleanup } = store.connection(access.id);
+  const { args, cwd, cleanup } = await store.connection(access.id);
   try {
     const output = execFileSync("ssh", ["-G", ...args], { cwd, encoding: "utf8" });
     assert.match(output, /^escapechar none$/m);

@@ -8,38 +8,30 @@ import {
   vaultNoRelay,
   vaultUnreachable,
 } from "../../server/features/ssh/ssh-errors.js";
-import {
-  identityAgentOption,
-  identityFileArgs,
-} from "../../server/features/ssh/ssh-identity-args.js";
+import { identityFileArgs } from "../../server/features/ssh/ssh-identity-args.js";
+import { agentOptionValue } from "../../server/features/ssh/ssh-client-args.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { serverCatalogs } from "../../server/lib/i18n/catalogs.js";
 
-const vault = (agentSocket) => ({ mode: "vault", agentSocket });
+const vault = { mode: "vault", agentSocket: "/var/run/agentpier-vault/501-abc.sock" };
 const file = { mode: "file", agentSocket: null };
 
-test("file mode keeps no agent and the private identity file", () => {
-  assert.equal(identityAgentOption(file), "IdentityAgent=none");
+test("file mode names the private identity file", () => {
   assert.deepEqual(identityFileArgs(file, "k1"), ["-i", "../../identities/k1/identity"]);
 });
 
-test("vault mode names the vault socket and the public identity file", () => {
-  const socket = "/var/run/agentpier-vault/501-abc.sock";
-  assert.equal(identityAgentOption(vault(socket)), `IdentityAgent=${socket}`);
-  assert.deepEqual(identityFileArgs(vault(socket), "k1"), [
+test("vault mode names the public identity file", () => {
+  assert.deepEqual(identityFileArgs(vault, "k1"), [
     "-i",
     "../../identities/k1/identity.pub",
   ]);
 });
 
-test("a socket path is quoted for whitespace and keeps a literal percent", () => {
-  assert.equal(
-    identityAgentOption(vault("/tmp/a b/x%h.sock")),
-    'IdentityAgent="/tmp/a b/x%%h.sock"',
-  );
+test("an agent socket path is quoted for whitespace and keeps a literal percent", () => {
+  assert.equal(agentOptionValue("/tmp/a b/x%h.sock"), '"/tmp/a b/x%%h.sock"');
 });
 
-test("a socket path that would change how OpenSSH reads the option is refused", () => {
+test("an agent socket path that would change how OpenSSH reads the option is refused", () => {
   for (const socket of [
     '/tmp/a"b.sock',
     "/tmp/a\nb.sock",
@@ -48,7 +40,7 @@ test("a socket path that would change how OpenSSH reads the option is refused", 
     "relative.sock",
     null,
   ])
-    assert.throws(() => identityAgentOption(vault(socket)), {
+    assert.throws(() => agentOptionValue(socket), {
       code: "SSH_VAULT_SOCKET",
       status: 500,
       message: serverMessages.ssh.vaultSocketUnusable,

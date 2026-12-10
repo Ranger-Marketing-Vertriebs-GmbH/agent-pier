@@ -32,7 +32,7 @@ test("generated keys persist privately and public projections never expose priva
   assert.match(access.publicKey, /^ssh-ed25519 /);
   assert.match(access.fingerprint, /^SHA256:/);
   assert.match(access.hostFingerprint, /^SHA256:/);
-  const connection = store.connection(access.id);
+  const connection = await store.connection(access.id);
   const keyFile = path.resolve(
     connection.cwd,
     connection.args[connection.args.indexOf("-i") + 1],
@@ -54,7 +54,7 @@ test("generated keys persist privately and public projections never expose priva
 test("connection disables inherited config, agent, multiplexing and interactive authentication", async (t) => {
   const { store, input } = fixture(t);
   const access = await store.create(input);
-  const { command, args, cwd } = store.connection(access.id);
+  const { command, args, cwd } = await store.connection(access.id);
   assert.equal(command, "ssh");
   assert.deepEqual(args.slice(0, 2), ["-F", "/dev/null"]);
   for (const option of [
@@ -121,7 +121,7 @@ test("imports unencrypted keys and requires host reconfirmation when endpoint ch
     name: "Renamed",
   });
   assert.equal(updated.name, "Renamed");
-  assert.equal(store.connection(access.id).args.at(-1), "other.test");
+  assert.equal((await store.connection(access.id)).args.at(-1), "other.test");
 });
 
 test("pasted OpenSSH keys tolerate missing final newline, CRLF and surrounding whitespace", async (t) => {
@@ -135,7 +135,7 @@ test("pasted OpenSSH keys tolerate missing final newline, CRLF and surrounding w
   ]) {
     const access = await store.create({ ...input, privateKey });
     assert.equal(access.publicKey.split(" ")[1], input.hostKey.split(" ")[1]);
-    const connection = store.connection(access.id);
+    const connection = await store.connection(access.id);
     const keyFile = path.resolve(
       connection.cwd,
       connection.args[connection.args.indexOf("-i") + 1],
@@ -269,7 +269,7 @@ test("relative managed files avoid OpenSSH expansion in runtime paths", async (t
   ]) {
     const store = new SshAccessStore({ dataDir: path.join(dataDir, name) });
     const access = await store.create(input);
-    const { command, args, cwd } = store.connection(access.id);
+    const { command, args, cwd } = await store.connection(access.id);
     assert.equal(path.dirname(cwd), path.join(dataDir, name, "ssh", "connections"));
     const config = execFileSync(command, ["-G", "-T", ...args], {
       cwd,
@@ -298,7 +298,7 @@ test("relative managed files avoid OpenSSH expansion in runtime paths", async (t
 test("remote commands cannot be interpreted as local OpenSSH options", async (t) => {
   const { store, input } = fixture(t);
   const access = await store.create(input);
-  const { command, args, cwd } = store.connection(access.id);
+  const { command, args, cwd } = await store.connection(access.id);
   assert.deepEqual(args.slice(-2), ["--", "example.test"]);
   const config = execFileSync(
     command,

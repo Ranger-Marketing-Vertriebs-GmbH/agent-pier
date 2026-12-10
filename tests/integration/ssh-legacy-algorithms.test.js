@@ -5,8 +5,8 @@ import { sshManagementSocket } from "../../server/features/ssh/ssh-management-cl
 import { SshTools } from "../../server/features/ssh/ssh-tools.js";
 
 const legacyArgs = ["PubkeyAcceptedAlgorithms=+ssh-rsa", "HostKeyAlgorithms=+ssh-rsa"];
-const argsOf = (store, id) => {
-  const connection = store.connection(id);
+const argsOf = async (store, id) => {
+  const connection = await store.connection(id);
   connection.cleanup();
   return connection.args;
 };
@@ -33,7 +33,7 @@ test("only the owner switches legacy algorithms; agents see the flag and moves k
   const host = await origin.call("ssh_register_host", input);
   const before = f.management.store.revision(host.id);
   assert.equal(f.management.store.get(host.id).legacyAlgorithms, false);
-  assert.ok(!argsOf(f.management.store, host.id).includes(legacyArgs[0]));
+  assert.ok(!(await argsOf(f.management.store, host.id)).includes(legacyArgs[0]));
 
   const updated = await f.management.ui("updateHost", {
     id: host.id,
@@ -45,7 +45,7 @@ test("only the owner switches legacy algorithms; agents see the flag and moves k
   assert.notEqual(f.management.store.revision(host.id), before);
   for (const option of legacyArgs)
     assert.equal(
-      argsOf(f.management.store, host.id).filter((arg) => arg === option).length,
+      (await argsOf(f.management.store, host.id)).filter((arg) => arg === option).length,
       1,
     );
   const tools = new SshTools({
@@ -69,5 +69,5 @@ test("only the owner switches legacy algorithms; agents see the flag and moves k
   const moved = f.management.store.get(host.id);
   assert.equal(moved.projectId, target.project.projectId);
   assert.equal(moved.legacyAlgorithms, true);
-  assert.ok(argsOf(f.management.store, host.id).includes(legacyArgs[1]));
+  assert.ok((await argsOf(f.management.store, host.id)).includes(legacyArgs[1]));
 });

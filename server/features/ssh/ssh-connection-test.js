@@ -19,7 +19,7 @@ export const consoleTestTimeoutMs = 20000;
 export async function testConnection(store, id) {
   // A vault that is down fails as such, unrecorded: the host is not at fault.
   await store.assertKeysReachable();
-  const connection = store.connection(id);
+  const connection = await store.connection(id);
   try {
     if (connection.interactive) {
       const result = await store.runConsole(connection, "", {

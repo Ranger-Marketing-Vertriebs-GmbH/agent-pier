@@ -97,15 +97,22 @@ describe("vault keys with real OpenSSH", { skip: unsupported }, () => {
     assert.equal(s.audit().filter((row) => row.action === "ssh.connected").length, 1);
   });
 
-  test("the server's own ssh connection uses the vault as identity agent", async (t) => {
+  test("the server's own ssh signs through its call agent, never the vault socket", async (t) => {
+    const before = auditLines(v.auditFile).length;
     assert.deepEqual(await f.store.test(f.host.id), { ok: true });
-    const connection = f.store.connection(f.host.id);
+    assert.equal(auditLines(v.auditFile).length, before + 1);
+    const connection = await f.store.connection(f.host.id);
     t.after(() => connection.cleanup());
     const options = connection.args.filter(
       (_, index) => connection.args[index - 1] === "-o",
     );
-    assert.ok(options.includes(`IdentityAgent=${v.socket}`));
-    assert.equal(options.includes("IdentityAgent=none"), false);
+    const agent = options.find((option) => option.startsWith("IdentityAgent="));
+    const socket = agent.slice("IdentityAgent=".length);
+    assert.ok(socket.startsWith(path.join(f.home, ".agentpier-ssh") + path.sep));
+    assert.equal(
+      connection.args.some((arg) => arg.includes(v.socket)),
+      false,
+    );
     assert.ok(options.includes("IdentitiesOnly=yes"));
     assert.equal(
       connection.args[connection.args.indexOf("-i") + 1],
