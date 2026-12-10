@@ -169,7 +169,8 @@ function signingHost(store, accessId) {
       username: row.username,
       keyBlob: publicKeyBlob(key.publicKey),
       hostKeyBlob: publicKeyBlob(row.hostKey),
-      legacy: row.legacyAlgorithms === true,
+      // No Legacy switch for SFTP: SHA-1 and small RSA keys as the built-in client allows.
+      legacy: true,
     },
   };
 }
@@ -261,7 +262,6 @@ async function sftpConnectionAnswer(management, capability, { accessId }, signal
     username: connection.username,
     hostKey: connection.hostKey,
     remoteRoot: connection.remoteRoot,
-    legacy: row.legacyAlgorithms === true,
   };
   if (connection.agent)
     return { ...answer, auth: "sign", publicKey: connection.agent.publicKey };

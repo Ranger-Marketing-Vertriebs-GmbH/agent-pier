@@ -14,7 +14,9 @@ import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { VAULT_PROTOCOL } from "../../server/features/ssh/key-backend-vault.js";
 import { vaultUnreachable } from "../../server/features/ssh/ssh-errors.js";
 import { WireReader } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshAgentRegistry } from "../../server/features/ssh/ssh-agent-registry.js";
+import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
 import {
   detectOpenSsh,
   supportsSessionBind,
@@ -336,6 +338,53 @@ test("a legacy RSA host signs with SHA-1, a normal host refuses before the vault
   const modern = await signAs("deploy", "rsa-sha2-512", 4);
   assert.equal(modern.reply[0], 14);
   assert.equal(auditLines(v.auditFile).length, 2);
+});
+
+// SFTP accesses have no Legacy switch: an RSA key signs with SHA-1 through the vault
+// when the server asks for it, as the built-in client always did.
+test("an SFTP access signs an RSA key with SHA-1 through the vault", async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-vs-")));
+  const home = fs.realpathSync(fs.mkdtempSync("/tmp/aph-"));
+  t.after(() => {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const v = await startVault(dataDir);
+  t.after(() => stopDaemon(v.daemon));
+  const catalog = new SshCatalog({ dataDir });
+  catalog.migrate();
+  const store = new SshAccessStore({
+    dataDir,
+    catalog,
+    agentHome: home,
+    keyBackend: v.keyBackend,
+  });
+  const rsa = generateKey(home, "user-rsa", "rsa");
+  const key = await store.keyStore.create({ name: "RSA", privateKey: rsa.privateText });
+  const sftp = await store.create({
+    name: "Old webspace",
+    host: "sftp.example.test",
+    port: 22,
+    username: "deploy",
+    hostKey: generateKey(home, "host").publicLine,
+    type: "sftp",
+    auth: "key",
+    keyId: key.id,
+  });
+  const data = userauth({
+    sessionId: randomBytes(32),
+    keyBlob: rsa.blob,
+    algorithm: "ssh-rsa",
+  });
+  const signature = new WireReader(
+    await store.sftpConnection(sftp.id).agent.sign(data, 0),
+  );
+  assert.equal(signature.text(), "ssh-rsa");
+  assert.equal(
+    ssh2.utils.parseKey(rsa.publicLine).verify(data, signature.string(), "sha1"),
+    true,
+  );
+  assert.equal(auditLines(v.auditFile).length, 1);
 });
 
 test("an agent's SSH command on a stopped vault is refused with the vault's code", async (t) => {
