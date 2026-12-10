@@ -68,6 +68,8 @@ export const mailCopy = {
     MAIL_PLAINTEXT_REFUSED:
       "Unverschlüsselte Verbindungen sind für diesen Zugang nicht erlaubt.",
     MAIL_VAULT_UNREACHABLE: "Der Key-Vault antwortet nicht.",
+    MAIL_BUSY:
+      "Gerade sind zu viele E-Mail-Verbindungen offen. Versuche es gleich noch einmal.",
   },
   account: "Zugang",
   servers: "Server",

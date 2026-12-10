@@ -87,6 +87,15 @@ test("the form copy for a password in the key vault", () => {
     deMail.mailCopy.codes.MAIL_VAULT_UNREACHABLE,
     "Der Key-Vault antwortet nicht.",
   );
+  // A test against a full mail relay names the busy relay, not a server fault.
+  assert.equal(
+    enMail.mailCopy.codes.MAIL_BUSY,
+    "Too many email connections are open right now. Try again in a moment.",
+  );
+  assert.equal(
+    deMail.mailCopy.codes.MAIL_BUSY,
+    "Gerade sind zu viele E-Mail-Verbindungen offen. Versuche es gleich noch einmal.",
+  );
 });
 
 test("the key vault notice counts email passwords", () => {
