@@ -16,11 +16,18 @@ function packageName(name) {
   return name.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
-// Walks local imports starting at the daemon's entry point.
+// Shared files the daemon ships before it imports them (the access wire until the
+// vault's doors check the access key).
+const shippedAhead = ["server/features/ssh/vault-access-wire.js"];
+
+// Walks local imports starting at the daemon's entry point and the files shipped ahead.
 function walk() {
   const files = new Set();
   const bare = new Set();
-  const queue = [path.join(root, "vault/main.mjs")];
+  const queue = [
+    path.join(root, "vault/main.mjs"),
+    ...shippedAhead.map((f) => path.join(root, f)),
+  ];
   while (queue.length > 0) {
     const file = queue.pop();
     if (files.has(file)) continue;
@@ -69,7 +76,7 @@ test("the daemon imports nothing from server/ or web/ outside the manifest", () 
     if (!file.startsWith("vault/"))
       assert.match(
         file,
-        /^server\/features\/(ssh\/(ssh-agent-|vault-(relay|token|mail)-wire\.js$)|sftp\/sftp-sign-in\.js$)/,
+        /^server\/features\/(ssh\/(ssh-agent-|vault-(relay|token|mail|access)-wire\.js$)|sftp\/sftp-sign-in\.js$)/,
       );
   }
 });
