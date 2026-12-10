@@ -59,7 +59,7 @@ async function inFlight(t) {
 test("a search begun before another IMAP login writes nothing into the cache", async (t) => {
   const f = await inFlight(t);
   const generation = f.mailStore.textCache.generation(f.account.id);
-  f.mailStore.update(
+  await f.mailStore.update(
     f.account.id,
     { imap: { username: "other@example.com" }, password: "pw-other" },
     owner,
@@ -92,7 +92,7 @@ test("a search begun before another IMAP login writes nothing into the cache", a
 
 test("a search begun before the account was removed writes nothing", async (t) => {
   const f = await inFlight(t);
-  f.mailStore.remove(f.account.id, owner);
+  await f.mailStore.remove(f.account.id, owner);
   await Promise.all(f.held);
   await f.search.catch(() => {});
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -102,7 +102,7 @@ test("a search begun before the account was removed writes nothing", async (t) =
 test("an unchanged account keeps what the search extracted", async (t) => {
   const f = await inFlight(t);
   // A rename is no other mailbox: the generation stays.
-  f.mailStore.update(f.account.id, { name: "Renamed" }, owner);
+  await f.mailStore.update(f.account.id, { name: "Renamed" }, owner);
   await Promise.all(f.held);
   await f.search;
   await until(() => f.entries().length === 1);
@@ -120,9 +120,9 @@ test("the store keys cached text by the mailbox its account reaches", async (t) 
   };
   const before = cache.key(fields);
   assert.equal(cache.set(f.account.id, before, { text: "old", truncated: false }), true);
-  f.mailStore.update(f.account.id, { name: "Renamed" }, owner);
+  await f.mailStore.update(f.account.id, { name: "Renamed" }, owner);
   assert.equal(cache.key(fields), before);
-  f.mailStore.update(
+  await f.mailStore.update(
     f.account.id,
     { imap: { username: "other@example.com" }, password: "pw-other" },
     owner,

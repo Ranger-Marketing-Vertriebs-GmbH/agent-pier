@@ -351,7 +351,7 @@ test("removing the account removes its new-mail cursors", async (t) => {
   f.seed(raw("one"));
   await f.mail({ action: "list", new: true });
   assert.ok(f.workflows.mail.cursors.get(f.id, f.account.id));
-  f.mailStore.remove(f.account.id, owner);
+  await f.mailStore.remove(f.account.id, owner);
   assert.equal(f.workflows.mail.cursors.get(f.id, f.account.id), null);
 });
 

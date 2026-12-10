@@ -35,7 +35,7 @@ export async function mailFixture(t, { security = "tls" } = {}) {
   await store.ready;
   f.services.mailAccounts = store;
   store.onRemoved = f.workflows.mail.hook;
-  const account = store.create(
+  const account = await store.create(
     {
       name: "Private",
       address: mailUser,

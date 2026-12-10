@@ -8,7 +8,17 @@ import { SshPasswordStore } from "../ssh/ssh-password-store.js";
 import { accountInput } from "./mail-account-fields.js";
 import { mailRestoreFile, mergeRestoredMailAccounts } from "./mail-backup.js";
 import { smtpSend, testMailAccount, withImap } from "./mail-connection.js";
+import {
+  createMailPasswordBackend,
+  mailVaultUnreachable,
+} from "./mail-password-backend.js";
+import { relayCredential } from "./mail-relay-client.js";
 import { MailTextCache } from "./mail-text-cache.js";
+import {
+  exclusive,
+  removeMailAccount,
+  saveMailPassword,
+} from "./mail-vault-passwords.js";
 
 const VERSION = 1;
 // Field names in the order an update audit lists them.
@@ -34,9 +44,10 @@ const resultCode = (side) => (side?.ok ? "ok" : side?.code);
 /**
  * Agents' email accounts: `mail/accounts.json` holds the non-secret fields, each
  * password lives in its own 0600 file `mail/passwords/<accountId>/<revision>` (the
- * SFTP password store). A password is written before the catalog commit and settled
- * after it, so startup can drop a crashed write. Passwords stay in this process: they
- * never reach a view, an audit record, a log or an error.
+ * SFTP password store) or, in vault mode, in the key vault (mail-password-backend.js,
+ * mail-vault-passwords.js). A password file is written before the catalog commit and
+ * settled after it, so startup can drop a crashed write. Passwords never reach a view,
+ * an audit record, a log or an error.
  */
 export class MailAccountStore {
   constructor({
@@ -44,6 +55,9 @@ export class MailAccountStore {
     audit,
     tlsCa = undefined,
     connect = { testMailAccount, withImap, smtpSend },
+    passwordBackend = undefined,
+    log = console,
+    onStorageChange = null,
   }) {
     this.root = path.join(path.resolve(dataDir), "mail");
     this.file = path.join(this.root, "accounts.json");
@@ -54,6 +68,11 @@ export class MailAccountStore {
       root: this.root,
       messages: mailPasswordMessages,
     });
+    this.passwordBackend =
+      passwordBackend ?? createMailPasswordBackend({ passwords: this.passwords, tlsCa });
+    this.log = log;
+    /** Called after a vault-mode save or removal: where passwords live may have changed. */
+    this.onStorageChange = onStorageChange;
     // Extracted attachment text per account (the attachment-text search); under the
     // data folder, never in a backup, removed with its account.
     this.textCache = new MailTextCache({
@@ -109,7 +128,7 @@ export class MailAccountStore {
     fs.rmSync(file, { force: true });
   }
 
-  rows() {
+  catalog() {
     let catalog;
     try {
       catalog = readJSON(this.file, { version: VERSION, accounts: [] });
@@ -121,14 +140,28 @@ export class MailAccountStore {
       throw Object.assign(problem(serverMessages.mail.catalogUnreadable, 500), {
         code: "MAIL_CATALOG_UNREADABLE",
       });
-    return catalog.accounts;
+    return catalog;
   }
 
-  save(rows) {
+  rows() {
+    return this.catalog().accounts;
+  }
+
+  /** The account ids queued for reconciling their vault records (mail-vault-passwords.js). */
+  removals() {
+    const queued = this.catalog().passwordRemovals;
+    return Array.isArray(queued) ? queued.filter((id) => typeof id === "string") : [];
+  }
+
+  save(rows, removals = this.removals()) {
     privateDirectory(this.root);
     // Even a failed write may have changed the catalog: identities are read again.
     this.textCache.forgetIdentities();
-    writePrivate(this.file, { version: VERSION, accounts: rows });
+    writePrivate(this.file, {
+      version: VERSION,
+      accounts: rows,
+      ...(removals.length && { passwordRemovals: removals }),
+    });
   }
 
   row(id) {
@@ -137,7 +170,16 @@ export class MailAccountStore {
     return row;
   }
 
+  // Where the account's password lives: null in file mode; else "missing" (no
+  // revision), "file" or "vault".
+  passwordStorage(row) {
+    if (this.passwordBackend.mode !== "vault") return null;
+    if (!row.credentialRevision) return "missing";
+    return this.passwordBackend.location(row.id, row.credentialRevision);
+  }
+
   view(row) {
+    const storage = this.passwordStorage(row);
     return {
       id: row.id,
       name: row.name,
@@ -151,8 +193,25 @@ export class MailAccountStore {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       lastTest: row.lastTest ?? null,
-      hasPassword: true,
+      hasPassword: Boolean(row.credentialRevision),
+      passwordStorage: storage,
+      passwordFileReason:
+        storage === "file" ? this.passwordBackend.fileReason(row) : null,
     };
+  }
+
+  /** How many accounts keep their password in the key vault. */
+  vaultCounts() {
+    return {
+      inVault: this.rows().filter((row) => this.passwordStorage(row) === "vault").length,
+    };
+  }
+
+  // Vault-mode saves and removals run one at a time (mail-vault-passwords.js).
+  inTurn(operation) {
+    return this.passwordBackend.mode === "vault"
+      ? exclusive(this, operation)
+      : operation();
   }
 
   list() {
@@ -163,7 +222,11 @@ export class MailAccountStore {
     return this.view(this.row(id));
   }
 
-  create(input, principal) {
+  async create(input, principal) {
+    return this.inTurn(() => this.createAccount(input, principal));
+  }
+
+  async createAccount(input, principal) {
     const { password, ...fields } = accountInput(input);
     const now = new Date().toISOString();
     const row = {
@@ -174,6 +237,11 @@ export class MailAccountStore {
       updatedAt: now,
       lastTest: null,
     };
+    if (this.passwordBackend.mode === "vault") {
+      await saveMailPassword(this, row, password);
+      this.record("mail.created", row.id, principal, {});
+      return this.view(row);
+    }
     const rows = this.rows();
     privateDirectory(this.root);
     this.passwords.write(row.id, row.credentialRevision, password);
@@ -188,9 +256,13 @@ export class MailAccountStore {
     return this.view(row);
   }
 
-  update(id, input, principal) {
+  async update(id, input, principal) {
+    return this.inTurn(() => this.updateAccount(id, input, principal));
+  }
+
+  async updateAccount(id, input, principal) {
     const stored = this.row(id);
-    const { password, ...fields } = accountInput(input, { existing: stored });
+    const { password, ...fields } = accountInput(input, this.inputOptions(stored));
     const changed = fieldNames.filter(
       (key) => JSON.stringify(fields[key]) !== JSON.stringify(stored[key]),
     );
@@ -204,6 +276,29 @@ export class MailAccountStore {
         password === undefined ? stored.credentialRevision : randomUUID(),
       updatedAt: new Date().toISOString(),
     };
+    if (password !== undefined && this.passwordBackend.mode === "vault")
+      await saveMailPassword(this, row, password);
+    else this.commitUpdate(stored, row, password);
+    // Another server or login may be another mailbox: its UIDs say nothing about the
+    // text cached for the old one.
+    if (mailboxIdentity(stored) !== mailboxIdentity(row)) this.textCache.clearAccount(id);
+    this.record("mail.updated", id, principal, { fields: changed });
+    return this.view(row);
+  }
+
+  // The options that bind a saved password: an account without one needs one, and a
+  // password in the vault is bound to the user names too.
+  inputOptions(existing) {
+    return {
+      existing,
+      requirePassword: !existing.credentialRevision,
+      boundUsers: this.passwordStorage(existing) === "vault",
+    };
+  }
+
+  // File mode, and vault mode without a new password: today's statements and order.
+  commitUpdate(stored, row, password) {
+    const { id } = row;
     if (password !== undefined)
       this.passwords.write(id, row.credentialRevision, password);
     try {
@@ -220,16 +315,20 @@ export class MailAccountStore {
       this.passwords.settle(id);
       this.passwords.removeOthers(id, row.credentialRevision);
     }
-    // Another server or login may be another mailbox: its UIDs say nothing about the
-    // text cached for the old one.
-    if (mailboxIdentity(stored) !== mailboxIdentity(row)) this.textCache.clearAccount(id);
-    this.record("mail.updated", id, principal, { fields: changed });
-    return this.view(row);
   }
 
-  remove(id, principal) {
+  async remove(id, principal) {
+    return this.inTurn(() => this.removeAccount(id, principal));
+  }
+
+  async removeAccount(id, principal) {
     this.row(id);
     this.onRemoved?.(id);
+    if (this.passwordBackend.mode === "vault") {
+      await removeMailAccount(this, id);
+      this.record("mail.deleted", id, principal, {});
+      return;
+    }
     // Pending before the commit: if removing the directory fails below, startup finds
     // a pending directory without a catalog row and removes it.
     if (fs.existsSync(this.passwords.hostDirectory(id))) this.passwords.markPending(id);
@@ -245,13 +344,22 @@ export class MailAccountStore {
     this.record("mail.deleted", id, principal, {});
   }
 
-  /** The connection fields and password of an account; in-process only. */
+  /**
+   * The connection fields and secret of an account, in-process only: the password of a
+   * file, or the relay credential of a password in the vault.
+   */
   credentials(id) {
     const row = this.row(id);
-    return {
-      account: connection(row),
-      password: this.passwords.read(id, row.credentialRevision),
-    };
+    return { account: connection(row), secret: this.secret(row) };
+  }
+
+  secret(row) {
+    const revision = row.credentialRevision;
+    if (!revision) throw problem(serverMessages.mail.passwordUnavailable, 409);
+    if (this.passwordStorage(row) !== "vault")
+      return this.passwords.read(row.id, revision);
+    if (!this.passwordBackend.socket) throw mailVaultUnreachable();
+    return relayCredential(this.passwordBackend.socket, row.id, revision);
   }
 
   options() {
@@ -259,8 +367,8 @@ export class MailAccountStore {
   }
 
   async test(id, principal) {
-    const { account, password } = this.credentials(id);
-    const result = await this.connect.testMailAccount(account, password, this.options());
+    const { account, secret } = this.credentials(id);
+    const result = await this.connect.testMailAccount(account, secret, this.options());
     const lastTest = {
       at: new Date().toISOString(),
       imap: resultCode(result.imap),
@@ -282,7 +390,9 @@ export class MailAccountStore {
   }
 
   /** Tests unsaved fields; with `accountId` they change that account and may reuse
-   * its password, but only against the same servers. Nothing is stored or audited. */
+   * its password, but only against the same servers (and, in the vault, the same user
+   * names). A typed password is tried by this process; a saved one as `secret` passes.
+   * Nothing is stored or audited. */
   async testInput(input) {
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw problem(serverMessages.mail.invalidAccount);
@@ -291,21 +401,20 @@ export class MailAccountStore {
     // The name only labels a saved account; a test needs none.
     const fields = accountInput(
       existing || raw.name !== undefined ? raw : { ...raw, name: "test" },
-      { existing, requirePassword: !existing },
+      existing ? this.inputOptions(existing) : { requirePassword: true },
     );
-    const password =
-      fields.password ?? this.passwords.read(existing.id, existing.credentialRevision);
-    return this.connect.testMailAccount(connection(fields), password, this.options());
+    const secret = fields.password ?? this.secret(existing);
+    return this.connect.testMailAccount(connection(fields), secret, this.options());
   }
 
   async withImap(id, fn) {
-    const { account, password } = this.credentials(id);
-    return this.connect.withImap(account, password, fn, this.options());
+    const { account, secret } = this.credentials(id);
+    return this.connect.withImap(account, secret, fn, this.options());
   }
 
   async sendRaw(id, { envelope, raw }) {
-    const { account, password } = this.credentials(id);
-    return this.connect.smtpSend(account, password, { envelope, raw }, this.options());
+    const { account, secret } = this.credentials(id);
+    return this.connect.smtpSend(account, secret, { envelope, raw }, this.options());
   }
 
   // The change is committed: a failing audit must not undo it, so it is logged with

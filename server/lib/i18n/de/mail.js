@@ -19,6 +19,8 @@ export const mail = Object.freeze({
     "Das Passwort muss 1 bis 1024 Bytes lang sein und darf keine Zeilenumbrüche enthalten.",
   passwordRequiredForServer:
     "Bitte das Passwort erneut eingeben, wenn sich Mailserver, Port oder Verschlüsselung ändern.",
+  passwordRequiredForUser:
+    "Gib das Passwort erneut ein, wenn du einen Benutzernamen änderst: Der Key-Vault bindet das Passwort daran.",
   catalogUnreadable: "Die gespeicherten E-Mail-Zugänge können nicht gelesen werden.",
   testRateLimited:
     "Zu viele Verbindungstests für E-Mail-Zugänge. Bitte in einer Minute erneut versuchen.",

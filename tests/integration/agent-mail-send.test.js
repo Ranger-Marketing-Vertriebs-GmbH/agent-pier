@@ -207,7 +207,7 @@ test("a sent draft moves to Trash and a copy lands in Sent when saveSent", async
   // The sent draft going to Trash is audited like any Trash move, by count.
   assert.ok(f.audit.some((e) => e.action === "mail.deleted" && e.details.count === 1));
   // Without saveSent nothing is appended to Sent.
-  f.mailStore.update(f.account.id, { saveSent: false }, owner);
+  await f.mailStore.update(f.account.id, { saveSent: false }, owner);
   const plain = await f.send({ to: ["bob@example.org"] });
   assert.equal(plain.status, "sent");
   assert.equal(plain.savedToSent, false);

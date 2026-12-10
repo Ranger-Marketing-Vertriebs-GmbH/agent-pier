@@ -137,9 +137,14 @@ export function sameEndpoints(existing, fields) {
  * fields merge per field (preset < existing < input). `password` is only present
  * when given; a new account needs one unless `requirePassword` is false. A saved
  * password is bound to its servers: changing an IMAP or SMTP host, port or security
- * (also through the preset) of `existing` needs a new password.
+ * (also through the preset) of `existing` needs a new password. With `boundUsers` (a
+ * password in the key vault, which binds it to the user names too) so does changing
+ * the IMAP or SMTP user name.
  */
-export function accountInput(raw, { existing, requirePassword = !existing } = {}) {
+export function accountInput(
+  raw,
+  { existing, requirePassword = !existing, boundUsers = false } = {},
+) {
   if (!isObject(raw) || Object.keys(raw).some((key) => !accountKeys.has(key)))
     throw invalid();
   const base = existing ?? {};
@@ -171,5 +176,12 @@ export function accountInput(raw, { existing, requirePassword = !existing } = {}
   else if (requirePassword) throw problem(serverMessages.mail.invalidPassword);
   else if (existing && !sameEndpoints(existing, fields))
     throw problem(serverMessages.mail.passwordRequiredForServer);
+  else if (
+    existing &&
+    boundUsers &&
+    (imap.username !== existing.imap?.username ||
+      smtp.username !== existing.smtp?.username)
+  )
+    throw problem(serverMessages.mail.passwordRequiredForUser);
   return fields;
 }

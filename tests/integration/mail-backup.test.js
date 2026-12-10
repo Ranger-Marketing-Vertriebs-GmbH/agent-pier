@@ -31,7 +31,7 @@ async function setup(t) {
   fs.mkdirSync(dataDir);
   const store = new MailAccountStore({ dataDir });
   await store.ready;
-  const account = store.create({
+  const account = await store.create({
     name: "Support",
     address: "support@example.com",
     imap: { host: "imap.example.com" },
@@ -226,13 +226,13 @@ test("a restore brings the account back with its id and password", async (t) => 
   assert.equal(back.id, account.id);
   assert.equal(back.address, "support@example.com");
   assert.equal(back.imap.host, "imap.example.com");
-  assert.equal(store.credentials(account.id).password, secret);
+  assert.equal(store.credentials(account.id).secret, secret);
   assert.equal(fs.existsSync(path.join(target, "mail", mailRestoreFile)), false);
   assert.equal(fs.existsSync(pending), false);
   // A second start keeps the account and its password.
   const again = await start(target);
   assert.equal(again.list().length, 1);
-  assert.equal(again.credentials(account.id).password, secret);
+  assert.equal(again.credentials(account.id).secret, secret);
 });
 
 test("a restore refuses crafted mail members and leaves nothing behind", async (t) => {
@@ -289,7 +289,7 @@ test("the startup import never duplicates or overwrites an account", async (t) =
   );
   assert.equal(fs.existsSync(pending), false);
   // An existing account with the same id keeps its own fields.
-  restarted.update(account.id, { name: "Renamed" });
+  await restarted.update(account.id, { name: "Renamed" });
   const crafted = JSON.parse(copy);
   crafted.accounts[0].name = "From backup";
   const current = JSON.parse(fs.readFileSync(path.join(target, "mail/accounts.json")));
@@ -300,7 +300,7 @@ test("the startup import never duplicates or overwrites an account", async (t) =
     third.list().map((row) => row.name),
     ["Renamed"],
   );
-  assert.equal(third.credentials(account.id).password, secret);
+  assert.equal(third.credentials(account.id).secret, secret);
 });
 
 test("an unreadable restore file leaves no password without its account", async (t) => {
@@ -385,7 +385,7 @@ test("an unreadable account list is named as omitted, never left out silently", 
 
 test("every catalog field survives capture and restore", async (t) => {
   const { dataDir, store, account } = await setup(t);
-  store.update(account.id, {
+  await store.update(account.id, {
     displayName: "Support Team",
     preset: "generic",
     imap: { host: "imap.example.com", port: 143, security: "none", username: "imap-u" },

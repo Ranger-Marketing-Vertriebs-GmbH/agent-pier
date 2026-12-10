@@ -166,7 +166,7 @@ test("removing the account removes its draft file sources", async (t) => {
   fs.writeFileSync(f.ws("a.pdf"), pdfWith("A"));
   await f.draft({ attachments: [{ path: "a.pdf" }] });
   assert.equal(rows(f).length, 1);
-  f.mailStore.remove(f.account.id, { role: "owner" });
+  await f.mailStore.remove(f.account.id, { role: "owner" });
   assert.deepEqual(rows(f), []);
 });
 

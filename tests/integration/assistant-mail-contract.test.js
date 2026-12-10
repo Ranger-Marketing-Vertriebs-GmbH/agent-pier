@@ -92,7 +92,7 @@ test(
       mailAccounts,
     });
     mailAccounts.onRemoved = workflows.mail.hook;
-    const account = mailAccounts.create(
+    const account = await mailAccounts.create(
       {
         name: "Private",
         address: mailUser,

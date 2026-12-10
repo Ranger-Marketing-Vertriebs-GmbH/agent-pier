@@ -1004,6 +1004,7 @@
   "mail.mailUnreachable": "de:27c7ed9be891 en:e23274fcae7e",
   "mail.mailVaultUnreachable": "de:2e0c1833f235 en:b147fd1a627e",
   "mail.passwordRequiredForServer": "de:043110ed00b1 en:c4bbe478fa1b",
+  "mail.passwordRequiredForUser": "de:e3dee45760f8 en:13899b868d84",
   "mail.passwordUnavailable": "de:a3f3b4bb28b7 en:8b00c440f82e",
   "mail.plaintextNeedsConsent": "de:1b5015aed2cd en:e3126fb5b366",
   "mail.telegramSendersMail": "de:a283c93d9b44 en:954c34c2e234",

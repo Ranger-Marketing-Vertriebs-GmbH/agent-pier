@@ -97,7 +97,7 @@ test("a failed send and a removed account are noted with their codes", async (t)
   await f.decide(failed.actionId, "approve");
   await waitFor(() => f.workflows.get(failed.actionId).state === "failed");
   const removed = await f.send();
-  f.mailStore.remove(f.account.id, { role: "owner" });
+  await f.mailStore.remove(f.account.id, { role: "owner" });
   const notes = await f.notes();
   const byId = new Map(notes.map((n) => [n.actionId, n]));
   assert.deepEqual(

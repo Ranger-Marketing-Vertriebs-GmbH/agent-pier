@@ -339,11 +339,11 @@ test("closed workflows no longer handle a real store's account removal", async (
   f.services.mailAccounts = store;
   const access = f.workflows.access;
   const older = new AgentMail(f.workflows);
-  const kept = store.create(
+  const kept = await store.create(
     { name: "Mail", address: "owner@example.com", preset: "gmail", password: "pw" },
     { role: "owner" },
   );
-  const gone = store.create(
+  const gone = await store.create(
     { name: "Other", address: "other@example.com", preset: "gmail", password: "pw" },
     { role: "owner" },
   );
@@ -351,7 +351,7 @@ test("closed workflows no longer handle a real store's account removal", async (
     { accountId: gone.id, level: "read" },
     { accountId: kept.id, level: "read" },
   ]);
-  store.remove(gone.id, { role: "owner" });
+  await store.remove(gone.id, { role: "owner" });
   assert.deepEqual(
     access.get(f.id).mailAccesses.map((g) => g.accountId),
     [kept.id],
@@ -367,6 +367,6 @@ test("closed workflows no longer handle a real store's account removal", async (
   // The agents' database closes (agents switched off); the fixture closed it already.
   f.store.close();
   f.store.close = () => {};
-  store.remove(kept.id, { role: "owner" });
+  await store.remove(kept.id, { role: "owner" });
   assert.deepEqual(store.list(), []);
 });

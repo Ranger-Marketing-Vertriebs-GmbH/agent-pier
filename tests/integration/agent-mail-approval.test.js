@@ -227,7 +227,7 @@ test("approving after the grant became Read or the account was deleted cancels t
   // Deleting the account cancels its open cards in the same step.
   f.grant("send");
   const third = await f.send();
-  f.mailStore.remove(f.account.id, { role: "owner" });
+  await f.mailStore.remove(f.account.id, { role: "owner" });
   const removed = f.workflows.get(third.actionId);
   assert.equal(removed.state, "cancelled");
   assert.equal(removed.diagnostic, "ACCOUNT_REMOVED");
