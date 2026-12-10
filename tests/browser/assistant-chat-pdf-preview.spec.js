@@ -234,6 +234,38 @@ for (const [view, use] of [
     });
   });
 
+// Views load in the background after the app started (view-preload.js). While one
+// of their style sheets loads, Safari skips the style update inside focus(), so the
+// opener still counted as behind the closed modal and focus stayed on the body.
+test("focus returns to the opener while a style sheet still loads", async ({ page }) => {
+  const { log } = await open(page);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route("**/assets/held.css", async (route) => {
+    await held;
+    await route.fulfill({ contentType: "text/css", body: "" }).catch(() => {});
+  });
+  const opener = log.getByRole("button", { name: "Preview report.pdf" });
+  await opener.click();
+  const panel = page.getByRole("dialog", { name: "report.pdf" });
+  await expect(panel.getByText("2 pages")).toBeVisible();
+  const loading = page.waitForRequest("**/assets/held.css");
+  await page.evaluate(() => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "/assets/held.css";
+    document.head.append(link);
+  });
+  await loading;
+  try {
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  } finally {
+    release();
+  }
+});
+
 test("a user previews a PDF in her own app through her route", async ({ page }) => {
   const state = await userAppFixture(page, {
     language: "en",

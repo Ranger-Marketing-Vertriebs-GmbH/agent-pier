@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { returnFocus } from "./return-focus.js";
 
 // Text entry fields only: a select, checkbox or radio would open with a focus ring.
 const fields = [
@@ -62,7 +63,7 @@ export default function useModalDialog(opener = null) {
       // body; an element the closing action focused itself keeps it.
       const active = document.activeElement;
       if (active && active !== document.body && !dialog.contains(active)) return;
-      returnTarget(back)?.focus({ preventScroll: true });
+      returnFocus(returnTarget(back), { preventScroll: true });
     };
     // Opened once; the opener is read when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -10,6 +10,7 @@ import {
   scrollView,
   zoomAt,
 } from "./image-viewer-zoom.js";
+import { returnFocus } from "./return-focus.js";
 import "./image-viewer.css";
 
 const rest = { scale: 1, x: 0, y: 0 };
@@ -99,7 +100,7 @@ export default function ImageViewer({ src, alt, title, name, close, opener = nul
       for (const type of gestures) node.removeEventListener(type, hold);
       node.close();
       // Back to where the owner was, for keyboards and screen readers.
-      if (back instanceof HTMLElement && back.isConnected) back.focus();
+      returnFocus(back);
     };
     // Opened once; a new image is a new viewer (keyed by its id).
     // eslint-disable-next-line react-hooks/exhaustive-deps

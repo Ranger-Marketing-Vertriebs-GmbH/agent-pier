@@ -1,6 +1,7 @@
 import { commonCopy } from "../lib/i18n/messages/common.js";
 import React, { useEffect, useRef, useId } from "react";
 import Icon from "./Icon.jsx";
+import { returnFocus } from "./return-focus.js";
 export default function SidePanel({
   title,
   subtitle,
@@ -24,8 +25,7 @@ export default function SidePanel({
       // body; an element the closing action focused itself keeps it.
       const active = document.activeElement;
       if (active && active !== document.body && !dialog.contains(active)) return;
-      if (back instanceof HTMLElement && back.isConnected)
-        back.focus({ preventScroll: true });
+      returnFocus(back, { preventScroll: true });
     };
     // Opened once; the opener is read when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
