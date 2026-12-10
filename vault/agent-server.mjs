@@ -107,6 +107,8 @@ export function serveVault({
   forwarder = null,
   mail = null,
   mailRelay = null,
+  // The digest of the installation's access key; checked from vault protocol 10 on.
+  accessDigest: _accessDigest = null,
 }) {
   const audit = (action, blob) =>
     appendAudit(auditFile, { action, uid, instanceId, fingerprint: fingerprintOf(blob) });

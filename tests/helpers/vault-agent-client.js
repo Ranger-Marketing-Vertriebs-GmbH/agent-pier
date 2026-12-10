@@ -5,6 +5,7 @@ import {
   encodeFrame,
   wireString,
 } from "../../server/features/ssh/ssh-agent-protocol.js";
+import { ACCESS_EXTENSION } from "../../server/features/ssh/vault-access-wire.js";
 
 // Sends frames on one connection and collects every reply frame until it ends.
 export function exchange(socket, payloads, { raw } = {}) {
@@ -33,3 +34,6 @@ export const extension = (name, ...args) =>
     wireString(name),
     ...args.map(wireString),
   ]);
+
+/** The access frame that opens a keyed connection; callers put it before a request. */
+export const accessFrame = (key) => extension(ACCESS_EXTENSION, key);

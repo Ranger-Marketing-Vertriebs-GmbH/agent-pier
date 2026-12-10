@@ -76,52 +76,6 @@ function readEnrollment(file) {
   return data.instances;
 }
 
-// An extra socket of the instance (relay, forwarder, mail relay): null with one log line
-// when its path is too long or already taken.
-function extraSocket(socket, seen, instanceId, what) {
-  if (!socket) {
-    log(`instance ${instanceId}: no ${what}, the socket path is too long`);
-    return null;
-  }
-  if (seen.has(socket)) {
-    log(`instance ${instanceId}: no ${what}, its socket path is taken`);
-    return null;
-  }
-  seen.add(socket);
-  return socket;
-}
-
-function validInstances(entries, runDir, relayFor, forwarderFor, mailFor) {
-  const seen = new Set();
-  const instances = [];
-  entries.forEach((entry, index) => {
-    const socket = typeof entry?.socket === "string" ? path.resolve(entry.socket) : "";
-    const problem = !(Number.isInteger(entry?.uid) && entry.uid >= 0)
-      ? "uid"
-      : typeof entry.instanceId !== "string" ||
-          !/^[A-Za-z0-9._-]+$/.test(entry.instanceId)
-        ? "instanceId"
-        : entry.instanceId.startsWith(".")
-          ? "instanceId"
-          : !socket || path.dirname(socket) !== runDir
-            ? "socket outside the run directory"
-            : seen.has(socket)
-              ? "duplicate socket"
-              : null;
-    if (problem) {
-      log(`skipping instance ${index}: invalid ${problem}`);
-      return;
-    }
-    seen.add(socket);
-    const { uid, instanceId } = entry;
-    const relaySocket = extraSocket(relayFor(socket), seen, instanceId, "relay");
-    const httpSocket = extraSocket(forwarderFor(socket), seen, instanceId, "forwarder");
-    const mailSocket = extraSocket(mailFor(socket), seen, instanceId, "mail relay");
-    instances.push({ uid, instanceId, socket, relaySocket, httpSocket, mailSocket });
-  });
-  return instances;
-}
-
 // The relay's own SSH host key, made once by ssh-keygen in a 0700 folder and kept across
 // restarts. A missing file is made; a readable but unparsable one is replaced (logged);
 // any other read error throws and deletes nothing, so a transient failure never changes
@@ -401,17 +355,8 @@ async function main() {
       )
     : null;
   // Loaded only after the code check, like everything else outside node's builtins.
-  const { relaySocketFor } = await import("../server/features/ssh/vault-relay-wire.js");
-  const { forwarderSocketFor } =
-    await import("../server/features/ssh/vault-token-wire.js");
-  const { mailSocketFor } = await import("../server/features/ssh/vault-mail-wire.js");
-  const instances = validInstances(
-    readEnrollment(options.enrollment),
-    runDir,
-    relaySocketFor,
-    forwarderSocketFor,
-    mailSocketFor,
-  );
+  const { validInstances } = await import("./instances.mjs");
+  const instances = validInstances(readEnrollment(options.enrollment), runDir, log);
 
   process.umask(0o077);
   fs.mkdirSync(runDir, { recursive: true, mode: 0o755 });
