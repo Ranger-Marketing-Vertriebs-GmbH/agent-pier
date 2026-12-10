@@ -7,6 +7,12 @@
 // token, a ref or a request target in an error or an answer.
 import http from "node:http";
 import https from "node:https";
+import {
+  accessForSocket,
+  forwardAccessProblem,
+  sendWithAccess,
+} from "../ssh/vault-access.js";
+import { keyedControlValue } from "../ssh/vault-access-wire.js";
 import { VAULT_ERROR_HEADER, VAULT_TOKEN_HEADER } from "../ssh/vault-token-wire.js";
 
 const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
@@ -186,17 +192,39 @@ export const directLimits = Object.freeze({ headMs: 30_000, idleMs: 300_000 });
  * the answer to `res`; resolves `{ status, vaultError }` once the exchange ended
  * (`status` null: the vault did not answer). With `res: null` it resolves at the
  * answer's head with `{ status, vaultError, response }` and the caller relays or
- * discards `response`.
+ * discards `response`. The control header carries the vault's access key when the vault
+ * requires it (`access`, by default the socket's: vault-access.js); a request without a
+ * body is sent once more after an access denial, one with a body never is.
  */
-export async function forwardExchange({ socket, ref, req, res, path = req.url }) {
-  const options = {
-    socketPath: socket,
-    method: req.method,
-    path,
-    headers: { ...outgoingHeaders(req), [VAULT_TOKEN_HEADER]: ref },
-    agent: false,
-  };
-  const head = await exchange(http.request, options, { req, res });
+export async function forwardExchange({
+  socket,
+  ref,
+  req,
+  res,
+  path = req.url,
+  access = accessForSocket(socket),
+}) {
+  const send = (key) =>
+    exchange(
+      http.request,
+      {
+        socketPath: socket,
+        method: req.method,
+        path,
+        headers: {
+          ...outgoingHeaders(req),
+          [VAULT_TOKEN_HEADER]: key ? keyedControlValue(key, [ref]) : ref,
+        },
+        agent: false,
+      },
+      { req, res },
+    );
+  const head = await sendWithAccess(access, send, {
+    problem: (answer, keyed) =>
+      Boolean(answer) && forwardAccessProblem(answer.headers[errorHeader], keyed),
+    replayable: !hasBody(req),
+    discard: (answer) => answer.resume(),
+  });
   if (!head) {
     if (res)
       plainAnswer(res, 502, "The key vault is not reachable.", { close: hasBody(req) });

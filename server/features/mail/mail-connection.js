@@ -4,6 +4,7 @@ import {
   imapRelayTransport,
   isRelayCredential,
   relayMailCode,
+  relayReady,
   smtpRelaySocket,
 } from "./mail-relay-client.js";
 
@@ -241,6 +242,7 @@ export function smtpOptions(account, password, options) {
 
 /** Connects, runs `fn` with the client and always closes the connection. */
 export async function withImap(account, password, fn, options) {
+  if (isRelayCredential(password)) await relayReady(password);
   const client = new ImapFlow(imapOptions(account, password, options));
   // Without a listener a late socket error would crash the process.
   client.on("error", () => {});
@@ -251,7 +253,9 @@ export async function withImap(account, password, fn, options) {
     if (isProgrammingError(error)) throw error;
     // A relay that failed names its code; anything else is a vault that does not answer.
     if (isRelayCredential(password))
-      throw mailError(relayMailCode(error, client.byeReason) ?? "MAIL_VAULT_UNREACHABLE");
+      throw mailError(
+        relayMailCode(error, client.byeReason, password) ?? "MAIL_VAULT_UNREACHABLE",
+      );
     throw asMailError(error);
   }
   try {
@@ -264,12 +268,13 @@ export async function withImap(account, password, fn, options) {
 }
 
 async function withSmtp(account, password, fn, options) {
+  if (isRelayCredential(password)) await relayReady(password);
   const transporter = nodemailer.createTransport(smtpOptions(account, password, options));
   try {
     return await fn(transporter);
   } catch (error) {
     const relayed = isRelayCredential(password) && !isProgrammingError(error);
-    const code = relayed ? relayMailCode(error) : null;
+    const code = relayed ? relayMailCode(error, undefined, password) : null;
     throw code ? mailError(code) : translate(error);
   } finally {
     transporter.close();

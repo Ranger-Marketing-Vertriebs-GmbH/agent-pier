@@ -12,13 +12,28 @@ import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
 import { exchange, extension, keyedExchange } from "../helpers/vault-agent-client.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
+import { keyedTokenPath } from "../../server/features/ssh/vault-access-wire.js";
 import {
   forwarderRequest,
+  keyForwarder,
   startDestination,
 } from "../helpers/vault-forwarder-fixture.js";
 
-const { layout, start, cleanup } = createVaultDaemonFixture();
+const fixture = createVaultDaemonFixture();
+const { start, cleanup } = fixture;
 after(cleanup);
+
+// A layout whose forwarder sockets forwarderRequest keys with the layout's access key.
+function layout(...args) {
+  const l = fixture.layout(...args);
+  for (const entry of l.entries) {
+    const http = forwarderSocketFor(entry.socket);
+    if (http) keyForwarder(http, l.accessKey);
+    // Another instance's forwarder socket may be this one's agent socket.
+    keyForwarder(entry.socket, l.accessKey);
+  }
+  return l;
+}
 
 const secret = `made-up-token-${randomUUID()}`;
 
@@ -318,7 +333,7 @@ test("an instance id whose agent socket is another instance's forwarder socket",
 // the race allows (the relay's host key is made in between), and sends one request.
 // The socket file appears a moment before the daemon listens on it: with `retry` a
 // connection refused in that gap is tried again.
-async function earlyRequest(d, socket, { retry = false } = {}) {
+async function earlyRequest(d, socket, key, { retry = false } = {}) {
   while (!fs.existsSync(socket)) {
     if (d.child.exitCode !== null) throw new Error("the daemon exited");
     await new Promise(setImmediate);
@@ -329,7 +344,9 @@ async function earlyRequest(d, socket, { retry = false } = {}) {
       const answer = { held: false, data: "" };
       client.on("connect", () => {
         answer.held = !/serving/.test(d.stderr());
-        client.write("GET /.vault/tokens HTTP/1.1\r\nHost: v\r\n\r\n");
+        client.write(
+          `GET ${keyedTokenPath(key, "/.vault/tokens")} HTTP/1.1\r\nHost: v\r\n\r\n`,
+        );
       });
       client.on("data", (chunk) => (answer.data += chunk));
       client.on("error", (error) => resolve({ ...answer, error: error.code }));
@@ -348,9 +365,14 @@ test("a forwarder connection made before serving is answered once it is served",
     if (d.child.exitCode === null) d.child.kill("SIGTERM");
     await d.exited;
   });
-  const result = await earlyRequest(d, forwarderSocketFor(l.entries[0].socket), {
-    retry: true,
-  });
+  const result = await earlyRequest(
+    d,
+    forwarderSocketFor(l.entries[0].socket),
+    l.accessKey,
+    {
+      retry: true,
+    },
+  );
   t.diagnostic(`connected before serving: ${result.held}`);
   assert.equal(result.error, undefined);
   assert.match(result.data, /^HTTP\/1\.1 200 /);
@@ -365,7 +387,11 @@ test("a forwarder connection held for a forwarder that fails is closed, not left
     if (d.child.exitCode === null) d.child.kill("SIGTERM");
     await d.exited;
   });
-  const result = await earlyRequest(d, forwarderSocketFor(l.entries[0].socket));
+  const result = await earlyRequest(
+    d,
+    forwarderSocketFor(l.entries[0].socket),
+    l.accessKey,
+  );
   t.diagnostic(`connected before serving: ${result.held}`);
   // Destroyed while held, or (lost race) the socket was already gone.
   assert.equal(result.data, "");
@@ -392,7 +418,7 @@ test(
       await d.exited;
     });
     const http = forwarderSocketFor(l.entries[1].socket);
-    const result = await earlyRequest(d, http);
+    const result = await earlyRequest(d, http, l.accessKey);
     t.diagnostic(`connected before serving: ${result.held}`);
     assert.equal(result.data, "");
     if (result.error) assert.match(result.error, /^(ENOENT|ECONNREFUSED|ECONNRESET)$/);
@@ -402,3 +428,26 @@ test(
     assert.equal(fs.existsSync(http), false);
   },
 );
+
+test("the daemon's forwarder refuses a request without the access key", async (t) => {
+  const l = layout([{ instanceId: "a" }]);
+  await running(t, l);
+  const http = forwarderSocketFor(l.entries[0].socket);
+  const destination = await startDestination(t);
+  const ref = randomUUID();
+  assert.equal((await putToken(http, ref, destination.origin)).status, 201);
+  for (const request of [
+    { path: "/.vault/tokens", keyed: false },
+    { path: "/api/v1/me", headers: { "AgentPier-Vault-Token": ref }, keyed: false },
+  ]) {
+    const res = await forwarderRequest(http, request);
+    assert.equal(res.status, 403);
+    assert.equal(res.headers["agentpier-vault-error"], "access-denied");
+  }
+  assert.equal(destination.requests.length, 0);
+  const audit = fs.readFileSync(path.join(l.state, "audit.log"), "utf8");
+  assert.match(audit, /"action":"access-denied".*"kind":"forwarder"/);
+  assert.equal(audit.includes(l.accessKey), false);
+  // The keyed request still goes through.
+  assert.equal((await forward(http, ref)).status, 200);
+});

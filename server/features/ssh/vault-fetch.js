@@ -5,9 +5,13 @@
 // streams. No rejection carries the URL: a path placement's path names the token.
 // Unlike fetch, it sets no Accept-Encoding and decompresses nothing: the vault asks the
 // destination for identity, so the body arrives as the destination sent it.
+// The control header carries the vault's access key first when the vault requires it
+// (vault-access.js); after an access denial the buffered request is sent once more.
 import http from "node:http";
 import { Readable } from "node:stream";
 import { codedError } from "./ssh-agent-shared.js";
+import { accessForSocket, accessReady, forwardAccessProblem } from "./vault-access.js";
+import { keyedControlValue } from "./vault-access-wire.js";
 import { unreachable } from "./vault-client.js";
 import {
   VAULT_ERROR_HEADER,
@@ -52,13 +56,15 @@ function responseHeaders(rawHeaders) {
 /**
  * `fetchImpl(input, init)` for the token record `ref` on the forwarder `socket`. When
  * `origin()` answers a string, a request for another origin is refused before anything
- * is sent. `onReachability(reachable)` hears whether the vault answered.
+ * is sent. `onReachability(reachable)` hears whether the vault answered. `access` is the
+ * vault's access state (vault-access.js), by default the socket's.
  */
 export function createVaultFetch({
   socket,
   ref,
   origin = () => null,
   onReachability = null,
+  access = accessForSocket(socket),
 }) {
   const report = (reachable) => {
     try {
@@ -89,9 +95,32 @@ export function createVaultFetch({
     const headers = {};
     for (const [name, value] of request.headers)
       if (!dropped.has(name)) headers[name] = value;
-    headers[VAULT_TOKEN_HEADER] = ref;
     if (body) headers["Content-Length"] = body.length;
+    const send = (key) =>
+      exchange(request, url, body, {
+        ...headers,
+        [VAULT_TOKEN_HEADER]: key ? keyedControlValue(key, [ref]) : ref,
+      });
+    if (!access) return send(null);
+    await accessReady(access);
+    let keyed = false;
+    return access.run(
+      (key) => {
+        signal.throwIfAborted();
+        keyed = key !== null;
+        return send(key);
+      },
+      {
+        isAccessProblem: (error) =>
+          error?.code === "VAULT_FORWARD_FAILED" &&
+          forwardAccessProblem(error.reason, keyed),
+      },
+    );
+  };
 
+  // One request on the forwarder; resolves the destination's answer.
+  function exchange(request, url, body, headers) {
+    const { signal } = request;
     return new Promise((resolve, reject) => {
       let settled = false;
       let response = null;
@@ -157,5 +186,5 @@ export function createVaultFetch({
       });
       req.end(body ?? undefined);
     });
-  };
+  }
 }

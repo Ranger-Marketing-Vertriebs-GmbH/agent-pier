@@ -11,7 +11,7 @@
 import path from "node:path";
 import { VaultClient } from "./vault-client.js";
 import { accessKeyFolder, ensureAccessKey } from "./vault-access-key.js";
-import { ACCESS_PROTOCOL } from "./vault-access-wire.js";
+import { ACCESS_DENIED, ACCESS_PROTOCOL } from "./vault-access-wire.js";
 
 const isAccessDenied = (error) => error?.code === "SSH_VAULT_ACCESS_DENIED";
 
@@ -98,6 +98,60 @@ export class VaultAccess {
     }
     this.refused = false;
     return result;
+  }
+}
+
+/**
+ * Whether a forwarder's failure code (`AgentPier-Vault-Error`) is an access problem: an
+ * access denial, or a vault that read a keyed control value or path as malformed (it is
+ * older than the protocol the server cached).
+ */
+export const forwardAccessProblem = (vaultError, keyed) =>
+  vaultError === ACCESS_DENIED || (keyed && vaultError === "bad-request");
+
+/** Probes once when nothing was probed yet, so a first request is keyed as it must be. */
+export async function accessReady(access) {
+  if (access && access.protocol === null) await access.refresh().catch(() => {});
+}
+
+const accessProblem = Symbol("access problem");
+
+/**
+ * One request of a vault door through `access`: `send(key)` sends it (keyed when `key`
+ * is not null) and resolves its answer; `problem(answer, keyed)` says whether the answer
+ * is an access problem. Then the access is probed again and, only when the request is
+ * `replayable`, sent once more after `discard(answer)`; a streamed body is never sent
+ * twice. Resolves the last answer. Without `access` the request goes unkeyed.
+ */
+export async function sendWithAccess(
+  access,
+  send,
+  { problem, replayable = true, discard = () => {} },
+) {
+  if (!access) return send(null);
+  await accessReady(access);
+  if (!replayable) {
+    const key = access.key();
+    const answer = await send(key);
+    if (problem(answer, key !== null)) access.refresh().catch(() => {});
+    return answer;
+  }
+  let last;
+  try {
+    return await access.run(
+      async (key) => {
+        if (last !== undefined) discard(last);
+        last = undefined;
+        const answer = await send(key);
+        if (!problem(answer, key !== null)) return answer;
+        last = answer;
+        throw accessProblem;
+      },
+      { isAccessProblem: (error) => error === accessProblem },
+    );
+  } catch (error) {
+    if (last !== undefined) return last;
+    throw error;
   }
 }
 

@@ -214,6 +214,7 @@ async function setup(
   const fake = await fakeGithub(t, reposRoot);
   const forwarder = await startForwarder(t, limits ? { limits } : {});
   const relay = await countingRelay(t, forwarder.socket);
+  forwarder.alias(relay.socket);
   const refs = {};
   for (const origin of githubOrigins(`https://${HOST}`)) {
     refs[origin] = randomUUID();

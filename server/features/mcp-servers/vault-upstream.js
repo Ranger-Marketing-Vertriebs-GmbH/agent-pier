@@ -1,5 +1,11 @@
 import http from "node:http";
 import {
+  accessForSocket,
+  forwardAccessProblem,
+  sendWithAccess,
+} from "../ssh/vault-access.js";
+import { keyedControlValue } from "../ssh/vault-access-wire.js";
+import {
   VAULT_ERROR_HEADER,
   VAULT_GENERATION_HEADER,
   VAULT_RENEW_HEADER,
@@ -20,7 +26,9 @@ import {
 // with fetch's method rules); the records are bound to it, so another origin could
 // never get them and is refused. The vault's own failures come back in
 // `AgentPier-Vault-Error` and are thrown with their code. For an OAuth login `renew` asks
-// the vault to renew the generation the server refused (`AgentPier-Vault-Renew`).
+// the vault to renew the generation the server refused (`AgentPier-Vault-Renew`). The
+// control header carries the vault's access key first when the vault requires it; the
+// buffered body lets a request be sent once more after an access denial.
 
 const errorHeader = VAULT_ERROR_HEADER.toLowerCase();
 // The vault's control, renewal and failure headers: never what a client sent.
@@ -52,10 +60,17 @@ const unreachable = () =>
  * with the records `refs` bound to `origin`: `{ response }` with Node's response of the
  * last hop (its body still streaming). Throws `RedirectRefused`, `{ code:
  * "VAULT_FORWARD", vaultCode }` for an answer of the vault itself, or `{ code:
- * "VAULT_UNREACHABLE" }` when the socket fails. `request` replaces http.request.
+ * "VAULT_UNREACHABLE" }` when the socket fails. `request` replaces http.request;
+ * `access` is the vault's access state (vault-access.js), by default the socket's.
  */
-export function vaultUpstream({ socket, refs, origin, request = http.request }) {
-  const send = (url, { method, headers, body, signal, renew }) =>
+export function vaultUpstream({
+  socket,
+  refs,
+  origin,
+  request = http.request,
+  access = accessForSocket(socket),
+}) {
+  const sendOnce = (url, { method, headers, body, signal, renew }, key) =>
     new Promise((resolve, reject) => {
       let req;
       try {
@@ -67,7 +82,7 @@ export function vaultUpstream({ socket, refs, origin, request = http.request }) 
             headers: {
               ...withoutControl(headers),
               ...(body !== undefined && { "content-length": String(body.length) }),
-              [VAULT_TOKEN_HEADER]: refs.join(","),
+              [VAULT_TOKEN_HEADER]: key ? keyedControlValue(key, refs) : refs.join(","),
               ...(renew !== undefined && { [VAULT_RENEW_HEADER]: String(renew) }),
             },
             agent: false,
@@ -82,6 +97,12 @@ export function vaultUpstream({ socket, refs, origin, request = http.request }) 
         reject(error?.name === "AbortError" ? error : unreachable()),
       );
       req.end(body);
+    });
+  const send = (url, options) =>
+    sendWithAccess(access, (key) => sendOnce(url, options, key), {
+      problem: (response, keyed) =>
+        forwardAccessProblem(response.headers[errorHeader], keyed),
+      discard,
     });
   return async (target, { method, headers = {}, body, signal, renew }) => {
     let url = new URL(target);

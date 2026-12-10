@@ -40,7 +40,10 @@ import { until } from "../helpers/stub-model-forwarder.js";
 import { collector, dataFolder } from "../helpers/token-store-seed.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startForwarder } from "../helpers/vault-forwarder-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 
 const vault = createVaultDaemonFixture();
 after(vault.cleanup);
@@ -616,6 +619,7 @@ test("a protocol 4 daemon leaves model keys files with update-needed", async (t)
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 4 };
   });
+  keepAccessProtocol(t);
   const provider = await startFakeModelProvider(t);
   const dataDir = dataFolder(t, "ap-mdl4-");
   const connections = new ProviderConnections({ dataDir });

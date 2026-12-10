@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import { vaultAccessDenied, vaultUnreachable } from "./ssh-errors.js";
 import { accessForSocket } from "./vault-access.js";
+import { relayAccessLine } from "./vault-access-wire.js";
 import { VaultClient } from "./vault-client.js";
 import { relaySocketFor } from "./vault-relay-wire.js";
 
@@ -122,6 +123,12 @@ export function createVaultPasswordBackend({ socket, passwords }) {
       if (!relay) return false;
       const records = await ask(() => client.listPasswords(accessId));
       return records.some((record) => record.revision === revision);
+    },
+    // The relay's first line for `login` (vault-access-wire.js) once the vault requires
+    // the access key, as the last probe saw it; null before.
+    relayPreamble(login) {
+      const key = access?.key() ?? null;
+      return key ? relayAccessLine(login, key) : null;
     },
     // A password whose file exists is a file (not moved yet); any other is in the vault.
     location(accessId, revision) {

@@ -1,15 +1,30 @@
 // A vault forwarder on a temporary Unix socket, loopback destinations that record what
 // reaches them, and a client for the forwarder socket. Socket paths stay under
 // /tmp/apv- for the 104-byte limit of macOS.
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { WebSocketServer } from "ws";
-import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
+import {
+  accessDigest,
+  keyedTokenPath,
+} from "../../server/features/ssh/vault-access-wire.js";
+import {
+  VAULT_TOKEN_HEADER,
+  VAULT_TOKEN_PATH,
+} from "../../server/features/ssh/vault-token-wire.js";
+import {
+  VaultAccess,
+  forgetVaultAccess,
+  vaultAccessFor,
+} from "../../server/features/ssh/vault-access.js";
 import { forwarderLimits, serveForwarder } from "../../vault/forwarder.mjs";
 import { TokenFiles } from "../../vault/token-files.mjs";
+
+// The access key of every forwarder a test file started, by socket.
+const accessKeys = new Map();
 
 function closeServer(server, sockets) {
   for (const socket of sockets) socket.destroy();
@@ -27,12 +42,25 @@ function tracked(server) {
 
 /**
  * Serves a forwarder on a fresh socket with its own token folder, audit file and access
- * key (`accessKey`; the forwarder knows its digest).
+ * key (`accessKey`; the forwarder knows its digest, or `digest` when given). `control(refs)`
+ * is a keyed control header value for raw requests. The server's VaultAccess of the
+ * socket (`access`, found by accessForSocket) holds the key and has seen protocol 10, so
+ * the server's forwarder clients send keyed; it cannot probe the forwarder, so a test
+ * that wants a probe passes its own access to the client. `alias(path)` gives a socket
+ * in front of the forwarder (a test's proxy) such an access with the same key
+ * (the fixture's own key: not with `accessKey` given).
  */
-export async function startForwarder(t, { limits = forwarderLimits, maxTokens } = {}) {
+export async function startForwarder(
+  t,
+  { limits = forwarderLimits, maxTokens, accessKey: givenKey, digest } = {},
+) {
   const folder = fs.mkdtempSync("/tmp/apv-");
-  const accessKey = randomBytes(32).toString("base64url");
   const socket = path.join(folder, "f.sock");
+  forgetVaultAccess(socket);
+  const access = vaultAccessFor(socket, { dataDir: folder });
+  access.observe({ version: 10, digestKnown: true });
+  const accessKey = givenKey ?? access.key();
+  accessKeys.set(socket, accessKey);
   const tokens = new TokenFiles({
     root: path.join(folder, "tokens"),
     ...(maxTokens ? { maxTokens } : {}),
@@ -50,10 +78,18 @@ export async function startForwarder(t, { limits = forwarderLimits, maxTokens } 
     instanceId: randomUUID(),
     log: (line) => logLines.push(String(line)),
     limits,
-    accessDigest: accessDigest(accessKey),
+    accessDigest: digest === undefined ? accessDigest(accessKey) : digest,
   });
+  const aliases = [socket];
+  function alias(path) {
+    forgetVaultAccess(path);
+    vaultAccessFor(path, { dataDir: folder }).observe({ version: 10, digestKnown: true });
+    aliases.push(path);
+    accessKeys.set(path, accessKey);
+  }
   t.after(async () => {
     await closeServer(server, sockets);
+    for (const path of aliases) forgetVaultAccess(path);
     fs.rmSync(folder, { recursive: true, force: true });
   });
   function auditLines() {
@@ -74,6 +110,9 @@ export async function startForwarder(t, { limits = forwarderLimits, maxTokens } 
     auditLines,
     logLines,
     accessKey,
+    access,
+    alias,
+    control: (refs) => `${accessKey},${refs}`,
     connections: () => sockets.size,
   };
 }
@@ -147,11 +186,41 @@ export async function startWebSocketDestination(t, { onConnection, handleUpgrade
   return { origin: `http://127.0.0.1:${port}`, port, handshakes, sockets };
 }
 
-/** One request through the forwarder socket; rejects when the answer ends short. */
+/** Keys forwarderRequest's requests to `socket` (a daemon's forwarder) with `key`. */
+export function keyForwarder(socket, key) {
+  accessKeys.set(socket, key);
+}
+
+// A request keyed as the server sends it: the access key first in the control header, or
+// the management path below the keyed prefix (vault-access-wire.js).
+function keyedRequest(key, target, headers) {
+  const name = Object.keys(headers).find(
+    (header) => header.toLowerCase() === VAULT_TOKEN_HEADER.toLowerCase(),
+  );
+  // A value the test keyed itself (f.control) stays as it is.
+  if (name !== undefined && String(headers[name]).startsWith(`${key},`))
+    return { target, headers };
+  if (name !== undefined)
+    return { target, headers: { ...headers, [name]: `${key},${headers[name]}` } };
+  const managed =
+    typeof target === "string" &&
+    (target === VAULT_TOKEN_PATH || target.startsWith(`${VAULT_TOKEN_PATH}/`));
+  return { target: managed ? keyedTokenPath(key, target) : target, headers };
+}
+
+/**
+ * One request through the forwarder socket; rejects when the answer ends short. To a
+ * forwarder of startForwarder it goes keyed with that forwarder's access key, unless
+ * `keyed: false` sends it exactly as given.
+ */
 export function forwarderRequest(
   socket,
-  { method = "GET", path: target, headers = {}, body },
+  { method = "GET", path: given, headers: asked = {}, body, keyed = true },
 ) {
+  const key = keyed ? accessKeys.get(socket) : undefined;
+  const { target, headers } = key
+    ? keyedRequest(key, given, asked)
+    : { target: given, headers: asked };
   return new Promise((resolve, reject) => {
     const req = http.request(
       { socketPath: socket, method, path: target, headers, agent: false },
@@ -171,4 +240,35 @@ export function forwarderRequest(
     req.on("error", reject);
     req.end(body);
   });
+}
+
+/**
+ * A server VaultAccess with its key in a fresh folder whose version probe answers
+ * `vault.version` (and counts `vault.probes`) instead of asking a vault. `key` is its
+ * key; `protocol` is what it has seen (null: nothing probed yet). With `unusable` the
+ * key folder is left 0755, so the access has a `problem` and no key.
+ */
+export function scriptedAccess(t, { protocol = 10, version = protocol, unusable } = {}) {
+  const dataDir = fs.mkdtempSync("/tmp/apv-");
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  if (unusable) {
+    fs.mkdirSync(path.join(dataDir, "vault-access"));
+    fs.chmodSync(path.join(dataDir, "vault-access"), 0o755);
+  }
+  const vault = { version, probes: 0 };
+  const access = new VaultAccess({
+    dataDir,
+    socket: path.join(dataDir, "none.sock"),
+    log: { warn: () => {} },
+    client: () => ({
+      versionInfo: async () => {
+        vault.probes += 1;
+        return { version: vault.version, digestKnown: true };
+      },
+    }),
+  });
+  access.observe({ version: 10 });
+  const key = access.key();
+  access.protocol = protocol;
+  return { access, key, vault };
 }

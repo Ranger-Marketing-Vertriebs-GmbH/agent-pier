@@ -22,7 +22,10 @@ import { wireSshVault } from "../../server/features/ssh/vault-status.js";
 import { TicketStore } from "../../server/features/tickets/ticket-store.js";
 import { writeVaultTokens } from "../../scripts/vault-export-tokens.mjs";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 import { collector, dataFolder, seedFileMode } from "../helpers/token-store-seed.js";
 
 const vault = createVaultDaemonFixture();
@@ -379,6 +382,7 @@ test("an older vault keeps logins as files", async (t) => {
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 7 };
   });
+  keepAccessProtocol(t);
   await s.wire();
   assert.equal(s.saved().get("srv-1").tokens.access_token, firstAccess);
   assert.deepEqual(await s.oauthRecords(), []);

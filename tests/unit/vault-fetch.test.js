@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import test from "node:test";
+import { forwardExchange } from "../../server/features/github-broker/vault-exchange.js";
 import { createVaultFetch } from "../../server/features/ssh/vault-fetch.js";
 import { VAULT_TOKEN_PLACEHOLDER } from "../../server/features/ssh/vault-token-wire.js";
-import { startDestination, startForwarder } from "../helpers/vault-forwarder-fixture.js";
+import {
+  scriptedAccess,
+  startDestination,
+  startForwarder,
+} from "../helpers/vault-forwarder-fixture.js";
 
 const SECRET = `made-up-token-${randomUUID()}`;
 const PATH_SECRET = `made-up-path-${randomUUID()}`;
@@ -342,3 +348,189 @@ test("no rejection carries the URL", async (t) => {
   assert.ok(!d.requests[0].url.includes(VAULT_TOKEN_PLACEHOLDER));
   assert.equal(d.requests[0].url, `/bot${PATH_SECRET}/secret-path`);
 });
+
+// A stand-in forwarder on a Unix socket: records each request's control header and
+// body, and answers with the next of `answers` ("ok", or a vault failure code).
+async function stubForwarder(t, answers) {
+  const folder = fs.mkdtempSync("/tmp/apv-");
+  const socket = path.join(folder, "f.sock");
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      seen.push({
+        control: req.headers["agentpier-vault-token"],
+        headers: JSON.stringify(req.rawHeaders),
+        body: Buffer.concat(chunks).toString(),
+      });
+      const answer = answers.shift() ?? "ok";
+      if (answer === "ok") return res.end("fine");
+      const status = { "access-denied": 403, "bad-request": 400 }[answer] ?? 502;
+      res.writeHead(status, { "AgentPier-Vault-Error": answer, "Content-Length": 0 });
+      res.end();
+    });
+  });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  return { socket, seen };
+}
+
+test("against a protocol-9 vault no request carries the key", async (t) => {
+  const { access, key, vault } = scriptedAccess(t, { protocol: 9 });
+  const stub = await stubForwarder(t, []);
+  const ref = randomUUID();
+  const fetchImpl = createVaultFetch({ socket: stub.socket, ref, access });
+  for (const init of [undefined, { method: "POST", body: "x" }])
+    assert.equal((await fetchImpl("https://api.example/a", init)).status, 200);
+  assert.deepEqual(
+    stub.seen.map((entry) => entry.control),
+    [ref, ref],
+  );
+  for (const entry of stub.seen) assert.equal(entry.headers.includes(key), false);
+  assert.equal(vault.probes, 0);
+});
+
+test("against a protocol-10 vault every request carries the key first", async (t) => {
+  const { access, key } = scriptedAccess(t, { protocol: 10 });
+  const stub = await stubForwarder(t, []);
+  const ref = randomUUID();
+  const fetchImpl = createVaultFetch({ socket: stub.socket, ref, access });
+  for (let i = 0; i < 3; i++) await (await fetchImpl("https://api.example/a")).text();
+  assert.deepEqual(
+    stub.seen.map((entry) => entry.control),
+    [`${key},${ref}`, `${key},${ref}`, `${key},${ref}`],
+  );
+});
+
+test("nothing probed yet: the first request waits for the probe and goes keyed", async (t) => {
+  const { access, key, vault } = scriptedAccess(t, { protocol: null, version: 10 });
+  const stub = await stubForwarder(t, []);
+  const ref = randomUUID();
+  await createVaultFetch({ socket: stub.socket, ref, access })("https://api.example/a");
+  assert.equal(vault.probes, 1);
+  assert.deepEqual(
+    stub.seen.map((entry) => entry.control),
+    [`${key},${ref}`],
+  );
+});
+
+test("an access denial re-probes once and sends the request again", async (t) => {
+  const { access, key, vault } = scriptedAccess(t, { protocol: 9, version: 10 });
+  const stub = await stubForwarder(t, ["access-denied"]);
+  const ref = randomUUID();
+  const fetchImpl = createVaultFetch({ socket: stub.socket, ref, access });
+  const response = await fetchImpl("https://api.example/a", {
+    method: "POST",
+    body: "b",
+  });
+  assert.equal(await response.text(), "fine");
+  assert.equal(vault.probes, 1);
+  assert.deepEqual(
+    stub.seen.map(({ control, body }) => [control, body]),
+    [
+      [ref, "b"],
+      [`${key},${ref}`, "b"],
+    ],
+  );
+  assert.equal(access.refused, false);
+});
+
+test("a keyed request a downgraded vault reads as bad-request goes again unkeyed", async (t) => {
+  const { access, key, vault } = scriptedAccess(t, { protocol: 10, version: 9 });
+  const stub = await stubForwarder(t, ["bad-request"]);
+  const ref = randomUUID();
+  await createVaultFetch({ socket: stub.socket, ref, access })("https://api.example/a");
+  assert.equal(vault.probes, 1);
+  assert.deepEqual(
+    stub.seen.map((entry) => entry.control),
+    [`${key},${ref}`, ref],
+  );
+});
+
+test("a second denial rejects as access-denied and marks the access refused", async (t) => {
+  const { access, key, vault } = scriptedAccess(t, { protocol: 10 });
+  const stub = await stubForwarder(t, ["access-denied", "access-denied"]);
+  const error = await rejection(
+    createVaultFetch({ socket: stub.socket, ref: randomUUID(), access })(
+      "https://api.example/a",
+    ),
+  );
+  assert.equal(error.code, "VAULT_FORWARD_FAILED");
+  assert.equal(error.reason, "access-denied");
+  assert.equal(stub.seen.length, 2);
+  assert.equal(vault.probes, 1);
+  assert.equal(access.refused, true);
+  assert.equal(errorText(error).includes(key), false);
+});
+
+test("with an unusable key file nothing key-like is sent and the denial stands", async (t) => {
+  const { access, vault } = scriptedAccess(t, { protocol: 10, unusable: true });
+  assert.equal(access.key(), null);
+  assert.equal(access.problem, "folder-mode");
+  const stub = await stubForwarder(t, ["access-denied", "access-denied"]);
+  const ref = randomUUID();
+  const error = await rejection(
+    createVaultFetch({ socket: stub.socket, ref, access })("https://api.example/a"),
+  );
+  assert.equal(error.reason, "access-denied");
+  assert.deepEqual(
+    stub.seen.map((entry) => entry.control),
+    [ref, ref],
+  );
+  assert.equal(vault.probes, 1);
+});
+
+// A broker door in front of the stub that hands every request to forwardExchange.
+async function door(t, stub, access, ref) {
+  const server = http.createServer((req, res) => {
+    forwardExchange({ socket: stub.socket, ref, req, res, access });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test("a door retries a request without a body, never one whose body streamed", async (t) => {
+  const { access, key, vault } = scriptedAccess(t, { protocol: 9, version: 10 });
+  const stub = await stubForwarder(t, ["access-denied", "ok", "access-denied"]);
+  const ref = randomUUID();
+  const origin = await door(t, stub, access, ref);
+  // No body: denied once, probed, sent again keyed.
+  const plain = await fetch(`${origin}/a`);
+  assert.equal(await plain.text(), "fine");
+  assert.deepEqual(
+    stub.seen.map((entry) => entry.control),
+    [ref, `${key},${ref}`],
+  );
+  assert.equal(vault.probes, 1);
+  // A streamed body is sent once; the denial reaches the client and the access is
+  // probed for the next request.
+  access.protocol = 9;
+  const streamed = await fetch(`${origin}/b`, { method: "POST", body: "payload" });
+  assert.equal(streamed.status, 502);
+  await streamed.text();
+  assert.equal(stub.seen.length, 3);
+  assert.deepEqual(stub.seen[2], {
+    control: ref,
+    headers: stub.seen[2].headers,
+    body: "payload",
+  });
+  await until(() => vault.probes === 2);
+  assert.equal(access.protocol, 10);
+});
+
+async function until(check, ms = 2000) {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("condition not met in time");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}

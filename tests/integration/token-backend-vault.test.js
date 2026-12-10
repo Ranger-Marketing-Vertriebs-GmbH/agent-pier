@@ -16,7 +16,10 @@ import {
 } from "../../server/features/ssh/vault-token-wire.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
 import { startDestination } from "../helpers/vault-forwarder-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 
 const vault = createVaultDaemonFixture();
 after(vault.cleanup);
@@ -296,6 +299,7 @@ test("a protocol 3 vault takes plane tokens and leaves github tokens as files", 
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 3 };
   });
+  keepAccessProtocol(t);
   const d = await startDestination(t);
   const { backend } = v;
   const origin = d.origin;
@@ -338,6 +342,7 @@ test("a protocol 4 vault leaves model keys files with update-needed", async (t) 
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 4 };
   });
+  keepAccessProtocol(t);
   const d = await startDestination(t);
   const { backend } = v;
   assert.equal((await backend.probe()).version, 4);
@@ -355,6 +360,7 @@ test("a protocol 5 vault takes model keys", async (t) => {
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 5 };
   });
+  keepAccessProtocol(t);
   const d = await startDestination(t);
   const { backend } = v;
   assert.equal((await backend.probe()).version, 5);
@@ -376,6 +382,7 @@ test("a protocol 6 vault leaves MCP headers files; protocol 7 takes them", async
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version };
   });
+  keepAccessProtocol(t);
   const { backend } = v;
   assert.equal((await backend.probe()).version, 6);
   assert.equal(backend.fileReasonFor(MCP_HEADER_KIND), "update-needed");
@@ -438,6 +445,7 @@ test("a protocol 7 vault takes no logins", async (t) => {
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 7 };
   });
+  keepAccessProtocol(t);
   const { backend } = v;
   await backend.probe();
   assert.equal(backend.fileReasonFor(OAUTH_KIND), "update-needed");

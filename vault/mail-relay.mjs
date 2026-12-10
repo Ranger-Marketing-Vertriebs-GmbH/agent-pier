@@ -6,13 +6,20 @@
 // line (vault-mail-wire.js) and is closed. The password leaves the daemon only in the
 // sign-in's commands to the mail server. Audit and log lines name the account and the
 // outcome, never a host, a user or the password.
+//
+// From vault protocol 10 on, the request line starts with the installation's access key,
+// `<key> <accountId>.<revision> imap|smtp` (vault-access-wire.js); a line without it
+// (or with a wrong one) gets the `access-denied` failure line when it names a protocol,
+// is closed, and is audited `access-denied` (access-gate.mjs).
 import path from "node:path";
+import { createAccessGate } from "./access-gate.mjs";
 import { appendAudit } from "./audit.mjs";
 import { MailFiles } from "./mail-files.mjs";
 import { createImapSignIn } from "./mail-imap.mjs";
 import { LineReader } from "./mail-lines.mjs";
 import { createSmtpSignIn } from "./mail-smtp.mjs";
 import { tlsTransport, transportFailure } from "./mail-transport.mjs";
+import { splitAccessWord } from "../server/features/ssh/vault-access-wire.js";
 import {
   mailRelayFailureLine,
   parseMailRelayRequest,
@@ -51,10 +58,18 @@ export function serveMailRelay({
   log,
   limits = mailRelayLimits,
   transport = tlsTransport,
-  // The digest of the installation's access key; checked from vault protocol 10 on.
-  accessDigest: _accessDigest = null,
+  // The digest of the installation's access key: no request is served without it.
+  accessDigest = null,
 }) {
   let sessions = 0;
+  const gate = createAccessGate({
+    digest: accessDigest,
+    kind: "mail",
+    auditFile,
+    uid,
+    instanceId,
+    log,
+  });
 
   function audit(details) {
     try {
@@ -171,16 +186,28 @@ export function serveMailRelay({
       if (end === -1 && request.length < limits.requestBytes) return;
       client.off("data", onRequest);
       client.pause();
-      const line =
-        end !== -1 && end < limits.requestBytes ? request.subarray(0, end) : null;
-      const named = line && parseMailRelayRequest(line.toString("latin1"));
+      const whole = end !== -1 && end < limits.requestBytes;
+      // An overlong line is checked for the key on what fits the limit.
+      const line = request
+        .subarray(0, whole ? end : limits.requestBytes)
+        .toString("latin1");
       unread = request.subarray(end + 1);
       request = null;
-      if (named) return begin(named);
       phase = "over";
+      const keyed = splitAccessWord(line);
+      if (!keyed || !gate.accepts(keyed.key)) return denied(whole ? line : null);
+      const named = whole ? parseMailRelayRequest(keyed.rest) : null;
+      if (named) return begin(named);
       audit({ outcome: "refused" });
       client.destroy();
     };
+    // Nothing of the line is logged or audited; a line naming a protocol learns why.
+    function denied(line) {
+      gate.deny();
+      const protocol = line?.slice(line.lastIndexOf(" ") + 1);
+      if (protocol !== "imap" && protocol !== "smtp") return client.destroy();
+      client.end(mailRelayFailureLine(protocol, "access-denied"), () => client.destroy());
+    }
     client.on("data", onRequest);
 
     function begin(named) {

@@ -13,7 +13,7 @@
 // home, an installed vault or a real upstream. The tests share the world and run in
 // order: the stopped forwarder and the removed record come last, the sweep after them.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -37,6 +37,10 @@ import { clis } from "../../server/features/mcp-servers/cli-native.js";
 import { HEADER_MARKER_PREFIX } from "../../server/features/mcp-servers/mcp-header-markers.js";
 import { McpHeaderVault } from "../../server/features/mcp-servers/mcp-header-vault.js";
 import { readMcpInputs } from "../../server/features/mcp-servers/mcp-inputs.js";
+import {
+  forgetVaultAccess,
+  vaultAccessFor,
+} from "../../server/features/ssh/vault-access.js";
 import { VaultTokenClient } from "../../server/features/ssh/vault-token-client.js";
 import { tokenBinding, validSecret } from "../../server/features/ssh/vault-token-wire.js";
 import { cliMcpFixture } from "../helpers/cli-mcp.js";
@@ -88,9 +92,7 @@ const w = { logs: [] };
  * connection on to the in-process forwarder. `stop()` is the vault gone (no socket),
  * `start()` the vault back.
  */
-async function vaultSocket(target) {
-  const folder = fs.mkdtempSync("/tmp/apm-");
-  world.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+async function vaultSocket(target, folder) {
   const socket = path.join(folder, "v.http.sock");
   const open = new Set();
   const server = net.createServer((client) => {
@@ -314,8 +316,18 @@ before(async () => {
   // The fakes, the forwarder and the vault's socket before it.
   w.up = await startFakeMcpUpstream(world);
   w.other = await startFakeMcpUpstream(world);
-  w.forwarder = await startForwarder(world);
-  w.vault = await vaultSocket(w.forwarder.socket);
+  // The server's VaultAccess of the vault behind the proxied socket: it has seen
+  // protocol 10 and holds the key the forwarder knows.
+  const vaultFolder = fs.mkdtempSync("/tmp/apm-");
+  world.after(() => fs.rmSync(vaultFolder, { recursive: true, force: true }));
+  const agentSocket = path.join(vaultFolder, "v.sock");
+  forgetVaultAccess(agentSocket);
+  world.after(() => forgetVaultAccess(agentSocket));
+  const access = vaultAccessFor(agentSocket, { dataDir: vaultFolder });
+  access.observe({ version: 10, digestKnown: true });
+  w.accessKey = access.key();
+  w.forwarder = await startForwarder(world, { accessKey: w.accessKey });
+  w.vault = await vaultSocket(w.forwarder.socket, vaultFolder);
   w.tokens = vaultBackend(w.vault.socket);
   await w.tokens.list();
 
@@ -470,6 +482,23 @@ test("CLI and agents reach a Streamable HTTP server with three headers", async (
       w.docs.id,
       `cli:${cli}`,
     ]);
+});
+
+test("a control header a caller sends is dropped: the server sees only the vault's values", async () => {
+  const names = Object.keys(docsHeaders);
+  const entry = cliEntry("claude", "docs");
+  // Shaped like a keyed control value: a key, then a ref.
+  const forged = `${randomBytes(32).toString("base64url")},${randomUUID()}`;
+  const mark = w.up.requests.length;
+  const res = await post(entry, initialize, { "AgentPier-Vault-Token": forged });
+  assert.equal(res.status, 200);
+  await res.json();
+  const [request] = since(mark);
+  assert.deepEqual(carried(request, names), Object.values(docsHeaders));
+  assert.equal(request.headers["agentpier-vault-token"], undefined);
+  const text = JSON.stringify(request);
+  assert.equal(text.includes(forged.split(",")[0]), false);
+  assert.equal(text.includes(w.accessKey), false);
 });
 
 test("a legacy SSE server works through the rewritten endpoint", async () => {

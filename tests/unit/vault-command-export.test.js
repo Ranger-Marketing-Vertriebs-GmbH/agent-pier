@@ -25,7 +25,8 @@ import { MailAccountStore } from "../../server/features/mail/mail-account-store.
 import { mailBinding } from "../../server/features/mail/mail-password-backend.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
 import { sshKeyPair } from "../helpers/sftp-server.js";
-import { forwarderRequest } from "../helpers/vault-forwarder-fixture.js";
+import { ensureAccessKey } from "../../server/features/ssh/vault-access-key.js";
+import { forwarderRequest, keyForwarder } from "../helpers/vault-forwarder-fixture.js";
 import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 
 const exportArgs = (f) => ["export", "--data-dir", f.dataDir];
@@ -1080,6 +1081,8 @@ async function enrolledWithTokens(t) {
   );
   const enrollment = readEnrollment({ dataDir: f.dataDir, file: f.paths.enrollmentFile });
   const forwarder = forwarderSocketFor(enrollment.socket);
+  // The daemon's forwarder wants the installation's access key (of the data folder).
+  keyForwarder(forwarder, ensureAccessKey(f.dataDir));
   const records = TOKEN_SECRETS.map((secret, index) => ({
     ref: randomUUID(),
     kind: index === 0 ? "plane" : "speech",

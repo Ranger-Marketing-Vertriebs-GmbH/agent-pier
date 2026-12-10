@@ -33,7 +33,10 @@ import { VaultClient } from "../../server/features/ssh/vault-client.js";
 import { wireSshVault } from "../../server/features/ssh/vault-status.js";
 import { TicketStore } from "../../server/features/tickets/ticket-store.js";
 import { createVaultDaemonFixture } from "../helpers/vault-daemon-fixture.js";
-import { startTokenVault } from "../helpers/vault-token-backend-fixture.js";
+import {
+  keepAccessProtocol,
+  startTokenVault,
+} from "../helpers/vault-token-backend-fixture.js";
 import { collector, dataFolder, filesBelow } from "../helpers/token-store-seed.js";
 
 const vault = createVaultDaemonFixture();
@@ -354,6 +357,7 @@ test("a protocol 5 vault leaves the three keys files with update-needed", async 
   t.mock.method(VaultClient.prototype, "versionInfo", async function () {
     return { ...(await versionInfo.call(this)), version: 5 };
   });
+  keepAccessProtocol(t);
   await s.wire();
   const adapters = s.adapters();
   assert.deepEqual(await plaintextCounts(adapters), [1, 1, 1]);

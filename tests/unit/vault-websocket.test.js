@@ -7,6 +7,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
 import { createVaultWebSocket } from "../../server/features/ssh/vault-websocket.js";
+import { scriptedAccess } from "../helpers/vault-forwarder-fixture.js";
 
 // A WebSocket server on a temporary Unix socket in place of the vault's forwarder; it
 // records every connection and every handshake.
@@ -112,4 +113,55 @@ test("the control header names the ref and no Authorization is sent", async (t) 
   assert.equal(headers.authorization, undefined);
   // No compression is offered.
   assert.equal(headers["sec-websocket-extensions"], undefined);
+});
+
+test("the control header carries the key first only for a protocol-10 vault", async (t) => {
+  const s = await startSocketServer(t);
+  const ref = randomUUID();
+  for (const protocol of [9, 10]) {
+    const { access, key } = scriptedAccess(t, { protocol });
+    const ws = createVaultWebSocket({ socket: s.socket, ref, access })(
+      "wss://api.deepgram.com/v1/listen",
+    );
+    await opened(ws);
+    ws.terminate();
+    const { headers } = s.handshakes.at(-1);
+    assert.equal(
+      headers["agentpier-vault-token"],
+      protocol === 10 ? `${key},${ref}` : ref,
+    );
+    if (protocol === 9) assert.equal(JSON.stringify(headers).includes(key), false);
+  }
+});
+
+test("a handshake the vault refuses for the key is not repeated; the access is probed", async (t) => {
+  const folder = fs.mkdtempSync("/tmp/apv-");
+  const socket = path.join(folder, "f.sock");
+  let handshakes = 0;
+  const server = http.createServer();
+  server.on("upgrade", (_req, raw) => {
+    handshakes += 1;
+    raw.end(
+      "HTTP/1.1 403 Forbidden\r\nAgentPier-Vault-Error: access-denied\r\n" +
+        "Content-Length: 0\r\nConnection: close\r\n\r\n",
+    );
+  });
+  await new Promise((resolve) => server.listen(socket, resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const { access, vault } = scriptedAccess(t, { protocol: 9, version: 10 });
+  const ws = createVaultWebSocket({ socket, ref: randomUUID(), access })(
+    "wss://api.deepgram.com/v1/listen",
+  );
+  const errors = [];
+  ws.on("error", (error) => errors.push(error));
+  await new Promise((resolve) => ws.once("close", resolve));
+  assert.equal(errors.length, 1);
+  assert.equal(handshakes, 1);
+  for (let i = 0; i < 100 && vault.probes === 0; i++) await delay(10);
+  assert.equal(vault.probes, 1);
+  assert.equal(access.protocol, 10);
 });

@@ -1,7 +1,12 @@
 // Mail connections through the key vault's mail relay: the vault signs in to the mail
 // server itself and hands back a signed-in stream, so no password reaches this
-// process. A credential names the relay socket and the vault's mail record.
+// process. A credential names the relay socket and the vault's mail record. A vault
+// that requires the access key gets it first on the request line; the key is read
+// from the socket's access state (vault-access.js) when a connection opens. A relay
+// that refuses the key fails the connection and has the access probed again for the
+// next one; an open connection is never retried.
 import net from "node:net";
+import { accessForSocket, accessReady } from "../ssh/vault-access.js";
 import { mailRelayFailureCode, mailRelayRequest } from "../ssh/vault-mail-wire.js";
 
 const credentials = new WeakSet();
@@ -30,24 +35,42 @@ const mailCodes = Object.freeze({
   "unknown-record": "MAIL_AUTH_FAILED",
   busy: "MAIL_BUSY",
   refused: "MAIL_PROTOCOL",
+  // The vault refused this installation's access key: for mail, a vault not answering.
+  "access-denied": "MAIL_VAULT_UNREACHABLE",
 });
 
 /**
  * The MAIL_* code of a relay failure: the code of the failure line (imapflow's BYE
  * reason, nodemailer's response), MAIL_VAULT_UNREACHABLE when the relay socket failed
- * before it was handed over, else null.
+ * before it was handed over, else null. With the `credential`, a refused access key or
+ * a relay socket that failed has its access probed again for the next connection.
  */
-export function relayMailCode(error, byeReason) {
+export function relayMailCode(error, byeReason, credential) {
   const relay = mailRelayFailureCode(byeReason) ?? mailRelayFailureCode(error?.response);
-  if (relay) return mailCodes[relay];
-  return error?.code === "EMAILRELAY" ? "MAIL_VAULT_UNREACHABLE" : null;
+  const code = relay
+    ? mailCodes[relay]
+    : error?.code === "EMAILRELAY"
+      ? "MAIL_VAULT_UNREACHABLE"
+      : null;
+  if (credential && (relay === "access-denied" || (!relay && code)))
+    accessForSocket(credential.socket)
+      ?.refresh()
+      .catch(() => {});
+  return code;
+}
+
+/** Before a relay connection opens: the access probed once when it never was. */
+export function relayReady(credential) {
+  return accessReady(accessForSocket(credential?.socket));
 }
 
 function connect(credential, protocol) {
   const socket = net.connect(credential.socket);
-  socket.once("connect", () =>
-    socket.write(mailRelayRequest(credential.accountId, credential.revision, protocol)),
-  );
+  socket.once("connect", () => {
+    const line = mailRelayRequest(credential.accountId, credential.revision, protocol);
+    const key = accessForSocket(credential.socket)?.key() ?? null;
+    socket.write(key ? `${key} ${line}` : line);
+  });
   return socket;
 }
 

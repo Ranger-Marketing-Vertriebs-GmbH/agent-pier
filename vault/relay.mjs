@@ -6,8 +6,19 @@
 // forwarding or second session. The client never sees the password; a failed back
 // connection reaches it as one stderr line and an exit status (vault-relay-wire.js).
 // Audit lines name the access and the outcome, never a host or a password.
+//
+// From vault protocol 10 on, the first line on a connection, before the SSH banner, is
+// `<login> <key>` (vault-access-wire.js): the installation's access key and the one
+// login the connection may sign in with. Without it (or with a wrong key) the relay
+// closes the connection without a byte and audits `access-denied` (access-gate.mjs).
 import ssh2 from "ssh2";
+import { createAccessGate } from "./access-gate.mjs";
 import { appendAudit } from "./audit.mjs";
+import {
+  ACCESS_FIRST_MS,
+  RELAY_LINE_MAX,
+  parseRelayAccessLine,
+} from "../server/features/ssh/vault-access-wire.js";
 import {
   parseRelayLogin,
   RELAY_EXIT,
@@ -74,12 +85,24 @@ export function serveRelay({
   instanceId,
   log,
   limits = relayLimits,
-  // The digest of the installation's access key; checked from vault protocol 10 on.
-  accessDigest: _accessDigest = null,
+  // The digest of the installation's access key: no connection is served without it.
+  accessDigest = null,
+  // How long a connection may take to send its first line.
+  firstLineMs = ACCESS_FIRST_MS,
 }) {
   const backs = new Set();
   const live = new Set();
   const handshakeTimers = new WeakMap();
+  // The login the first line of each connection pinned.
+  const pinnedLogins = new WeakMap();
+  const gate = createAccessGate({
+    digest: accessDigest,
+    kind: "relay",
+    auditFile,
+    uid,
+    instanceId,
+    log,
+  });
 
   function audit(details) {
     try {
@@ -106,8 +129,43 @@ export function serveRelay({
     const timer = setTimeout(() => socket.destroy(), limits.handshakeMs);
     handshakeTimers.set(socket, timer);
     socket.once("close", () => clearTimeout(timer));
-    ssh.injectSocket(socket);
+    readFirstLine(socket);
   });
+
+  // Reads `<login> <key>\n` from the raw socket; a connection whose line does not carry
+  // the access key goes without a byte. The bytes after the line are SSH.
+  function readFirstLine(socket) {
+    let buffered = Buffer.alloc(0);
+    const deadline = setTimeout(() => socket.destroy(), firstLineMs);
+    socket.once("close", () => clearTimeout(deadline));
+    const read = (chunk) => {
+      buffered = Buffer.concat([buffered, chunk]);
+      const end = buffered.subarray(0, RELAY_LINE_MAX).indexOf(0x0a);
+      if (end === -1 && buffered.length < RELAY_LINE_MAX) return;
+      socket.off("data", read);
+      socket.pause();
+      clearTimeout(deadline);
+      const line =
+        end === -1
+          ? null
+          : parseRelayAccessLine(buffered.subarray(0, end).toString("latin1"));
+      if (!line || !gate.accepts(line.key)) {
+        gate.deny();
+        return socket.destroy();
+      }
+      pinnedLogins.set(socket, line.login);
+      const rest = buffered.subarray(end + 1);
+      buffered = null;
+      if (rest.length) socket.unshift(rest);
+      try {
+        ssh.injectSocket(socket);
+      } catch {
+        log(`relay of instance ${instanceId}: cannot serve a connection`);
+        socket.destroy();
+      }
+    };
+    socket.on("data", read);
+  }
 
   function serveConnection(front) {
     // ssh2 keeps the socket it serves as `_sock` (pinned by the relay's tests). Without
@@ -173,7 +231,10 @@ export function serveRelay({
         // ssh2 never lists "none" (RFC 4252), so a refusal offers no method at all.
         if (ctx.method !== "none") return ctx.reject(["none"]);
         const named = parseRelayLogin(ctx.username);
-        const found = named ? passwords.get(named.accessId, named.revision) : null;
+        // Only the login the first line named signs in.
+        const pinned = ctx.username === pinnedLogins.get(socket);
+        const found =
+          named && pinned ? passwords.get(named.accessId, named.revision) : null;
         if (!found) {
           audit({ ...named, outcome: "refused" });
           return ctx.reject(["none"]);

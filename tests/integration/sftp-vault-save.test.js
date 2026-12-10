@@ -10,6 +10,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import ssh2 from "ssh2";
+import { relayAccessLine } from "../../server/features/ssh/vault-access-wire.js";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshCatalog } from "../../server/features/ssh/ssh-catalog.js";
@@ -75,6 +76,7 @@ async function vaultFixture(t) {
         a.revision.localeCompare(b.revision),
       ),
     row: (id) => catalog.read().sftpHosts.find((row) => row.id === id),
+    accessKey: layout.accessKey,
   };
 }
 
@@ -91,7 +93,7 @@ const sftp = (extra = {}) => ({
 });
 
 // Whether the vault's relay accepts the sign-in `<accessId>.<revision>`.
-function relayLogin(socket, accessId, revision) {
+function relayLogin(socket, accessId, revision, accessKey) {
   return new Promise((resolve, reject) => {
     const client = new ssh2.Client();
     client.once("ready", () => {
@@ -103,8 +105,11 @@ function relayLogin(socket, accessId, revision) {
       if (error.level === "client-authentication") resolve(false);
       else reject(error);
     });
+    // The relay's first line names the same login and carries the access key.
+    const sock = net.connect(relaySocketFor(socket));
+    sock.write(relayAccessLine(`${accessId}.${revision}`, accessKey));
     client.connect({
-      sock: net.connect(relaySocketFor(socket)),
+      sock,
       username: `${accessId}.${revision}`,
       readyTimeout: 5000,
       hostVerifier: () => true,
@@ -191,7 +196,7 @@ test("renaming or changing the allowed folder needs no password", async (t) => {
 });
 
 test("a failed commit removes the new revision and keeps the old one", async (t) => {
-  const { catalog, store, socket, records, row } = await vaultFixture(t);
+  const { catalog, store, socket, records, row, accessKey } = await vaultFixture(t);
   const access = await store.create(sftp());
   const old = row(access.id).credentialRevision;
   await assert.rejects(
@@ -214,8 +219,8 @@ test("a failed commit removes the new revision and keeps the old one", async (t)
   assert.equal(row(access.id).credentialRevision, old);
   assert.equal(row(access.id).host, "sftp.example.test");
   assert.deepEqual(catalog.read().passwordRemovals, []);
-  assert.equal(await relayLogin(socket, access.id, old), true);
-  assert.equal(await relayLogin(socket, access.id, randomUUID()), false);
+  assert.equal(await relayLogin(socket, access.id, old, accessKey), true);
+  assert.equal(await relayLogin(socket, access.id, randomUUID(), accessKey), false);
 });
 
 test("deleting an access removes its records after the commit", async (t) => {

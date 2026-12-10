@@ -26,6 +26,7 @@ export const VAULT_ERRORS = Object.freeze({
   reflected: 502,
   relogin: 502,
   "refresh-failed": 502,
+  "access-denied": 403,
 });
 
 export const tokenLimits = Object.freeze({

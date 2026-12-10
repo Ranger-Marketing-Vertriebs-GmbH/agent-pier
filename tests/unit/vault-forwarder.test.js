@@ -5,6 +5,7 @@ import net from "node:net";
 import http from "node:http";
 import path from "node:path";
 import test from "node:test";
+import { keyedTokenPath } from "../../server/features/ssh/vault-access-wire.js";
 import {
   VAULT_TOKEN_HEADER,
   VAULT_TOKEN_PLACEHOLDER,
@@ -58,7 +59,11 @@ test("header placement: the destination receives prefix + secret and the path as
   const ref = put(f, { origin: d.origin, placement: bearer });
   const res = await forwarderRequest(f.socket, {
     path: "/v1/x?y=1",
-    headers: { [VAULT_TOKEN_HEADER]: ref, authorization: "mine", "x-keep": "1" },
+    headers: {
+      [VAULT_TOKEN_HEADER]: f.control(ref),
+      authorization: "mine",
+      "x-keep": "1",
+    },
   });
   assert.equal(res.status, 200);
   assert.equal(res.body.toString(), "ok");
@@ -85,7 +90,7 @@ test("path placement: the one placeholder segment is replaced", async (t) => {
   const ref = put(f, { kind: "telegram-channel", origin: d.origin, placement: telegram });
   const res = await forwarderRequest(f.socket, {
     path: `/bot${P}/getMe?x=1`,
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   assert.equal(res.status, 200);
   assert.equal(d.requests[0].url, `/bot${SECRET}/getMe?x=1`);
@@ -106,7 +111,7 @@ test("path placement refuses a missing, doubled, embedded, query or encoded plac
   ]) {
     const res = await forwarderRequest(f.socket, {
       path: target,
-      headers: { [VAULT_TOKEN_HEADER]: ref },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
     });
     assert.equal(res.status, 400, target);
     assert.equal(vaultError(res), "bad-request", target);
@@ -123,7 +128,7 @@ test("the destination is the record's origin whatever the request says", async (
 
   const viaHost = await forwarderRequest(f.socket, {
     path: "/x",
-    headers: { [VAULT_TOKEN_HEADER]: ref, host: `127.0.0.1:${b.port}` },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref), host: `127.0.0.1:${b.port}` },
   });
   assert.equal(viaHost.status, 200);
   assert.equal(a.requests.length, 1);
@@ -132,14 +137,14 @@ test("the destination is the record's origin whatever the request says", async (
   const absolute = await rawRequest(
     f.socket,
     `GET http://127.0.0.1:${b.port}/x HTTP/1.1\r\nHost: 127.0.0.1:${b.port}\r\n` +
-      `${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`,
+      `${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n\r\n`,
   );
   assert.match(absolute, /^HTTP\/1\.1 400 /);
   assert.match(absolute, /agentpier-vault-error: bad-request/i);
 
   const slashes = await forwarderRequest(f.socket, {
     path: `//127.0.0.1:${b.port}/x`,
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   assert.equal(slashes.status, 200);
   assert.equal(a.requests.length, 2);
@@ -154,14 +159,14 @@ test("CONNECT and Upgrade requests answer bad-request", async (t) => {
   const connect = await rawRequest(
     f.socket,
     `CONNECT 127.0.0.1:${d.port} HTTP/1.1\r\nHost: 127.0.0.1:${d.port}\r\n` +
-      `${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`,
+      `${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n\r\n`,
   );
   assert.match(connect, /^HTTP\/1\.1 400 /);
   assert.match(connect, /agentpier-vault-error: bad-request/i);
   const upgrade = await rawRequest(
     f.socket,
     `GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
-      `${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`,
+      `${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n\r\n`,
   );
   assert.match(upgrade, /^HTTP\/1\.1 400 /);
   assert.match(upgrade, /agentpier-vault-error: bad-request/i);
@@ -172,7 +177,7 @@ test("a second request on the same connection is not forwarded", async (t) => {
   const f = await startForwarder(t);
   const d = await startDestination(t);
   const ref = put(f, { origin: d.origin, placement: bearer });
-  const head = `Host: x\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`;
+  const head = `Host: x\r\n${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n\r\n`;
   const answer = await rawRequest(
     f.socket,
     `GET /a HTTP/1.1\r\n${head}GET /b HTTP/1.1\r\n${head}`,
@@ -189,7 +194,7 @@ test("an unknown or malformed ref answers unknown-token", async (t) => {
   for (const ref of [randomUUID(), "not-a-ref", SECRET]) {
     const res = await forwarderRequest(f.socket, {
       path: "/x",
-      headers: { [VAULT_TOKEN_HEADER]: ref },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
     });
     assert.equal(res.status, 404);
     assert.equal(vaultError(res), "unknown-token");
@@ -208,7 +213,7 @@ test("a 3xx goes back as it is and is not followed", async (t) => {
   const ref = put(f, { origin: a.origin, placement: bearer });
   const res = await forwarderRequest(f.socket, {
     path: "/x",
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   assert.equal(res.status, 302);
   assert.equal(res.headers.location, `${b.origin}/next`);
@@ -225,7 +230,7 @@ test("a forged AgentPier-Vault-Error of the destination is stripped", async (t) 
   const ref = put(f, { origin: d.origin, placement: bearer });
   const res = await forwarderRequest(f.socket, {
     path: "/x",
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   assert.equal(res.status, 200);
   assert.equal(vaultError(res), undefined);
@@ -256,7 +261,7 @@ test("a secret reflected in a response header answers reflected", async (t) => {
     const ref = put(f, { origin: d.origin, placement: bearer });
     const res = await forwarderRequest(f.socket, {
       path: "/x",
-      headers: { [VAULT_TOKEN_HEADER]: ref },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
     });
     assert.equal(res.status, 502);
     assert.equal(vaultError(res), "reflected");
@@ -274,7 +279,7 @@ test("a path secret reflected in a redirect Location answers reflected", async (
   const ref = put(f, { kind: "telegram-channel", origin: d.origin, placement: telegram });
   const res = await forwarderRequest(f.socket, {
     path: `/bot${P}/getMe`,
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   assert.equal(res.status, 502);
   assert.equal(vaultError(res), "reflected");
@@ -299,7 +304,7 @@ test("a path secret reflected in a redirect Location answers reflected", async (
   });
   const encoded = await forwarderRequest(f.socket, {
     path: `/bot${P}/getMe`,
-    headers: { [VAULT_TOKEN_HEADER]: encodedRef },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(encodedRef) },
   });
   assert.equal(e.requests[0].url, `/bot${colon}/getMe`);
   assert.equal(encoded.status, 502);
@@ -328,7 +333,7 @@ test("hop-by-hop headers are dropped in both directions", async (t) => {
   const res = await forwarderRequest(f.socket, {
     path: "/x",
     headers: {
-      [VAULT_TOKEN_HEADER]: ref,
+      [VAULT_TOKEN_HEADER]: f.control(ref),
       connection: "x-drop",
       "x-drop": "1",
       te: "trailers",
@@ -369,7 +374,7 @@ test("request and response bodies stream through unchanged", async (t) => {
         socketPath: f.socket,
         method: "POST",
         path: "/up",
-        headers: { [VAULT_TOKEN_HEADER]: ref },
+        headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
         agent: false,
       },
       (res) => {
@@ -492,7 +497,7 @@ test("management: an oversized body answers 413 and stores nothing", async (t) =
       {
         socketPath: f.socket,
         method: "PUT",
-        path: `/.vault/tokens/${randomUUID()}`,
+        path: keyedTokenPath(f.accessKey, `/.vault/tokens/${randomUUID()}`),
         agent: false,
       },
       (res) => {
@@ -518,7 +523,7 @@ test("a management path with the control header is forwarded, not managed", asyn
     const res = await forwarderRequest(f.socket, {
       method,
       path: method === "GET" ? "/.vault/tokens" : `/.vault/tokens/${ref}`,
-      headers: { [VAULT_TOKEN_HEADER]: ref },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
     });
     assert.equal(res.status, 200);
     assert.equal(res.body.toString(), "ok");
@@ -533,16 +538,13 @@ test("a management path with the control header is forwarded, not managed", asyn
   assert.ok(f.tokens.get(ref));
 });
 
-test("other paths without the control header answer bad-request", async (t) => {
+test("other keyed management paths answer bad-request", async (t) => {
   const f = await startForwarder(t);
   const ref = randomUUID();
   for (const [method, target] of [
-    ["GET", "/"],
-    ["GET", "/x"],
     ["POST", "/.vault/tokens"],
     ["PUT", "/.vault/tokens"],
     ["GET", `/.vault/tokens/${ref}`],
-    ["GET", "/.vault/tokens?x=1"],
     ["GET", "/.vault/tokens/"],
     ["PUT", `/.vault/tokens/${ref}/x`],
     ["DELETE", "/.vault/tokens"],
@@ -550,6 +552,26 @@ test("other paths without the control header answer bad-request", async (t) => {
     const res = await forwarderRequest(f.socket, { method, path: target });
     assert.equal(res.status, 400, `${method} ${target}`);
     assert.equal(vaultError(res), "bad-request", `${method} ${target}`);
+    assert.equal(res.body.length, 0);
+  }
+});
+
+test("a path without the control header or the keyed management prefix is access-denied", async (t) => {
+  const f = await startForwarder(t);
+  const keyedList = keyedTokenPath(f.accessKey, "/.vault/tokens");
+  for (const [method, target] of [
+    ["GET", "/"],
+    ["GET", "/x"],
+    ["GET", "/.vault/tokens"],
+    ["PUT", `/.vault/tokens/${randomUUID()}`],
+    ["GET", "/.vault/tokens?x=1"],
+    // The keyed prefix followed by anything but the end or a slash.
+    ["GET", `${keyedList}?x=1`],
+    ["GET", `${keyedList}x`],
+  ]) {
+    const res = await forwarderRequest(f.socket, { method, path: target, keyed: false });
+    assert.equal(res.status, 403, `${method} ${target}`);
+    assert.equal(vaultError(res), "access-denied", `${method} ${target}`);
     assert.equal(res.body.length, 0);
   }
 });
@@ -568,7 +590,7 @@ test("audit: puts stored and refused and removals, never a forwarded request or 
   assert.equal((await management(f, "PUT", ref, record)).status, 200);
   const forwarded = await forwarderRequest(f.socket, {
     path: "/x",
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   assert.equal(forwarded.status, 200);
   assert.equal((await management(f, "DELETE", ref)).status, 204);
@@ -622,7 +644,7 @@ test("no log line carries the secret or the request path", async (t) => {
   const send = (ref, target = `/bot${P}/getMe`, extra = {}) =>
     forwarderRequest(f.socket, {
       path: target,
-      headers: { [VAULT_TOKEN_HEADER]: ref },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
       ...extra,
     });
 
@@ -639,7 +661,7 @@ test("no log line carries the secret or the request path", async (t) => {
   note(
     await send(live, undefined, {
       method: "POST",
-      headers: { [VAULT_TOKEN_HEADER]: live, "content-length": "2000" },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(live), "content-length": "2000" },
       body: "x".repeat(2000),
     }),
   );
@@ -672,7 +694,7 @@ test("the body's framing comes from the parsed request, never from Connection", 
   for (const method of ["GET", "DELETE", "POST"]) {
     const answer = await rawRequest(
       f.socket,
-      `${method} /x HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n` +
+      `${method} /x HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n` +
         `Connection: content-length\r\nContent-Length: ${smuggled.length}\r\n\r\n${smuggled}`,
     );
     assert.match(answer, /^HTTP\/1\.1 200 /);
@@ -712,7 +734,7 @@ test("a request target with a fragment answers bad-request", async (t) => {
   ]) {
     const answer = await rawRequest(
       f.socket,
-      `GET ${target} HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`,
+      `GET ${target} HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n\r\n`,
     );
     assert.match(answer, /^HTTP\/1\.1 400 /, target);
     assert.match(answer, /agentpier-vault-error: bad-request/i, target);
@@ -731,14 +753,14 @@ test("TRACE, CONNECT, OPTIONS and other methods are refused and reach no destina
   // One request holds the only place: a refused method must not need one.
   const kept = forwarderRequest(f.socket, {
     path: "/hold",
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   while (held.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
   for (const method of ["TRACE", "OPTIONS", "PROPFIND", "PURGE"]) {
     const res = await forwarderRequest(f.socket, {
       method,
       path: "/x",
-      headers: { [VAULT_TOKEN_HEADER]: ref },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
     });
     assert.equal(res.status, 400, method);
     assert.equal(vaultError(res), "bad-request", method);
@@ -747,7 +769,7 @@ test("TRACE, CONNECT, OPTIONS and other methods are refused and reach no destina
   for (const method of ["CONNECT", "FROBNICATE"]) {
     const answer = await rawRequest(
       f.socket,
-      `${method} /x HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${ref}\r\n\r\n`,
+      `${method} /x HTTP/1.1\r\nHost: x\r\n${VAULT_TOKEN_HEADER}: ${f.control(ref)}\r\n\r\n`,
     );
     assert.match(answer, /^HTTP\/1\.1 400 /, method);
     assert.match(answer, /agentpier-vault-error: bad-request/i, method);
@@ -762,7 +784,7 @@ test("TRACE, CONNECT, OPTIONS and other methods are refused and reach no destina
     const res = await forwarderRequest(f.socket, {
       method,
       path: "/x",
-      headers: { [VAULT_TOKEN_HEADER]: ref },
+      headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
     });
     assert.equal(res.status, 200, method);
   }
@@ -775,7 +797,10 @@ test("a record that cannot be read is no unknown token and the forwarder stays u
   const broken = randomUUID();
   fs.mkdirSync(path.join(f.tokens.root, `${broken}.json`));
   await assert.rejects(
-    forwarderRequest(f.socket, { path: "/x", headers: { [VAULT_TOKEN_HEADER]: broken } }),
+    forwarderRequest(f.socket, {
+      path: "/x",
+      headers: { [VAULT_TOKEN_HEADER]: f.control(broken) },
+    }),
   );
   const listed = await management(f, "GET");
   assert.equal(listed.status, 200);
@@ -785,7 +810,7 @@ test("a record that cannot be read is no unknown token and the forwarder stays u
   );
   const res = await forwarderRequest(f.socket, {
     path: "/x",
-    headers: { [VAULT_TOKEN_HEADER]: ref },
+    headers: { [VAULT_TOKEN_HEADER]: f.control(ref) },
   });
   assert.equal(res.status, 200);
   assert.equal(d.requests.length, 1);

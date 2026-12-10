@@ -58,7 +58,8 @@ const identities = async (socket, key) => {
 };
 
 // A test-local ssh_config: nothing from ~/.ssh, no agent, no identity, only auth none.
-function writeConfig(dir, { login, relaySocket, relayHostKey }) {
+// The helper writes the relay's first line, `<lineLogin> <key>`, before SSH.
+function writeConfig(dir, { login, relaySocket, relayHostKey, lineLogin, key }) {
   const knownHosts = path.join(dir, "known_hosts");
   fs.writeFileSync(knownHosts, `t ${relayHostKey}\n`);
   const config = path.join(dir, "ssh_config");
@@ -68,7 +69,7 @@ function writeConfig(dir, { login, relaySocket, relayHostKey }) {
       "Host t",
       `  User ${login}`,
       "  HostKeyAlias t",
-      `  ProxyCommand "${process.execPath}" "${helper}" "${relaySocket}"`,
+      `  ProxyCommand "${process.execPath}" "${helper}" "${relaySocket}" ${lineLogin} ${key}`,
       `  UserKnownHostsFile "${knownHosts}"`,
       "  GlobalKnownHostsFile /dev/null",
       "  StrictHostKeyChecking yes",
@@ -120,11 +121,18 @@ async function setUp(t, { instances = [{ instanceId: "a" }], targetPassword } = 
     password,
   );
   const infos = await Promise.all(clients.map((client) => client.versionInfo()));
-  const configFor = (index, login = `${accessId}.${revision}`) =>
+  // The first line names `lineLogin`: the record's login unless given.
+  const configFor = (
+    index,
+    login = `${accessId}.${revision}`,
+    { lineLogin = `${accessId}.${revision}`, key = l.accessKey } = {},
+  ) =>
     writeConfig(fs.mkdtempSync(path.join(l.dir, "c-")), {
       login,
       relaySocket: infos[index].relaySocket,
       relayHostKey: infos[index].relayHostKey,
+      lineLogin,
+      key,
     });
   return { l, d, target, clients, infos, configFor, accessId, revision };
 }
@@ -398,6 +406,53 @@ test(
     for (const text of [audit, d.stderr(), ok.stderr, refused.stderr]) {
       assert.ok(!text.includes(password));
       assert.ok(!text.includes(password.slice(0, 12)));
+    }
+  },
+);
+
+test(
+  "stock sftp without the access key, or signed in as another record than the line named, gets nowhere",
+  { skip: missing("sftp", "ssh") },
+  async (t) => {
+    const { l, d, target, clients, configFor, accessId, revision } = await setUp(t);
+    // A second record of the same instance, for the same target.
+    const other = { accessId: randomUUID(), revision: randomUUID() };
+    await clients[0].putPassword(
+      {
+        ...other,
+        host: target.host,
+        port: target.port,
+        username: "deploy",
+        hostKey: target.hostKey,
+      },
+      password,
+    );
+    const wrongKey = randomBytes(32).toString("base64url");
+    for (const config of [
+      configFor(0, undefined, { lineLogin: "", key: "" }),
+      configFor(0, undefined, { key: wrongKey }),
+    ]) {
+      const result = await sftp(config, ["ls /"]);
+      assert.notEqual(result.code, 0);
+      assert.doesNotMatch(result.stdout, /Connected/);
+    }
+    // A line for the first record, then ssh signs in as the second one.
+    const swapped = await sftp(
+      configFor(0, `${other.accessId}.${other.revision}`, {
+        lineLogin: `${accessId}.${revision}`,
+      }),
+      ["ls /"],
+    );
+    assert.notEqual(swapped.code, 0);
+    assert.match(swapped.stderr, /Permission denied/);
+    assert.equal(target.authAttempts(), 0);
+    d.child.kill("SIGTERM");
+    await d.exited;
+    const audit = fs.readFileSync(path.join(l.state, "audit.log"), "utf8");
+    assert.match(audit, /"action":"access-denied".*"kind":"relay"/);
+    for (const text of [audit, d.stderr()]) {
+      assert.equal(text.includes(l.accessKey), false);
+      assert.equal(text.includes(wrongKey), false);
     }
   },
 );

@@ -3,10 +3,14 @@
 // `<sessionId>.<token> <accessId>\n` (ssh-relay-door-wire.js), and then speaks SSH. The
 // door checks the SSH tools' capability, that the access is assigned to the session and
 // is a password SFTP access whose current password the vault holds, then connects to
-// the vault's relay and joins both sides unchanged: ssh signs in with the relay login
-// the session config names, and the pinned host key stays the relay's. The relay login
-// the door derives (`connectVault({ login })`) comes from the server's own row, never
-// from the client. Every `authorizeEveryMs` the door checks each joined connection
+// the vault's relay, writes the relay's first line itself — the relay login it derives
+// from the server's own row, never from the client, and the vault's access key
+// (vault-access-wire.js) — and joins both sides: ssh signs in with the relay login the
+// session config names, which a relay of vault protocol 10 accepts only when it is the
+// line's login, and the pinned host key stays the relay's. Against an older vault no line
+// is written and the relay takes the login from ssh's sign-in. A vault connection closed
+// before the relay answered has the access probed again for the next one; it is not
+// retried. Every `authorizeEveryMs` the door checks each joined connection
 // again and closes it when the session stopped, the assignment went or the password
 // changed. A refusal closes the connection without writing a byte; the token is never
 // logged or audited.
@@ -21,6 +25,8 @@ import {
   DOOR_PER_SESSION,
   parseDoorLine,
 } from "./ssh-relay-door-wire.js";
+import { accessForSocket, accessReady } from "./vault-access.js";
+import { relayAccessLine } from "./vault-access-wire.js";
 import { relayLogin } from "./vault-relay-wire.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { privateFolder } from "../memory/memory-validation.js";
@@ -63,14 +69,32 @@ async function admit(management, { sessionId, token, accessId }) {
 }
 
 /**
+ * Opens the vault's relay at `socket` for `login`: the first line with the access key
+ * when the vault requires it, nothing otherwise.
+ */
+export async function connectRelay(socket, login) {
+  const access = accessForSocket(socket);
+  await accessReady(access);
+  const key = access?.key() ?? null;
+  const vault = net.connect(socket);
+  if (key) vault.write(relayAccessLine(login, key));
+  vault.once("close", () => {
+    if (!vault.bytesRead) access?.refresh().catch(() => {});
+  });
+  return vault;
+}
+
+/**
  * Starts the door of `management` (SshManagement) at `sshRelayDoorSocket`, in the
  * broker's private folder once the broker listens. `connectVault({ login })` opens the
- * vault side (by default the password backend's relay socket).
+ * vault side (by default connectRelay on the password backend's relay socket); it may
+ * answer a promise.
  */
 export function createRelayDoor(
   management,
   {
-    connectVault = () => net.connect(management.store.passwordBackend.relay.socket),
+    connectVault = ({ login }) =>
+      connectRelay(management.store.passwordBackend.relay.socket, login),
     firstLineMs = DOOR_FIRST_LINE_MS,
     authorizeEveryMs = AUTHORIZE_EVERY_MS,
   } = {},
@@ -129,8 +153,12 @@ export function createRelayDoor(
       return client.destroy();
     let vault;
     try {
-      vault = connectVault({ login: admitted.login });
+      vault = await connectVault({ login: admitted.login });
     } catch {
+      return client.destroy();
+    }
+    if (closed || client.destroyed || connections(parsed.sessionId) >= DOOR_PER_SESSION) {
+      vault.destroy();
       return client.destroy();
     }
     const entry = {

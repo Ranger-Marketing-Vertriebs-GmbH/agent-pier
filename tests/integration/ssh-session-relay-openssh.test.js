@@ -146,11 +146,18 @@ async function setUp(t, { proxy } = {}) {
   });
   assert.deepEqual(skipped, []);
   const revoke = () => grants.set(one.record, []);
-  return { l, target, config: path.join(folder, "ssh_config"), folder, revoke };
+  return {
+    l,
+    target,
+    client,
+    config: path.join(folder, "ssh_config"),
+    folder,
+    revoke,
+  };
 }
 
-const sftp = (config, commands) =>
-  run(bin("sftp"), ["-F", config, "-S", bin("ssh"), "-b", "-", "webspace"], {
+const sftp = (config, commands, options = []) =>
+  run(bin("sftp"), ["-F", config, "-S", bin("ssh"), ...options, "-b", "-", "webspace"], {
     input: `${commands.join("\n")}\n`,
   });
 
@@ -245,5 +252,36 @@ test(
     await revoke();
     const result = await sftp(config, ["ls /"]);
     assert.notEqual(result.code, 0);
+  },
+);
+
+test(
+  "a session admitted for one access that signs in as another is refused by the relay",
+  { skip: missing("sftp", "ssh") },
+  async (t) => {
+    const { target, client, config } = await setUp(t);
+    // Another access's password in the same vault, for the same target; the session
+    // knows its id and revision but is not assigned to it.
+    const other = { accessId: randomUUID(), revision: randomUUID() };
+    await client.putPassword(
+      {
+        ...other,
+        host: target.host,
+        port: target.port,
+        username: "deploy",
+        hostKey: target.hostKey,
+      },
+      password,
+    );
+    const result = await sftp(
+      config,
+      ["ls /"],
+      ["-o", `User=${other.accessId}.${other.revision}`],
+    );
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /Permission denied/);
+    assert.equal(target.authAttempts(), 0);
+    // The session's own login still works.
+    assert.equal((await sftp(config, ["ls /"])).code, 0);
   },
 );

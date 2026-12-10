@@ -16,7 +16,8 @@ import { mailSocketFor } from "../../server/features/ssh/vault-mail-wire.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
 import { formatStatus, shellQuote, vaultPaths } from "../../scripts/vault-setup.mjs";
 import { sshKeyPair } from "../helpers/sftp-server.js";
-import { forwarderRequest } from "../helpers/vault-forwarder-fixture.js";
+import { ensureAccessKey } from "../../server/features/ssh/vault-access-key.js";
+import { forwarderRequest, keyForwarder } from "../helpers/vault-forwarder-fixture.js";
 import { vaultCommandFixture } from "../helpers/vault-command-fixture.js";
 
 const install = (f, dataDir = f.dataDir) =>
@@ -493,6 +494,8 @@ test("status shows the forwarder socket and the number of token records", async 
   assert.equal(await install(f), 0);
   const [entry] = f.readEnrollment().instances;
   const forwarder = forwarderSocketFor(entry.socket);
+  // The daemon's forwarder wants the installation's access key (of the data folder).
+  keyForwarder(forwarder, ensureAccessKey(entry.dataDir));
   const secret = "made-up-status-token-5d1e";
   const refs = [randomUUID(), randomUUID()];
   for (const ref of refs) {
