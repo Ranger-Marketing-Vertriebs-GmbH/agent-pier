@@ -13,6 +13,7 @@ import {
 } from "../../server/features/nono/nono-launch.js";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
 import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
+import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { RequestBroker } from "../../server/features/requests/request-broker.js";
 import { NativeSessionBinding } from "../../server/features/sessions/native-session-binding.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
@@ -214,6 +215,8 @@ test(
           fileURLToPath(new URL("../../server/features/ssh/ssh-mcp.js", import.meta.url)),
           "--data-dir",
           dataDir,
+          "--socket",
+          sshManagementSocket(dataDir),
           "--capability",
           credential,
         ],

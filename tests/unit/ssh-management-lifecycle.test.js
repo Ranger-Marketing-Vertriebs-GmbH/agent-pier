@@ -74,7 +74,12 @@ for (const aliasKind of ["data", "ssh"]) {
     assert.equal(started, false);
     assert.equal(sshManagementSocket(alias), sshManagementSocket(f.dataDir));
     assert.equal(
-      (await sshManagementClient(alias, session.capability)("ssh_list_keys", {})).total,
+      (
+        await sshManagementClient(sshManagementSocket(alias), session.capability)(
+          "ssh_list_keys",
+          {},
+        )
+      ).total,
       0,
     );
   });

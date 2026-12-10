@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
+import { SshManagement } from "../../server/features/ssh/ssh-management.js";
 import { writePrivate, privateDirectory } from "../../server/lib/storage.js";
 const hostId = "11111111-1111-1111-1111-111111111111";
 const keyId = "22222222-2222-2222-2222-222222222222";
@@ -33,6 +34,10 @@ for (const signal of ["SIGTERM", "SIGKILL"]) {
       },
     ]);
     privateDirectory(path.join(dataDir, "ssh", "keys", hostId));
+    // The MCP server asks the management socket, which migrates the legacy files first.
+    const management = new SshManagement({ dataDir, home: dataDir });
+    await management.ready;
+    t.after(() => management.close());
     const integration = new SshIntegration({ dataDir });
     const launch = await integration.prepare({
       cwd: dataDir,

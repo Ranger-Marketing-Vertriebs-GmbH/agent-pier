@@ -8,10 +8,22 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
 import { readCapabilityRecord } from "../../server/features/ssh/ssh-capability.js";
+import { SshManagement } from "../../server/features/ssh/ssh-management.js";
+import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { writePrivate } from "../../server/lib/storage.js";
 test("MCP readiness follows initialized transport, exposes tools and rejects rotation", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-mcp-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  // The MCP server asks the application's management socket; it reads no store.
+  const management = new SshManagement({ dataDir, home: dataDir });
+  await management.ready;
+  t.after(() => management.close());
+  const rows = [
+    { id: "host", name: "Synthetic", host: "example.invalid", privateKey: "SECRET" },
+    { id: "other", name: "Unassigned", host: "other.invalid" },
+  ];
+  management.store.list = () => rows;
+  management.store.get = (id) => rows.find((row) => row.id === id);
   const integration = new SshIntegration({ dataDir });
   const input = {
     cwd: dataDir,
@@ -28,8 +40,17 @@ test("MCP readiness follows initialized transport, exposes tools and rejects rot
     sshTools: launch.sshTools,
   };
   writePrivate(path.join(dataDir, "sessions", "session.json"), session);
+  await management.grants.set(session, ["host"]);
   const [command, ...args] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp
     .agentpier_ssh.command;
+  assert.deepEqual(args.slice(1, 6), [
+    "--data-dir",
+    dataDir,
+    "--socket",
+    sshManagementSocket(dataDir),
+    "--capability",
+  ]);
+  assert.equal(args.length, 7);
   const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
   t.after(() => child.kill("SIGKILL"));
   const lines = createInterface({ input: child.stdout });
@@ -74,14 +95,23 @@ test("MCP readiness follows initialized transport, exposes tools and rejects rot
     ].sort(),
   );
   assert.equal(integration.status(session).ready, true);
-  assert.match(
-    (await request(3, "tools/call", { name: "ssh_list_hosts", arguments: {} })).result
-      .content[0].text,
-    /hosts/,
+  const listed = (
+    await request(3, "tools/call", { name: "ssh_list_hosts", arguments: {} })
+  ).result.content[0].text;
+  assert.deepEqual(
+    JSON.parse(listed).hosts.map((host) => host.accessId),
+    ["host"],
   );
+  assert.equal(listed.includes("SECRET"), false);
   const old = readCapabilityRecord(dataDir, "session");
   await integration.prepare(input);
-  assert.ok((await request(4, "tools/list")).error);
+  // The list of tools needs no authorization; the server refuses the old generation.
+  assert.ok((await request(4, "tools/list")).result.tools.length);
+  const refused = (
+    await request(5, "tools/call", { name: "ssh_list_hosts", arguments: {} })
+  ).result;
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /revoked or session unavailable/);
   assert.notEqual(readCapabilityRecord(dataDir, "session").digest, old.digest);
   child.stdin.end();
   await once(child, "exit");

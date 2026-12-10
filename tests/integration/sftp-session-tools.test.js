@@ -9,7 +9,10 @@ import { auditEvent } from "../../server/features/audit/audit-schema.js";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
 import { SshSessions } from "../../server/features/ssh/ssh-sessions.js";
 import { SshTools } from "../../server/features/ssh/ssh-tools.js";
-import { sshManagementClient } from "../../server/features/ssh/ssh-management-client.js";
+import {
+  sshManagementClient,
+  sshManagementSocket,
+} from "../../server/features/ssh/ssh-management-client.js";
 import { SftpSessionTools } from "../../server/features/sftp/sftp-session-tools.js";
 import { createKeyBackend } from "../../server/features/ssh/key-backend.js";
 import { createPasswordBackend } from "../../server/features/ssh/password-backend.js";
@@ -80,7 +83,7 @@ async function fixture(t, { remoteRoot, options = {}, vault: inVault = false } =
     capability: cli.capability,
     grants,
     store,
-    manage: sshManagementClient(f.dataDir, cli.capability),
+    manage: sshManagementClient(sshManagementSocket(f.dataDir), cli.capability),
     ...options,
   });
   t.after(() => sftp.close());

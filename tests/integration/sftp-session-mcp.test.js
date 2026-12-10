@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
+import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { startSftpServer } from "../helpers/sftp-server.js";
 import { partFiles } from "../helpers/sftp-transfer-fixture.js";
 
@@ -33,7 +34,15 @@ async function transport(t) {
   await f.management.grants.set(cli.record, [host.id]);
   const child = spawn(
     process.execPath,
-    [script, "--data-dir", f.dataDir, "--capability", cli.credentialFile],
+    [
+      script,
+      "--data-dir",
+      f.dataDir,
+      "--socket",
+      sshManagementSocket(f.dataDir),
+      "--capability",
+      cli.credentialFile,
+    ],
     { stdio: ["pipe", "pipe", "pipe"] },
   );
   const closed = once(child, "close");
