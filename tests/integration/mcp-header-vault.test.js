@@ -341,6 +341,36 @@ test("file mode reads markers as missing and target as no-vault", async (t) => {
   assert.equal(await headerVault.moveServer(plainServer.id), false);
 });
 
+test("a move hands the moved values to the copy cleanup, file mode none", async (t) => {
+  const { vault: headerVault, lines } = await setup(t);
+  const cleaned = [];
+  headerVault.cleanCopies = (values) => cleaned.push([...values].sort());
+  assert.equal((await headerVault.moveAll()).moved, 1);
+  assert.deepEqual(cleaned, [[firstValue, secondValue]]);
+  // A cleanup that throws ends with a coded warning; the move stands.
+  const other = await setup(t);
+  other.vault.cleanCopies = () => {
+    throw new Error(firstValue);
+  };
+  assert.equal((await other.vault.moveAll()).moved, 1);
+  assert.deepEqual(other.lines, [
+    "MCP header values could not be removed from first-sharing copies (ERROR).",
+  ]);
+  assert.deepEqual(lines, []);
+  // File mode moves nothing and cleans nothing.
+  const dataDir = dataFolder(t, "ap-mhv-copies-");
+  const store = new McpServerStore({ dataDir, pathEnv: "/fake/bin" });
+  t.after(() => store.close());
+  const fileVault = new McpHeaderVault({
+    servers: store,
+    tokens: createFileTokenBackend(),
+    log: silent,
+  });
+  fileVault.cleanCopies = () => assert.fail("file mode cleans no copy");
+  store.create({ name: "docs", transport: "http", url, headers: { "X-A": firstValue } });
+  assert.equal((await fileVault.moveAll()).moved, 0);
+});
+
 test("the adapter's take-in writes values back", async (t) => {
   const { store, vault: headerVault, id } = await setup(t);
   await headerVault.moveAll();

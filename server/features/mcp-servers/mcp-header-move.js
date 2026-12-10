@@ -45,7 +45,10 @@ export async function moveServer(vault, serverId) {
     return false;
   }
   vault.fullIds.delete(serverId);
-  if (held === "held" && vault.rows.commit(serverId, refs, plain)) return true;
+  if (held === "held" && vault.rows.commit(serverId, refs, plain)) {
+    vault.cleanMoved(Object.values(plain));
+    return true;
+  }
   await dropRecords(vault.tokens, Object.values(refs));
   return false;
 }

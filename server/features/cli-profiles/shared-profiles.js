@@ -20,6 +20,7 @@ import { fingerprint, synchronize } from "./synchronization.js";
 import { seedBundledSkills } from "./bundled-skills.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { withoutForeignEntries } from "./foreign-entries.js";
+import { cleanCopies } from "./first-sharing-copies.js";
 
 /**
  * `incoming` with AgentPier's own MCP entries (`owned`: `{ key, names }`) as the
@@ -181,6 +182,25 @@ export class SharedCliProfiles {
         failed.push(account.id);
       }
     return failed;
+  }
+  /**
+   * Removes MCP header `values` that just moved into the key vault from the
+   * first-sharing copies of every managed coding CLI account (first-sharing-copies.js,
+   * AGENTPIER-542); a profile that cannot be located is skipped with a warning. Never
+   * throws.
+   */
+  cleanCopies(values, { log = console } = {}) {
+    const locations = [];
+    for (const account of this.accounts.accounts)
+      if (account.kind === "managed" && isCodingCli(account.tool))
+        try {
+          const target = profileLocation(this.accounts, account.id);
+          const files = documents(target).map((doc) => doc.file);
+          locations.push({ boundary: target.boundary, files });
+        } catch {
+          log.warn("A first-sharing copy could not be cleaned (PROFILE).");
+        }
+    cleanCopies(locations, values, log);
   }
   prepare(account, launch) {
     if (account.tool === "shell") return launch;
