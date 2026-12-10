@@ -12,7 +12,8 @@ import {
 } from "../../server/features/ssh/ssh-hook.js";
 import {
   authorizeSsh,
-  capabilityFile,
+  capabilityFolder,
+  capabilityRecordFile,
 } from "../../server/features/ssh/ssh-capability.js";
 import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
 import { writePrivate } from "../../server/lib/storage.js";
@@ -41,27 +42,27 @@ for (const tool of ["codex", "claude", "opencode"]) {
       sshTools: launch.sshTools,
     };
     writePrivate(path.join(dataDir, "sessions", `${session.id}.json`), session);
-    const capability = JSON.parse(
-      fs.readFileSync(capabilityFile(dataDir, session.id), "utf8"),
+    const folder = path.join(dataDir, "ssh-tools", session.id);
+    assert.equal(capabilityFolder(dataDir, session.id), folder);
+    assert.ok(
+      launch.sandboxGrants.some(
+        (grant) => grant.access === "allow" && grant.path === folder,
+      ),
     );
+    const credentialFile = path.join(folder, `${launch.sshTools.generation}.json`);
+    const capability = JSON.parse(fs.readFileSync(credentialFile, "utf8"));
     assert.equal(authorizeSsh(dataDir, capability).id, session.id);
     assert.throws(() => authorizeSsh(dataDir, { ...capability, sessionId: "other" }));
     assert.equal(integration.status(session).state, "starting");
-    writePrivate(
-      path.join(path.dirname(capabilityFile(dataDir, session.id)), "ready.json"),
-      {
-        generation: launch.sshTools.generation,
-        pid: process.pid,
-        pidStart: pidStart(process.pid),
-        parentPid: process.ppid,
-        parentStart: pidStart(process.ppid),
-      },
-    );
+    const readyFile = path.join(folder, "ready.json");
+    writePrivate(readyFile, {
+      generation: launch.sshTools.generation,
+      pid: process.pid,
+      pidStart: pidStart(process.pid),
+      parentPid: process.ppid,
+      parentStart: pidStart(process.ppid),
+    });
     assert.equal(integration.status(session).state, "ready");
-    const readyFile = path.join(
-      path.dirname(capabilityFile(dataDir, session.id)),
-      "ready.json",
-    );
     const ready = JSON.parse(fs.readFileSync(readyFile));
     writePrivate(readyFile, { ...ready, pidStart: "reused" });
     assert.equal(integration.status(session).ready, false);
@@ -111,7 +112,7 @@ for (const tool of ["shell", "codex", "claude", "opencode"]) {
       cwd: dataDir,
       launch: { args: [], env: {} },
     };
-    const file = capabilityFile(dataDir, input.id);
+    const file = capabilityRecordFile(dataDir, input.id);
     let seen;
     const integration = new SshIntegration({
       dataDir,

@@ -6,11 +6,14 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
 import { SshManagement } from "../../server/features/ssh/ssh-management.js";
-import { capabilityFile } from "../../server/features/ssh/ssh-capability.js";
+import {
+  issueSshCapability,
+  readCapabilityRecord,
+} from "../../server/features/ssh/ssh-capability.js";
 import { writePrivate } from "../../server/lib/storage.js";
 import { englishServerMessages } from "../../server/lib/i18n/catalog-en.js";
 
@@ -101,7 +104,7 @@ test(
   async (t) => {
     const f = await sshManagementFixture(t),
       session = await f.session("stdio");
-    const mcp = transport(t, f.dataDir, capabilityFile(f.dataDir, session.record.id));
+    const mcp = transport(t, f.dataDir, session.credentialFile);
     try {
       const names = await mcp.initialize();
       for (const name of [
@@ -188,13 +191,11 @@ test(
         hostKey: "ssh-ed25519 synthetic",
       },
     ]);
-    const capability = {
+    const capability = issueSshCapability(root, {
       sessionId: "legacy",
       accountId: "account",
       tool: "codex",
-      generation: randomUUID(),
-      token: randomBytes(32).toString("hex"),
-    };
+    });
     const session = {
       id: "legacy",
       accountId: "account",
@@ -203,8 +204,7 @@ test(
       status: "running",
       sshTools: { enabled: true, generation: capability.generation },
     };
-    const credential = capabilityFile(root, session.id);
-    writePrivate(credential, capability);
+    const credential = capability.credentialFile;
     writePrivate(path.join(root, "sessions", "legacy.json"), session);
     writePrivate(path.join(root, "ssh", "grants", "legacy.json"), {
       identity: [session.id, session.accountId, session.tool, session.createdAt],
@@ -218,7 +218,8 @@ test(
       assert.equal(before.hosts[0].accessId, hostId);
       management = new SshManagement({ dataDir: root, home: root });
       await management.ready;
-      assert.equal(fs.existsSync(credential), false);
+      // The migration drops the server's records, which revokes every capability.
+      assert.equal(readCapabilityRecord(root, session.id), null);
       const after = await mcp.call("ssh_list_hosts");
       assert.ok(after.error);
       assert.match(after.error.message, /revoked|unavailable/i);

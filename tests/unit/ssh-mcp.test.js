@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
-import { capabilityFile } from "../../server/features/ssh/ssh-capability.js";
+import { readCapabilityRecord } from "../../server/features/ssh/ssh-capability.js";
 import { writePrivate } from "../../server/lib/storage.js";
 test("MCP readiness follows initialized transport, exposes tools and rejects rotation", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-mcp-"));
@@ -79,13 +79,10 @@ test("MCP readiness follows initialized transport, exposes tools and rejects rot
       .content[0].text,
     /hosts/,
   );
-  const old = JSON.parse(fs.readFileSync(capabilityFile(dataDir, "session")));
+  const old = readCapabilityRecord(dataDir, "session");
   await integration.prepare(input);
   assert.ok((await request(4, "tools/list")).error);
-  assert.notEqual(
-    JSON.parse(fs.readFileSync(capabilityFile(dataDir, "session"))).token,
-    old.token,
-  );
+  assert.notEqual(readCapabilityRecord(dataDir, "session").digest, old.digest);
   child.stdin.end();
   await once(child, "exit");
 });

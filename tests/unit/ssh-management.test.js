@@ -5,6 +5,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { sshManagementFixture } from "../helpers/ssh-management.js";
 import { SshManagement } from "../../server/features/ssh/ssh-management.js";
+import { revokeSsh } from "../../server/features/ssh/ssh-capability.js";
 
 test("project keys are replayable and private material never enters MCP results", async (t) => {
   const f = await sshManagementFixture(t),
@@ -57,7 +58,7 @@ test("parallel project mutations keep both records and revoked calls cannot writ
   ]);
   assert.equal(new Set(keys.map((key) => key.id)).size, 2);
   assert.equal((await one.call("ssh_list_keys", {})).total, 2);
-  fs.rmSync(path.join(f.dataDir, "ssh", "capabilities", "one"), { recursive: true });
+  revokeSsh(f.dataDir, "one");
   await assert.rejects(
     one.call("ssh_generate_key", { name: "Denied", requestId: "denied" }),
   );

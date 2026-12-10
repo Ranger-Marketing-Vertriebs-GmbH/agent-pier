@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomBytes, randomUUID } from "node:crypto";
 import { SshManagement } from "../../server/features/ssh/ssh-management.js";
 import { createSshProjectBinding } from "../../server/features/ssh/ssh-project-scope.js";
-import { capabilityFile } from "../../server/features/ssh/ssh-capability.js";
+import { issueSshCapability } from "../../server/features/ssh/ssh-capability.js";
 import { writePrivate } from "../../server/lib/storage.js";
 
 export async function sshManagementFixture(t, options = {}) {
@@ -21,14 +20,16 @@ export async function sshManagementFixture(t, options = {}) {
   async function session(id, cwd = path.join(root, id)) {
     fs.mkdirSync(cwd, { recursive: true });
     const project = await createSshProjectBinding(cwd);
-    const capability = {
+    const issued = issueSshCapability(dataDir, {
       sessionId: id,
       accountId: "account",
       tool: "codex",
-      generation: randomUUID(),
-      token: randomBytes(32).toString("hex"),
+    });
+    const capability = {
+      sessionId: id,
+      generation: issued.generation,
+      token: issued.token,
     };
-    writePrivate(capabilityFile(dataDir, id), capability);
     const record = {
       id,
       cwd,
@@ -43,6 +44,7 @@ export async function sshManagementFixture(t, options = {}) {
       capability,
       record,
       project,
+      credentialFile: issued.credentialFile,
       call: (name, args) => management.call(capability, name, args),
     };
   }

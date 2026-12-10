@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { connect } from "./session-mcp.js";
 import { capabilityDirectory } from "../../server/features/mcp/session-capability.js";
-import { capabilityFile } from "../../server/features/ssh/ssh-capability.js";
+import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
 
 export const gitInit = (cwd, ...args) =>
   execFileSync("git", ["init", "-q", ...args, cwd], { stdio: "ignore" });
@@ -49,7 +49,12 @@ export async function projectSession(
     `${launch.agentpierTools.generation}.json`,
   );
   const client = await connect(t, f, { file });
-  const capability = JSON.parse(await fs.readFile(capabilityFile(f.dataDir, id), "utf8"));
+  const capability = JSON.parse(
+    await fs.readFile(
+      path.join(capabilityFolder(f.dataDir, id), `${launch.sshTools.generation}.json`),
+      "utf8",
+    ),
+  );
   const publish = (args = {}) =>
     client.callTool({
       name: "artifact_publish",
