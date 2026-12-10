@@ -6,6 +6,7 @@
     "vault/forwarder-records.mjs",
     "vault/forwarder-renew.mjs",
     "vault/forwarder-upgrade.mjs",
+    "vault/instances.mjs",
     "vault/key-files.mjs",
     "vault/mail-files.mjs",
     "vault/mail-imap.mjs",

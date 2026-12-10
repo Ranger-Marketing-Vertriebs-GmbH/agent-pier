@@ -51,6 +51,8 @@ export function serveMailRelay({
   log,
   limits = mailRelayLimits,
   transport = tlsTransport,
+  // The digest of the installation's access key; checked from vault protocol 10 on.
+  accessDigest: _accessDigest = null,
 }) {
   let sessions = 0;
 

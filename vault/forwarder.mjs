@@ -142,6 +142,7 @@ export function serveForwarder({
   instanceId,
   log = () => {},
   limits = forwarderLimits,
+  accessDigest: _accessDigest = null, // checked from vault protocol 10 on
 }) {
   // Forwards at once per budget: a kind with its own bounds, or "" for the others.
   const active = new Map();

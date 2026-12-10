@@ -74,6 +74,8 @@ export function serveRelay({
   instanceId,
   log,
   limits = relayLimits,
+  // The digest of the installation's access key; checked from vault protocol 10 on.
+  accessDigest: _accessDigest = null,
 }) {
   const backs = new Set();
   const live = new Set();

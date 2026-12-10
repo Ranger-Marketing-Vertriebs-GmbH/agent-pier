@@ -4,6 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { randomBytes } from "node:crypto";
+import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
+import { validInstances } from "../../vault/instances.mjs";
 import { ensureRelayHostKey, release } from "../../vault/main.mjs";
 
 function scratch(t) {
@@ -64,4 +67,39 @@ test("connections queued before serving are cut to the server's connection limit
   );
   assert.ok(clients.slice(16).every((client) => client.destroyed && !client.resumed));
   assert.ok(clients.slice(0, 16).every((client) => client.resumed && !client.destroyed));
+});
+
+test("an instance carries its valid access digest and null for a missing or bad one", () => {
+  const runDir = "/run/apv";
+  const digest = accessDigest(randomBytes(32).toString("base64url"));
+  const entry = (instanceId, extra) => ({
+    uid: 501,
+    instanceId,
+    socket: `${runDir}/501-${instanceId}.sock`,
+    ...extra,
+  });
+  const lines = [];
+  const instances = validInstances(
+    [
+      entry("a", { accessDigest: digest }),
+      entry("b"),
+      entry("c", { accessDigest: digest.toUpperCase() }),
+      entry("d", { accessDigest: digest.slice(1) }),
+      entry("e", { accessDigest: 7 }),
+    ],
+    runDir,
+    (line) => lines.push(line),
+  );
+  assert.deepEqual(
+    instances.map((i) => [i.instanceId, i.accessDigest]),
+    [
+      ["a", digest],
+      ["b", null],
+      ["c", null],
+      ["d", null],
+      ["e", null],
+    ],
+  );
+  assert.equal(instances[0].relaySocket, `${runDir}/501-a.relay.sock`);
+  assert.deepEqual(lines, []);
 });

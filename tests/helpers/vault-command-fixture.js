@@ -5,6 +5,12 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { ensureAccessKey } from "../../server/features/ssh/vault-access-key.js";
+import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
+import {
+  forgetVaultAccess,
+  vaultAccessFor,
+} from "../../server/features/ssh/vault-access.js";
 
 const main = path.resolve("vault/main.mjs");
 
@@ -22,8 +28,10 @@ export function vaultCommandFixture(
 ) {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apv-"));
   const children = new Set();
+  const registered = new Set();
   t.after(() => {
     for (const child of children) child.kill("SIGKILL");
+    for (const socket of registered) forgetVaultAccess(socket);
     fs.rmSync(root, { recursive: true, force: true });
   });
   const uid = process.getuid();
@@ -58,6 +66,34 @@ export function vaultCommandFixture(
     current = null;
   }
 
+  // The enrollment the daemon reads: install's file, where every entry without a digest
+  // gets the one of its data folder's access key (made when missing), and the server's
+  // VaultAccess of its socket is registered with that folder. An entry whose folder
+  // cannot hold a key stays as install wrote it.
+  function keyedEnrollment() {
+    const file = path.join(root, "enrolled-keyed.json");
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(paths.enrollmentFile, "utf8"));
+    } catch {
+      return paths.enrollmentFile;
+    }
+    for (const entry of Array.isArray(data?.instances) ? data.instances : []) {
+      if (typeof entry?.dataDir !== "string" || typeof entry.socket !== "string")
+        continue;
+      try {
+        const key = ensureAccessKey(entry.dataDir);
+        entry.accessDigest ??= accessDigest(key);
+        vaultAccessFor(entry.socket, { dataDir: entry.dataDir });
+        registered.add(entry.socket);
+      } catch {
+        // No key for this entry.
+      }
+    }
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  }
+
   function startDaemon() {
     if (current) current.kill("SIGKILL");
     const child = spawn(
@@ -66,7 +102,7 @@ export function vaultCommandFixture(
         main,
         "--no-drop",
         "--enrollment",
-        paths.enrollmentFile,
+        keyedEnrollment(),
         "--state",
         paths.stateDir,
         "--run-dir",

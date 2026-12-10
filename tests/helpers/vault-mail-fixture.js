@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
 import { MailFiles } from "../../vault/mail-files.mjs";
 import { serveMailRelay } from "../../vault/mail-relay.mjs";
 
@@ -28,11 +29,13 @@ function readLines(file) {
 }
 
 /**
- * Serves a mail relay with its own record folder and audit log. `limits` and
- * `transport` reach serveMailRelay unchanged (undefined: its defaults).
+ * Serves a mail relay with its own record folder, audit log and access key (`accessKey`;
+ * the relay knows its digest). `limits` and `transport` reach serveMailRelay unchanged
+ * (undefined: its defaults).
  */
 export async function startMailRelay(t, { limits, transport } = {}) {
   const dir = fs.mkdtempSync("/tmp/apv-");
+  const accessKey = randomBytes(32).toString("base64url");
   const socket = path.join(dir, "m.sock");
   const auditFile = path.join(dir, "audit.log");
   const records = new MailFiles({ root: path.join(dir, "mail") });
@@ -52,6 +55,7 @@ export async function startMailRelay(t, { limits, transport } = {}) {
     log: (line) => logLines.push(line),
     limits,
     transport,
+    accessDigest: accessDigest(accessKey),
   });
   await new Promise((resolve) => server.listen(socket, resolve));
   const read = () => [...readLines(auditFile), ...logLines];
@@ -68,6 +72,7 @@ export async function startMailRelay(t, { limits, transport } = {}) {
     records,
     relay,
     logLines,
+    accessKey,
     auditLines: () => readLines(auditFile).map((line) => JSON.parse(line)),
   };
 }

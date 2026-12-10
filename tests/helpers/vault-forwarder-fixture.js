@@ -1,12 +1,13 @@
 // A vault forwarder on a temporary Unix socket, loopback destinations that record what
 // reaches them, and a client for the forwarder socket. Socket paths stay under
 // /tmp/apv- for the 104-byte limit of macOS.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { WebSocketServer } from "ws";
+import { accessDigest } from "../../server/features/ssh/vault-access-wire.js";
 import { forwarderLimits, serveForwarder } from "../../vault/forwarder.mjs";
 import { TokenFiles } from "../../vault/token-files.mjs";
 
@@ -24,9 +25,13 @@ function tracked(server) {
   return sockets;
 }
 
-/** Serves a forwarder on a fresh socket with its own token folder and audit file. */
+/**
+ * Serves a forwarder on a fresh socket with its own token folder, audit file and access
+ * key (`accessKey`; the forwarder knows its digest).
+ */
 export async function startForwarder(t, { limits = forwarderLimits, maxTokens } = {}) {
   const folder = fs.mkdtempSync("/tmp/apv-");
+  const accessKey = randomBytes(32).toString("base64url");
   const socket = path.join(folder, "f.sock");
   const tokens = new TokenFiles({
     root: path.join(folder, "tokens"),
@@ -45,6 +50,7 @@ export async function startForwarder(t, { limits = forwarderLimits, maxTokens } 
     instanceId: randomUUID(),
     log: (line) => logLines.push(String(line)),
     limits,
+    accessDigest: accessDigest(accessKey),
   });
   t.after(async () => {
     await closeServer(server, sockets);
@@ -62,7 +68,14 @@ export async function startForwarder(t, { limits = forwarderLimits, maxTokens } 
       .filter(Boolean)
       .map((line) => JSON.parse(line));
   }
-  return { socket, tokens, auditLines, logLines, connections: () => sockets.size };
+  return {
+    socket,
+    tokens,
+    auditLines,
+    logLines,
+    accessKey,
+    connections: () => sockets.size,
+  };
 }
 
 /**
