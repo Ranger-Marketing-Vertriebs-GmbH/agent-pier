@@ -659,3 +659,33 @@ test("a browser login after a passing failure keeps the login and its client", a
   agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
   assert.ok(await agentpier.token(server));
 });
+
+test("a browser login whose code exchange is refused keeps the login held", async (t) => {
+  const { oauth, login, agentpier, server } = await agentPierMcp(t);
+  await login();
+  const held = agentpier.vault.get(server.id);
+  const browserLogin = async (redirect) => {
+    agentpier.vault.patch(server.id, { obtainedAt: Date.now() - 7_200_000 });
+    oauth.state.tokenFailure = 503;
+    const started = await agentpier.start(server, { redirectUrl: redirect });
+    oauth.state.tokenFailure = null;
+    const callback = await approve(started.authorizationUrl);
+    return agentpier.take(callback.searchParams.get("state"));
+  };
+  // A code the authorization server no longer takes (`invalid_grant`).
+  const expired = await browserLogin(redirectUrl);
+  // The pending login carries the stored client it started with.
+  assert.deepEqual(expired.client, held.client);
+  await assert.rejects(agentpier.complete(expired, server, "code-expired"));
+  assert.deepEqual(agentpier.vault.get(server.id).tokens, held.tokens);
+  assert.deepEqual(agentpier.vault.get(server.id).client, held.client);
+  // A registration the authorization server no longer knows (`invalid_client`).
+  const moved = "http://127.0.0.1:4390/api/mcp-servers/oauth/callback";
+  const pending = await browserLogin(moved);
+  const info = { ...pending.client.info, client_id: "client-forgotten" };
+  const forgotten = { ...pending, client: { ...pending.client, info } };
+  await assert.rejects(agentpier.complete(forgotten, server, "code-expired"));
+  assert.deepEqual(agentpier.vault.get(server.id).tokens, held.tokens);
+  assert.deepEqual(agentpier.vault.get(server.id).client, held.client);
+  assert.ok(await agentpier.token(server));
+});

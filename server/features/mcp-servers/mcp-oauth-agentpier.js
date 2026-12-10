@@ -172,8 +172,8 @@ async function passing(response) {
  * once the record's tokens are no longer those (a logout, a removal or a new login
  * came first). A marker does not count: the renewal's rotated tokens are then the live
  * ones and land over it. A login's provider (`login`) neither renews nor drops the
- * tokens held, and keeps a new registration (`client`) for its pending login, which
- * writes it with its tokens.
+ * tokens held, and keeps the client it uses (a new registration in `client`, a stored
+ * one in `used`) for its pending login, whose completion writes it with its tokens.
  */
 class VaultProvider {
   constructor(
@@ -217,6 +217,8 @@ class VaultProvider {
     const client = record?.client;
     if (!client || client.url !== this.server.url) return undefined;
     if (this.redirect && client.redirectUrl !== this.redirect) return undefined;
+    // A login keeps the stored client it starts with for its completion.
+    if (this.login) this.used = client;
     return client.info;
   }
   saveClientInformation(info) {
@@ -364,7 +366,7 @@ export class AgentPierMcpOAuth {
       url: server.url,
       verifier: provider.verifier,
       redirectUrl,
-      client: provider.client,
+      client: provider.client ?? provider.used,
       startedAt: this.now(),
     });
     return { authorizationUrl: provider.authorizationUrl.href, state };
@@ -382,12 +384,17 @@ export class AgentPierMcpOAuth {
         return login;
     return null;
   }
-  /** Exchanges the code of a taken login for tokens; the server becomes held. */
+  /**
+   * Exchanges the code of a taken login for tokens with the client it started with;
+   * the server becomes held. A refused exchange drops neither the tokens nor the
+   * client held (a login's provider).
+   */
   async complete(login, server, code) {
     const provider = new VaultProvider(this.vault, server, {
       redirectUrl: login.redirectUrl,
       verifier: login.verifier,
       client: login.client,
+      login: true,
     });
     const result = await auth(
       provider,
