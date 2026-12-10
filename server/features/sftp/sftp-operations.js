@@ -156,7 +156,7 @@ const sameList = (a, b) => a.length === b.length && a.every((value, i) => value 
  * must match, else `SFTP_PLAN_CHANGED` and nothing is deleted; every path must lie in
  * the plan's target and is confined again; files go first, then folders deepest
  * first. Stops at the first error; `signal` cancels, and `stillAuthorized` is
- * awaited before each step and every 2 s (false or an error revokes). Returns
+ * awaited before each step and every 2 s (false revokes; SftpGate counts unknown answers). Returns
  * `{ state, files, dirs, code?, failedPath?, durationMs }` like `runTransfer`.
  */
 export async function runDelete(
