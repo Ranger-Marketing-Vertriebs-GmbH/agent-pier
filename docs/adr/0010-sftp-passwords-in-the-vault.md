@@ -202,8 +202,7 @@ The owner decided three limits of scope, which are decisions, not gaps to close 
 Unchanged from ADR 0009: the vault protects the **confidentiality** of the stored SFTP
 passwords against processes of the AgentPier user. It does not protect their **use**.
 Root, and anyone who can become root without a password, are on the vault's side.
-_Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 their use is protected against sandboxed sessions, not
-against unsandboxed processes of the AgentPier user.
+_Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 their use is protected against sandboxed sessions, not against unsandboxed processes of the AgentPier user nor against a sandboxed session whose working directory or profile covers the data directory.
 
 ## Consequences
 
@@ -228,8 +227,7 @@ against unsandboxed processes of the AgentPier user.
   with its outcome (a connection that never signs in, or tries another method, is not).
   The same access lets it add or remove records through the agent socket; every
   addition, removal and refused put is in the audit log too. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from protocol 10
-  this needs the access key, which every unsandboxed process of the AgentPier user can
-  read and no sandboxed session can.
+  this needs the access key, which every unsandboxed process of the AgentPier user can read, and of the sandboxed sessions only a sandboxed session whose working directory or profile covers the data directory.
 - Passwords that existed before the move were readable and may persist in backups,
   snapshots or Time Machine. The vault cannot undo that; change them on the server.
 - The relay terminates SSH on both legs, so it sees all transferred data in plaintext.
@@ -298,8 +296,7 @@ against unsandboxed processes of the AgentPier user.
   store a record for any host and port and have the vault connect there, even on a
   profile without network access. _Amended 2026-12-10 (AGENTPIER-531):_ no session is
   granted these sockets any more; a sandboxed session that can connect to them where
-  the sandbox does not confine Unix sockets still can. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ not from protocol 10: the
-  vault refuses it without the access key.
+  the sandbox does not confine Unix sockets still can. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ not from protocol 10: the vault refuses it without the access key, which it cannot read unless its working directory or profile covers the data directory.
 - _Added 2026-12-10 (AGENTPIER-531):_ the server's relay door does not enforce the
   allowed remote folder either, and any process of the AgentPier user that reaches it
   can hold its 64 connection slots without sending a line; each idle slot closes after
@@ -308,7 +305,7 @@ against unsandboxed processes of the AgentPier user.
 - On macOS a nono-sandboxed session on a profile with network access can connect to the
   relay socket without a grant, because macOS does not check Unix-socket connections
   there ([sandbox limitation 7](../sandbox.md#known-limitations)). _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from protocol 10
-  the relay closes such a connection without the access key.
+  the relay closes such a connection without the access key, which such a session cannot read unless its working directory or profile covers the data directory.
 
 Out of scope: passwords for SSH accesses, mail passwords (decided in [ADR 0017](0017-mail-passwords-in-the-vault.md)), HTTP tokens (the server-only
 ones are decided in [ADR 0011](0011-http-tokens-in-the-vault.md)), the secrets store, CLI logins, replacing a password by a vault key on the host, and any change to

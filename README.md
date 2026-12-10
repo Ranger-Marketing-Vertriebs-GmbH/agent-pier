@@ -312,9 +312,7 @@ Brave search, through a broker in AgentPier, and the coding CLIs and agents reac
 MCP servers through AgentPier's MCP proxy; the vault renews such OAuth logins itself),
 so sessions and agents cannot read a key, password or token the vault holds. The
 ChatGPT login for agents stays a file. The keys of CLI accounts
-that use the CLI vendor's own API (Anthropic, OpenAI) stay files. From vault protocol 10
-the vault answers only AgentPier itself, which proves itself with an access key that
-sandboxed sessions cannot read; any unsandboxed process of your user can read that key
+that use the CLI vendor's own API (Anthropic, OpenAI) stay files. From vault protocol 10 the vault answers only callers that present AgentPier's access key, which sandboxed sessions cannot read unless their working directory or sandbox profile covers the data directory; any unsandboxed process of your user can read that key
 and can still use every key, stored SFTP or email password and token through the vault,
 whatever was granted to it.
 

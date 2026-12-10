@@ -90,7 +90,7 @@ _(German)_ are not translated yet.
 | [ADR 0015](adr/0015-mcp-headers-in-the-vault.md)            | MCP header secrets in the vault, used through the MCP proxy   |
 | [ADR 0016](adr/0016-oauth-logins-in-the-vault.md)           | MCP OAuth logins in the vault, renewed by the vault           |
 | [ADR 0017](adr/0017-mail-passwords-in-the-vault.md)         | Email passwords in the vault, used through a mail login relay |
-| [ADR 0018](adr/0018-vault-use-protection.md)                | Only the server uses the key vault and the SSH store          |
+| [ADR 0018](adr/0018-vault-use-protection.md)                | Sessions leave the vault; it requires the server's access key |
 | [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI                 |
 | [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol       |
 | [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads                 |

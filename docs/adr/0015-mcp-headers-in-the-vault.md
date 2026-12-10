@@ -348,8 +348,7 @@ anyone who can become root without a password, are on the vault's side.
 - **Use is not protected** (ADR 0009, AGENTPIER-531): a proxy credential in a CLI file
   can be used by any process of that user while AgentPier runs, and any process can
   use the records directly through the forwarder socket. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10
-  the forwarder needs the installation's access key: only unsandboxed processes can
-  still use the records directly.
+  the forwarder needs the installation's access key: only unsandboxed processes, and a sandboxed session whose working directory or profile covers the data directory, can still use the records directly.
 - **AgentPier must run** for a CLI started outside it to reach a moved server.
 - **One new TLS connection per request** from the vault; no connection reuse, and all
   of it runs in the one vault process.
@@ -436,7 +435,7 @@ the 15-minute idle bound; and sandboxed sessions on Linux reaching the proxy por
 stdio servers' environment values (the process needs them); OAuth logins of MCP
 servers (MCP OAuth logins: ADR 0016; the ChatGPT login stays a file); CLI-held OAuth tokens; secrets in a server URL's query; the secrets
 store; a test-connection or tool-listing call by the server; keeping processes of the
-AgentPier user from using a proxy credential (AGENTPIER-531); and any change to file
+AgentPier user from using a proxy credential (AGENTPIER-531; _amended 2026-12-10:_ [ADR 0018](0018-vault-use-protection.md) keeps sandboxed sessions off the vault's sockets, not off AgentPier's doors and proxies); and any change to file
 mode.
 
 This ADR amends [ADR 0009](0009-ssh-key-vault.md),

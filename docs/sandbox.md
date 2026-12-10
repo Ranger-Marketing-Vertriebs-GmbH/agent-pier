@@ -863,9 +863,7 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    both where the sandbox does not confine Unix sockets, on Linux and on a macOS
    profile with network access, for the reason above. From vault protocol 10 every
    vault socket refuses a request without the installation's access key, which no
-   session is granted, so such a session gets nothing there; it can only hold the
-   sockets' connections for a few seconds at a time and so keep AgentPier from the
-   vault ([limits](ssh-access.md#limits-of-the-vault)). With a vault older than
+   session is granted, so such a session gets nothing there; it can still hold the sockets' connections without the key (each closes after 5 to 15 seconds but can be opened again at once) and so keep AgentPier from the vault for as long as it keeps reconnecting ([limits](ssh-access.md#limits-of-the-vault)). With a vault older than
    protocol 10 (the install command not yet run again after the update) the session
    gets signatures for every
    vault key of the instance, for any host, and, given a host's id and password

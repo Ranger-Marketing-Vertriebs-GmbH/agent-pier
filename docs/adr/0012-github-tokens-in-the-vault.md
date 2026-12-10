@@ -366,8 +366,7 @@ anyone who can become root without a password, are on the vault's side.
   refs are in the secret files), with any of the six forwarded methods and any path.
   AGENTPIER-531 tracks this. The broker enforces no read-only level and no method or
   path rules. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol 10 the records need the installation's access
-  key, which no sandboxed session can read; unsandboxed processes still can use both
-  ways.
+  key, which no sandboxed session can read except a sandboxed session whose working directory or profile covers the data directory; unsandboxed processes still can use both ways.
 - **The broker CA.** `ca-key.pem` is readable by every process of the user. A git that
   trusts a CA bundle (decision 14) trusts the broker CA for every host, not only
   GitHub hosts, so whoever holds the key and can intercept that git's traffic can
@@ -453,7 +452,7 @@ logins: ADR 0016; the ChatGPT login stays a file) and the other
 tokens handed to sessions, CLIs or agents (provider and account keys, MCP headers, the
 secrets store; AGENTPIER-526 continues); a proxy or private CA inside the vault
 (AGENTPIER-530); keeping processes of the AgentPier user from using a token
-(AGENTPIER-531); nono's own proxy, which was not evaluated; and any change to file
+(AGENTPIER-531; _amended 2026-12-10:_ [ADR 0018](0018-vault-use-protection.md) keeps sandboxed sessions off the vault's sockets, not off AgentPier's doors and proxies); nono's own proxy, which was not evaluated; and any change to file
 mode. Provider keys moved into the vault later
 ([ADR 0013](0013-model-keys-in-the-vault.md)), and so did MCP header values
 ([ADR 0015](0015-mcp-headers-in-the-vault.md)).

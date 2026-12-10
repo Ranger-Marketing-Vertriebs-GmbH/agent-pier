@@ -123,9 +123,7 @@ Size and file count are checked on a pre-scan before any approval card, so an ag
 never ask you to approve more than the caps. Two jobs that write to overlapping remote
 folders on one host do not run together (`SFTP_BUSY`). The same code answers when the
 key vault's SFTP relay already serves its 16 connections; the message names that case
-too. While the key vault is known to refuse this installation's
-[access key](ssh-access.md#the-vault-access-key), the relay's refusal shows as
-`SSH_VAULT_ACCESS_DENIED` instead.
+too. A relay that refuses this installation's [access key](ssh-access.md#the-vault-access-key) closes the connection the same way; after such a drop AgentPier asks the vault once whether it accepts the key and answers `SSH_VAULT_ACCESS_DENIED` when it does not.
 
 Known limit: the job and folder limits apply per process. The AgentPier server runs the
 agents' jobs, and every coding session runs its own. Writing jobs from two coding

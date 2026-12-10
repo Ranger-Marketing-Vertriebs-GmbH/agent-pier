@@ -106,7 +106,7 @@ It does not protect their **use**: any process of the AgentPier user can connect
 its instance's socket, exactly like the server. Root is on the vault's side of the
 boundary, and so is anyone who can become root without a password. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault
 protocol 10 the vault serves only callers that send the installation's access key,
-which no sandboxed session can read; every unsandboxed process of the AgentPier user,
+which a sandboxed session can read only when its working directory or profile covers the data directory; every unsandboxed process of the AgentPier user,
 and a sandboxed session whose working directory or profile covers the data directory,
 can read it and use the vault like the server.
 
@@ -139,13 +139,12 @@ building.
   (`-o IdentityAgent=<socket>`). The same access lets such a process add keys to the
   vault or delete keys from it; each addition and deletion is in the audit log too.
   _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from protocol 10 the option alone is refused: only a process that can read the
-  access key (every unsandboxed one) can still do this, and the server's own `ssh`
+  access key (every unsandboxed one, and a sandboxed session whose working directory or profile covers the data directory) can still do this, and the server's own `ssh`
   signs through a one-shot agent of the server.
 - On macOS a nono-sandboxed session on a profile with network access can connect to
   the vault socket as well, because macOS does not check Unix-socket connections there
   ([sandbox limitation 7](../sandbox.md#known-limitations)). _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ so can a sandboxed
-  session on Linux; from protocol 10 it is refused without the access key and can only
-  hold the socket's connections.
+  session on Linux; from protocol 10 it is refused without the access key, unless its working directory or profile covers the data directory, and can otherwise only hold the socket's connections.
 - Root can read the vault, and so can an agent whose user has passwordless `sudo`.
   Setup warns and the SSH settings repeat it; setup is not refused.
 - Keys that existed before the vault were readable and may persist in backups,

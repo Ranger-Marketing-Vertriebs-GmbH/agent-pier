@@ -439,8 +439,7 @@ anyone who can become root without a password, are on the vault's side.
   AgentPier user can read `<data>/github-broker/access.json` and use the door, or use a
   record directly through the forwarder socket, now also for a WebSocket. The door's
   method and path rules bind only runtimes that go through the door. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault
-  protocol 10 the forwarder needs the installation's access key, which every
-  unsandboxed process can read and no sandboxed session can.
+  protocol 10 the forwarder needs the installation's access key, which every unsandboxed process can read, and of the sandboxed sessions only a sandboxed session whose working directory or profile covers the data directory.
 - **The server sees all content**, dictation audio and transcripts included; the vault
   now carries that audio too.
 - **Bot ids are in configuration and URLs** (`<botId>:T`). A runtime that logs a door
@@ -542,7 +541,7 @@ The real-runtime check list is in
 Perplexity web search on OpenClaw through the door; MCP header secrets; OAuth logins
 (MCP OAuth logins: ADR 0016; the ChatGPT login stays a file);
 mail passwords ([ADR 0017](0017-mail-passwords-in-the-vault.md)); vendor account keys; keeping processes of the AgentPier user from using
-a key (AGENTPIER-531); WebSockets at the service door; and any change to file mode.
+a key (AGENTPIER-531; _amended 2026-12-10:_ [ADR 0018](0018-vault-use-protection.md) keeps sandboxed sessions off the vault's sockets, not off AgentPier's doors and proxies); WebSockets at the service door; and any change to file mode.
 
 This ADR amends [ADR 0011](0011-http-tokens-in-the-vault.md) (its out-of-scope list
 named Telegram bots OpenClaw runs natively, Deepgram and web search) and

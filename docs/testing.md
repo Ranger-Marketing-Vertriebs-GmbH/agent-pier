@@ -439,8 +439,7 @@ unprivileged, and real OpenSSH where the suites already use it:
 
 Before the release, the release candidate is tested on a Linux VM and then on macOS
 with a real installed vault: after the update and before `install`, everything works
-against the protocol-9 vault and the notice asks for the setup command; after it
-`vault.mjs status` shows `access key       registered`; from inside a sandboxed session
+against the protocol-9 vault and the notice says that the vault does not check who uses it yet, with the setup command and the reload hint; after it, without restarting AgentPier, `vault.mjs status` shows `access key       registered, known to the running vault` and the notice is gone after a page reload; from inside a sandboxed session
 every vault socket, the SSH store and another session's capability are tried and
 refused; **Test connection**, the SFTP tools, plain `ssh`, `sftp` and `scp` and the
 manual helper work.

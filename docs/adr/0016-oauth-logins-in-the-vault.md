@@ -401,8 +401,7 @@ flow's address rule (`oauth-fetch.js`) when the login was made, not at each rene
 - **Use is not protected** (ADR 0009, AGENTPIER-531): any process of the user can use a
   login's record through the forwarder socket (the vault renews it for that process,
   too), and an agent's proxy credential while AgentPier runs. _Amended 2026-12-10 ([ADR 0018](0018-vault-use-protection.md)):_ from vault protocol
-  10 the forwarder needs the installation's access key: only unsandboxed processes can
-  still use the records directly.
+  10 the forwarder needs the installation's access key: only unsandboxed processes, and a sandboxed session whose working directory or profile covers the data directory, can still use the records directly.
 - **A crash between the token endpoint's answer and the write** loses a rotated refresh
   token: the next renewal fails and the login needs a new sign-in. A hard kill
   (SIGKILL) in the middle of a renewal was not run.
@@ -485,7 +484,7 @@ account id from it and calls chatgpt.com directly for the usage display, realtim
 and model discovery); AGENTPIER-544. Logins a CLI or OpenClaw holds itself (Codex's
 `.credentials.json`, OpenClaw's own MCP logins); confidential clients; a renewal timer;
 an address rule inside the vault; keeping processes of the AgentPier user from using a
-record (AGENTPIER-531); and any change to file mode.
+record (AGENTPIER-531; _amended 2026-12-10:_ [ADR 0018](0018-vault-use-protection.md) keeps sandboxed sessions off the vault's sockets, not off AgentPier's doors and proxies); and any change to file mode.
 
 This ADR amends [ADR 0011](0011-http-tokens-in-the-vault.md),
 [ADR 0012](0012-github-tokens-in-the-vault.md),
