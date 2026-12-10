@@ -279,7 +279,11 @@ export class SessionMcp {
     });
     return this.services.sessions.serial(async () => {
       const session = await this.services.sessions.metadata(id);
-      if (session.agentpierTools) session.agentpierTools.enabled = false;
+      if (session.agentpierTools) {
+        session.agentpierTools.enabled = false;
+        // Revoked again before the reload that Grant again waited for.
+        delete session.agentpierTools.regranted;
+      }
       await this.services.sessions.save(session);
       return session;
     });

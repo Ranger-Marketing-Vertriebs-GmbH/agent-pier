@@ -172,3 +172,27 @@ test("a session's secret under another session's id is refused", async (t) => {
   );
   assert.equal(f.application.sessionMcp.check(b.token).sessionId, idB);
 });
+
+test("the plugin's manifest folder follows no link planted in the plugin folder", async (t) => {
+  const { sessionMcpLaunch } =
+    await import("../../server/features/mcp/session-launch.js");
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "session-mcp-ln-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const folder = path.join(root, "session-mcp", "planted");
+  const outside = path.join(root, "owner");
+  fs.mkdirSync(path.join(folder, "plugin"), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(outside);
+  fs.chmodSync(outside, 0o755);
+  fs.symlinkSync(outside, path.join(folder, "plugin", ".claude-plugin"));
+  assert.throws(() =>
+    sessionMcpLaunch(
+      { args: [], env: {} },
+      "claude",
+      folder,
+      path.join(folder, "credential.json"),
+      path.join(root, "mcp.sock"),
+    ),
+  );
+  assert.deepEqual(fs.readdirSync(outside), []);
+  assert.equal(fs.statSync(outside).mode & 0o777, 0o755);
+});
