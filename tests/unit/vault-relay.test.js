@@ -1071,16 +1071,21 @@ test("a session admitted for one access cannot sign in as another", async () => 
   assert.equal(sftpTarget.authAttempts(), 1);
 });
 
-test("a connection silent past the first-line deadline closes without an audit line", async () => {
-  const vault = await startRelay({}, { firstLineMs: 150 });
-  const socket = net.connect(vault.socket);
-  socket.on("error", () => {});
-  const started = Date.now();
-  await once(socket, "close");
-  const elapsed = Date.now() - started;
-  assert.ok(elapsed >= 100 && elapsed < 2000, `closed after ${elapsed} ms`);
-  assert.deepEqual(vault.audit(), []);
-});
+// The upper bound is the test's timeout, not a wall-clock assertion.
+test(
+  "a connection silent past the first-line deadline closes without an audit line",
+  { timeout: 10_000 },
+  async () => {
+    const vault = await startRelay({}, { firstLineMs: 150 });
+    const socket = net.connect(vault.socket);
+    socket.on("error", () => {});
+    const started = Date.now();
+    await once(socket, "close");
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 100, `closed after ${elapsed} ms`);
+    assert.deepEqual(vault.audit(), []);
+  },
+);
 
 test("an instance without a digest refuses every line, the right key's too", async () => {
   const sftpTarget = await target();

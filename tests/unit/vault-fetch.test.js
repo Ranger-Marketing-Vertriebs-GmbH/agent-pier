@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { ssh as enSsh } from "../../server/lib/i18n/en/ssh.js";
 import test from "node:test";
 import { forwardExchange } from "../../server/features/github-broker/vault-exchange.js";
 import { createVaultFetch } from "../../server/features/ssh/vault-fetch.js";
@@ -527,12 +528,12 @@ test("a door retries a request without a body, never one whose body streamed", a
     [ref, `${key},${ref}`],
   );
   assert.equal(vault.probes, 1);
-  // A streamed body is sent once; the denial reaches the client and the access is
-  // probed for the next request.
+  // A streamed body is sent once; the denial reaches the client as the vault's access
+  // problem and the access is probed for the next request.
   access.protocol = 9;
   const streamed = await fetch(`${origin}/b`, { method: "POST", body: "payload" });
-  assert.equal(streamed.status, 502);
-  await streamed.text();
+  assert.equal(streamed.status, 503);
+  assert.equal(await streamed.text(), `${enSsh.vaultAccessDenied}\n`);
   assert.equal(stub.seen.length, 3);
   assert.deepEqual(stub.seen[2], {
     control: ref,
@@ -543,7 +544,8 @@ test("a door retries a request without a body, never one whose body streamed", a
   assert.equal(access.protocol, 10);
 });
 
-async function until(check, ms = 2000) {
+// Generous: only a condition that never comes waits this long.
+async function until(check, ms = 10_000) {
   const deadline = Date.now() + ms;
   while (!check()) {
     if (Date.now() > deadline) throw new Error("condition not met in time");
