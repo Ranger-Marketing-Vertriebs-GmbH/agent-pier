@@ -147,6 +147,61 @@ test("a changed server, port, security or preset needs the password again", () =
   assert.equal(passwordRequired(formValues(), null), true);
 });
 
+test("in the key vault a changed user name needs the password again", () => {
+  const inVault = { ...saved, hasPassword: true, passwordStorage: "vault" };
+  const values = formValues(inVault);
+  assert.equal(passwordRequired(values, inVault), false);
+  const renamed = { ...values, username: "other@example.com" };
+  assert.equal(passwordRequired(renamed, inVault), true);
+  assert.equal(saveBlocker(renamed, inVault), "password");
+  // A password file is bound to the servers only, as before.
+  assert.equal(passwordRequired(renamed, { ...inVault, passwordStorage: "file" }), false);
+  assert.equal(passwordRequired(renamed, { ...inVault, passwordStorage: null }), false);
+  // A view without the new fields (an older server) keeps today's rule.
+  assert.equal(passwordRequired(renamed, saved), false);
+  // No saved password: one is needed whatever changed.
+  assert.equal(passwordRequired(values, { ...inVault, hasPassword: false }), true);
+  assert.equal(
+    passwordRequired(formValues(saved), { ...saved, hasPassword: false }),
+    true,
+  );
+});
+
+test("the user names compare as the edit sends them", () => {
+  const inVault = { ...saved, passwordStorage: "vault" };
+  // An untouched field sends no user name: a stored SMTP one that differs stays.
+  const relay = { ...inVault, smtp: { ...inVault.smtp, username: "relay-user" } };
+  assert.equal(passwordRequired({ ...formValues(relay), name: "X" }, relay), false);
+  // The same name typed again with spaces is no change.
+  assert.equal(
+    passwordRequired({ ...formValues(inVault), username: " support " }, inVault),
+    false,
+  );
+  // An empty field means the address, on both sides.
+  const byAddress = {
+    ...inVault,
+    imap: { ...inVault.imap, username: inVault.address },
+    smtp: { ...inVault.smtp, username: inVault.address },
+  };
+  const draft = formValues(byAddress);
+  assert.equal(draft.username, "");
+  assert.equal(passwordRequired(draft, byAddress), false);
+  assert.equal(
+    passwordRequired({ ...draft, address: "help@example.com" }, byAddress),
+    true,
+  );
+  assert.equal(passwordRequired({ ...formValues(inVault), username: "" }, inVault), true);
+  // A typed name serves SMTP too: only the SMTP side changes here.
+  const smtpOwn = { ...byAddress, smtp: { ...byAddress.smtp, username: "relay-user" } };
+  const typed = { ...formValues(smtpOwn), username: smtpOwn.address };
+  assert.equal(
+    accountBody(typed, { editing: true, initial: formValues(smtpOwn) }).smtp.username,
+    smtpOwn.address,
+  );
+  assert.equal(passwordRequired(typed, smtpOwn), true);
+  assert.equal(passwordRequired(typed, { ...smtpOwn, passwordStorage: "file" }), false);
+});
+
 test("plaintext needs the owner's consent before it can be saved", () => {
   const values = {
     ...formValues(saved),

@@ -24,7 +24,7 @@ const fileMode = {
 const vaultMode = { ...fileMode, mode: "vault", passwordsInVault: true };
 
 const fileNotice =
-  "Sessions and agents run as your user and can read these key files, saved SFTP passwords and API tokens.";
+  "Sessions and agents run as your user and can read these key files, saved SFTP passwords, email passwords and API tokens.";
 const vaultLine = "Your SSH keys and SFTP passwords are in the key vault.";
 const switchLabel = "Sessions may use my own SSH agent";
 
@@ -73,7 +73,7 @@ test("file mode shows the notice and the setup command", async ({ page }) => {
   await expect(dialog).toContainText("administrator rights (sudo)");
   await expect(dialog).toContainText("restart AgentPier");
   await expect(dialog).toContainText(
-    "moves the keys, SFTP passwords and API tokens into the vault",
+    "moves the keys, SFTP passwords, email passwords and API tokens into the vault",
   );
   await expect(dialog).toContainText("stay marked");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -266,7 +266,7 @@ test("an older vault keeps the passwords in files and says so", async ({ page })
   );
   await expect(notice(page)).not.toContainText("SFTP passwords are in the key vault");
   await expect(notice(page)).toContainText(
-    "Until it is updated, some SFTP passwords and API tokens stay in files that sessions and agents can read.",
+    "Until it is updated, some SFTP passwords, email passwords and API tokens stay in files that sessions and agents can read.",
   );
   await expect(notice(page)).toContainText(
     "Run the setup command again, then restart AgentPier:",
@@ -577,7 +577,7 @@ test("an older vault reads correctly in German", async ({ page }) => {
     "Deine SSH-Schlüssel liegen im Key-Vault. Sessions und Agenten können sie nutzen, aber nicht lesen.",
   );
   await expect(region).toContainText(
-    "Bis er aktualisiert ist, liegen manche SFTP-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
+    "Bis er aktualisiert ist, liegen manche SFTP-Passwörter, E-Mail-Passwörter und API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
   );
   await expect(region).toContainText(
     "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
