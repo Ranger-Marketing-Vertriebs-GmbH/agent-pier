@@ -19,6 +19,9 @@ import { readEnrollment } from "../../server/features/ssh/vault-enrollment.js";
 import { drainPasswordRemovals } from "../../server/features/ssh/vault-password-removals.js";
 import { relaySocketFor } from "../../server/features/ssh/vault-relay-wire.js";
 import { forwarderSocketFor } from "../../server/features/ssh/vault-token-wire.js";
+import { mailSocketFor } from "../../server/features/ssh/vault-mail-wire.js";
+import { MailAccountStore } from "../../server/features/mail/mail-account-store.js";
+import { mailBinding } from "../../server/features/mail/mail-password-backend.js";
 import { runVaultCommand } from "../../scripts/vault.mjs";
 import { sshKeyPair } from "../helpers/sftp-server.js";
 import { forwarderRequest } from "../helpers/vault-forwarder-fixture.js";
@@ -1134,4 +1137,82 @@ test("export stops before writing anything when a token record is unusable", asy
   assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
   assert.equal(fs.readdirSync(path.join(keyFolder, "tokens")).length, 2);
   assert.equal(fs.existsSync(path.join(f.dataDir, "vault-export")), false);
+});
+
+// Email passwords: an account whose password the running vault holds (put over the
+// agent socket) and whose password file is gone, as after the first-start move.
+test("export writes an email password back as the file the server reads", async (t) => {
+  const f = vaultCommandFixture(t);
+  assert.equal(
+    await runVaultCommand(
+      ["install", "--user", "alice", "--data-dir", f.dataDir],
+      f.options,
+    ),
+    0,
+  );
+  const enrollment = readEnrollment({ dataDir: f.dataDir, file: f.paths.enrollmentFile });
+  const word = `pw "mail" {5} \\ ü ${randomUUID()}`;
+  const files = new MailAccountStore({ dataDir: f.dataDir });
+  await files.ready;
+  const account = await files.create({
+    name: "Support",
+    address: "support@example.com",
+    imap: { host: "imap.example.com" },
+    smtp: { host: "smtp.example.com" },
+    password: word,
+  });
+  const [row] = JSON.parse(
+    fs.readFileSync(path.join(f.dataDir, "mail", "accounts.json"), "utf8"),
+  ).accounts;
+  const client = new VaultClient({ socket: enrollment.socket });
+  await client.putMail(mailBinding(row, row.credentialRevision), word);
+  const passwordFile = path.join(
+    f.dataDir,
+    "mail",
+    "passwords",
+    account.id,
+    row.credentialRevision,
+  );
+  fs.rmSync(passwordFile);
+  const mail = mailSocketFor(enrollment.socket);
+  assert.equal((await client.versionInfo()).mailSocket, mail);
+  assert.ok(fs.lstatSync(mail).isSocket());
+  const keyFolder = path.join(f.paths.stateDir, String(f.uid), enrollment.instanceId);
+  assert.ok(fs.existsSync(path.join(keyFolder, "mail", account.id)));
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.statSync(passwordFile).mode & 0o777, 0o600);
+  const store = new MailAccountStore({ dataDir: f.dataDir });
+  await store.ready;
+  assert.equal(store.credentials(account.id).secret, word);
+  assert.match(f.output(), /Exported 1 email password\(s\)\./);
+  assert.ok(
+    f.output().includes(`password of email account ${account.id}: ${passwordFile}`),
+  );
+  assert.equal(f.output().includes(word), false, "no password in the output");
+  assert.equal(fs.existsSync(mail), false);
+  assert.equal(fs.existsSync(keyFolder), false);
+});
+
+test("export stops before writing anything when a mail record is unusable", async (t) => {
+  const { f, keys, keyFolder } = await enrolledWithKeys(t);
+  const account = path.join(keyFolder, "mail", randomUUID());
+  fs.mkdirSync(account, { recursive: true });
+  const record = path.join(account, `${randomUUID()}.json`);
+  fs.writeFileSync(record, JSON.stringify({ version: 1, password: "pw-secret" }));
+  const before = fs.readFileSync(f.paths.enrollmentFile, "utf8");
+  f.calls.length = 0;
+  await assert.rejects(runVaultCommand(exportArgs(f), f.options), (error) => {
+    assert.ok(error.message.includes(record));
+    assert.match(error.message, /^Export stopped: .* is not a vault mail record\./);
+    assert.match(error.message, /Nothing was written/);
+    assert.equal(error.message.includes("pw-secret"), false);
+    return true;
+  });
+  assert.deepEqual(serviceCalls(f), stopThenStart, "the vault is started again");
+  assert.equal(fs.readFileSync(f.paths.enrollmentFile, "utf8"), before);
+  assert.ok(fs.existsSync(record));
+  for (const key of keys) assert.equal(fs.existsSync(identity(f, key.id)), false);
+  assert.equal(fs.existsSync(path.join(f.dataDir, "mail")), false);
 });

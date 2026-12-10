@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { privateDirectory, problem, readJSON, writePrivate } from "../../lib/storage.js";
 import { SshPasswordStore } from "../ssh/ssh-password-store.js";
+import { readEnrollment } from "../ssh/vault-enrollment.js";
 import { accountInput, accountRowKeys } from "./mail-account-fields.js";
 
 /**
@@ -59,19 +60,35 @@ export const unreadableMailAccountOmission = (name) =>
 /**
  * The accounts of the published catalog with their current passwords, and the
  * omissions of accounts whose password could not be read; null without any account.
- * An account list that cannot be read seals nothing and is named as omitted.
+ * An account list that cannot be read seals nothing and is named as omitted. An account
+ * without a saved password, or in vault mode one without a password file (its password
+ * is in the key vault, which never hands it out), travels without a password entry and
+ * asks for its password after a restore. A file that exists is read in both modes.
  */
-export function captureMailAccounts(dataDir) {
+export function captureMailAccounts(
+  dataDir,
+  { vault = readEnrollment({ dataDir }) !== null } = {},
+) {
   const { rows, unreadable } = catalogState(dataDir);
   if (unreadable)
     return { accounts: [], passwords: {}, omissions: [mailCatalogUnreadableOmission] };
   if (!rows.length) return null;
   const store = new SshPasswordStore({ root: path.join(dataDir, "mail") });
+  const noFile = (row) => {
+    try {
+      fs.lstatSync(store.file(row.id, row.credentialRevision));
+      return false;
+    } catch (error) {
+      return error.code === "ENOENT";
+    }
+  };
+  // The password; undefined when the account has none to carry, null when unreadable.
   const read = (row) => {
+    if (row.credentialRevision === null) return undefined;
     try {
       return store.read(row.id, row.credentialRevision);
     } catch {
-      return null;
+      return vault && noFile(row) ? undefined : null;
     }
   };
   const accounts = [];
@@ -89,7 +106,7 @@ export function captureMailAccounts(dataDir) {
       omissions.push(unreadableMailAccountOmission(row.name));
       continue;
     }
-    passwords[row.id] = password;
+    if (password !== undefined) passwords[row.id] = password;
     accounts.push(row);
   }
   return { accounts, passwords: { ...passwords }, omissions };
@@ -98,7 +115,11 @@ export function captureMailAccounts(dataDir) {
 const timestamp = (value) =>
   typeof value === "string" && Number.isFinite(Date.parse(value));
 
-// A row the server would refuse at its start fails the restore instead.
+const validRevision = (value) => typeof value === "string" && identifier.test(value);
+
+// A row the server would refuse at its start fails the restore instead. A row without a
+// password entry (its password stayed in a key vault) comes back without a revision and
+// asks for its password; a row without a revision never brings a password.
 function restoredRow(row, passwords) {
   if (
     !row ||
@@ -107,28 +128,31 @@ function restoredRow(row, passwords) {
     Object.keys(row).some((key) => !rowKeys.has(key)) ||
     typeof row.id !== "string" ||
     !identifier.test(row.id) ||
-    typeof row.credentialRevision !== "string" ||
-    !identifier.test(row.credentialRevision) ||
+    !(validRevision(row.credentialRevision) || row.credentialRevision === null) ||
     !timestamp(row.createdAt) ||
-    !timestamp(row.updatedAt) ||
-    !Object.hasOwn(passwords, row.id)
+    !timestamp(row.updatedAt)
   )
     throw new Error("invalid");
-  const { password: _checked, ...fields } = accountInput({
-    name: row.name,
-    address: row.address,
-    displayName: row.displayName,
-    preset: row.preset,
-    imap: row.imap,
-    smtp: row.smtp,
-    allowPlaintext: row.allowPlaintext,
-    saveSent: row.saveSent,
-    password: passwords[row.id],
-  });
+  const withPassword = Object.hasOwn(passwords, row.id);
+  if (withPassword && row.credentialRevision === null) throw new Error("invalid");
+  const { password: _checked, ...fields } = accountInput(
+    {
+      name: row.name,
+      address: row.address,
+      displayName: row.displayName,
+      preset: row.preset,
+      imap: row.imap,
+      smtp: row.smtp,
+      allowPlaintext: row.allowPlaintext,
+      saveSent: row.saveSent,
+      ...(withPassword && { password: passwords[row.id] }),
+    },
+    { requirePassword: withPassword },
+  );
   return {
     id: row.id,
     ...fields,
-    credentialRevision: row.credentialRevision,
+    credentialRevision: withPassword ? row.credentialRevision : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     // The restored host has not tested the account yet.
@@ -139,8 +163,9 @@ function restoredRow(row, passwords) {
 /**
  * Prepares the sealed email accounts of a restore `stage` for the first start: removes
  * the capsule member, writes the passwords to the stage's password store (pending until
- * the import) and the accounts to `mail/mail-restore.json`. Every row is checked before
- * anything is written. Returns null when the backup held no email accounts.
+ * the import) and the accounts to `mail/mail-restore.json`; an account that travelled
+ * without its password asks for it. Every row is checked before anything is written.
+ * Returns null when the backup held no email accounts.
  */
 export function restoreMailAccounts(stage) {
   const file = path.join(stage, mailAccountsMember);
@@ -160,7 +185,9 @@ export function restoreMailAccounts(stage) {
     passwords =
       value.passwords && typeof value.passwords === "object" ? value.passwords : {};
     rows = value.accounts.map((row) => restoredRow(row, passwords));
-    if (new Set(rows.map((row) => row.id)).size !== rows.length)
+    const ids = new Set(rows.map((row) => row.id));
+    // Every password belongs to one of the accounts.
+    if (ids.size !== rows.length || Object.keys(passwords).some((id) => !ids.has(id)))
       throw new Error("invalid");
   } catch {
     throw problem(serverMessages.backups.unexpectedComponent);
@@ -168,7 +195,9 @@ export function restoreMailAccounts(stage) {
   const root = privateDirectory(path.join(stage, "mail"));
   const store = new SshPasswordStore({ root });
   // Each password stays pending until the first start adds its account to the catalog.
-  for (const row of rows) store.write(row.id, row.credentialRevision, passwords[row.id]);
+  for (const row of rows)
+    if (row.credentialRevision !== null)
+      store.write(row.id, row.credentialRevision, passwords[row.id]);
   writePrivate(path.join(root, mailRestoreFile), { version: 1, accounts: rows });
   return { restored: rows.length };
 }
@@ -194,8 +223,7 @@ export function mergeRestoredMailAccounts(file, current) {
       typeof row !== "object" ||
       typeof row.id !== "string" ||
       !identifier.test(row.id) ||
-      typeof row.credentialRevision !== "string" ||
-      !identifier.test(row.credentialRevision) ||
+      !(validRevision(row.credentialRevision) || row.credentialRevision === null) ||
       ids.has(row.id)
     )
       continue;
