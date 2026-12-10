@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { physicalPath } from "../ssh/ssh-root.js";
 import { githubOrigins } from "./github-token-vault.js";
+import { writePrivateText } from "../../lib/storage.js";
 
 // sun_path is 104 bytes on macOS and 108 on Linux; the SSH agent sockets keep 100.
 const maxSocketPath = 100;
@@ -102,9 +103,8 @@ export function caBundle({ inherited, caFile, folder }) {
     .filter(Boolean)
     .map((part) => (part.endsWith("\n") ? part : `${part}\n`))
     .join("");
-  const temporary = `${bundle}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, text, { mode: 0o600 });
-  fs.renameSync(temporary, bundle);
+  // The session may write its folder: a fresh exclusive temporary name, never a link.
+  writePrivateText(bundle, text);
   return bundle;
 }
 

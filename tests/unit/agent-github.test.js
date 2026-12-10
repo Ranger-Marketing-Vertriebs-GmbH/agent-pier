@@ -411,3 +411,35 @@ test("a runtime without the exec wrapper reads the GitHub shell-env.sh as variab
   fs.rmSync(file);
   assert.deepEqual(githubShellVariables([marker]), {});
 });
+
+test("an agent's shell files follow no link planted at their temporary names", async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agent-github-ln-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const github = new GithubCredentials({
+    dataDir: dir,
+    repositories: {
+      listCredentials: () => [{ id: "p1", host: "https://ghe.example.com" }],
+      listProjects: () => [],
+      secretFile: () => path.join(dir, "missing.json"),
+    },
+    helperLocation: () => ({ node: "/node", script: "/helper.js", reads: [] }),
+  });
+  const folder = path.dirname(await github.prepareAgent("a1", "p1", "write"));
+  const planted = [
+    path.join(folder, "shell-env.sh"),
+    path.join(folder, "bin", readOnlyHelperFile),
+  ];
+  const targets = planted.map((file, index) => {
+    const target = path.join(dir, `owner-${index}.txt`);
+    fs.writeFileSync(target, `kept-${index}`);
+    fs.chmodSync(target, 0o644);
+    fs.symlinkSync(target, `${file}.${process.pid}.tmp`);
+    return target;
+  });
+  await github.prepareAgent("a1", "p1", "read");
+  targets.forEach((target, index) => {
+    assert.equal(fs.readFileSync(target, "utf8"), `kept-${index}`);
+    assert.equal(fs.statSync(target).mode & 0o777, 0o644);
+  });
+  for (const file of planted) assert.equal(fs.lstatSync(file).isSymbolicLink(), false);
+});

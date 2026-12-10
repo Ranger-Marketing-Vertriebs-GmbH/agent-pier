@@ -14,7 +14,7 @@ import {
   quitHelper,
   vaultGitConfig,
 } from "./github-vault-launch.js";
-import { problem } from "../../lib/storage.js";
+import { problem, writePrivateText } from "../../lib/storage.js";
 import {
   ensureDir,
   readJson,
@@ -89,13 +89,6 @@ export function readOnlyPushConfig(host) {
     prefixes.map((prefix) => [`url.${readOnlyScheme}://${base}/.pushInsteadOf`, prefix]),
   );
 }
-
-const writeAtomic = (file, content, mode) => {
-  const temporary = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, content, { mode });
-  fs.chmodSync(temporary, mode);
-  fs.renameSync(temporary, file);
-};
 
 const tokenKeys = [
   "GH_TOKEN",
@@ -421,7 +414,7 @@ export class GithubCredentials {
     const helper = path.join(folder, "bin", readOnlyHelperFile);
     if (readOnly) {
       config.push(...readOnlyPushConfig(host));
-      writeAtomic(helper, readOnlyHelper, 0o700);
+      writePrivateText(helper, readOnlyHelper, 0o700);
     } else fs.rmSync(helper, { force: true });
     const lines = [
       "# Written by AgentPier for this agent's shell; it holds no GitHub token.",
@@ -443,7 +436,7 @@ export class GithubCredentials {
           ]
         : []),
     ];
-    writeAtomic(path.join(folder, agentShellFile), `${lines.join("\n")}\n`, 0o600);
+    writePrivateText(path.join(folder, agentShellFile), `${lines.join("\n")}\n`, 0o600);
     return this.agentMarker(agentId);
   }
   /** The PATH marker of an agent shell's GitHub folder (it may not exist). */
