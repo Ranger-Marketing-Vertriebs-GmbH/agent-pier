@@ -67,33 +67,37 @@ _(German)_ are not translated yet.
 
 ## Design
 
-| Document                                                    | What it covers                                          |
-| ----------------------------------------------------------- | ------------------------------------------------------- |
-| [Architecture](architecture.md)                             | Boundaries of the server, web app and features          |
-| [UI guide](ui-guide.md)                                     | Design tokens, shared components and UI rules           |
-| [Settings pattern](settings-pattern.md)                     | The shared layout and save model of settings pages      |
-| [UI glossary](ui-glossary.md)                               | Interface terms, action verbs and copy rules            |
-| [ADR 0001](adr/0001-optional-per-session-nono-sandbox.md)   | Optional per-session nono sandbox                       |
-| [ADR 0002](adr/0002-managed-openclaw-assistants.md)         | Managed OpenClaw agents and visible agent teams         |
-| [ADR 0003](adr/0003-agent-ssh-access.md)                    | SSH access for agents                                   |
-| [ADR 0004](adr/0004-restricted-users.md)                    | Restricted users                                        |
-| [ADR 0005](adr/0005-navigation-information-architecture.md) | Navigation: sidebar, menu, Connections, agent tabs      |
-| [ADR 0006](adr/0006-assistant-runtime-port.md)              | Agent runtime port: OpenClaw and Hermes side by side    |
-| [ADR 0007](adr/0007-runtime-descriptor.md)                  | Runtime descriptor: traits and runtime-owned UI         |
-| [ADR 0008](adr/0008-session-browser-pipe-cdp.md)            | Session browsers speak CDP over a pipe only             |
-| [ADR 0009](adr/0009-ssh-key-vault.md)                       | SSH private keys in a sign-only vault                   |
-| [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md)         | SFTP passwords in the vault, used through a relay       |
-| [ADR 0011](adr/0011-http-tokens-in-the-vault.md)            | HTTP tokens in the vault, used through a forwarder      |
-| [ADR 0012](adr/0012-github-tokens-in-the-vault.md)          | GitHub tokens in the vault, used through a broker       |
-| [ADR 0013](adr/0013-model-keys-in-the-vault.md)             | Provider keys in the vault, used through a model door   |
-| [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI           |
-| [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol |
-| [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads           |
-| [Chat observability](chat-observability.md)                 | Chat context, subagents, shells and stopping tasks      |
-| [Native chat delivery](native-chat-delivery.md)             | How chat messages reach the native CLIs                 |
-| [AgentBus broker](agentbus.md)                              | Broker and queue behind AgentBus                        |
-| [Testing](testing.md)                                       | Test suites and the CI tiers                            |
-| [Design contracts](refactor/design.md)                      | The original architecture and completion contract       |
+| Document                                                    | What it covers                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------- |
+| [Architecture](architecture.md)                             | Boundaries of the server, web app and features                |
+| [UI guide](ui-guide.md)                                     | Design tokens, shared components and UI rules                 |
+| [Settings pattern](settings-pattern.md)                     | The shared layout and save model of settings pages            |
+| [UI glossary](ui-glossary.md)                               | Interface terms, action verbs and copy rules                  |
+| [ADR 0001](adr/0001-optional-per-session-nono-sandbox.md)   | Optional per-session nono sandbox                             |
+| [ADR 0002](adr/0002-managed-openclaw-assistants.md)         | Managed OpenClaw agents and visible agent teams               |
+| [ADR 0003](adr/0003-agent-ssh-access.md)                    | SSH access for agents                                         |
+| [ADR 0004](adr/0004-restricted-users.md)                    | Restricted users                                              |
+| [ADR 0005](adr/0005-navigation-information-architecture.md) | Navigation: sidebar, menu, Connections, agent tabs            |
+| [ADR 0006](adr/0006-assistant-runtime-port.md)              | Agent runtime port: OpenClaw and Hermes side by side          |
+| [ADR 0007](adr/0007-runtime-descriptor.md)                  | Runtime descriptor: traits and runtime-owned UI               |
+| [ADR 0008](adr/0008-session-browser-pipe-cdp.md)            | Session browsers speak CDP over a pipe only                   |
+| [ADR 0009](adr/0009-ssh-key-vault.md)                       | SSH private keys in a sign-only vault                         |
+| [ADR 0010](adr/0010-sftp-passwords-in-the-vault.md)         | SFTP passwords in the vault, used through a relay             |
+| [ADR 0011](adr/0011-http-tokens-in-the-vault.md)            | HTTP tokens in the vault, used through a forwarder            |
+| [ADR 0012](adr/0012-github-tokens-in-the-vault.md)          | GitHub tokens in the vault, used through a broker             |
+| [ADR 0013](adr/0013-model-keys-in-the-vault.md)             | Provider keys in the vault, used through a model door         |
+| [ADR 0014](adr/0014-agent-service-keys-in-the-vault.md)     | Agent service keys in the vault, used through a service door  |
+| [ADR 0015](adr/0015-mcp-headers-in-the-vault.md)            | MCP header secrets in the vault, used through the MCP proxy   |
+| [ADR 0016](adr/0016-oauth-logins-in-the-vault.md)           | MCP OAuth logins in the vault, renewed by the vault           |
+| [ADR 0017](adr/0017-mail-passwords-in-the-vault.md)         | Email passwords in the vault, used through a mail login relay |
+| [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI                 |
+| [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol       |
+| [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads                 |
+| [Chat observability](chat-observability.md)                 | Chat context, subagents, shells and stopping tasks            |
+| [Native chat delivery](native-chat-delivery.md)             | How chat messages reach the native CLIs                       |
+| [AgentBus broker](agentbus.md)                              | Broker and queue behind AgentBus                              |
+| [Testing](testing.md)                                       | Test suites and the CI tiers                                  |
+| [Design contracts](refactor/design.md)                      | The original architecture and completion contract             |
 
 ## Evidence
 
