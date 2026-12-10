@@ -1,5 +1,11 @@
 import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
+import {
+  imapRelayTransport,
+  isRelayCredential,
+  relayMailCode,
+  smtpRelaySocket,
+} from "./mail-relay-client.js";
 
 // One IMAP connection per tool call, no pooling: routines run every few minutes at most.
 const defaultTimeouts = Object.freeze({
@@ -27,6 +33,7 @@ const errorKeys = Object.freeze({
   MAIL_TEXT_UNSUPPORTED: "mailTextUnsupported",
   MAIL_TEXT_FAILED: "mailTextFailed",
   MAIL_BUSY: "mailBusy",
+  MAIL_VAULT_UNREACHABLE: "mailVaultUnreachable",
 });
 
 const unreachableCodes = new Set([
@@ -152,8 +159,53 @@ function transport(account, settings, { ca, timeouts } = {}) {
   };
 }
 
-/** ImapFlow options: certificate validation always on, STARTTLS mandatory, logging off. */
+// Through the vault's mail relay the vault's own sign-in (15 s) must answer first.
+const relayGreeting = 20_000;
+
+function relayTimeouts(options) {
+  return { ...options, timeouts: { greeting: relayGreeting, ...options?.timeouts } };
+}
+
+/**
+ * Options for a relay credential: the relay hands over a signed-in stream, so the
+ * library neither encrypts nor signs in; the vault does both.
+ */
+function imapRelayOptions(account, credential, options) {
+  const { timeouts } = transport(account, account.imap, relayTimeouts(options));
+  return {
+    host: account.imap.host,
+    port: account.imap.port,
+    secure: false,
+    doSTARTTLS: false,
+    disableCompression: true,
+    transport: imapRelayTransport(credential),
+    logger: false,
+    emitLogs: false,
+    disableAutoIdle: true,
+    ...timeouts,
+  };
+}
+
+function smtpRelayOptions(account, credential, options) {
+  const { timeouts } = transport(account, account.smtp, relayTimeouts(options));
+  return {
+    host: account.smtp.host,
+    port: account.smtp.port,
+    secure: false,
+    ignoreTLS: true,
+    getSocket: smtpRelaySocket(credential),
+    logger: false,
+    debug: false,
+    ...timeouts,
+  };
+}
+
+/**
+ * ImapFlow options: certificate validation always on, STARTTLS mandatory, logging off.
+ * `password` is the password or a relay credential (mail-relay-client.js).
+ */
 export function imapOptions(account, password, options) {
+  if (isRelayCredential(password)) return imapRelayOptions(account, password, options);
   const { security, tls, timeouts } = transport(account, account.imap, options);
   return {
     host: account.imap.host,
@@ -171,6 +223,7 @@ export function imapOptions(account, password, options) {
 
 /** Nodemailer SMTP options with the same TLS rules and timeouts as IMAP. */
 export function smtpOptions(account, password, options) {
+  if (isRelayCredential(password)) return smtpRelayOptions(account, password, options);
   const { security, tls, timeouts } = transport(account, account.smtp, options);
   return {
     host: account.smtp.host,
@@ -195,7 +248,11 @@ export async function withImap(account, password, fn, options) {
     await client.connect();
   } catch (error) {
     client.close();
-    throw isProgrammingError(error) ? error : asMailError(error);
+    if (isProgrammingError(error)) throw error;
+    // A relay that failed names its code; anything else is a vault that does not answer.
+    if (isRelayCredential(password))
+      throw mailError(relayMailCode(error, client.byeReason) ?? "MAIL_VAULT_UNREACHABLE");
+    throw asMailError(error);
   }
   try {
     return await fn(client);
@@ -211,7 +268,9 @@ async function withSmtp(account, password, fn, options) {
   try {
     return await fn(transporter);
   } catch (error) {
-    throw translate(error);
+    const relayed = isRelayCredential(password) && !isProgrammingError(error);
+    const code = relayed ? relayMailCode(error) : null;
+    throw code ? mailError(code) : translate(error);
   } finally {
     transporter.close();
   }

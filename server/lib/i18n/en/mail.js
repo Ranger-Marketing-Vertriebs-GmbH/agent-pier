@@ -49,6 +49,8 @@ export const mail = Object.freeze({
   mailTextFailed:
     "The attachment's text could not be read: the file is damaged, encrypted or too complex.",
   mailBusy: "AgentPier is reading other email right now. Try again in a moment.",
+  mailVaultUnreachable:
+    "The key vault holding this account's password does not answer. Email works again once it runs.",
   mailSourceRefused: "The agent may not attach or save this file.",
   mailSourceNotFound: "The file to attach was not found.",
   mailSourceEmpty: "The file to attach is empty or not a regular file.",

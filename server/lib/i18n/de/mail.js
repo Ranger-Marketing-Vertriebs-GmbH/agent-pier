@@ -57,6 +57,8 @@ export const mail = Object.freeze({
   mailTextFailed:
     "Der Text des Anhangs konnte nicht gelesen werden: Die Datei ist beschädigt, verschlüsselt oder zu komplex.",
   mailBusy: "AgentPier liest gerade andere E-Mails. Versuche es gleich noch einmal.",
+  mailVaultUnreachable:
+    "Der Key-Vault mit dem Passwort dieses Zugangs antwortet nicht. E-Mail funktioniert wieder, sobald er läuft.",
   mailSourceRefused: "Der Agent darf diese Datei nicht anhängen oder speichern.",
   mailSourceNotFound: "Die anzuhängende Datei wurde nicht gefunden.",
   mailSourceEmpty: "Die anzuhängende Datei ist leer oder keine normale Datei.",

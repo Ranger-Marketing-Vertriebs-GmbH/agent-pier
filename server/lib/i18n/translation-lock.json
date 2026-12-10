@@ -1002,6 +1002,7 @@
   "mail.mailTimeout": "de:831da4c79f5e en:686094e8d5bd",
   "mail.mailTlsFailed": "de:0c763a812ea0 en:2a0535991027",
   "mail.mailUnreachable": "de:27c7ed9be891 en:e23274fcae7e",
+  "mail.mailVaultUnreachable": "de:2e0c1833f235 en:b147fd1a627e",
   "mail.passwordRequiredForServer": "de:043110ed00b1 en:c4bbe478fa1b",
   "mail.passwordUnavailable": "de:a3f3b4bb28b7 en:8b00c440f82e",
   "mail.plaintextNeedsConsent": "de:1b5015aed2cd en:e3126fb5b366",
