@@ -3,6 +3,7 @@ import { mcpServerCopy } from "../../lib/i18n/messages/mcp-servers.js";
 import { providerCopy } from "../../lib/i18n/messages/providers.js";
 import { credentialListCopy } from "../../lib/i18n/messages/repositories.js";
 import { sshCopy } from "../../lib/i18n/messages/ssh.js";
+import { telegramSendersCopy } from "../../lib/i18n/messages/telegram-senders.js";
 import { oauthStorageLine } from "../mcp-servers/oauth-storage.js";
 
 // The storage mark of a list entry (StorageMark): `{ storage, reason }` with storage
@@ -61,6 +62,16 @@ export function githubStorage(credential, vaultMode) {
  */
 export function keyStorage(vaultMode, storage, reason) {
   return fromStorage(vaultMode, storage, () => providerCopy.keyStorage.file(reason));
+}
+
+/**
+ * A Telegram bot token: an AgentPier channel's or an agent's own bot's
+ * (`keyStorage`, `keyFileReason`), which the server names only in vault mode.
+ */
+export function telegramTokenStorage(record) {
+  return fromStorage(Boolean(record?.keyStorage), record?.keyStorage, () =>
+    telegramSendersCopy.tokenStorage.file(record.keyFileReason),
+  );
 }
 
 /** An email account's password. */

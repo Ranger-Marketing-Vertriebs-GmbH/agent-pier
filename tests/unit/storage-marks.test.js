@@ -12,6 +12,7 @@ import {
   mcpStorage,
   sftpPasswordStorage,
   sshKeyStorage,
+  telegramTokenStorage,
 } from "../../web/features/connections/storage-marks.js";
 import * as deComponents from "../../web/lib/i18n/de/components.js";
 import * as enComponents from "../../web/lib/i18n/en/components.js";
@@ -109,6 +110,28 @@ test("a provider, account or service key follows its record", () => {
   assert.equal(keyStorage(false, "vault", null), null);
   assert.equal(keyStorage(true, null, null), null);
   assert.equal(keyStorage(true, "missing", null), null);
+});
+
+// The server names a Telegram bot's keyStorage only in vault mode (key-storage-view.js).
+test("a Telegram bot token follows its channel or bot record", () => {
+  assert.deepEqual(
+    telegramTokenStorage({ keyStorage: "vault", keyFileReason: null }),
+    vault,
+  );
+  const mark = telegramTokenStorage({
+    keyStorage: "file",
+    keyFileReason: "outside-limits",
+  });
+  assert.equal(mark.storage, "file");
+  assert.match(mark.reason, /^Bot token is a readable file: .+\.$/);
+  assert.deepEqual(telegramTokenStorage({ keyStorage: "file", keyFileReason: null }), {
+    storage: "file",
+    reason: "Bot token is a readable file.",
+  });
+  assert.equal(telegramTokenStorage({ keyStorage: "missing" }), null);
+  assert.equal(telegramTokenStorage({ keyStorage: null, keyFileReason: null }), null);
+  assert.equal(telegramTokenStorage({}), null);
+  assert.equal(telegramTokenStorage(null), null);
 });
 
 test("an email password follows its account", () => {

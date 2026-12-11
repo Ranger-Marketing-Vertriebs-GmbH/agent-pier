@@ -4,12 +4,14 @@ import GroupLabel from "../../../components/GroupLabel.jsx";
 import ListCard from "../../../components/ListCard.jsx";
 import ListRow, { SelectRow, unknownValue } from "../../../components/ListRow.jsx";
 import ReferenceRow from "../../../components/ReferenceRow.jsx";
+import StorageMark from "../../../components/StorageMark.jsx";
 import { routePath } from "../../../app/routes.js";
 import { useCrossLink } from "../../../app/cross-link.js";
 import { assistantCopy } from "../../../lib/i18n/messages/assistants.js";
 import { assistantSettingsCopy as settingsCopy } from "../../../lib/i18n/messages/assistant-settings.js";
 import { assistantApi } from "../assistant-api.js";
 import { agentRoute, channelActivity } from "./agent-settings-fields.js";
+import { telegramTokenStorage } from "../../connections/storage-marks.js";
 
 // Voice messages use the central Deepgram key, managed on its Accounts subpage.
 const speech = { view: "accounts", section: "services", item: "speech" };
@@ -46,6 +48,8 @@ export function ConnectionGroup({ assistant, telegram, draft, go, navigate }) {
   const { channel } = telegram;
   const connected = Boolean(channel?.hasSecret);
   const activity = channelActivity(channel);
+  // Where its bot token is kept, with a key vault (the channel list names it).
+  const storage = telegramTokenStorage(channel);
   const link = (page) => ({
     href: routePath(agentRoute(assistant.id, "channels", page)),
     onClick: () => go("channels", page),
@@ -133,7 +137,16 @@ export function ConnectionGroup({ assistant, telegram, draft, go, navigate }) {
       ) : (
         <ListCard labelledBy={id}>
           <ListRow
-            label={`@${channel.username}`}
+            label={
+              storage ? (
+                <>
+                  @{channel.username}
+                  <StorageMark {...storage} />
+                </>
+              ) : (
+                `@${channel.username}`
+              )
+            }
             sub={channel.enabled ? copy.connected(channel.chatId) : copy.paused}
           />
           {channel.chatId && (

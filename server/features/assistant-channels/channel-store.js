@@ -12,6 +12,7 @@ import { assistantProblem, textValue } from "../assistants/assistant-validation.
 import { createFileTokenBackend } from "../ssh/token-backend.js";
 import { validRef } from "../ssh/vault-token-wire.js";
 import { telegramApiRoot } from "./telegram-client.js";
+import { keyStorageOf } from "../ssh/key-storage-view.js";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const strangerQuietMs = 86400000;
 /**
@@ -126,6 +127,22 @@ export class ChannelStore {
     if (token) return token;
     const ref = this.marker(id);
     return ref && this.tokens.holds(ref) !== false ? { ref } : null;
+  }
+  /**
+   * Where the channel's token is kept, `{ keyStorage, keyFileReason }`
+   * (key-storage-view.js): for the owner's channel list, never stored in the record.
+   */
+  tokenStorage(id) {
+    const { kind, placement } = this.telegramBinding();
+    const token = this.db
+      .prepare("SELECT token FROM channel_credentials WHERE id=?")
+      .get(id)?.token;
+    return keyStorageOf(this.tokens, {
+      kind,
+      placement,
+      ref: this.marker(id),
+      secret: token || null,
+    });
   }
   /** The vault ref the channel's token is held under, or null. */
   marker(id) {

@@ -113,6 +113,10 @@ test("file mode: unchanged row and URL", async (t) => {
   assert.equal(s.store.marker(channel.id), null);
   assert.equal(s.bot.requests[0].url, `/bot${TOKEN}/getMe`);
   assert.equal(s.store.get(channel.id).hasSecret, true);
+  // File mode names no storage in the owner's list.
+  const [listed] = s.service.list().channels.filter((c) => c.id === channel.id);
+  assert.equal(listed.keyStorage, null);
+  assert.equal(listed.keyFileReason, null);
 });
 
 test("vault mode: create stores a marker row and the vault holds the token", async (t) => {
@@ -124,6 +128,9 @@ test("vault mode: create stores a marker row and the vault holds the token", asy
   assert.deepEqual(row(s.store, channel.id), { token: undefined, ref });
   assert.deepEqual(s.store.secret(channel.id), { ref });
   assert.equal(channel.hasSecret, true);
+  // The owner's list marks it as kept in the vault (StorageMark).
+  const [listed] = s.service.list().channels.filter((c) => c.id === channel.id);
+  assert.equal(listed.keyStorage, "vault");
   // The identity check ran with the entered token, before the vault took it.
   assert.deepEqual(s.bot.methods(), ["getMe", "getWebhookInfo"]);
   assert.equal(s.bot.requests[0].url, `/bot${TOKEN}/getMe`);

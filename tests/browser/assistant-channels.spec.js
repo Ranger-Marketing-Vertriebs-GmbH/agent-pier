@@ -389,3 +389,38 @@ test("Channels links to the device notifications in the settings", async ({ page
   await row.click();
   await expect(page).toHaveURL(/\/settings\/notifications/);
 });
+
+// With a key vault the channel list names where each bot token is kept (StorageMark).
+test("the Telegram connection marks where its bot token is kept", async ({ page }) => {
+  const state = await setup(page);
+  const channel = {
+    id: "telegram",
+    assistantId: "home",
+    conversationId: "chat",
+    username: "fixture_bot",
+    enabled: true,
+    chatId: "42",
+    hasSecret: true,
+    revision: 1,
+    inputs: [],
+  };
+  state.channel = { ...channel, keyStorage: "vault", keyFileReason: null };
+  await page.goto(baseURL + settingsPath("channels"));
+  const panel = page.getByRole("region", { name: "Telegram" });
+  const mark = panel.locator(".storage-mark");
+  await expect(mark).toHaveText("Key vault");
+  state.channel = { ...channel, keyStorage: "file", keyFileReason: "no-forwarder" };
+  await page.reload();
+  await expect(mark).toContainText("File");
+  await expect(mark).toHaveAttribute(
+    "title",
+    /^Bot token is a readable file: the key vault has no HTTPS/,
+  );
+  // A token the vault no longer holds, and file mode: no mark.
+  for (const keyStorage of ["missing", null]) {
+    state.channel = { ...channel, keyStorage, keyFileReason: null };
+    await page.reload();
+    await expect(panel.getByText("@fixture_bot")).toBeVisible();
+    await expect(mark).toHaveCount(0);
+  }
+});

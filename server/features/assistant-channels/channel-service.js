@@ -175,6 +175,8 @@ export class ChannelService {
     return {
       channels: this.store.list().map((c) => ({
         ...c,
+        // Where its bot token is kept (StorageMark), in vault mode only.
+        ...this.store.tokenStorage(c.id),
         notificationDiagnostic: this.teamOutbox.diagnostic(c.id),
         inputs: this.ledger.public(c.id),
         notifications: this.outbox.public(c.id),

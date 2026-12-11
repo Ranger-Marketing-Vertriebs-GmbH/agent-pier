@@ -2,12 +2,14 @@ import React, { useState } from "react";
 import PendingRestartNotice from "./PendingRestartNotice.jsx";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import GroupLabel from "../../components/GroupLabel.jsx";
+import StorageMark from "../../components/StorageMark.jsx";
 import { telegramSendersCopy } from "../../lib/i18n/messages/telegram-senders.js";
 import { assistantApi } from "./assistant-api.js";
 import RestartConfirmation from "./RestartConfirmation.jsx";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
 import { restartRequired } from "../provider-connections/restart-confirmation.js";
 import { serviceKeyStorageLine } from "../provider-connections/service-key-storage.js";
+import { telegramTokenStorage } from "../connections/storage-marks.js";
 import { runtimeNameOf } from "./runtime-list.js";
 import { traitOf } from "./runtime-traits.js";
 
@@ -45,6 +47,8 @@ export default function TelegramSendersSettings({ assistantId, runtime = null })
     bot?.keyFileReason,
     copy.tokenStorage,
   );
+  // The same as a mark beside the bot, as Connections lists show it.
+  const storage = telegramTokenStorage(bot);
   // Runs `operation(confirmRestart)`, then `done()`; asks the owner first when the
   // server needs a restart, then repeats the same request with the confirmation.
   async function run(operation, confirmRestart = false, done = () => {}) {
@@ -167,7 +171,10 @@ export default function TelegramSendersSettings({ assistantId, runtime = null })
         <div className="assistant-form">
           {bot && (
             <>
-              <strong>{copy.bot(bot.username)}</strong>
+              <strong>
+                {copy.bot(bot.username)}
+                {storage && <StorageMark {...storage} />}
+              </strong>
               <p className="assistant-note" role="status">
                 {copy.status(
                   (state === "pending" && live

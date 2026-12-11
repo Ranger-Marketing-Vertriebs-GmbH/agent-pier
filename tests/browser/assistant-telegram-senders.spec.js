@@ -395,10 +395,21 @@ test("the bot settings say where the bot token is kept", async ({ page }) => {
   await page.goto(baseURL + settingsPath("telegram"));
   const section = page.getByRole("region", { name: "Telegram for other people" });
   await expect(section.getByText("Bot token in the key vault.")).toBeVisible();
+  // The mark Connections lists show, beside the bot.
+  const mark = section.locator(".storage-mark");
+  await expect(mark).toHaveText("Key vault");
   if (shots) {
     await section.scrollIntoViewIfNeeded();
     await section.screenshot({ path: path.join(shots, "telegram-token-vault.png") });
   }
+  // A token that stayed a file: the warning mark names the reason.
+  state.view = {
+    ...state.view,
+    bot: { ...bot, keyStorage: "file", keyFileReason: "outside-limits" },
+  };
+  await page.reload();
+  await expect(mark).toContainText("File");
+  await expect(mark).toHaveAttribute("title", /^Bot token is a readable file: the value/);
   // A marker the vault no longer holds: the owner enters the token again.
   state.view = {
     ...state.view,
@@ -409,6 +420,7 @@ test("the bot settings say where the bot token is kept", async ({ page }) => {
     section.getByText("Bot token is no longer in the key vault. Enter it again."),
   ).toBeVisible();
   await expect(section.getByText("Bot token in the key vault.")).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
   if (shots) {
     await section.scrollIntoViewIfNeeded();
     await section.screenshot({ path: path.join(shots, "telegram-token-missing.png") });
@@ -418,6 +430,7 @@ test("the bot settings say where the bot token is kept", async ({ page }) => {
   await page.reload();
   await expect(section.getByText("Bot @helper_fixture_bot")).toBeVisible();
   await expect(section.getByText(/^Bot token (in|is)/)).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
 });
 
 test("speech recognition and web search say where their keys are kept", async ({
