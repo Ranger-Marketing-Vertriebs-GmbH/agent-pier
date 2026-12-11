@@ -398,6 +398,8 @@ for (const [reason, text] of [
     "update-recovery",
     "Telegram bot tokens stay files until the pending agent update is recovered.",
   ],
+  ["login-renewal", "MCP OAuth logins made before this version move into the key vault"],
+  ["login-own-reason", "An MCP OAuth login stays a file; its server under Connections"],
   [null, "Restart AgentPier to move API tokens into the key vault."],
 ])
   test(`tokens left as files show their count and the reason ${reason}`, async ({

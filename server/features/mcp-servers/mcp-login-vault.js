@@ -330,8 +330,9 @@ export class McpLoginVault {
   /**
    * The adapter of the start's reconciliation, status counts and take-in
    * (token-backend.js). `commit` is never used: the move is `moveAll`. `plaintext()`
-   * has one entry per file login; one outside the vault's rules has no placement, so
-   * the counts read "outside-limits" for it. `takeIn(ref, secret, record)` (file mode)
+   * has one entry per file login; one outside the vault's rules has no placement and
+   * carries its own file reason as `loginReason` (loginFileReason), which the counts
+   * name instead of "outside-limits" (vault-token-wiring.js tokenCounts). `takeIn(ref, secret, record)` (file mode)
    * turns the marker naming `ref` back into a file login with the exported record's
    * tokens, or into a logged-out one when the vault needed a new login. `markers()`
    * reads once the seals in flight settled: a server-side renewal's seal may run while
@@ -354,12 +355,16 @@ export class McpLoginVault {
         this.store
           .all()
           .filter((record) => record.tokens && !loginRef(record))
-          .map((record) => ({
-            id: record.serverId,
-            origin: loginOrigin(record.url),
-            placement: loginFileReason(record, this.now()) ? null : OAUTH_PLACEMENT,
-            secret: record.tokens.access_token,
-          })),
+          .map((record) => {
+            const loginReason = loginFileReason(record, this.now());
+            return {
+              id: record.serverId,
+              origin: loginOrigin(record.url),
+              placement: loginReason ? null : OAUTH_PLACEMENT,
+              secret: record.tokens.access_token,
+              ...(loginReason && { loginReason }),
+            };
+          }),
       commit: () => false,
       settle: () => {},
       takeIn: (ref, _secret, exported) => this.#takeIn(ref, exported),

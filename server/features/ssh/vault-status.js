@@ -231,6 +231,8 @@ const tokenReasons = new Set([
   "proxy-or-ca",
   "outside-limits",
   "update-recovery",
+  "login-renewal",
+  "login-own-reason",
 ]);
 const countOf = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 

@@ -579,6 +579,11 @@ test("the token counts are 0 and null until set, pass through, and a failing cou
     throw new Error("store unreadable");
   });
   assert.deepEqual(fields(await value.read()), defaults);
+  // An MCP OAuth login's own reasons pass the allowlist.
+  for (const reason of ["login-renewal", "login-own-reason"]) {
+    value.setTokenCounts(() => ({ leftAsFiles: 1, fileReason: reason }));
+    assert.equal((await value.read()).tokensFileReason, reason);
+  }
   // Values of another shape are not passed on.
   value.setTokenCounts(() => ({ inVault: "3", fileReason: "elsewhere" }));
   assert.deepEqual(fields(await value.read()), defaults);

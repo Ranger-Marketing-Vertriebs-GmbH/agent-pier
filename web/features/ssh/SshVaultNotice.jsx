@@ -12,6 +12,8 @@ const TOKEN_REASONS = {
   "proxy-or-ca": "proxyOrCa",
   "outside-limits": "outsideLimits",
   "update-recovery": "updateRecovery",
+  "login-renewal": "loginRenewal",
+  "login-own-reason": "loginOwnReason",
 };
 
 /** A command of the value, read-only, with its copy action. */

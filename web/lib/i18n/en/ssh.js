@@ -233,6 +233,10 @@ export const sshCopy = {
         "Some API tokens are too short or too long, or contain characters the key vault does not accept, so they stay files.",
       updateRecovery:
         "Telegram bot tokens stay files until the pending agent update is recovered.",
+      loginRenewal:
+        "MCP OAuth logins made before this version move into the key vault when they are next renewed, that is once they are used again. To move one now, log out and in again under Connections › MCP servers.",
+      loginOwnReason:
+        "An MCP OAuth login stays a file; its server under Connections › MCP servers names the reason.",
       retry: "Restart AgentPier to move API tokens into the key vault.",
     },
     noDownload:
