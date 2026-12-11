@@ -60,12 +60,22 @@ export class SessionMessages {
     const hour = times.length >= perHour ? times[0] + hourMs - now : 0;
     return Math.max(0, Math.ceil(Math.max(gap, hour) / 1000));
   }
+  /** Takes a slot of the session's budget now; returns its time for release(). */
   count(sessionId) {
+    const at = this.now();
     const times = this.recent(sessionId);
-    times.push(this.now());
+    times.push(at);
     this.sent.set(sessionId, times);
     // Sessions that sent nothing for an hour leave the map on their next call.
     for (const [id] of this.sent) if (!this.recent(id).length) this.sent.delete(id);
+    return at;
+  }
+  /** Gives back a slot taken at `at` by a call that sent nothing at all. */
+  release(sessionId, at) {
+    const times = this.sent.get(sessionId) || [];
+    const index = times.lastIndexOf(at);
+    if (index >= 0) times.splice(index, 1);
+    if (!times.length) this.sent.delete(sessionId);
   }
   /** Sends one message of a running session; the result says what happened. */
   async send(sessionId, input) {
@@ -78,8 +88,17 @@ export class SessionMessages {
         429,
         `Too many notifications from this session: wait ${wait} seconds before the next one (at most one per 30 seconds and 20 per hour). Nothing was sent.`,
       );
-    const session = await this.sessions.get(sessionId);
-    this.count(sessionId);
+    // The slot is taken before any wait, so calls sent side by side cannot all pass
+    // the check. A session that cannot be read gives it back; an outcome that reached
+    // no device (none registered, switched off, watching) keeps it.
+    const slot = this.count(sessionId);
+    let session;
+    try {
+      session = await this.sessions.get(sessionId);
+    } catch (failure) {
+      this.release(sessionId, slot);
+      throw failure;
+    }
     const outcome = await this.notifications?.notify({
       kind: "session-message",
       eventId: randomUUID(),
