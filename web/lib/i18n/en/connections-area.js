@@ -123,7 +123,7 @@ export const connectionsAreaCopy = {
   mcpKind: "MCP server",
   foundInClis: "Found in the CLIs",
   factLabels: {
-    clis: "Coding CLIs",
+    cli: "Coding CLI",
   },
   checkStatus: "Check status",
   checking: "Checking …",
@@ -156,6 +156,9 @@ export const connectionsAreaCopy = {
     raiseTitle: (agent) => `Let ${agent} run without asking?`,
     raiseConfirm: "Change mode",
     addAgent: "agent",
+    addCli: "coding CLI",
+    revokeCliBody:
+      "New sessions of this CLI no longer get the server. You can bind it again later.",
     noCandidates: "There is no agent to grant this to.",
     lockedHint: "Agents of users and temporary team members cannot get this access.",
     githubReplaceHint:

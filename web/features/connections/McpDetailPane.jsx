@@ -7,6 +7,7 @@ import { sshCopy } from "../../lib/i18n/messages/ssh.js";
 import { itemRoute } from "../accounts/accounts-items.js";
 import McpFeedback from "../mcp-servers/McpFeedback.jsx";
 import McpServerInfo from "../mcp-servers/McpServerInfo.jsx";
+import { usesOAuth } from "../mcp-servers/McpOAuthStatus.jsx";
 import McpUsedBy from "./McpUsedBy.jsx";
 import { mcpCheckText } from "./mcp-check.js";
 import "../mcp-servers/mcp-servers.css";
@@ -14,8 +15,9 @@ import "../mcp-servers/mcp-cli.css";
 
 /**
  * The detail pane beside the MCP list: the server's live status (transport, details,
- * per-CLI status, OAuth, lead shares), "Benutzt von" with grant and revoke, and
- * "Status prüfen", "Bearbeiten" and "Vollansicht".
+ * per-CLI status, OAuth, lead shares), "Benutzt von" with grant and revoke for coding
+ * CLIs and agents, and "Status prüfen", "Bearbeiten" (the Settings step, as the full
+ * view's Settings card) and "Vollansicht".
  */
 export default function McpDetailPane({
   server,
@@ -34,7 +36,13 @@ export default function McpDetailPane({
   const [checked, setChecked] = useState(null);
   const result = checked?.id === server.id ? checked : null;
   const full = itemRoute("mcp-servers", server.id);
-  const edit = itemRoute("mcp-servers", server.id, "setup");
+  // "Edit" opens the step the full view's Settings card opens, where stored values are
+  // replaced; an OAuth server has none, so its sign-in under Source and name opens.
+  const edit = itemRoute(
+    "mcp-servers",
+    server.id,
+    usesOAuth(server) ? "setup" : "settings",
+  );
   const go = (route) => ({
     href: routePath(route),
     onClick: (event) => {
@@ -101,6 +109,7 @@ export default function McpDetailPane({
         agentsEnabled={agentsEnabled}
         assistants={assistants}
         navigate={navigate}
+        reloadServers={data.reloadMcp}
         onChanged={() => {
           reloadUsage();
           data.reloadMcp();

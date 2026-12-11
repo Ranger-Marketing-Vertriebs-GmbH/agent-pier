@@ -5,12 +5,14 @@ import ErrorMessage from "../../components/ErrorMessage.jsx";
 import GroupLabel from "../../components/GroupLabel.jsx";
 import ListCard from "../../components/ListCard.jsx";
 import ListRow, { unknownValue } from "../../components/ListRow.jsx";
+import ProviderMark from "../../components/ProviderMark.jsx";
 import { routePath } from "../../app/routes.js";
 import { names } from "../../lib/providers.js";
 import { accountsHubCopy } from "../../lib/i18n/messages/accounts.js";
 import { connectionsAreaCopy as copy } from "../../lib/i18n/messages/connections-area.js";
 import { mcpWizardCopy } from "../../lib/i18n/messages/mcp-wizard.js";
-import { itemRoute } from "../accounts/accounts-items.js";
+import { assistantApi } from "../assistants/assistant-api.js";
+import { clis, cliSupport, cliTarget } from "../mcp-servers/cli-support.js";
 import { mcpAgents } from "./agent-grants.js";
 import { runEach } from "./bulk-run.js";
 import { saveMcpBinding } from "./grant-api.js";
@@ -28,9 +30,10 @@ export const bindingError = (error) =>
   error?.code === "AGENT_GONE" ? mcpWizardCopy.done.agentGone : error?.message || "";
 
 /**
- * "Benutzt von" of an MCP server: coding CLIs, agents (revoke and add through the
- * agent's own MCP binding, as the server's Connect step does), sessions and pipeline
- * profiles. A local command asks for the owner's consent before an agent gets it.
+ * "Benutzt von" of an MCP server: coding CLIs (revoke and add through the server's CLI
+ * bindings, as the bulk "Bind to CLI" does), agents (revoke and add through the agent's
+ * own MCP binding, as the server's Connect step does), sessions and pipeline profiles.
+ * A local command asks for the owner's consent before a CLI or an agent gets it.
  */
 export default function McpUsedBy({
   server,
@@ -38,6 +41,7 @@ export default function McpUsedBy({
   agentsEnabled,
   assistants,
   navigate,
+  reloadServers,
   onChanged,
 }) {
   const id = useId();
@@ -48,39 +52,75 @@ export default function McpUsedBy({
   const bound = owners.filter((agent) => agent.mcpServers.includes(server.id));
   const stdio = server.transport === "stdio";
   const agentNames = new Map((assistants || []).map((agent) => [agent.id, agent.name]));
+  const boundClis = server.clis || [];
+  const cliName = (cli) => names[cli] ?? cli;
+  // The CLI bindings change in one write of the server, read fresh for its revision.
+  const saveClis = async (change) => {
+    const fresh = ((await reloadServers?.()) || []).find((item) => item.id === server.id);
+    const current = fresh ?? server;
+    const before = current.clis || [];
+    await assistantApi.updateMcpServer(server.id, {
+      revision: current.revision,
+      clis: change.add
+        ? [...new Set([...before, change.cli])]
+        : before.filter((cli) => cli !== change.cli),
+      ...(change.add && stdio ? { confirmStdio: true } : {}),
+    });
+  };
   const run = async (changes) => {
     setBusy(true);
     setErrors([]);
     const results = await runEach(changes, (change) =>
-      saveMcpBinding(change.agentId, [server.id], {
-        add: change.add,
-        confirmStdio: change.add && stdio,
-      }),
+      change.cli
+        ? saveClis(change)
+        : saveMcpBinding(change.agentId, [server.id], {
+            add: change.add,
+            confirmStdio: change.add && stdio,
+          }),
     );
     setErrors(
       results
         .filter((result) => !result.ok)
         .map((result) =>
-          copy.usedBy.failed(
-            agentNames.get(result.item.agentId) || result.item.agentId,
-            bindingError(result.error),
-          ),
+          result.item.cli
+            ? copy.usedBy.failed(cliName(result.item.cli), result.error?.message || "")
+            : copy.usedBy.failed(
+                agentNames.get(result.item.agentId) || result.item.agentId,
+                bindingError(result.error),
+              ),
         ),
     );
     setBusy(false);
     onChanged?.();
   };
   const link = (route) => ({ href: routePath(route), onClick: () => navigate(route) });
-  const connect = itemRoute("mcp-servers", server.id, "connect");
   const usedAgents = agentsEnabled ? (usage?.agents ?? []) : [];
+  const target = cliTarget(server);
+  const cliCandidates = clis
+    .filter((cli) => cliSupport(cli, target).supported)
+    .map((cli) => ({ id: cli, name: cliName(cli), sub: copy.factLabels.cli }));
+  const add = (changes) => {
+    if (stdio) setConfirm({ type: "stdio", changes });
+    else run(changes);
+  };
   const rows = [
-    ...(server.clis || []).map((cli) => (
+    ...boundClis.map((cli) => (
       <ListRow
         key={`cli-${cli}`}
-        label={names[cli] ?? cli}
-        sub={copy.factLabels.clis}
-        {...link(connect)}
-      />
+        icon={<ProviderMark tool={cli} size="row" />}
+        label={cliName(cli)}
+        sub={copy.factLabels.cli}
+      >
+        <button
+          type="button"
+          className="button destructive compact"
+          aria-label={copy.usedBy.revokeNamed(cliName(cli))}
+          disabled={busy}
+          onClick={() => setConfirm({ type: "revoke", cli, name: cliName(cli) })}
+        >
+          {copy.usedBy.revoke}
+        </button>
+      </ListRow>
     )),
     ...usedAgents.map((agent) => {
       const ownBinding = bound.some((item) => item.id === agent.id);
@@ -98,7 +138,9 @@ export default function McpUsedBy({
               className="button destructive compact"
               aria-label={copy.usedBy.revokeNamed(agent.name)}
               disabled={busy}
-              onClick={() => setConfirm({ type: "revoke", agent })}
+              onClick={() =>
+                setConfirm({ type: "revoke", agentId: agent.id, name: agent.name })
+              }
             >
               {copy.usedBy.revoke}
             </button>
@@ -129,6 +171,15 @@ export default function McpUsedBy({
           {!rows.length && <p className="accounts-note">{copy.usedBy.none}</p>}
           <ListCard labelledBy={`${id}-label`}>
             {rows}
+            {cliCandidates.length > 0 && (
+              <AddPicker
+                typeLabel={copy.usedBy.addCli}
+                candidates={cliCandidates}
+                granted={boundClis}
+                disabled={busy}
+                onAdd={(chosen) => add(chosen.map((cli) => ({ cli: cli.id, add: true })))}
+              />
+            )}
             {agentsEnabled && (
               <AddPicker
                 typeLabel={copy.usedBy.addAgent}
@@ -139,14 +190,9 @@ export default function McpUsedBy({
                 }))}
                 granted={bound.map((agent) => agent.id)}
                 disabled={busy}
-                onAdd={(chosen) => {
-                  const changes = chosen.map((agent) => ({
-                    agentId: agent.id,
-                    add: true,
-                  }));
-                  if (stdio) setConfirm({ type: "stdio", changes });
-                  else run(changes);
-                }}
+                onAdd={(chosen) =>
+                  add(chosen.map((agent) => ({ agentId: agent.id, add: true })))
+                }
               />
             )}
           </ListCard>
@@ -158,13 +204,14 @@ export default function McpUsedBy({
       {confirm?.type === "revoke" && (
         <ConfirmDialog
           destructive
-          title={copy.usedBy.revokeTitle(confirm.agent.name, server.name)}
-          body={copy.usedBy.revokeBody}
+          title={copy.usedBy.revokeTitle(confirm.name, server.name)}
+          body={confirm.cli ? copy.usedBy.revokeCliBody : copy.usedBy.revokeBody}
           confirmLabel={copy.usedBy.revokeNow}
           onCancel={() => setConfirm(null)}
           onConfirm={async () => {
+            const { cli, agentId } = confirm;
             setConfirm(null);
-            await run([{ agentId: confirm.agent.id, add: false }]);
+            await run([cli ? { cli, add: false } : { agentId, add: false }]);
           }}
         />
       )}
