@@ -153,6 +153,7 @@ test("every key file moves, signs through the vault afterwards and is gone from 
     const listed = vaultMode.keys.get(key.id);
     assert.equal(listed.preVault, true);
     assert.equal(listed.needsAttention, false);
+    assert.equal(listed.storage, "vault");
   }
 });
 
@@ -430,6 +431,8 @@ test("a legacy copy holding another key stays and flags its row", async (t) => {
   const listed = vaultMode.keys.get(key.id);
   assert.equal(listed.preVault, true);
   assert.equal(listed.needsAttention, true);
+  // In the vault; only the foreign copy needs the owner.
+  assert.equal(listed.storage, "vault");
   await assertSigns(vaultMode.backend, key);
   // The next start (no identity file left) keeps the copy and writes nothing.
   const count = writes(vaultMode.catalog);
@@ -492,6 +495,8 @@ test("a stopped vault leaves every file in place and the move resolves", async (
     const listed = keyStore.get(key.id);
     assert.equal(listed.preVault, false);
     assert.equal(listed.needsAttention, false);
+    // No flag, yet still a file: the key list says so.
+    assert.equal(listed.storage, "file");
   }
 });
 

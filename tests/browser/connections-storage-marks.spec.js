@@ -74,13 +74,35 @@ function lists(vault) {
       },
     ],
     keys: [
-      { id: "key-ok", name: "Deploy key", fingerprint: "SHA256:a", projectId: null },
+      {
+        id: "key-ok",
+        name: "Deploy key",
+        fingerprint: "SHA256:a",
+        projectId: null,
+        ...field("storage", "vault"),
+      },
       {
         id: "key-bad",
         name: "Broken key",
         fingerprint: "SHA256:b",
         projectId: null,
-        ...(vault ? { needsAttention: true } : {}),
+        ...(vault ? { needsAttention: true, storage: "file" } : {}),
+      },
+      // Not moved because the vault was down at the start: no flag, still a file.
+      {
+        id: "key-unmoved",
+        name: "Unmoved key",
+        fingerprint: "SHA256:c",
+        projectId: null,
+        ...field("storage", "file"),
+      },
+      // Moved, but a legacy copy holds another key.
+      {
+        id: "key-legacy",
+        name: "Legacy copy key",
+        fingerprint: "SHA256:d",
+        projectId: null,
+        ...(vault ? { preVault: true, needsAttention: true, storage: "vault" } : {}),
       },
     ],
     accesses: [
@@ -345,4 +367,20 @@ test("a long-list row names its mark for screen readers", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Login server", exact: true }),
   ).toHaveAccessibleDescription(/^File\s?: The login stays in a file/);
+});
+
+// Where a key is comes from the server's `storage`, not from its attention flag.
+test("keys: the mark follows where the key is, the badge names the problem", async ({
+  page,
+}) => {
+  await setup(page, "vault");
+  await page.goto(baseURL + places.keys.path);
+  await places.keys.show(page);
+  const unmoved = places.keys.row(page, "Unmoved key").first();
+  await expect(fileMark(unmoved)).toHaveText(/^File/);
+  await expect(unmoved.getByText("Needs attention", { exact: true })).toHaveCount(0);
+  const legacy = places.keys.row(page, "Legacy copy key").first();
+  await expect(vaultMark(legacy)).toBeVisible();
+  await expect(fileMark(legacy)).toHaveCount(0);
+  await expect(legacy.getByText("Needs attention", { exact: true })).toBeVisible();
 });

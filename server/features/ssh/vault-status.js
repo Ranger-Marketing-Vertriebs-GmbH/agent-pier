@@ -224,11 +224,11 @@ export function createVaultStatus({
       keysNeedingAttention: count(
         () => keyStore.raw().filter((key) => key?.needsAttention === true).length,
       ),
-      // In vault mode every key is in the vault but those whose move failed.
+      // The keys whose identity file is gone into the vault (SshKeyStore.storageOf).
       keysInVault: vault
         ? count(
             () =>
-              keyStore.raw().filter((key) => key && key.needsAttention !== true).length,
+              keyStore.raw().filter((key) => keyStore.storageOf(key) === "vault").length,
           )
         : 0,
       passwordsNeedingAttention: vault ? count(passwordsNeedingAttention) : 0,
