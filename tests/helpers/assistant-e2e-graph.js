@@ -12,6 +12,7 @@ import {
   constructAssistantGraph,
 } from "../../server/application/assistant-graph.js";
 import { assistantRoutes } from "../../server/http/routes/assistants.js";
+import { dictationRoutes } from "../../server/http/routes/dictation.js";
 import { runtimeManifest } from "../../server/features/assistants/runtimes/openclaw/runtime-manifest.js";
 import { provisionTeamPlugin } from "../../server/features/assistants/team-plugin-install.js";
 import { ProviderCatalog } from "../../server/features/providers/provider-catalog.js";
@@ -85,6 +86,8 @@ export async function e2eGraph(t, installed, { prefix, services: extra = {} }) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   app.use(assistantRoutes(services));
+  // After the agent routes, as server/app.js mounts it: the speech settings moved there.
+  app.use(dictationRoutes(services));
   app.use((error, _req, res, _next) =>
     res.status(error.status || 500).json({
       error: error.message,
