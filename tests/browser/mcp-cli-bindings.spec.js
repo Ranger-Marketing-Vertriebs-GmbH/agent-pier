@@ -424,3 +424,128 @@ test("the section reports when nothing else is found", async ({ page }) => {
   await page.getByRole("button", { name: "Back to MCP servers" }).click();
   await expect(page.getByRole("region", { name: "MCP servers" })).toBeInViewport();
 });
+
+// AGENTPIER-546: the detail pane beside the list edits the same view as the full view's
+// Settings card, and lists coding CLIs like agents, with revoke and add.
+const paneUsage = (page, servers) =>
+  page.route("**/api/accounts/usage", (route) =>
+    route.fulfill({
+      json: {
+        agentsEnabled: false,
+        connections: {},
+        chatgpt: {},
+        mcpServers: Object.fromEntries(
+          servers.map((server) => [
+            server.id,
+            { agents: [], sessions: 0, pipelineProfiles: [], clis: [] },
+          ]),
+        ),
+        webSearch: null,
+        pdfModel: null,
+        speech: null,
+        cliAccounts: {},
+      },
+    }),
+  );
+const openPane = async (page) => {
+  await page
+    .getByRole("region", { name: "MCP servers" })
+    .getByRole("button", { name: "docs", exact: true })
+    .click();
+  return page.getByRole("complementary", { name: "docs" });
+};
+
+test("Edit in the detail pane opens the settings where header values are replaced", async ({
+  page,
+}) => {
+  await setup(page, { servers: [bound()] });
+  await paneUsage(page, [bound()]);
+  await page.goto(baseURL + "/connections?section=mcp-servers");
+  const pane = await openPane(page);
+  await pane.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(page).toHaveURL(/item=s1&step=settings$/);
+  await expect(
+    accountDetail(page).getByLabel("Authorization: New value (leave empty to keep)"),
+  ).toBeVisible();
+  // The full view's Settings card opens the same step.
+  await page.goto(`${baseURL}/accounts?section=mcp-servers&item=s1`);
+  await accountDetail(page).getByRole("button", { name: "Change: Settings" }).click();
+  await expect(page).toHaveURL(/item=s1&step=settings$/);
+});
+
+test("Edit of an OAuth server in the pane opens its source, which holds the sign-in", async ({
+  page,
+}) => {
+  const server = bound({ auth: "oauth", headerNames: [] });
+  await setup(page, { servers: [server] });
+  await paneUsage(page, [server]);
+  await page.goto(baseURL + "/connections?section=mcp-servers");
+  const pane = await openPane(page);
+  await pane.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(page).toHaveURL(/item=s1&step=setup$/);
+});
+
+test("the detail pane lists, revokes and adds coding CLIs like agents", async ({
+  page,
+}) => {
+  const state = await setup(page, { servers: [bound()] });
+  await paneUsage(page, [bound()]);
+  state.handle = async ({ route, request, path, body }) => {
+    if (path !== "/api/mcp-servers/s1" || request.method() !== "PUT") return false;
+    const server = state.servers[0];
+    Object.assign(server, {
+      clis: body.clis,
+      users: { ...server.users, clis: body.clis },
+      revision: server.revision + 1,
+    });
+    return route.fulfill({ json: server });
+  };
+  await page.goto(baseURL + "/connections?section=mcp-servers");
+  const pane = await openPane(page);
+  const usedBy = pane.getByRole("region", { name: /^Used by/ });
+  await expect(usedBy.locator(".provider-mark")).toHaveCount(2);
+  await usedBy.getByRole("button", { name: "Revoke Codex" }).click();
+  const revoke = page.getByRole("dialog", { name: "Revoke Codex's access to docs?" });
+  await expect(revoke).toContainText("New sessions of this CLI no longer get the server");
+  await revoke.getByRole("button", { name: "Revoke now" }).click();
+  await expect
+    .poll(() => state.requests.filter((r) => r.method === "PUT").map((r) => r.body))
+    .toEqual([{ revision: 1, clis: ["claude"] }]);
+  await expect(usedBy.getByRole("button", { name: "Revoke Codex" })).toHaveCount(0);
+  await usedBy.getByRole("combobox", { name: "Add coding CLI" }).click();
+  await page
+    .getByRole("listbox", { name: "coding CLI: options" })
+    .getByRole("option", { name: /OpenCode/ })
+    .click();
+  await usedBy.getByRole("button", { name: "Add 1" }).click();
+  await expect
+    .poll(() => state.requests.filter((r) => r.method === "PUT").at(-1).body)
+    .toEqual({ revision: 2, clis: ["claude", "opencode"] });
+  await expect(usedBy.getByRole("button", { name: "Revoke OpenCode" })).toBeVisible();
+});
+
+test("adding a coding CLI to a local command asks for consent first", async ({
+  page,
+}) => {
+  const state = await setup(page, { servers: [stdioServer()] });
+  await paneUsage(page, [stdioServer()]);
+  state.handle = async ({ route, request, path, body }) => {
+    if (path !== "/api/mcp-servers/s1" || request.method() !== "PUT") return false;
+    Object.assign(state.servers[0], { clis: body.clis, revision: 2 });
+    return route.fulfill({ json: state.servers[0] });
+  };
+  await page.goto(baseURL + "/connections?section=mcp-servers");
+  const pane = await openPane(page);
+  const usedBy = pane.getByRole("region", { name: /^Used by/ });
+  await usedBy.getByRole("combobox", { name: "Add coding CLI" }).click();
+  await page
+    .getByRole("listbox", { name: "coding CLI: options" })
+    .getByRole("option", { name: /OpenCode/ })
+    .click();
+  await usedBy.getByRole("button", { name: "Add 1" }).click();
+  const consent = page.getByRole("dialog", { name: "What this allows" });
+  await consent.getByRole("button", { name: "Allow and connect" }).click();
+  await expect
+    .poll(() => state.requests.filter((r) => r.method === "PUT").at(-1)?.body)
+    .toEqual({ revision: 1, clis: ["claude", "codex", "opencode"], confirmStdio: true });
+});

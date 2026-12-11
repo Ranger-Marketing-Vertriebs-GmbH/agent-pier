@@ -408,8 +408,15 @@ name, address and command, filters for **Transport**, **CLI**, **Agent** and
 **Status**, and **Group** by **Source** with the first five entries per group and
 **Show n more**. Selecting servers offers **Bind to CLI …**, **Grant agent …**, **Check
 updates** and **Remove**; each runs the same per-server operation and lists the result
-for every server. An agent's own **Access › MCP servers** group and the server's **Who
-may use it** change the same binding. Old `/accounts?section=mcp-servers` links open
+for every server. Selecting one server opens its detail pane: status, details, the
+per-CLI status and **Used by**, which lists the coding CLIs and agents the server is
+bound to, each with **Revoke**, and adds a CLI (**Add coding CLI**) or an agent (**Add
+agent**); a local command asks for the same consent as in the wizard first. **Edit** in
+the pane opens the same **Settings** step as the full view's **Settings** card, where a
+stored header or environment value is replaced (**New value (leave empty to keep)**);
+for an OAuth server, which stores no values, it opens **Source and name**. **Full
+view** opens the overview described below. An agent's own **Access › MCP servers**
+group and the server's **Who may use it** change the same binding. Old `/accounts?section=mcp-servers` links open
 this page.
 
 **Add MCP server** opens a wizard: **Source** (package from npm or PyPI, server on the

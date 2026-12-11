@@ -208,7 +208,9 @@ actions and a detail pane; `item=<id>` opens an entry's full view. Every entry s
 revoking there writes the agent's own access policy through the endpoints its Access
 tab uses (`PUT /api/assistants/:id/work`, MCP servers through `PATCH
 /api/assistants/:id`), read right before each write so the revision is current; a
-refusal is reported per agent and never retried. Bulk actions call the same per-item
+refusal is reported per agent and never retried. An MCP server's coding CLIs are
+revoked and added there too, through the server's own CLI bindings (`PUT
+/api/mcp-servers/:id` with `clis`). Bulk actions call the same per-item
 endpoints (SSH tests at most two at once) and list one result per item.
 
 Every list marks exactly the entries the highlighted number of its category counts:
