@@ -64,11 +64,11 @@ export const notificationCopy = {
     },
     label: {
       label: "Mit Namen",
-      sub: "Name der Session, des Agenten oder der Pipeline, CLI, Projekt und das Tool, nach dem eine Freigabe fragt. Keine Inhalte. Neue Geräte starten hier.",
+      sub: "Name der Session, des Agenten oder der Pipeline, CLI, Projekt, das Tool, nach dem eine Freigabe fragt, und der Titel einer Session-Nachricht. Sonst keine Inhalte. Neue Geräte starten hier.",
     },
     preview: {
       label: "Mit Vorschau",
-      sub: "Zusätzlich bis zu 140 Zeichen aus Rückfrage, Antwort, Check-in oder Team-Ziel. Nie Befehle, Pfade oder Geheimnisse; Freigaben zeigen nie eine Vorschau.",
+      sub: "Zusätzlich bis zu 140 Zeichen aus Rückfrage, Antwort, Check-in, Team-Ziel oder Session-Nachricht. Nie Befehle, Pfade oder Geheimnisse; Freigaben zeigen nie eine Vorschau.",
     },
   },
   eventsGroup: "Ereignisse",
@@ -98,6 +98,7 @@ export const notificationCopy = {
     "ticket-needs-owner": "Eine Ticketfolge wartet auf dich",
     "ticket-rule-failed": "Eine Label-Regel braucht dich",
     "craft-question": "Ein Nachbau von Craft Anything wartet auf dich",
+    "session-message": "Nachricht von einer Session",
     "update-available": "Update verfügbar",
     "update-failed": "Update fehlgeschlagen",
     telegram: "Auch was Telegram schon zugestellt hat",

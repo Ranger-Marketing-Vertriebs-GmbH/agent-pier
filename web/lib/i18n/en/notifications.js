@@ -63,11 +63,11 @@ export const notificationCopy = {
     },
     label: {
       label: "With names",
-      sub: "Session, agent or pipeline name, CLI, project and the tool an approval asks for. No content. New devices start here.",
+      sub: "Session, agent or pipeline name, CLI, project, the tool an approval asks for and a session message's title. No other content. New devices start here.",
     },
     preview: {
       label: "With preview",
-      sub: "Also up to 140 characters of a question, a reply, a check-in or a team goal. Never commands, paths or secrets; approvals never show a preview.",
+      sub: "Also up to 140 characters of a question, a reply, a check-in, a team goal or a session's message. Never commands, paths or secrets; approvals never show a preview.",
     },
   },
   eventsGroup: "Events",
@@ -96,6 +96,7 @@ export const notificationCopy = {
     "ticket-needs-owner": "A ticket sequence waits for you",
     "ticket-rule-failed": "A label rule needs attention",
     "craft-question": "A Craft Anything rebuild waits for you",
+    "session-message": "Message from a session",
     "update-available": "Update available",
     "update-failed": "Update failed",
     telegram: "Also what Telegram delivered",
