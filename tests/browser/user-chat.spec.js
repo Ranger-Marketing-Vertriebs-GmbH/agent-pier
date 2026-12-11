@@ -164,3 +164,22 @@ for (const [language, copy] of Object.entries(languages)) {
     });
   });
 }
+
+// Dictation uses the owner's speech connection; she cannot open Connections.
+test("without a key the microphone says the owner sets it up, without a link", async ({
+  page,
+}) => {
+  const state = await userAppFixture(page);
+  let opened = 0;
+  await page.routeWebSocket("**/api/dictation/stream", () => opened++);
+  await page.goto(baseURL + "/agents/lotta/chats/main");
+  const mic = page.getByRole("button", { name: "Voice input unavailable" });
+  await expect(mic).toHaveAttribute("aria-disabled", "true");
+  await mic.click({ force: true });
+  const hint = page.locator(".dictation-hint");
+  await expect(hint).toContainText("The owner of this AgentPier sets it up.");
+  await expect(hint).not.toContainText("Deepgram");
+  await expect(hint.getByRole("link")).toHaveCount(0);
+  expect(opened).toBe(0);
+  expect(state.foreign).toEqual([]);
+});

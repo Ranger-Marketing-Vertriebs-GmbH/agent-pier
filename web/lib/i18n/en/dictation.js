@@ -9,6 +9,7 @@ export const dictationCopy = Object.freeze({
   setup: "Set up speech recognition",
   close: "Close hint",
   reasons: {
+    ownerSetup: "Voice input is not available. The owner of this AgentPier sets it up.",
     notConfigured: "Voice input needs a Deepgram key.",
     unavailable:
       "Voice input is unavailable: AgentPier could not open its speech recognition storage. Restart AgentPier and try again.",
