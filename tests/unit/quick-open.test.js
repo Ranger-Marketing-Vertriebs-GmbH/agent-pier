@@ -568,6 +568,25 @@ test("agent group creation is offered only with the agent feature enabled", () =
   }
 });
 
+test("the service keys are found with agents off too; users do not see them", () => {
+  // AGENTPIER-551: a fresh installation has agents off and looks for the keys by name.
+  const off = buildSearchIndex({ agentsEnabled: false });
+  for (const [query, item] of [
+    ["Brave", "web-search"],
+    ["Deepgram", "speech"],
+  ]) {
+    const hit = flat(searchEntries(off, query))[0];
+    assert.equal(hit.group, "pages", query);
+    assert.equal(
+      routePath(hit.target.route),
+      `/connections?section=services&item=${item}`,
+      query,
+    );
+  }
+  const user = buildUserSearchIndex({ agents: [] });
+  assert.equal(flat(searchEntries(user, "Deepgram")).length, 0);
+});
+
 test("a session's agent access request waits for that session alone", () => {
   requestPageAction("session-agent-access:b", 1000);
   assert.equal(takePageAction("session-agent-access:a", 1001), false);

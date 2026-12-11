@@ -17,7 +17,7 @@ import { ConnectionsVaultLine } from "../ssh/SshVaultNotice.jsx";
 import useSshCatalog from "../ssh/useSshCatalog.js";
 import ConnectionCategories from "./ConnectionCategories.jsx";
 import ConnectionsContent from "./ConnectionsContent.jsx";
-import { categoryCounts, visibleSections } from "./connection-categories.js";
+import { categoryCounts, listedSections } from "./connection-categories.js";
 import { initialListState, listReducer } from "./long-list.js";
 import { accountConnectionSections, connectionsRoute } from "./routes.js";
 import useConnectionsResource from "./useConnectionsResource.js";
@@ -104,7 +104,8 @@ export default function ConnectionsPage({
   const mcp = useReducer(listReducer, "source", initialListState);
   const [active, setActive] = useState({ ssh: null, mcp: null });
   const narrow = useNarrowViewport();
-  const sections = visibleSections(agentsEnabled === true);
+  // Services stay listed while agents are off and then say how to switch them on.
+  const sections = listedSections;
   // An MCP sign-in result (OAuth callback) opens the MCP servers with its banner.
   const wanted = route.section || (route.mcpOAuth ? "mcp-servers" : "");
   const servicesPending = wanted === "services" && agentsEnabled === null;
@@ -231,6 +232,7 @@ export default function ConnectionsPage({
           <ConnectionCategories
             sections={sections}
             counts={counts}
+            agentsOff={agentsEnabled === false}
             current={section}
             navigate={navigate}
           />

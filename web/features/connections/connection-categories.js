@@ -4,8 +4,12 @@ import { connectionSections } from "./routes.js";
 // and how many of them have a problem or warning (GET /connections/problems). Counts
 // that are not known yet are null and render as "—", never as a fake 0.
 
-// Services for agents exist only while agents are on (as on the former Accounts hub).
+// Services for agents work only while agents are on. The column lists them in both
+// states, so the owner finds where the Brave and Deepgram keys go (AGENTPIER-551);
+// while agents are off the category says how to switch them on, and counts nothing.
 export const agentOnlySections = ["services"];
+export const listedSections = connectionSections;
+/** The categories whose entries and problems count. */
 export const visibleSections = (agentsEnabled) =>
   connectionSections.filter(
     (section) => agentsEnabled === true || !agentOnlySections.includes(section),

@@ -4,6 +4,13 @@ export const connectionsAreaCopy = {
   title: "Zugänge",
   intro:
     "Einmal anlegen, überall freigeben. Welcher Agent was nutzt, steht bei jedem Eintrag.",
+  // Services for agents while agents are off (AGENTPIER-551).
+  servicesOff: {
+    title: "Verfügbar, sobald Agenten eingeschaltet sind",
+    sub: "Websuche (Brave), Spracherkennung (Deepgram) und PDF-Lesen. Ihre Schlüssel speicherst du dann hier.",
+    link: "Agenten aktivieren",
+    short: "Agenten aus",
+  },
   cliAccounts: {
     group: "Anderswo",
     label: "CLI-Accounts",

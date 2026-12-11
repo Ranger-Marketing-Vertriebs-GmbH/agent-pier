@@ -53,6 +53,7 @@ import {
   areaActionEntries,
   areaPageEntries,
   cliAccountWords,
+  serviceWords,
 } from "./area-search-entries.js";
 import {
   alias,
@@ -266,7 +267,6 @@ export function pageEntries() {
         connections,
         { route: connectionsRoute(section) },
         {
-          agentsOnly: section === "services",
           aliases: {
             models: [alias("accountsModels")],
             services: [alias("accountsServices")],
@@ -283,7 +283,8 @@ export function pageEntries() {
         },
       ),
     ),
-    // Services for agents: each service opens its own detail.
+    // Services for agents: each service opens its own detail; while agents are off,
+    // the category, which says how to switch them on.
     ...[
       ["speech", () => assistantCopy.speech.title],
       ["web-search", () => assistantCopy.webSearch.title],
@@ -294,7 +295,7 @@ export function pageEntries() {
         label,
         [...connections, bilingual(() => connectionsAreaCopy.sections.services)],
         { route: connectionsRoute("services", item) },
-        { agentsOnly: true },
+        { extra: serviceWords[item] },
       ),
     ),
     pageEntry(
