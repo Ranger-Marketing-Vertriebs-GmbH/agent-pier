@@ -390,7 +390,7 @@ The vault needs administrator rights once at setup and for each vault update. It
    sudo <node> <install>/scripts/vault.mjs install --user <name> --data-dir <data directory> && <install>/bin/agentpier service restart
    ```
 
-   The part after `&&` runs without `sudo`, as you, and only when the install succeeded; running sessions keep going across the restart. A source checkout, or a server started by hand rather than by its service, gets the command without the restart and the dialog asks you to restart AgentPier afterwards.
+   Paste the line into a shell of the user AgentPier runs as (only its first part uses `sudo`), not into a root shell: the part after `&&` runs without `sudo`, as you, and only when the install succeeded; running sessions keep going across the restart. Run as root, `agentpier service restart` refuses and says to run it as the user AgentPier runs as. A source checkout, or a server started by hand rather than by its service, gets the command without the restart and the dialog asks you to restart AgentPier afterwards.
 
    In a source checkout, `npm run vault -- install --user "$USER" --data-dir .data` prints the same `sudo` command with full paths (any command except `status` does that when it runs without root); run what it prints. The data directory must exist and belong to the named user, and the user must not be root.
 

@@ -46,10 +46,17 @@ export function renderLaunchAgent({
 }
 export const unitName = `${label}.service`;
 
+// The cgroup of the installed systemd user unit, below the user's manager
+// (cgroup v2: `0::/user.slice/user-1000.slice/user@1000.service/app.slice/<unit>`;
+// older systemd leaves out `app.slice`). A system unit of that name does not count.
+const userUnitCgroup = new RegExp(
+  `/user@\\d+\\.service/(?:[^/]+/)*${unitName.replaceAll(".", "\\.")}$`,
+);
+
 /**
  * Whether this process runs as the installed login service: launchd names the job in
- * `XPC_SERVICE_NAME` (macOS), systemd puts it into the unit's cgroup (Linux). False
- * when started by hand, from a terminal or anywhere else.
+ * `XPC_SERVICE_NAME` (macOS), systemd puts it into the user unit's cgroup (Linux).
+ * False when started by hand, from a terminal or anywhere else.
  */
 export function runsAsInstalledService({
   platform = process.platform,
@@ -61,7 +68,7 @@ export function runsAsInstalledService({
   try {
     return String(readFile("/proc/self/cgroup"))
       .split("\n")
-      .some((line) => line.endsWith(`/${unitName}`));
+      .some((line) => userUnitCgroup.test(line));
   } catch {
     return false;
   }

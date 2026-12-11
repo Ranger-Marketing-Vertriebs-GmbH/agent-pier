@@ -868,9 +868,22 @@ test("the server knows it runs as the installed service from launchd or its cgro
     }),
     true,
   );
+  // Older systemd puts user units straight under user@<uid>.service.
+  assert.equal(
+    runsAsInstalledService({
+      platform: "linux",
+      env: {},
+      readFile: cgroup(
+        "0::/user.slice/user-1000.slice/user@1000.service/dev.agentpier.server.service\n",
+      ),
+    }),
+    true,
+  );
   for (const text of [
     "0::/user.slice/user-1000.slice/session-3.scope\n",
     "0::/user.slice/user@1000.service/app.slice/dev.agentpier.server.service.d\n",
+    // A system unit of that name is not the installed login service.
+    "0::/system.slice/dev.agentpier.server.service\n",
   ])
     assert.equal(
       runsAsInstalledService({ platform: "linux", env: {}, readFile: cgroup(text) }),

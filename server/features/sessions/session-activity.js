@@ -247,6 +247,8 @@ export class SessionActivity {
         this.screenChanged(session.id, raw);
         parsed = parseSessionActivity(session.tool, raw);
       } catch {
+        const kept = this.screens.get(session.id);
+        if (kept) kept.raw = null;
         parsed = result("unknown");
       }
       const time = this.now();
@@ -334,11 +336,20 @@ export class SessionActivity {
     return observedAt;
   }
   /** Remember when the screen last changed; a working CLI keeps animating it. */
+  // Also keeps the pane itself, for lastScreen.
   screenChanged(id, raw) {
-    const digest = createHash("sha1").update(String(raw)).digest("hex");
+    const text = String(raw);
+    const digest = createHash("sha1").update(text).digest("hex");
     const previous = this.screens.get(id);
-    if (previous?.digest !== digest)
-      this.screens.set(id, { digest, changedAt: this.now() });
+    const changedAt = previous?.digest === digest ? previous.changedAt : this.now();
+    this.screens.set(id, { digest, changedAt, raw: text });
+  }
+  /**
+   * The pane the last reading of `id` captured, or null when that capture failed: a
+   * reload's status reads its startup prompt from it (session-reload.js).
+   */
+  lastScreen(id) {
+    return this.screens.get(id)?.raw ?? null;
   }
   /**
    * When `id` entered `state`: kept while the state holds, else now. A passing

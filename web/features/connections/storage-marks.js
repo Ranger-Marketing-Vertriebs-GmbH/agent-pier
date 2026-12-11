@@ -39,6 +39,8 @@ export function sftpPasswordStorage(access, value) {
   if (value?.mode !== "vault") return null;
   if (access?.type !== "sftp" || access.auth !== "password" || !access.hasPassword)
     return null;
+  // Found neither as a file nor in the vault: its Needs attention mark asks for it.
+  if (access.passwordMissing) return null;
   if (access.passwordInVault) return vault;
   const reasons = sshCopy.vault.passwordFile;
   if (access.passwordNeedsAttention) return file(reasons.attention);
@@ -70,8 +72,8 @@ export function mailStorage(account, vaultMode) {
 
 /**
  * An MCP server's header values and OAuth login together: a file when either is one
- * (each file's sentence as the reason), else the vault when either is there. A server
- * without headers and login gets no mark.
+ * (each file's sentence as the reason), else none when either is missing, else the
+ * vault when either is there. A server without headers and login gets no mark.
  */
 export function mcpStorage(server, vaultMode) {
   if (!vaultMode || !server) return null;
@@ -86,5 +88,6 @@ export function mcpStorage(server, vaultMode) {
         .filter(Boolean)
         .join(" "),
     );
+  if (parts.includes("missing")) return null;
   return parts.includes("vault") ? vault : null;
 }
