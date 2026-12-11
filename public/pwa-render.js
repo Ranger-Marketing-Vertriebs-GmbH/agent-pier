@@ -44,8 +44,14 @@
     return "/settings/notifications";
   }
 
+  const known = (payload, catalog) =>
+    typeof payload?.kind === "string" && Object.hasOwn(catalog.kinds, payload.kind);
+
   /** Title and body for a payload, at the detail level the server applied. */
   function render(payload, catalog) {
+    // A kind newer than this worker: generic words, never the payload's own text.
+    if (!known(payload, catalog))
+      return { title: catalog.unknown.title, body: catalog.unknown.body };
     const copy = catalog.kinds[payload.kind];
     const label = text(payload.label, 80);
     const subject = catalog.subjects[payload.subject] || "";
@@ -125,7 +131,10 @@
 
   /** The notification options: a grouped tag replaces, a blocking one alerts again. */
   function options(payload, catalog) {
-    const decide = catalog ? decision(payload) : null;
+    // A kind newer than this worker opens its link where the pattern accepts it, or
+    // the start page, and offers no actions.
+    const unknown = catalog && !known(payload, catalog);
+    const decide = catalog && !unknown ? decision(payload) : null;
     const tag =
       typeof payload.tag === "string" && tagPattern.test(payload.tag)
         ? payload.tag
@@ -149,7 +158,11 @@
           }
         : {}),
       data: {
-        link: target(payload),
+        link: unknown
+          ? typeof payload.link === "string" && linkPattern.test(payload.link)
+            ? payload.link
+            : "/"
+          : target(payload),
         // Where a failed Allow or Deny leads: the inbox item explains why.
         ...(decide ? { item: item(payload) } : {}),
         ...(grouped ? { group: tag } : {}),

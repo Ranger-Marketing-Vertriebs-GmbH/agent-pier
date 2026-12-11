@@ -164,3 +164,63 @@ test("the worker sets the app badge and closes an older notice of the same group
   await pending;
   assert.equal(badge, 0);
 });
+
+test("a kind this worker does not know still shows a generic notice", async () => {
+  const future = { v: 2, kind: "future-kind", eventId: "f1", label: "Mira" };
+  assert.deepEqual(render(future, en), {
+    title: "AgentPier",
+    body: "Something needs your attention. Open AgentPier.",
+  });
+  assert.deepEqual(render(future, de), {
+    title: de.unknown.title,
+    body: de.unknown.body,
+  });
+  assert.deepEqual(Object.keys(de.unknown).sort(), Object.keys(en.unknown).sort());
+  // The start page, or the payload's link where the worker accepts it for known kinds.
+  assert.deepEqual(options(future, en).data, { link: "/" });
+  assert.equal(
+    options({ ...future, link: "/sessions/s1/chat" }, en).data.link,
+    "/sessions/s1/chat",
+  );
+  for (const link of ["//evil.example", "https://evil.example/", "/api/state"])
+    assert.equal(options({ ...future, link }, en).data.link, "/", link);
+  // No Allow or Deny for a kind the worker cannot word.
+  const decidable = {
+    ...future,
+    item: "/inbox/approval/a1",
+    decide: "both",
+    revision: 1,
+  };
+  assert.equal(options(decidable, en).actions, undefined);
+
+  const shown = [];
+  const handlers = new Map();
+  const sandbox = vm.createContext({
+    self: {
+      navigator: { languages: ["en-US"] },
+      location: { origin: "https://fixture.example" },
+      addEventListener: (name, handler) => handlers.set(name, handler),
+      registration: {
+        getNotifications: async () => [],
+        showNotification: async (title, value) => shown.push({ title, ...value }),
+      },
+    },
+    URL,
+    Response,
+    caches: { open: async () => ({ match: async () => undefined, put: async () => {} }) },
+    importScripts: (...names) => {
+      for (const name of names)
+        vm.runInContext(fs.readFileSync(publicFile(name.slice(1)), "utf8"), sandbox);
+    },
+  });
+  vm.runInContext(fs.readFileSync(publicFile("sw.js"), "utf8"), sandbox);
+  let pending;
+  handlers.get("push")({
+    data: { json: () => future },
+    waitUntil: (promise) => (pending = promise),
+  });
+  await pending;
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].title, "AgentPier");
+  assert.equal(shown[0].data.link, "/");
+});
