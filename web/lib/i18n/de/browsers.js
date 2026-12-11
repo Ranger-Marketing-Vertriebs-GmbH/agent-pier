@@ -145,7 +145,6 @@ export const browsersCopy = {
     empty: "Es gibt noch keine Browser. Lege einen unter Browser an.",
     manage: "Browser verwalten",
     liveGroup: "Live-Ansicht",
-    openLive: "Browser-Live-Ansicht öffnen",
     loading: "Die Browser der Session werden geladen …",
     busy: "Wird gespeichert …",
     saved: "Gespeichert. Die Session kann die Änderung mit ihrem nächsten Aufruf nutzen.",
