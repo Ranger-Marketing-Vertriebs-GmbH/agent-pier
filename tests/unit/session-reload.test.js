@@ -517,9 +517,18 @@ test("a reload held by a startup prompt names it until the CLI is back", async (
     });
     assert.equal(result.state, "reloading");
     assert.deepEqual(result.prompt, { kind }, tool);
+    // The pane the activity reading captured is read once, not captured again.
+    let captures = 0;
+    f.services.activity.screen = async () => {
+      captures += 1;
+      return raw;
+    };
+    f.services.activity.lastScreen = () => raw;
     raw = "› ";
     assert.equal((await f.reload.status("session")).prompt, null);
     raw = screen;
+    assert.deepEqual((await f.reload.status("session")).prompt, { kind }, tool);
+    assert.equal(captures, 0);
     f.native("native-exact");
     await f.reload.poll();
     const done = await f.reload.status("session");

@@ -69,6 +69,12 @@ test("an SFTP password: vault, a file with its reason, no mark for key sign-in",
   assert.equal(sftpPasswordStorage({ ...access, hasPassword: false }, value), null);
   assert.equal(sftpPasswordStorage({ type: "sftp", auth: "key" }, value), null);
   assert.equal(sftpPasswordStorage({ type: "ssh", auth: "key" }, value), null);
+  // Found neither as a file nor in the vault: its own warning asks for it again.
+  const missing = { passwordInVault: true, passwordNeedsAttention: true };
+  assert.equal(
+    sftpPasswordStorage({ ...access, ...missing, passwordMissing: true }, value),
+    null,
+  );
 });
 
 test("a GitHub token: vault, file with its reason, nothing without a token or vault", () => {
@@ -136,6 +142,19 @@ test("an MCP server: a file when headers or login are one, else the vault, else 
   );
   assert.match(both.reason, /^Headers stay in a file\. The login stays in a file/);
   assert.equal(mcpStorage({ transport: "stdio" }, true), null);
+  // A part the vault no longer holds gets no mark, unless another part is a file.
+  assert.equal(
+    mcpStorage({ headerStorage: "vault", oauthStorage: "missing", auth: "oauth" }, true),
+    null,
+  );
+  assert.equal(mcpStorage({ headerStorage: "missing" }, true), null);
+  assert.equal(
+    mcpStorage(
+      { headerStorage: "missing", oauthStorage: "file", oauthFileReason: "insecure-url" },
+      true,
+    ).storage,
+    "file",
+  );
   assert.equal(mcpStorage({ headerStorage: "vault" }, false), null);
 });
 

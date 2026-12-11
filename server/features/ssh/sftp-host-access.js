@@ -72,6 +72,13 @@ export const passwordState = ({ passwordBackend: backend, missingPasswords }, ro
   ...(passwordNeedsAttention(backend, missingPasswords, row) && {
     passwordNeedsAttention: true,
   }),
+  // Found neither as a file nor in the vault: the list gives it no storage mark.
+  ...(isSftp(row) &&
+    row.auth === "password" &&
+    Boolean(row.credentialRevision) &&
+    missingPasswords?.get(row.id) === row.credentialRevision && {
+      passwordMissing: true,
+    }),
 });
 
 // The vault keeps a password with its binding and never hands it back, so a binding

@@ -55,6 +55,8 @@ export const scripts = Object.freeze({
     `The Vite port ${port} is above 65535; AGENTPIER_PORT must be lower.`,
   serviceUsage: (service) => `Usage: ${service} install|restart|status|stop`,
   webServiceStopped: "Web service stopped. Terminal sessions keep running in tmux.",
+  serviceRestartAsRoot: (service) =>
+    `Run "${service} restart" as the user AgentPier runs as, not as root: the service belongs to that user.`,
   webServiceRestarted: "Web service restarted. Terminal sessions keep running in tmux.",
   sshConfigUsage: (command) => `Usage: ${command} remove`,
   sshConfigRemoved: "Removed the AgentPier block from ~/.ssh/config.",

@@ -185,7 +185,7 @@ test("macOS install still validates its plist and loads only the matching Launch
 });
 test("restart restarts only the installed service and writes no definition", async (t) => {
   const ctx = fixture(t);
-  assert.equal(await runService({ ...ctx.options, action: "restart" }), 0);
+  assert.equal(await runService({ ...ctx.options, uid: 1000, action: "restart" }), 0);
   assert.equal(
     await runService({ ...ctx.options, platform: "darwin", uid: 501, action: "restart" }),
     0,
@@ -197,4 +197,20 @@ test("restart restarts only the installed service and writes no definition", asy
   assert.equal(fs.existsSync(ctx.file), false);
   assert.equal(fs.existsSync(ctx.config.dataDir), false);
   assert.match(ctx.logs.at(-1), /restarted/);
+});
+
+// The chained vault setup line pasted into a root shell: the service is the instance
+// user's, so root is told whose shell to use instead of a launchctl/systemctl error.
+test("restart as root is refused with whose shell to use and runs nothing", async (t) => {
+  const ctx = fixture(t);
+  for (const platform of ["linux", "darwin"])
+    await assert.rejects(
+      runService({ ...ctx.options, platform, uid: 0, action: "restart" }),
+      (error) => {
+        assert.match(error.message, /service(\.mjs)? restart/);
+        assert.match(error.message, /root/);
+        return true;
+      },
+    );
+  assert.deepEqual(ctx.calls, []);
 });

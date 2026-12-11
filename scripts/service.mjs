@@ -61,6 +61,9 @@ export async function runService({
     throw new Error(scriptMessages.unsupportedServicePlatform(operatorCommand("start")));
   // Restarts the installed service as it is, e.g. after the key vault setup command.
   if (action === "restart") {
+    // The service belongs to the instance user: root would reach no such service.
+    if (uid === 0)
+      throw new Error(scriptMessages.serviceRestartAsRoot(operatorCommand("service")));
     restartInstalledService({ platform, uid, run });
     log(scriptMessages.webServiceRestarted);
     return 0;

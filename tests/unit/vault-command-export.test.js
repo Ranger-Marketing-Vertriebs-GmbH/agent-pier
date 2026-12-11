@@ -569,7 +569,7 @@ test("export writes each vault password back as the instance user's 0600 file", 
       { uid: f.uid, gid: f.gid },
       { uid: f.uid, gid: f.gid },
     ],
-    "one asUser call for both",
+    "two asUser calls: the export, then the access key removal",
   );
   for (const [index, row] of rows.entries()) {
     const file = passwordFile(f, row);

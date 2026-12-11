@@ -30,7 +30,8 @@ function routeChange(services, session) {
  * The startup prompt that holds a resumed CLI, from the driver's own blocking-screen
  * reader (Codex's hook review and hooks browser, Claude Code's startup dialogs): `{
  * kind }` with `hook-review`, `folder-trust` or `startup` (another recognised dialog),
- * or null. Read only while a reload waits for its conversation.
+ * or null. Read only while a reload waits for its conversation, from the pane the
+ * status's activity reading captured (a capture of its own only without one).
  */
 async function startupPrompt(services, session) {
   if (session.status !== "running" || !isCodingCli(session.tool)) return null;
@@ -38,7 +39,10 @@ async function startupPrompt(services, session) {
   if (!blockingScreen || !services.activity?.screen) return null;
   let blocking;
   try {
-    const raw = await services.activity.screen(session);
+    // The status read the activity just before: its capture is this pane.
+    const raw =
+      services.activity.lastScreen?.(session.id) ??
+      (await services.activity.screen(session));
     blocking = blockingScreen(raw, { cwd: session.cwd, started: true, session });
   } catch {
     return null;
@@ -254,6 +258,7 @@ export class SessionReload {
    */
   async complete(session) {
     const fallback = (await this.services.sessions.get(session.id)).reload?.modelFallback;
+    // Runs in the serial queue: only a model fallback holds it, up to modelCheckMs (3 s).
     const kept = fallback && !(await this.showsModel(session.id, fallback.displayed));
     await this.save(session, {
       state: "completed",

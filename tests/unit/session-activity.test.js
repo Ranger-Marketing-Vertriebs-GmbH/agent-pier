@@ -455,3 +455,32 @@ test("the CLI's own report reads without a screen capture", async () => {
   });
   assert.equal(await failing.reported({ id: "s1" }), null);
 });
+
+// A reload's status names a startup prompt from the pane its activity reading just
+// captured (session-reload.js), so it keeps the last captured pane per session.
+test("the last reading's pane is kept until a capture fails or the session goes", async () => {
+  let screen = codex();
+  let fail = false;
+  const activity = new SessionActivity({
+    sessions: {},
+    screen: async () => {
+      if (fail) throw new Error("capture failed");
+      return screen;
+    },
+    cacheMs: 0,
+  });
+  const session = { id: "s", tool: "codex", status: "running", cwd: "/w" };
+  assert.equal(activity.lastScreen("s"), null);
+  await activity.read(session);
+  assert.equal(activity.lastScreen("s"), screen);
+  screen = codex("• Working (3s • esc to interrupt)");
+  await activity.read(session);
+  assert.equal(activity.lastScreen("s"), screen);
+  fail = true;
+  await activity.read(session);
+  assert.equal(activity.lastScreen("s"), null, "no older pane after a failed capture");
+  fail = false;
+  await activity.read(session);
+  activity.remove("s");
+  assert.equal(activity.lastScreen("s"), null);
+});

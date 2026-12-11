@@ -54,3 +54,23 @@ test("the line reads correctly in German", async ({ page }) => {
     categories(page).getByRole("link", { name: /^Dienste für Agenten/ }),
   ).toContainText("Agenten aus");
 });
+
+// Until the switch is known, a deep link to Services shows no "agents off" line: agents
+// that turn out to be on would see it flash first.
+test("the line waits until the agents switch is known", async ({ page }) => {
+  await setup(page);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route("**/api/assistant-feature", async (route) => {
+    await held;
+    await route.fulfill({ json: { enabled: false, error: null } });
+  });
+  await page.goto(baseURL + "/connections?section=services");
+  await expect(categories(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByText("Available once agents are switched on")).toHaveCount(0);
+  release();
+  await expect(page.getByRole("region", { name: "Services for agents" })).toContainText(
+    "Available once agents are switched on",
+  );
+});

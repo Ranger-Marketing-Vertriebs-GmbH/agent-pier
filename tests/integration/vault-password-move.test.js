@@ -280,6 +280,14 @@ test("an unreadable password file stays and counts as needing attention", async 
   vaulted.store.missingPasswords.set(good, vaulted.row(good).credentialRevision);
   assert.equal((await status.read()).passwordsNeedingAttention, 1);
   assert.deepEqual(marked(), [good]);
+  // Named as missing, so the list gives it no storage mark (storage-marks.js).
+  assert.deepEqual(
+    vaulted.store
+      .list()
+      .filter((access) => access.passwordMissing === true)
+      .map((access) => access.id),
+    [good],
+  );
   assertNoPassword(log.lines);
 });
 
