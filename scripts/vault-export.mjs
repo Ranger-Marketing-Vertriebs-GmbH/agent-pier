@@ -10,6 +10,7 @@ import { nameOf, parsePrivate } from "../vault/key-files.mjs";
 import { relaySocketFor } from "../server/features/ssh/vault-relay-wire.js";
 import { forwarderSocketFor } from "../server/features/ssh/vault-token-wire.js";
 import { mailSocketFor } from "../server/features/ssh/vault-mail-wire.js";
+import { accessKeyFolder } from "../server/features/ssh/vault-access-key.js";
 import {
   mailAccountRows,
   mailLines,
@@ -347,6 +348,7 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
     // Another instance of the same user still has keys there.
   }
   removeSockets(options, entry);
+  const keyLines = removeAccessKey(options, { real, owner });
   const lines = [`Exported ${vaultKeys.length} key(s) of ${real} from the key vault.`];
   for (const { id, file, aside } of written) {
     lines.push(`  key ${id}: ${file}`);
@@ -357,7 +359,46 @@ function moveKeys(options, { real, entry, owner, keyFolder, data }) {
     for (const file of orphans) lines.push(`  ${file}`);
   }
   lines.push(...passwordLines(passwords), ...mailLines(mail), ...tokenLines(tokens));
+  lines.push(...keyLines);
   return lines;
+}
+
+// The unenrolled instance no longer needs its access key (<data>/vault-access/key,
+// vault-access-key.js): removed as the instance user, in a real folder of that user's
+// only, never through a link (unlink takes a linked key file itself, not its target).
+// The folder goes once empty. A failure is named and leaves the export complete; a
+// later install makes a new key.
+function removeAccessKey({ fs: fsImpl, asUser }, { real, owner }) {
+  const folder = accessKeyFolder(real);
+  const notRemoved = (reason) =>
+    `The vault access key in ${folder} was not removed (${reason}); delete the folder by hand.`;
+  try {
+    return asUser(owner, () => {
+      let stat;
+      try {
+        stat = fsImpl.lstatSync(folder);
+      } catch (error) {
+        return error?.code === "ENOENT" ? [] : [notRemoved("read-failed")];
+      }
+      if (!stat.isDirectory()) return [notRemoved("folder-type")];
+      if (stat.uid !== owner.uid) return [notRemoved("folder-owner")];
+      let removed = true;
+      try {
+        fsImpl.unlinkSync(path.join(folder, "key"));
+      } catch (error) {
+        if (error?.code !== "ENOENT") return [notRemoved("delete-failed")];
+        removed = false;
+      }
+      try {
+        fsImpl.rmdirSync(folder);
+      } catch {
+        // Other files stay with their folder.
+      }
+      return removed ? [`Removed the vault access key in ${folder}.`] : [];
+    });
+  } catch {
+    return [notRemoved("delete-failed")];
+  }
 }
 
 // The vault cannot unlink its sockets after dropping privileges, and an unenrolled

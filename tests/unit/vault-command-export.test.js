@@ -404,7 +404,11 @@ test("export of a deleted OS user gives the files the data directory's group", a
   assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
   await f.stopDaemon();
   const gid = fs.statSync(f.dataDir).gid;
-  assert.deepEqual(owners, [{ uid: f.uid, gid }]);
+  // The files, then the access key after the instance is unenrolled.
+  assert.deepEqual(owners, [
+    { uid: f.uid, gid },
+    { uid: f.uid, gid },
+  ]);
   assert.match(
     f.output(),
     new RegExp(`no user with uid ${f.uid} exists any more.*gid ${gid}`),
@@ -557,7 +561,16 @@ test("export writes each vault password back as the instance user's 0600 file", 
   };
   assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
   await f.stopDaemon();
-  assert.deepEqual(owners, [{ uid: f.uid, gid: f.gid }], "one asUser call for both");
+  // One call writes keys and passwords; a second removes the access key after the
+  // instance is unenrolled.
+  assert.deepEqual(
+    owners,
+    [
+      { uid: f.uid, gid: f.gid },
+      { uid: f.uid, gid: f.gid },
+    ],
+    "one asUser call for both",
+  );
   for (const [index, row] of rows.entries()) {
     const file = passwordFile(f, row);
     const stat = fs.lstatSync(file);
@@ -1233,4 +1246,76 @@ test("export stops before writing anything when a mail record is unusable", asyn
   assert.ok(fs.existsSync(record));
   for (const key of keys) assert.equal(fs.existsSync(identity(f, key.id)), false);
   assert.equal(fs.existsSync(path.join(f.dataDir, "mail")), false);
+});
+
+const accessFolder = (f) => path.join(f.dataDir, "vault-access");
+
+test("export removes the access key and its folder; install makes a fresh one", async (t) => {
+  const { f } = await enrolledWithKeys(t);
+  const before = fs.readFileSync(path.join(accessFolder(f), "key"), "utf8");
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.existsSync(accessFolder(f)), false);
+  assert.ok(
+    f.output().includes(`Removed the vault access key in ${accessFolder(f)}.`),
+    f.output(),
+  );
+  assert.equal(f.output().includes(before), false, "no key in the output");
+  // Enrolling again registers a new key, never the old one.
+  assert.equal(
+    await runVaultCommand(
+      ["install", "--user", "alice", "--data-dir", f.dataDir],
+      f.options,
+    ),
+    0,
+  );
+  await f.stopDaemon();
+  const after = fs.readFileSync(path.join(accessFolder(f), "key"), "utf8");
+  assert.equal(after.length, 43);
+  assert.notEqual(after, before);
+});
+
+test("export keeps an access folder that holds more than the key", async (t) => {
+  const { f } = await enrolledWithKeys(t);
+  const other = path.join(accessFolder(f), "note");
+  fs.writeFileSync(other, "kept", { mode: 0o600 });
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.equal(fs.existsSync(path.join(accessFolder(f), "key")), false);
+  assert.equal(fs.readFileSync(other, "utf8"), "kept");
+});
+
+test("export follows no link to the access key and still completes", async (t) => {
+  const { f } = await enrolledWithKeys(t);
+  // The folder replaced by a link: what it points to stays untouched.
+  const elsewhere = path.join(f.root, "elsewhere");
+  fs.renameSync(accessFolder(f), elsewhere);
+  fs.symlinkSync(elsewhere, accessFolder(f));
+  f.lines.length = 0;
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.ok(fs.existsSync(path.join(elsewhere, "key")));
+  assert.ok(fs.lstatSync(accessFolder(f)).isSymbolicLink());
+  assert.match(
+    f.output(),
+    /The vault access key in .* was not removed \(folder-type\); delete the folder by hand\./,
+  );
+  assert.deepEqual(f.readEnrollment().instances, []);
+  // A linked key file in a real folder: the link goes, its target stays.
+  fs.rmSync(accessFolder(f));
+  fs.mkdirSync(accessFolder(f), { mode: 0o700 });
+  fs.symlinkSync(path.join(elsewhere, "key"), path.join(accessFolder(f), "key"));
+  assert.equal(
+    await runVaultCommand(
+      ["install", "--user", "alice", "--data-dir", f.dataDir],
+      f.options,
+    ),
+    0,
+  );
+  await f.stopDaemon();
+  assert.equal(await runVaultCommand(exportArgs(f), f.options), 0);
+  await f.stopDaemon();
+  assert.ok(fs.existsSync(path.join(elsewhere, "key")));
+  assert.equal(fs.existsSync(accessFolder(f)), false);
 });

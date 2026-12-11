@@ -103,8 +103,10 @@ Two parts on one branch.
    links, other types, owners, modes, lengths and characters are refused; a missing
    folder or file is created). The server creates it, written
    exclusively, when it builds the vault backend of an enrolled instance; `install`
-   creates it too when missing. An unusable key folder never stops the server: the
-   instance then has no key and the vault notice names the folder and the reason.
+   creates it too when missing, and `export` removes it (as the instance's user,
+   never through a link) once the instance is unenrolled. An unusable key folder
+   never stops the server: the instance then has no key and the vault notice names
+   the folder and the reason.
 7. **Registration.** `install` reads each enrolled instance's key as that instance's
    user and writes the SHA-256 digest of the key text as `accessDigest` into the
    enrollment, for every instance whose data directory exists and belongs to its user;
