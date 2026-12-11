@@ -376,6 +376,11 @@ test("keys: the mark follows where the key is, the badge names the problem", asy
   await setup(page, "vault");
   await page.goto(baseURL + places.keys.path);
   await places.keys.show(page);
+  // The project filter beside the search shows its value, not a bare arrow.
+  const project = page.locator(".ssh-list-toolbar").getByRole("combobox");
+  await expect(project).toHaveCount(1);
+  expect((await project.boundingBox()).width).toBeGreaterThan(100);
+  await expect(project.locator("option:checked")).toHaveText("Project: all");
   const unmoved = places.keys.row(page, "Unmoved key").first();
   await expect(fileMark(unmoved)).toHaveText(/^File/);
   await expect(unmoved.getByText("Needs attention", { exact: true })).toHaveCount(0);

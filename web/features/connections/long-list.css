@@ -186,6 +186,8 @@
   text-overflow: ellipsis;
 }
 .long-list-status {
+  min-width: 0;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -247,7 +249,7 @@
 /* Beside the detail pane the list keeps name, use and status. */
 .connections-list-detail.has-detail .long-list-head,
 .connections-list-detail.has-detail .long-list-row {
-  grid-template-columns: 28px minmax(140px, 1fr) minmax(80px, 140px) 120px;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 96px) 72px;
 }
 .connections-list-detail.has-detail .long-list-head > :nth-child(3),
 .connections-list-detail.has-detail .long-list-head > :nth-child(6),

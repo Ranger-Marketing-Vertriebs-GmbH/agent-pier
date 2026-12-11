@@ -20,6 +20,21 @@ export function usersText(server) {
   return parts.length ? parts.join(" · ") : cliCopy.unused;
 }
 
+/** An address that may wrap after its slashes and separators, not in the middle of a word. */
+function Address({ url }) {
+  const parts = String(url).split(/(?<=[/?&#=])/);
+  return (
+    <code>
+      {parts.map((part, index) => (
+        <React.Fragment key={index}>
+          {index > 0 && <wbr />}
+          {part}
+        </React.Fragment>
+      ))}
+    </code>
+  );
+}
+
 export default function McpServerDetails({ server }) {
   const stdio = server.transport === "stdio";
   const headerStorage = serviceKeyStorageLine(
@@ -58,7 +73,7 @@ export default function McpServerDetails({ server }) {
         <>
           <dt>{copy.urlLabel}</dt>
           <dd>
-            <code>{server.url}</code>
+            <Address url={server.url} />
           </dd>
           {usesOAuth(server) ? (
             <>

@@ -64,8 +64,13 @@
   width: 100%;
   min-width: 0;
 }
+/* The select sits in AnchoredSelect's wrapper: the wrapper takes the share, the select
+   fills it (a percentage on the select alone shrinks it to a bare arrow). */
+.ssh-list-toolbar .anchored-select {
+  flex: 0 0 34%;
+}
 .ssh-list-toolbar select {
-  width: 34%;
+  width: 100%;
   min-width: 0;
   text-overflow: ellipsis;
 }

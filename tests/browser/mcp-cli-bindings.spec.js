@@ -485,6 +485,23 @@ test("Edit of an OAuth server in the pane opens its source, which holds the sign
   await expect(page).toHaveURL(/item=s1&step=setup$/);
 });
 
+test("beside the detail pane the list keeps its headers whole and the address wraps at its slashes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setup(page, { servers: [bound()] });
+  await paneUsage(page, [bound()]);
+  await page.goto(baseURL + "/connections?section=mcp-servers");
+  const pane = await openPane(page);
+  const heads = page.locator(".long-list-head > span");
+  for (const head of await heads.all()) {
+    if (!(await head.isVisible())) continue;
+    const clipped = await head.evaluate((node) => node.scrollWidth > node.clientWidth);
+    expect(clipped, await head.innerText()).toBe(false);
+  }
+  await expect(pane.locator(".mcp-details wbr")).toHaveCount(3);
+});
+
 test("the detail pane lists, revokes and adds coding CLIs like agents", async ({
   page,
 }) => {
