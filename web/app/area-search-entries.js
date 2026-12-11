@@ -70,6 +70,20 @@ export const cliAccountWords = [
   "Codex-Login",
 ];
 
+// Words people type for the services for agents, found while agents are on or off:
+// the providers of their keys, and dictation, which uses the speech key.
+export const serviceWords = {
+  speech: [
+    "Deepgram",
+    "dictation",
+    "Diktieren",
+    "Diktat",
+    "voice input",
+    "Spracheingabe",
+  ],
+  "web-search": ["Brave", "Brave Search"],
+};
+
 /** The pages inside the areas; `agentsOnly` ones need the agent feature. */
 export function areaPageEntries() {
   const projects = [bilingual(text.projects)];

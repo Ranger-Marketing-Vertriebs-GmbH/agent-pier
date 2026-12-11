@@ -6,6 +6,7 @@ import {
   problemRowIds,
   problemTotal,
   rowHasProblem,
+  listedSections,
   visibleSections,
 } from "../../web/features/connections/connection-categories.js";
 import {
@@ -34,7 +35,18 @@ const category = (total, problems = [], warnings = []) => ({
   unknown: [],
 });
 
-test("services are a category only while agents are on", () => {
+test("services stay listed while agents are off, but count only while they are on", () => {
+  // AGENTPIER-551: the column always names where the Brave and Deepgram keys live.
+  assert.deepEqual(listedSections, [
+    "models",
+    "services",
+    "mcp-servers",
+    "ssh",
+    "mail",
+    "secrets",
+    "github",
+    "tickets",
+  ]);
   assert.deepEqual(visibleSections(true), [
     "models",
     "services",

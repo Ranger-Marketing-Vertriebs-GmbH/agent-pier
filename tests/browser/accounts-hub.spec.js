@@ -94,7 +94,7 @@ test("usage stays unknown when the endpoint fails", async ({ page }) => {
   await expect(accountRow(page, "Shared router")).not.toContainText("0");
 });
 
-test("without agents the services group is hidden and no agent request is made", async ({
+test("without agents the services say how to switch agents on, without agent requests", async ({
   page,
 }) => {
   const controls = await setup(page, { agents: false });
@@ -102,14 +102,16 @@ test("without agents the services group is hidden and no agent request is made",
   await expect(
     categories(page).getByRole("link", { name: /^MCP servers/ }),
   ).toBeVisible();
+  // AGENTPIER-551: the category stays listed and names why it is empty.
   await expect(
     categories(page).getByRole("link", { name: /^Services for agents/ }),
-  ).toHaveCount(0);
+  ).toContainText("Agents off");
   await expect(accountRow(page, "Shared router")).toBeVisible();
   await expect(accountRow(page, "ChatGPT for agents")).toHaveCount(0);
-  // An old link to the services lands on Zugänge without them.
-  await page.goto(baseURL + "/connections?section=services");
-  await expect(page).toHaveURL(`${baseURL}/connections`);
+  // An old link to a service lands on the category with the way to switch agents on.
+  await page.goto(baseURL + "/connections?section=services&item=web-search");
+  await expect(page).toHaveURL(`${baseURL}/connections?section=services`);
+  await expect(page.getByRole("link", { name: /Enable agents/ })).toBeVisible();
   expect(
     controls.calls
       .map((call) => call.path)

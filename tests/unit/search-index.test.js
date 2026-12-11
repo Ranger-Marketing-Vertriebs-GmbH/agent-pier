@@ -419,7 +419,11 @@ test("with agents off only the Agenten area stays of the agent entries", () => {
     results("Neuer Agent", off).filter((i) => i.group === "actions").length,
     0,
   );
-  assert.equal(results("Dienste für Agenten", off).length, 0);
+  // The services category stays: it says how to switch agents on (AGENTPIER-551).
+  assert.equal(
+    pathOf(first("Dienste für Agenten", off)),
+    "/connections?section=services",
+  );
   assert.ok(results("SSH-Zugang hinzufügen", off).length > 0);
 });
 
@@ -682,11 +686,46 @@ test("each service for agents opens its own detail in both languages", () => {
         `/connections?section=services&item=${item}`,
         query,
       );
-  // They need agents, like their category.
+});
+
+// AGENTPIER-551: the Brave and Deepgram keys are found in both states; while agents
+// are off the services category says how to switch them on.
+test("Brave, Deepgram, web search, speech and dictation lead to the services in both states", () => {
   const off = buildSearchIndex({ agentsEnabled: false });
+  const firstOff = (query) => searchEntries(off, query)[0]?.items[0];
+  for (const [queries, item] of [
+    [["Brave", "Brave Search", "web search", "Websuche"], "web-search"],
+    [
+      [
+        "Deepgram",
+        "speech recognition",
+        "Spracherkennung",
+        "dictation",
+        "Diktieren",
+        "Diktat",
+        "voice input",
+        "Spracheingabe",
+      ],
+      "speech",
+    ],
+  ])
+    for (const query of queries)
+      for (const [state, found] of [
+        ["on", firstService(query)],
+        ["off", firstOff(query)],
+      ])
+        assert.equal(
+          pathOf(found),
+          `/connections?section=services&item=${item}`,
+          `${query} (agents ${state})`,
+        );
   assert.equal(
-    off.some((entry) => entry.id === "page:connections-services-web-search"),
-    false,
+    pathOf(searchEntries(off, "Services for agents")[0]?.items[0]),
+    "/connections?section=services",
+  );
+  assert.equal(
+    pathOf(searchEntries(off, "Dienste für Agenten")[0]?.items[0]),
+    "/connections?section=services",
   );
 });
 
