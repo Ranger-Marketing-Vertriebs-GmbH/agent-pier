@@ -26,6 +26,9 @@ const promptTexts = {
   startup: () => copy.promptStartup,
 };
 
+// A followed reload whose state carries no request id.
+const ANY_REQUEST = Symbol("any request");
+
 const stateTones = {
   waiting: "pending",
   reloading: "pending",
@@ -66,20 +69,28 @@ export default function SessionReloadDialog({
     return () => clearTimeout(timer);
   }, [busy, data?.state, prompt]);
   // A reload this dialog followed closes it once the conversation is back, unless
-  // the model note needs reading; a state from an earlier reload does not close it.
-  const [followed, setFollowed] = useState(false);
-  const watching = busy || ["waiting", "reloading"].includes(data?.state);
+  // the model note needs reading or a request failed. It follows the reload it sent
+  // (its request id) or one it saw waiting or running; the persisted state of an
+  // earlier reload never closes it, also not after a refused request.
+  const [followed, setFollowed] = useState(null);
+  const watching = ["waiting", "reloading"].includes(data?.state);
   useEffect(() => {
-    if (watching) setFollowed(true);
-  }, [watching]);
+    if (watching) setFollowed(data.requestId || ANY_REQUEST);
+  }, [watching, data?.requestId]);
+  useEffect(() => {
+    if (reload.submitted) setFollowed(reload.submitted);
+  }, [reload.submitted]);
+  const ours =
+    !!followed &&
+    (followed === ANY_REQUEST ? !data?.requestId : data?.requestId === followed);
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
   });
   const finished = data?.state === "completed" && !data.modelFallback;
   useEffect(() => {
-    if (finished && !busy && followed) closeRef.current();
-  }, [finished, busy, followed]);
+    if (finished && ours && !busy && !error) closeRef.current();
+  }, [finished, ours, busy, error]);
   const validTarget =
     !switchAccount || data?.accountTargets?.some((a) => a.id === targetAccountId);
   const active = ["waiting", "reloading"].includes(data?.state);
@@ -117,7 +128,7 @@ export default function SessionReloadDialog({
     session.status !== "running";
   const actions = [
     // A failure or a note to read keeps a followed reload's dialog open: Close ends it.
-    followed && ["failed", "completed"].includes(data?.state) && (
+    ours && ["failed", "completed"].includes(data?.state) && (
       <button key="close" className="button secondary" onClick={close}>
         {commonCopy.close}
       </button>

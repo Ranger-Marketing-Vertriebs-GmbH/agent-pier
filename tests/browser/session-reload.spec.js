@@ -442,6 +442,34 @@ test("confirmed validation rejection allows a corrected new request and stays vi
   expect(state.posts[1].requestId).not.toBe(state.posts[0].requestId);
 });
 
+// The persisted state of an earlier reload is `completed`: a refused request must not
+// close the dialog on it and hide the error.
+test("a refused request after an earlier completed reload keeps the dialog open", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  state.reload = {
+    ...state.reload,
+    activity: { state: "idle" },
+    state: "completed",
+    requestId: "earlier",
+  };
+  state.rejectPost = true;
+  await open(page);
+  await dialog(page).getByRole("button", { name: "Reload now", exact: true }).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("Activity changed");
+  expect(state.posts).toHaveLength(1);
+  // Long enough for a close to have happened.
+  await page.waitForTimeout(500);
+  await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page).getByRole("alert")).toContainText("Activity changed");
+  // The next request that succeeds closes it.
+  state.rejectPost = false;
+  await dialog(page).getByRole("button", { name: "Reload now", exact: true }).click();
+  await expect(dialog(page)).not.toBeVisible();
+  expect(state.posts).toHaveLength(2);
+});
+
 test("successful reload reconnects the terminal using its public restart generation", async ({
   page,
 }) => {

@@ -17,6 +17,8 @@ export default function useSessionReload(session, pending) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The request id of the reload this hook sent last.
+  const [submitted, setSubmitted] = useState(null);
   const mounted = useRef(false);
   const mutating = useRef(false);
   const submissionError = useRef(false);
@@ -75,6 +77,7 @@ export default function useSessionReload(session, pending) {
     pending.current = body;
     mutating.current = true;
     setBusy(true);
+    setSubmitted(body.requestId);
     submissionError.current = false;
     setError("");
     try {
@@ -114,6 +117,7 @@ export default function useSessionReload(session, pending) {
     data,
     error,
     busy,
+    submitted,
     submit,
     cancel,
     pending: pending.current,
