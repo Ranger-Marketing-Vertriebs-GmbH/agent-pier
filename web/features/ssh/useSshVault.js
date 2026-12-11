@@ -3,7 +3,7 @@ import useLiveTopic from "../../lib/live/useLiveTopic.js";
 /**
  * The SSH key vault's state from the live `ssh.vault` topic (GET /api/ssh-vault while
  * the channel falls back): `{ mode, reachable, updateNeeded, passwordlessSudo,
- * setupCommand, exportCommand, keysNeedingAttention, passwordsNeedingAttention,
+ * setupCommand, setupAndRestartCommand, exportCommand, keysNeedingAttention, passwordsNeedingAttention,
  * passwordsInVault, vaultProtocol, accessKeyUnknown, accessKeyRefused,
  * accessKeyUnusable }` (the last four: vault-status.js), or null while it is unknown (loading, or no read has
  * succeeded). Nothing is guessed from an unknown value: no notice shows and the key

@@ -45,6 +45,27 @@ export function renderLaunchAgent({
 </dict></plist>\n`;
 }
 export const unitName = `${label}.service`;
+
+/**
+ * Whether this process runs as the installed login service: launchd names the job in
+ * `XPC_SERVICE_NAME` (macOS), systemd puts it into the unit's cgroup (Linux). False
+ * when started by hand, from a terminal or anywhere else.
+ */
+export function runsAsInstalledService({
+  platform = process.platform,
+  env = process.env,
+  readFile = (file) => fs.readFileSync(file, "utf8"),
+} = {}) {
+  if (platform === "darwin") return env.XPC_SERVICE_NAME === label;
+  if (platform !== "linux") return false;
+  try {
+    return String(readFile("/proc/self/cgroup"))
+      .split("\n")
+      .some((line) => line.endsWith(`/${unitName}`));
+  } catch {
+    return false;
+  }
+}
 export const marker = (project) =>
   `# AgentPier project ${createHash("sha256").update(path.resolve(project)).digest("hex")}`;
 export function unitValue(value) {

@@ -9,6 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { shellQuote } from "../../lib/launch-serialization.js";
+import { launcherPath } from "../../lib/operator-commands.js";
+import { runsAsInstalledService } from "../operations/service-unit.js";
 import { VAULT_PROTOCOL } from "./key-backend-vault.js";
 import { accessKeyFolder } from "./vault-access-key.js";
 import { moveKeysToVault } from "./vault-move.js";
@@ -54,6 +56,21 @@ export function vaultSetupCommand({
 }
 
 /**
+ * The setup command followed by the restart of the installed service, run without sudo
+ * as the user who pasted it (`agentpier service restart`), so one paste does both. Only
+ * for a release installation (its launcher, `env.AGENTPIER_INSTALL_ROOT`) whose server
+ * runs as that service (`asService`); null otherwise, and the owner restarts it.
+ */
+export function vaultSetupAndRestartCommand(
+  setupCommand,
+  { env = process.env, asService = runsAsInstalledService } = {},
+) {
+  const launcher = launcherPath(env);
+  if (!launcher || asService({ env }) !== true) return null;
+  return `${setupCommand} && ${shellQuote(launcher)} service restart`;
+}
+
+/**
  * The command an administrator runs to move this instance's keys back to files
  * (scripts/vault.mjs export); quoted as the setup command.
  */
@@ -74,7 +91,7 @@ export function vaultExportCommand({
 
 /**
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
- * exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault,
+ * setupAndRestartCommand, exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault,
  * tokensInVault, tokensNeedingAttention, tokensLeftAsFiles, tokensFileReason,
  * mailPasswordsInVault, vaultProtocol, accessKeyUnknown, accessKeyRefused,
  * accessKeyUnusable }`. In
@@ -95,6 +112,9 @@ export function vaultExportCommand({
  * that holds SFTP passwords (`passwordsInVault`, last known while it does not answer).
  * `setTokenCounts(counts)` names the function the token fields come from
  * (vault-token-wiring.js); until then, and while it fails, they are 0 and null.
+ * `setupAndRestartCommand` is the setup command that also restarts the service, or
+ * null (vaultSetupAndRestartCommand, `serviceOptions` for tests): the notice shows it
+ * where a restart follows, and the plain one where reloading the page is enough.
  * `setMailCounts(count)` names the function that counts the mail passwords in the vault
  * (mail-vault-wiring.js; 0 in file mode, without one or while it fails). `changed()`
  * announces a change that no probe sees (a mail password saved or moved).
@@ -110,10 +130,15 @@ export function createVaultStatus({
   relayProbe = null,
   now = Date.now,
   setupOptions = {},
+  serviceOptions = {},
 }) {
   const vault = keyBackend?.mode === "vault";
   const access = vault ? (keyBackend.access ?? null) : null;
   const setupCommand = vaultSetupCommand({ dataDir, ...setupOptions });
+  const setupAndRestartCommand = vaultSetupAndRestartCommand(
+    setupCommand,
+    serviceOptions,
+  );
   const exportCommand = vaultExportCommand({
     dataDir,
     nodePath: setupOptions.nodePath,
@@ -189,6 +214,7 @@ export function createVaultStatus({
       updateNeeded: answer.updateNeeded,
       passwordlessSudo: vault && enrollment?.passwordlessSudo === true,
       setupCommand,
+      setupAndRestartCommand,
       exportCommand,
       keysNeedingAttention: count(
         () => keyStore.raw().filter((key) => key?.needsAttention === true).length,

@@ -183,3 +183,18 @@ test("macOS install still validates its plist and loads only the matching Launch
     ["launchctl", "bootstrap", "gui/501", file],
   ]);
 });
+test("restart restarts only the installed service and writes no definition", async (t) => {
+  const ctx = fixture(t);
+  assert.equal(await runService({ ...ctx.options, action: "restart" }), 0);
+  assert.equal(
+    await runService({ ...ctx.options, platform: "darwin", uid: 501, action: "restart" }),
+    0,
+  );
+  assert.deepEqual(ctx.calls, [
+    ["systemctl", "--user", "restart", "dev.agentpier.server.service"],
+    ["launchctl", "kickstart", "-k", "gui/501/dev.agentpier.server"],
+  ]);
+  assert.equal(fs.existsSync(ctx.file), false);
+  assert.equal(fs.existsSync(ctx.config.dataDir), false);
+  assert.match(ctx.logs.at(-1), /restarted/);
+});

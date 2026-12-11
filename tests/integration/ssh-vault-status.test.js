@@ -26,6 +26,8 @@ test("the route answers the file-mode value for the owner only", async (t) => {
       updateNeeded: false,
       passwordlessSudo: false,
       setupCommand: "string",
+      // A test server is no installed service: the owner restarts it.
+      setupAndRestartCommand: null,
       exportCommand: "string",
       keysNeedingAttention: 0,
       passwordsNeedingAttention: 0,

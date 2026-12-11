@@ -121,6 +121,7 @@ test("the notice's enumerations name email passwords after SFTP passwords", () =
   for (const key of [
     "fileNotice",
     "setupRestart",
+    "setupRestarts",
     "unreachable",
     "updateNeeded",
     "exportIntro",

@@ -260,6 +260,7 @@ always call `~/.local/bin/agentpier` or
 | `agentpier tailscale`             | `npm run tailscale`              | [Tailscale Serve](remote-access.md)                                               |
 | `agentpier service install`       | `npm run service:install`        | install or reload the login service                                               |
 | `agentpier service status`/`stop` | `npm run service:status`/`:stop` | service state, stop the web service                                               |
+| `agentpier service restart`       | `npm run service:restart`        | restart the installed web service as it is; terminal sessions keep running        |
 | `agentpier remote …`              | `npm run remote -- …`            | network mode without Tailscale                                                    |
 | `agentpier setup-code`            | `npm run setup-code`             | the owner's one-time setup code                                                   |
 | `agentpier vault …`               | `npm run vault -- …`             | the [SSH key vault](#optional-ssh-key-vault) (prints the `sudo` command it needs) |
@@ -637,16 +638,21 @@ the default paths it has this form (the dialog names the exact release folder):
 sudo "$HOME/.local/share/agentpier-app/current/bin/node" "$HOME/.local/share/agentpier-app/current/scripts/vault.mjs" install --user "$USER" --data-dir "$HOME/Library/Application Support/AgentPier"
 ```
 
-In a source checkout, `npm run vault -- install --user "$USER" --data-dir <data directory>`
-prints the same command with full paths. Then restart AgentPier, which moves the keys,
-SFTP and email passwords, API tokens and provider keys into the vault. The service is
+While AgentPier runs as its login service, the dialog's command ends with
+`&& "$HOME/.local/share/agentpier-app/bin/agentpier" service restart`: after a
+successful install it restarts AgentPier as you, without `sudo`, and running sessions
+keep going. In a source checkout, `npm run vault -- install --user "$USER" --data-dir <data directory>`
+prints the same command with full paths, without the restart. Then restart AgentPier
+yourself, which moves the keys, SFTP and email passwords, API tokens and provider keys
+into the vault. The service is
 `/Library/LaunchDaemons/dev.agentpier.vault.plist`, its code and Node are in
 `/Library/PrivilegedHelperTools/dev.agentpier.vault/`, keys, passwords, tokens and the
 audit log in `/var/db/agentpier-vault/`, and its log is `/var/log/dev.agentpier.vault.log`.
 
 AgentPier updates leave the vault alone. When the SSH settings say that the vault is
 older than AgentPier needs, run the install command again; it keeps the keys,
-passwords and tokens. Then restart AgentPier, so that it moves the SFTP password files,
+passwords and tokens. Then restart AgentPier (the notice's command does that where it
+can), so that it moves the SFTP password files,
 API tokens, provider keys, MCP header values, MCP OAuth logins and email password files
 that a vault older than that could not take (provider keys need vault protocol 5, MCP
 header values protocol 7, MCP OAuth logins protocol 8, email passwords protocol 9);

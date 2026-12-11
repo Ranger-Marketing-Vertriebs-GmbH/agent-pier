@@ -38,9 +38,10 @@ function RunAgain({ command }) {
 /**
  * Set up vault: the command from the server, what it needs (sudo, a terminal on the
  * computer AgentPier runs on) and what follows (a restart moves the keys; older keys
- * stay marked).
+ * stay marked). `restarts`: the command restarts AgentPier itself
+ * (`setupAndRestartCommand`), so the dialog does not ask the owner to.
  */
-export function SshVaultSetupDialog({ command, close }) {
+export function SshVaultSetupDialog({ command, restarts = false, close }) {
   const copy = sshCopy.vault;
   return (
     <Modal
@@ -55,7 +56,7 @@ export function SshVaultSetupDialog({ command, close }) {
     >
       <p>{copy.setupIntro}</p>
       <SetupCommand command={command} />
-      <p>{copy.setupRestart}</p>
+      <p>{restarts ? copy.setupRestarts : copy.setupRestart}</p>
       <p className="field-description">{copy.setupPreVault}</p>
     </Modal>
   );
@@ -93,14 +94,22 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
         <RunAgain command={vault.setupCommand} />
       </div>
     ),
+    // The restart moves the remaining files: the command does it where it can.
     vault.updateNeeded && vault.vaultProtocol !== 9 && (
       <div key="update">
         <p>{copy.updateNeeded}</p>
-        {vault.setupCommand && (
+        {vault.setupAndRestartCommand ? (
           <>
-            <p>{copy.updateAgain}</p>
-            <SetupCommand command={vault.setupCommand} />
+            <p>{copy.updateAgainRestarts}</p>
+            <SetupCommand command={vault.setupAndRestartCommand} />
           </>
+        ) : (
+          vault.setupCommand && (
+            <>
+              <p>{copy.updateAgain}</p>
+              <SetupCommand command={vault.setupCommand} />
+            </>
+          )
         )}
       </div>
     ),

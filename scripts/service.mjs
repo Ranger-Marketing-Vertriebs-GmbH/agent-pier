@@ -55,10 +55,16 @@ export async function runService({
   uid = process.getuid?.(),
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
-  if (!["install", "refresh", "status", "stop"].includes(action))
+  if (!["install", "refresh", "restart", "status", "stop"].includes(action))
     throw new Error(scriptMessages.serviceUsage(operatorCommand("service")));
   if (!["darwin", "linux"].includes(platform))
     throw new Error(scriptMessages.unsupportedServicePlatform(operatorCommand("start")));
+  // Restarts the installed service as it is, e.g. after the key vault setup command.
+  if (action === "restart") {
+    restartInstalledService({ platform, uid, run });
+    log(scriptMessages.webServiceRestarted);
+    return 0;
+  }
   const service = serviceDefinition({
     platform,
     home,

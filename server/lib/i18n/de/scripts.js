@@ -54,8 +54,10 @@ export const scripts = Object.freeze({
     `npm run dev braucht zwei Ports aus dem Block, er hat nur ${count} (AGENTPIER_PORT_COUNT=${count}). Stattdessen npm run build && npm start verwenden.`,
   devPortOutOfRange: (port) =>
     `Der Vite-Port ${port} liegt über 65535; AGENTPIER_PORT muss kleiner sein.`,
-  serviceUsage: (service) => `Verwendung: ${service} install|status|stop`,
+  serviceUsage: (service) => `Verwendung: ${service} install|restart|status|stop`,
   webServiceStopped: "Webdienst gestoppt. Terminal-Sessions laufen in tmux weiter.",
+  webServiceRestarted:
+    "Webdienst neu gestartet. Terminal-Sessions laufen in tmux weiter.",
   sshConfigUsage: (command) => `Verwendung: ${command} remove`,
   sshConfigRemoved: "AgentPier-Block aus ~/.ssh/config entfernt.",
   sshConfigAbsent: "~/.ssh/config enthält keinen AgentPier-Block.",
