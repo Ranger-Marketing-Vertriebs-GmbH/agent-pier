@@ -1073,9 +1073,11 @@ voice messages, talk mode and its voice (`/api/assistant-speech/voice`), the ser
 door, and talk turns, which dictation refuses once agents are off. A changed or removed key
 destroys the agents' backup keys first in both states, so a runtime rollback cannot
 bring the old key back. With agents' own Telegram bots, the last Gateway configuration
-(`assistants/state/openclaw.json`) or a Hermes agent's home `.env` keeps a plaintext
-key until the next Gateway start or Hermes apply rewrites it with the current key or
-without one; while agents are off, that copy stays on disk unchanged. An opt-in contract test runs against
+(`assistants/state/openclaw.json`, OpenClaw's own copies of it beside it and each
+agent's `models.json`) or a Hermes agent's home `.env` (and Hermes's backups of it)
+keeps a plaintext key until the next Gateway start or Hermes apply rewrites it with the
+current key or without one; while agents are off, those copies stay on disk unchanged.
+With the key in the key vault these files never hold it. An opt-in contract test runs against
 the real endpoint only with a key of its own in `AGENTPIER_DEEPGRAM_TEST_KEY`.
 
 With the Deepgram key in the [key vault](ssh-access.md#service-keys-in-the-vault),

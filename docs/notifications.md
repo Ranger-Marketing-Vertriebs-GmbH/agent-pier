@@ -304,8 +304,8 @@ in the Home Screen app from iOS 16.4.
 A device whose service worker is older than the server can receive a notification type
 the worker does not know. The worker then shows a generic notice ("AgentPier ·
 Something needs your attention. Open AgentPier.") that opens the notice's page if it is
-one the worker accepts for known types, and the start page otherwise; it never shows
-nothing, because iOS can end a subscription whose pushes show no notification. Service
+one the worker accepts for known types, and the start page otherwise; a readable push of an
+unknown type always shows a notification, because iOS can end a subscription whose pushes show no notification. Service
 workers of versions up to 2.24.0-rc.1 still drop unknown types silently until the browser loads
 the current worker.
 
