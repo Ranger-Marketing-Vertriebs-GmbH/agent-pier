@@ -400,3 +400,44 @@ test("marker rows of channels an older build deleted are dropped and not listed"
     [kept],
   );
 });
+
+// The owner's channel list marks where the token is kept (StorageMark): nothing
+// without a vault, the vault for a marker it holds, missing for one it lacks, and a
+// file with the backend's reason code.
+test("tokenStorage() names where the bot token is kept, only in vault mode", (t) => {
+  const { store } = fixture(t);
+  const plain = telegramChannel(store);
+  const ref = randomUUID();
+  const vaulted = telegramChannel(store, {
+    assistantId: "vaulted",
+    conversationId: "vaulted-chat",
+    botId: 654321,
+    username: "other_bot",
+    vaultRef: ref,
+  });
+  assert.deepEqual(store.tokenStorage(plain.id), {
+    keyStorage: null,
+    keyFileReason: null,
+  });
+  let holds = true;
+  let reason = null;
+  store.tokens = {
+    mode: "vault",
+    holds: () => holds,
+    fileReasonFor: (kind) => (assert.equal(kind, "telegram-channel"), reason),
+  };
+  assert.deepEqual(store.tokenStorage(vaulted.id), {
+    keyStorage: "vault",
+    keyFileReason: null,
+  });
+  holds = false;
+  assert.equal(store.tokenStorage(vaulted.id).keyStorage, "missing");
+  reason = "no-forwarder";
+  assert.deepEqual(store.tokenStorage(plain.id), {
+    keyStorage: "file",
+    keyFileReason: "no-forwarder",
+  });
+  // Never the token itself, and nothing stored in the channel's record.
+  assert.doesNotMatch(JSON.stringify(store.tokenStorage(plain.id)), /AAAA/);
+  assert.equal(store.get(plain.id).keyStorage, undefined);
+});
