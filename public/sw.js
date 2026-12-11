@@ -221,8 +221,9 @@ self.addEventListener("push", (event) => {
   } catch {
     return;
   }
-  if (!payload || !Object.hasOwn(self.agentPierNotificationCopy.kinds, payload.kind))
-    return;
+  // A kind this worker does not know shows generic words: a push that shows nothing
+  // can cost the subscription on iOS.
+  if (!payload || typeof payload !== "object") return;
   event.waitUntil(
     notificationCopy().then(async (catalog) => {
       const { title, body } = notices.render(payload, catalog);

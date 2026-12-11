@@ -299,6 +299,16 @@ session, agent or run itself before it shows the new one. Where the system does 
 allow that either, notifications stack as before; nothing else changes. Badging works
 in the Home Screen app from iOS 16.4.
 
+## Notification types newer than the service worker
+
+A device whose service worker is older than the server can receive a notification type
+the worker does not know. The worker then shows a generic notice ("AgentPier ·
+Something needs your attention. Open AgentPier.") that opens the notice's page if it is
+one the worker accepts for known types, and the start page otherwise; it never shows
+nothing, because iOS can end a subscription whose pushes show no notification. Service
+workers of versions up to 2.24.0-rc.1 still drop unknown types silently until the browser loads
+the current worker.
+
 ## Apple devices after updating to 2.0
 
 Earlier versions sent push messages with a sender address that Apple's push service

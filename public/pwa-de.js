@@ -133,6 +133,11 @@ self.agentPierNotificationCopy = {
       name: "Testbenachrichtigung",
     },
   },
+  // Eine Art, die neuer ist als der installierte Service Worker.
+  unknown: {
+    title: "AgentPier",
+    body: "Etwas braucht deine Aufmerksamkeit. Öffne AgentPier.",
+  },
   // Was ein Agent freigeben lassen will.
   subjects: {
     exec: "Shell-Befehl",

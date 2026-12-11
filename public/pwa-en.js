@@ -133,6 +133,11 @@ self.agentPierNotificationCopyEn = {
       name: "Test notification",
     },
   },
+  // A kind newer than the installed service worker.
+  unknown: {
+    title: "AgentPier",
+    body: "Something needs your attention. Open AgentPier.",
+  },
   // What an agent asks to approve.
   subjects: {
     exec: "Shell command",
