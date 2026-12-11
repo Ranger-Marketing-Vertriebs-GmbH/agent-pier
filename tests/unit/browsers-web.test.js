@@ -3,7 +3,7 @@
 // and the session dialog's entries with Project managed browsers.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readRoute, routePath } from "../../web/app/routes.js";
+import { crossLinkRoute, readRoute, routePath } from "../../web/app/routes.js";
 import { setLanguage } from "../../web/lib/i18n/index.js";
 import {
   browserGrantEntries,
@@ -13,8 +13,11 @@ import {
   keptIds,
   refusalText,
   runLocked,
+  sessionBrowserIds,
+  sessionLiveBrowsers,
   sessionLiveTexts,
 } from "../../web/features/browsers/browser-view.js";
+import { browserLiveRoute } from "../../web/features/browsers/routes.js";
 import { assistantBrowserCopy } from "../../web/lib/i18n/messages/assistant-browser.js";
 import { takeoverBrowserId } from "../../web/features/browsers/browser-takeover-href.js";
 
@@ -41,6 +44,66 @@ test("browser routes read and write their addresses", () => {
   // A take-over link opened from a session's chat leads back to that chat.
   const back = read(`/browsers/${id}/live?take=1&returnTo=%2Fsessions%2Fs-1%2Fchat`);
   assert.equal(back.returnTo, "/sessions/s-1/chat");
+  // The live view opened from a session (its Browsers dialog, its header) returns there.
+  const session = { view: "workspace", sessionId: "s-1", mode: "chat" };
+  assert.equal(
+    routePath(crossLinkRoute(browserLiveRoute(id), session)),
+    `/browsers/${id}/live?returnTo=%2Fsessions%2Fs-1%2Fchat`,
+  );
+  assert.equal(
+    routePath(crossLinkRoute(browserLiveRoute(id, { take: true }), session)),
+    `/browsers/${id}/live?take=1&returnTo=%2Fsessions%2Fs-1%2Fchat`,
+  );
+});
+
+test("a session's live views list the browsers it may use now, once each", () => {
+  setLanguage("en");
+  const browsers = [
+    { id: "b-000000000001", name: "Shop", running: true, takeoverRequests: [] },
+    { id: "b-000000000002", name: "Docs", running: false, takeoverRequests: [] },
+    {
+      id: "b-000000000003",
+      name: "Bank",
+      running: true,
+      takeoverRequests: [{ sessionId: "s-1", name: "Deploy" }],
+    },
+    {
+      id: "b-000000000004",
+      name: "Mail",
+      running: true,
+      takeoverRequests: [{ sessionId: "s-2", name: "Other" }],
+    },
+  ];
+  const access = {
+    browserIds: ["b-000000000003", "b-000000000001", "b-000000000004"],
+    inherited: [
+      { id: "b-000000000001", name: "Shop", projectId: "p" },
+      { id: "b-000000000009", name: "Gone", projectId: "p" },
+    ],
+    tools: "ready",
+    eligible: true,
+  };
+  assert.deepEqual(sessionBrowserIds(access), [
+    "b-000000000003",
+    "b-000000000001",
+    "b-000000000004",
+    "b-000000000009",
+  ]);
+  assert.deepEqual(sessionBrowserIds(null), []);
+  assert.deepEqual(sessionBrowserIds({ ...access, eligible: false }), []);
+  // In the list's order, without browsers that are gone or not the session's.
+  const live = sessionLiveBrowsers(browsers, access, "s-1");
+  assert.deepEqual(
+    live.map((one) => [one.id, one.name, one.asked]),
+    [
+      ["b-000000000001", "Shop", false],
+      ["b-000000000003", "Bank", true],
+      ["b-000000000004", "Mail", false],
+    ],
+  );
+  assert.equal(live[0].status.text, "Running");
+  assert.deepEqual(sessionLiveBrowsers(browsers, null, "s-1"), []);
+  setLanguage("de");
 });
 
 test("only a session's take-over link with a browser id is one", () => {

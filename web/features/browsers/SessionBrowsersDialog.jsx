@@ -1,15 +1,18 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Modal from "../../components/Modal.jsx";
 import LearnMore from "../../components/LearnMore.jsx";
+import GroupLabel from "../../components/GroupLabel.jsx";
+import ListCard from "../../components/ListCard.jsx";
+import ListRow from "../../components/ListRow.jsx";
 import GrantPicker, { grantDialogClass } from "../../components/GrantPicker.jsx";
 import { setGrant } from "../../components/grant-picker.js";
-import { useAppNavigate } from "../../app/cross-link.js";
+import { useAppNavigate, useCrossLink } from "../../app/cross-link.js";
 import { routePath } from "../../app/routes.js";
 import { isPlainClick } from "../../components/link-click.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { browsersCopy } from "../../lib/i18n/messages/browsers.js";
-import { browserGrantEntries, keptIds } from "./browser-view.js";
-import { browsersRoute } from "./routes.js";
+import { browserGrantEntries, keptIds, sessionLiveBrowsers } from "./browser-view.js";
+import { browserLiveRoute, browsersRoute } from "./routes.js";
 import useBrowsers from "./useBrowsers.js";
 import useSessionBrowsers from "./useSessionBrowsers.js";
 import "../ssh/ssh.css";
@@ -23,13 +26,17 @@ const same = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
  * on the browser or the project, as SSH accesses. The dialog follows
  * `session.browsers:<id>` and `browsers` while open: a pushed value replaces the
  * choice only while it is unchanged, otherwise it keeps it (minus browsers that are
- * gone), as SessionDevicesDialog does.
+ * gone), as SessionDevicesDialog does. **Live view** lists the browsers the session may
+ * use now (saved), each opening its live view, taking control where this session asks
+ * for a takeover; the live view's back arrow returns to the session.
  */
 export default function SessionBrowsersDialog({ session, close }) {
   const copy = browsersCopy.session;
   const access = useSessionBrowsers(session.id);
   const browsers = useBrowsers();
   const navigate = useAppNavigate();
+  const crossLink = useCrossLink();
+  const liveId = useId();
   const { data } = access;
   const list = browsers.view?.browsers ?? null;
   const [selected, setSelected] = useState(null),
@@ -83,20 +90,50 @@ export default function SessionBrowsersDialog({ session, close }) {
       if (mounted.current) setBusy(false);
     }
   };
+  // A link that leaves for another page closes the dialog first; without the app's
+  // navigate it loads the page.
+  const go = (route) => () => {
+    close();
+    navigate(route);
+  };
+  const leave = (route) => (event) => {
+    if (!navigate || !isPlainClick(event)) return;
+    event.preventDefault();
+    go(route)();
+  };
   const manageRoute = browsersRoute();
   const manage = (
     <a
       className="ssh-dialog-manage"
       href={routePath(manageRoute)}
-      onClick={(event) => {
-        if (!navigate || !isPlainClick(event)) return;
-        event.preventDefault();
-        close();
-        navigate(manageRoute);
-      }}
+      onClick={leave(manageRoute)}
     >
       {copy.manage}
     </a>
+  );
+  const live = ready ? sessionLiveBrowsers(list, data, session.id) : [];
+  const liveViews = live.length > 0 && (
+    <section>
+      <GroupLabel id={liveId} as="h3">
+        {copy.liveGroup}
+      </GroupLabel>
+      <ListCard labelledBy={liveId}>
+        {live.map((browser) => {
+          const route = crossLink(browserLiveRoute(browser.id, { take: browser.asked }));
+          return (
+            <ListRow
+              key={browser.id}
+              label={browser.name}
+              sub={browser.status.text}
+              value={browser.asked ? browsersCopy.takeOver : browsersCopy.detail.liveView}
+              href={routePath(route)}
+              onClick={navigate ? go(route) : undefined}
+              disabled={busy}
+            />
+          );
+        })}
+      </ListCard>
+    </section>
   );
   return (
     <Modal
@@ -175,6 +212,7 @@ export default function SessionBrowsersDialog({ session, close }) {
             emptyText={copy.empty}
             autoFocus
           >
+            {liveViews}
             {manage}
           </GrantPicker>
         </>

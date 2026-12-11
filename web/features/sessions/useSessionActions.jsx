@@ -12,6 +12,10 @@ import { devicesCopy } from "../../lib/i18n/messages/devices.js";
 import { deviceEligibleSession } from "../devices/session-device-access.js";
 import { useAssignableDevices } from "../devices/useSessionDevices.js";
 import { browsersCopy } from "../../lib/i18n/messages/browsers.js";
+import { useAppNavigate, useCrossLink } from "../../app/cross-link.js";
+import { sessionBrowserIds } from "../browsers/browser-view.js";
+import { browserLiveRoute } from "../browsers/routes.js";
+import useSessionBrowsers from "../browsers/useSessionBrowsers.js";
 
 const SessionReloadDialog = lazy(() => import("./SessionReloadDialog.jsx"));
 const SessionMcpDialog = lazy(() => import("../mcp/SessionMcpDialog.jsx"));
@@ -24,7 +28,7 @@ const SessionBrowsersDialog = lazy(() => import("../browsers/SessionBrowsersDial
 
 /**
  * A session's own actions (reload, account switch, MCP tools, SSH, agent access,
- * Android devices, browsers, rename
+ * Android devices, browsers, the live view of its one browser, rename
  * and stop or remove) with the dialogs they open. The page header shows `items` as icon buttons,
  * a pane header lists them in its ⋯ menu. A dialog belongs to the session it was
  * opened for: a new session identity closes it.
@@ -75,6 +79,17 @@ export default function useSessionActions({ session, action, reloadable, openTer
     () => setBrowserSession(sessionIdentity),
     eligible,
   );
+  // A session that may use exactly one browser opens its live view straight away
+  // (topic `session.browsers:<id>`); with several, the Browsers dialog lists them.
+  const navigate = useAppNavigate();
+  const crossLink = useCrossLink();
+  const browserIds = sessionBrowserIds(
+    useSessionBrowsers(eligible ? session.id : null).data,
+  );
+  const liveRoute =
+    eligible && browserIds.length === 1
+      ? crossLink(browserLiveRoute(browserIds[0]))
+      : null;
   // ⌘K "<session> · …" (session-action-entries.js) requests these for this session.
   const askReload = (switching) => {
     setSwitchAccount(switching);
@@ -170,6 +185,14 @@ export default function useSessionActions({ session, action, reloadable, openTer
       title: browsersCopy.session.title,
       icon: "globe",
       run: () => setBrowserSession(sessionIdentity),
+    });
+  if (liveRoute && navigate)
+    items.push({
+      id: "browser-live",
+      label: browsersCopy.session.openLive,
+      title: browsersCopy.session.openLive,
+      icon: "video",
+      run: () => navigate(liveRoute),
     });
   items.push({
     id: "rename",

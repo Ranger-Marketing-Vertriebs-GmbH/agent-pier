@@ -376,6 +376,79 @@ test("a session's take-over request in its chat is a Take over browser button", 
   await expect(page).toHaveURL(`${baseURL}/sessions/deploy/chat`);
 });
 
+test("the session dialog opens each browser's live view and returns to the session", async ({
+  page,
+  liveStub,
+}) => {
+  const asked = "b-000000000008";
+  const state = await setup(page, {
+    browsers: [
+      { id: "b-000000000007", name: "Shop testing", projectIds: [homelab.id] },
+      {
+        id: asked,
+        name: "Bank",
+        projectIds: [],
+        running: true,
+        takeoverRequests: [{ sessionId: "deploy", name: "Homelab deploy" }],
+      },
+      { id: "b-000000000009", name: "Docs", projectIds: [] },
+    ],
+  });
+  state.grants.deploy = [asked];
+  const commands = await stream(page, asked);
+  await page.goto(`${baseURL}/sessions/deploy/chat`);
+  await liveStub.waitForSubscribe("session.browsers:deploy");
+  // Two browsers: the header has no direct live view, the dialog is the place.
+  await expect(page.getByRole("button", { name: "Open browser live view" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Browsers", exact: true }).first().click();
+  const live = dialog(page).getByRole("group", { name: "Live view" });
+  // The session's own and its project's browsers, not the one it may not use.
+  await expect(live.getByRole("link")).toHaveCount(2);
+  await expect(live.getByRole("link", { name: /Docs/ })).toHaveCount(0);
+  const shop = live.getByRole("link", { name: /Shop testing/ });
+  await expect(shop).toContainText("Stopped");
+  await expect(shop).toContainText("Open live view");
+  await expect(shop).toHaveAttribute(
+    "href",
+    "/browsers/b-000000000007/live?returnTo=%2Fsessions%2Fdeploy%2Fchat",
+  );
+  // The browser this session asks to take over opens taking control.
+  const bank = live.getByRole("link", { name: /Bank/ });
+  await expect(bank).toContainText("Take over browser");
+  await shoot(page, "session-dialog-live");
+  await bank.click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
+  expect(commands[0]?.type).toBe("take");
+  await page.getByRole("button", { name: "Back to Homelab deploy", exact: true }).click();
+  await expect(page).toHaveURL(`${baseURL}/sessions/deploy/chat`);
+});
+
+test("a session with one browser opens its live view from the header", async ({
+  page,
+  liveStub,
+}) => {
+  const id = "b-000000000007";
+  await setup(page, {
+    browsers: [
+      { id, name: "Shop testing", projectIds: [homelab.id], running: true },
+      { id: "b-000000000009", name: "Docs", projectIds: [] },
+    ],
+  });
+  await stream(page, id);
+  await page.goto(`${baseURL}/sessions/deploy/chat`);
+  await liveStub.waitForSubscribe("session.browsers:deploy");
+  await page.getByRole("button", { name: "Open browser live view" }).first().click();
+  await expect(page).toHaveURL(
+    `${baseURL}/browsers/${id}/live?returnTo=%2Fsessions%2Fdeploy%2Fchat`,
+  );
+  await expect(page.getByRole("button", { name: "Take over browser" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Homelab deploy", exact: true }).click();
+  await expect(page).toHaveURL(`${baseURL}/sessions/deploy/chat`);
+});
+
 test("a project lists its browsers and assigns one", async ({ page, liveStub }) => {
   await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
   const browsers = [
@@ -473,6 +546,10 @@ test.describe("at phone width", () => {
     await shoot(page, "live-phone");
     await page.goto(`${baseURL}/sessions/deploy/chat`);
     await page.getByRole("button", { name: "More actions" }).first().click();
+    // Its one browser's live view is an entry of the menu too.
+    await expect(
+      page.getByRole("menuitem", { name: "Open browser live view" }),
+    ).toBeVisible();
     await page.getByRole("menuitem", { name: "Browsers", exact: true }).click();
     await expect(
       dialog(page).getByRole("checkbox", { name: "Shop testing" }),

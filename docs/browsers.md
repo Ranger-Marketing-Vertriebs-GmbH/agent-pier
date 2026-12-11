@@ -114,7 +114,18 @@ holding session stops or is removed, the browser is free at once.
 ## Watch and take over
 
 **Open live view** (`/browsers/<id>/live`) shows the browser live with its address and
-tabs, and which session uses it. It reuses the agent browser's live view: the same
+tabs, and which session uses it. It opens from the browser's page, from the search as
+"<browser> · Live view", and from a session that may use the browser:
+
+- In the session's **Browsers** dialog, **Live view** lists every browser the session
+  may use now (its own and its project's, as saved), with its status. A row opens the
+  browser's live view, or takes control at once (**Take over browser**) when this
+  session asked you to take that browser over.
+- A session that may use exactly one browser also has **Open browser live view** (in
+  its header; on a phone and in a pane's ⋯ menu).
+
+A stopped browser opens the same way and offers to start in its live view. Opened from
+a session, the live view's back arrow returns to that session. The live view reuses the agent browser's live view: the same
 toolbar, **Take over**, **Hand back** and **Take over here** (to move control from
 another device), keyboard and phone input. Only you see it, and AgentPier stores no
 pictures.
@@ -129,9 +140,10 @@ minute before), ends your takeover. Addresses you open there follow the browser'
 
 A session that needs you, for a sign-in, a captcha or a check, calls
 `browser_request_takeover` with a short reason. You see the request on the browser's
-page, as a hint at **Browsers** in the menu, and as the button **Take over browser** in
-the session's chat view when the session wrote the link it was given; the button opens
-the live view taking control. No push notification is sent for a request, as for
+page, as a hint at **Browsers** in the menu, as the button **Take over browser** in
+the session's chat view when the session wrote the link it was given, and as **Take over
+browser** on the browser's row in the session's **Browsers** dialog; each opens the live
+view taking control. No push notification is sent for a request, as for
 Android devices. Requests are kept in memory and end when you hand the browser back,
 with **Dismiss requests**, or with a restart of AgentPier.
 
