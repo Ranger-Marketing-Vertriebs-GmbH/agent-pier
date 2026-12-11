@@ -56,6 +56,8 @@ export const sshCopy = {
   toolsReady: "SSH tools are ready for this session.",
   toolsStarting: "Waiting for the CLI to connect its SSH tools …",
   toolsReload: "Reload this conversation to enable SSH tools.",
+  toolsReloadSandbox:
+    "This session runs in a sandbox, which gets SSH tools only if it can reach an SSH access when it starts. Reload this conversation to enable SSH tools for the accesses assigned now.",
   toolsUnavailable: "SSH tools are unavailable for this session.",
   agentReady:
     "Plain ssh works in this session. Use the alias of a host for ssh, scp, sftp, rsync, git and tunnels.",
@@ -66,6 +68,8 @@ export const sshCopy = {
   agentFailed:
     "The SSH agent of this session could not be started, so plain ssh does not work here. Use Reload & resume; if that does not help, check the AgentPier log.",
   agentNotEligible: "Plain ssh is not available in this session.",
+  agentNotEligibleSandbox:
+    "Plain ssh is not available in this session: a sandboxed session gets it with its SSH tools, only if it can reach an SSH access when it starts. Newly assigned SSH accesses apply after a reload.",
   agentAliasLabel: (alias) => `ssh ${alias}`,
   agentSftpAliasLabel: (alias) => `sftp ${alias}`,
   agentSshConfig: (reason) =>

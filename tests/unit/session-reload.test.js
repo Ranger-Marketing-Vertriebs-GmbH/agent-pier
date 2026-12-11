@@ -458,3 +458,72 @@ test("a when-idle reload whose last check finds a new turn keeps waiting instead
   assert.equal(f.stops, 1);
   assert.equal(f.session.reload.state, "completed");
 });
+
+// AGENTPIER-547: the model note waits for the CLI's own reading after the reload.
+test("a model the resumed CLI shows again drops the note it could not be carried over", async () => {
+  const f = fixture();
+  const modelFallback = { displayed: "~openai/gpt-sol-latest", modelId: null };
+  f.services.prepareReload = async (_session, id) => ({ nativeId: id, modelFallback });
+  f.services.models = {
+    read: async () => ({ currentModel: "~openai/gpt-sol-latest", currentSource: "cli" }),
+  };
+  const result = await f.reload.request("session", {
+    requestId: randomUUID(),
+    mode: "now",
+  });
+  assert.equal(result.state, "completed");
+  assert.equal(result.modelFallback, null);
+});
+
+test("the note stays when the resumed CLI shows another model or none of its own", async () => {
+  for (const reading of [
+    { currentModel: "gpt-5", currentSource: "cli" },
+    // Remembered from before the reload: not a reading of the resumed CLI.
+    { currentModel: "Mythos Preview", currentSource: "confirmed" },
+    { currentModel: null, currentSource: null },
+  ]) {
+    const f = fixture();
+    const modelFallback = { displayed: "Mythos Preview", modelId: null };
+    f.services.prepareReload = async (_session, id) => ({ nativeId: id, modelFallback });
+    f.services.models = { read: async () => reading };
+    f.reload.modelCheckMs = 0;
+    const result = await f.reload.request("session", {
+      requestId: randomUUID(),
+      mode: "now",
+    });
+    assert.deepEqual(result.modelFallback, modelFallback, JSON.stringify(reading));
+  }
+});
+
+test("a reload held by a startup prompt names it until the CLI is back", async () => {
+  const { hookScreen } = await import("../fixtures/requests/codex-hook-trust.js");
+  const { folderScreen } = await import("../fixtures/requests/claude-folder-trust.js");
+  for (const [tool, screen, kind] of [
+    ["codex", hookScreen(), "hook-review"],
+    ["claude", folderScreen("/fixture/project"), "folder-trust"],
+  ]) {
+    const f = fixture();
+    f.session.tool = tool;
+    f.session.cwd = "/fixture/project";
+    let raw = screen;
+    f.services.activity.screen = async () => raw;
+    f.services.restartReload = async () => {
+      f.session.reload.replacementStarted = true;
+      f.native(null);
+    };
+    const result = await f.reload.request("session", {
+      mode: "now",
+      requestId: randomUUID(),
+    });
+    assert.equal(result.state, "reloading");
+    assert.deepEqual(result.prompt, { kind }, tool);
+    raw = "› ";
+    assert.equal((await f.reload.status("session")).prompt, null);
+    raw = screen;
+    f.native("native-exact");
+    await f.reload.poll();
+    const done = await f.reload.status("session");
+    assert.equal(done.state, "completed");
+    assert.equal(done.prompt, null);
+  }
+});

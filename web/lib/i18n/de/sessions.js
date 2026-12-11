@@ -167,6 +167,12 @@ export const sessionReloadCopy = {
   reloading:
     "Warte auf die fortgesetzte Unterhaltung · mögliche Rückfragen im Terminal bestätigen.",
   completed: "Unterhaltung mit aktualisierten Integrationen fortgesetzt.",
+  promptHookReview:
+    "Codex möchte einen neuen oder geänderten Hook prüfen lassen: Wähle im Terminal „Trust all and continue“. AgentPier ändert seinen eigenen Hook, wenn sich die Integrationen der Session ändern.",
+  promptFolderTrust:
+    "Claude Code fragt, ob du diesem Ordner vertraust: Wähle im Terminal „Yes, I trust this folder“.",
+  promptStartup:
+    "Die CLI wartet im Terminal auf eine Antwort. Beantworte sie dort; das Neuladen läuft danach weiter.",
   refresh: "Erneut prüfen",
 };
 

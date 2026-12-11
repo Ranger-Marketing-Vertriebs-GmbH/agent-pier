@@ -3,6 +3,7 @@ import { accountSwitchTargets } from "../../application/session-account-transfer
 import { validId } from "./session-validation.js";
 import { problem } from "../../lib/storage.js";
 import { isCodingCli } from "../clis/catalog.js";
+import { cliDriver } from "../clis/drivers.js";
 
 const failureMessage =
   "Die Session konnte nicht neu geladen werden. Die bisherige Unterhaltung bleibt für einen erneuten Versuch erhalten.";
@@ -25,15 +26,40 @@ function routeChange(services, session) {
   return sameRoute(from, to) ? null : { from, to };
 }
 
+/**
+ * The startup prompt that holds a resumed CLI, from the driver's own blocking-screen
+ * reader (Codex's hook review and hooks browser, Claude Code's startup dialogs): `{
+ * kind }` with `hook-review`, `folder-trust` or `startup` (another recognised dialog),
+ * or null. Read only while a reload waits for its conversation.
+ */
+async function startupPrompt(services, session) {
+  if (session.status !== "running" || !isCodingCli(session.tool)) return null;
+  const blockingScreen = cliDriver(session.tool).tui.blockingScreen;
+  if (!blockingScreen || !services.activity?.screen) return null;
+  let blocking;
+  try {
+    const raw = await services.activity.screen(session);
+    blocking = blockingScreen(raw, { cwd: session.cwd, started: true, session });
+  } catch {
+    return null;
+  }
+  if (!blocking) return null;
+  if (blocking.dialog === "trust") return { kind: "folder-trust" };
+  if (typeof blocking.count === "number") return { kind: "hook-review" };
+  return { kind: "startup" };
+}
+
 /** Durable intent; interrupted reloads are never automatically replayed. */
 export class SessionReload {
-  constructor({ services, pollMs = 1000, readinessMs = 0 }) {
+  constructor({ services, pollMs = 1000, readinessMs = 0, modelCheckMs = 3000 }) {
     this.services = services;
     this.queue = Promise.resolve();
     this.closed = false;
     this.pending = new Set();
     this.pollMs = pollMs;
     this.readinessMs = readinessMs;
+    // How long a completed reload waits for the resumed CLI to show its model.
+    this.modelCheckMs = modelCheckMs;
     // Called with the session id after every write of its reload state (assigned by
     // the wiring: the live `session.reload` topic).
     this.onChange = null;
@@ -99,6 +125,10 @@ export class SessionReload {
         requestId: session.reload?.requestId || null,
         routeChange: routeChange(this.services, session),
         modelFallback: session.reload?.modelFallback || null,
+        prompt:
+          session.reload?.state === "reloading"
+            ? await startupPrompt(this.services, session)
+            : null,
         // REA and Craft Anything (session-tools.js): the installed ones and this
         // session's grant, which a reload attaches; the dialog changes the grant.
         tools: {
@@ -205,8 +235,7 @@ export class SessionReload {
         this.pending.add(session.id);
         return;
       }
-      await this.save(session, { state: "completed", error: null });
-      this.services.activity.remove(session.id);
+      await this.complete(session);
     } catch (error) {
       // The CLI started a turn between the idle reading and the lock: a reload
       // after the response keeps waiting for the next idle instead of failing.
@@ -217,6 +246,34 @@ export class SessionReload {
       }
       await this.save(session, { state: "failed", error: failureMessage });
     }
+  }
+  /**
+   * The resumed conversation is back. A model the reload could not map is checked
+   * against the model the resumed CLI shows itself (not one remembered from before):
+   * the same name drops the note, anything else keeps it.
+   */
+  async complete(session) {
+    const fallback = (await this.services.sessions.get(session.id)).reload?.modelFallback;
+    const kept = fallback && !(await this.showsModel(session.id, fallback.displayed));
+    await this.save(session, {
+      state: "completed",
+      error: null,
+      modelFallback: kept ? fallback : null,
+    });
+    this.services.activity.remove(session.id);
+  }
+  async showsModel(id, displayed) {
+    if (!this.services.models) return false;
+    const deadline = Date.now() + this.modelCheckMs;
+    do {
+      try {
+        const live = await this.services.models.read(id);
+        if (live?.currentSource === "cli" && live.currentModel)
+          return live.currentModel === displayed;
+      } catch {}
+      if (Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
+    } while (Date.now() < deadline);
+    return false;
   }
   async verifyRestart(id, nativeId) {
     const deadline = Date.now() + this.readinessMs;
@@ -257,8 +314,7 @@ export class SessionReload {
             )
               continue;
             if (!(await this.verifyRestart(id, session.reload.nativeId))) continue;
-            await this.save(session, { state: "completed", error: null });
-            this.services.activity.remove(id);
+            await this.complete(session);
           } catch {
             await this.save(session, { state: "failed", error: failureMessage });
           }

@@ -163,6 +163,12 @@ export const sessionReloadCopy = {
   reloading:
     "Waiting for the resumed conversation · confirm any prompts in the terminal.",
   completed: "Conversation resumed with refreshed integrations.",
+  promptHookReview:
+    "Codex asks to review a new or changed hook: choose “Trust all and continue” in the terminal. AgentPier changes its own hook when the session's integrations change.",
+  promptFolderTrust:
+    "Claude Code asks whether you trust this folder: choose “Yes, I trust this folder” in the terminal.",
+  promptStartup:
+    "The CLI is waiting for an answer in the terminal. Answer it there; the reload continues afterwards.",
   refresh: "Check again",
 };
 
