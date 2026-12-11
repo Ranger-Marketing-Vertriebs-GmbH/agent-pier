@@ -42,6 +42,7 @@ import { restoreSecrets } from "../secrets/secret-backup.js";
 import { restoreMailAccounts } from "../mail/mail-backup.js";
 import { restoreConfig } from "./config-backup.js";
 import { hostFingerprint } from "./host-identity.js";
+import { SECRETS_NEVER_IN_BACKUP, secretsElsewhere } from "./restore-vault-report.js";
 
 // Histories read line by line: an archived prefix of them stays valid.
 const lineBased = /\.(?:jsonl|screen)$/;
@@ -461,6 +462,8 @@ export class Restore {
         credentialsNeedingLogin.push(`user:${name}`);
       // Sealed agent credentials restore only while this host still holds their key.
       if (assistants.withheld) credentialsNeedingLogin.push("assistants");
+      // Logins that came back without their secret, by kind and name (never a secret).
+      const elsewhere = secretsElsewhere(stage);
       const importRecord = {
         targetDataDir: target,
         credentialsRestored: Boolean(staged.secrets),
@@ -474,6 +477,8 @@ export class Restore {
         ...(sftpHosts ? { sftpHosts } : {}),
         ...(restoredSecrets ? { secrets: restoredSecrets } : {}),
         ...(mailAccounts ? { mailAccounts } : {}),
+        ...(Object.keys(elsewhere).length ? { secretsElsewhere: elsewhere } : {}),
+        secretsNeverInBackup: SECRETS_NEVER_IN_BACKUP,
       };
       fs.writeFileSync(
         path.join(stage, "restore-report.json"),

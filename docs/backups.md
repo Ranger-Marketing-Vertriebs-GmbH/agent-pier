@@ -328,7 +328,9 @@ password are the exception, because their password cannot be recreated from a ke
   there is not added twice. A project the restore did not map leaves the host without
   its project, so only grants apply. The restore report holds
   `sftpHosts: { restored, withoutProject }` (the counts of restored hosts and of those
-  that lost their project); the Operations page does not show it.
+  that lost their project); the Operations page does not show it. A host whose
+  password stayed in the vault is named under `secretsElsewhere.sftpHosts`
+  ([what the report says about secrets](#secrets-the-restore-did-not-bring-back)).
 - **Older releases cannot restore such a backup.** A credential backup that holds
   password SFTP hosts can only be restored on AgentPier 2.6.0 or newer. AgentPier 2.5.1
   and older reject it with "Unerwarteter Backup-Bestandteil." (in English: "Unexpected
@@ -380,9 +382,10 @@ token the vault holds:
   files of provider connections (`provider-connection-secrets/`) and of accounts with
   their own OpenRouter or Z.ai key (`profiles/<id>/secret.json`), which then hold the
   references of their records
-  ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)). The restore
-  report counts such a connection or account as having its key. Backups taken before
-  the move still hold the key.
+  ([provider keys in the vault](ssh-access.md#provider-keys-in-the-vault)). `credentialsNeedingLogin`
+  counts such a connection or account as having its key; `secretsElsewhere` names it
+  ([below](#secrets-the-restore-did-not-bring-back)). Backups taken before the move
+  still hold the key.
 - **MCP headers:** the header rows of `mcp-servers/servers.sqlite` hold a marker in
   place of each value ([MCP headers in the vault](ssh-access.md#mcp-headers-in-the-vault)).
   The public copy leaves the rows out as before; a backup with **Include encrypted
@@ -413,7 +416,8 @@ mode, the vault notice counts it as no longer in the key vault. The restore repo
 names such a Plane connection when the restoring AgentPier's own vault does not hold
 its reference (see Plane above); it cannot know where the restored folder will start,
 so a connection whose reference that vault holds is not named, though it works only on
-that vault. The report does not list Telegram channels. A backup taken in file mode brings plaintext tokens;
+that vault. Every other kind restored as a reference, Telegram channels included, is
+named under `secretsElsewhere` ([below](#secrets-the-restore-did-not-bring-back)). A backup taken in file mode brings plaintext tokens;
 restored into a vault-mode instance, they move into the vault at its next start. A
 provider key's reference restored into an instance in file mode shows "Key is no longer
 in the key vault. Edit the connection and enter the key again." (for an account: "…
@@ -511,7 +515,9 @@ SFTP hosts:
   that already exists there is skipped and keeps its own fields. Until that import, the
   restored passwords stay pending, so a password never outlives an account that was not
   imported. The last connection test is not restored. The restore report holds
-  `mailAccounts: { restored }`; the Operations page does not show it.
+  `mailAccounts: { restored }`; the Operations page does not show it. An account that
+  travelled without its password is named under `secretsElsewhere.mailAccounts`
+  ([what the report says about secrets](#secrets-the-restore-did-not-bring-back)).
 - **Releases before email accounts cannot restore such a backup.** They reject a
   credential backup that holds email accounts with "Unexpected backup component.", because the
   capsule member is unknown to them. Ordinary backups, and credential backups without
@@ -806,6 +812,43 @@ backup with credentials now holds it, sealed like Codex's `auth.json`. Before, t
 login sat in the keychain, which no backup reads, and a restored account had to sign
 in again. An account that has not been moved yet (its sessions were never all stopped
 since the update) is still in the keychain and not in the backup.
+
+### Secrets the restore did not bring back
+
+The restore report (the CLI's JSON, `restore-report.json` in the restored directory and
+the summary under **Settings › Operations › Backups**) names, by kind and by name, never
+by secret, every login that came back without its secret, in `secretsElsewhere`. It
+reads the restored files and SQLite stores read-only:
+
+| Key                   | What is named                                                                          |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| `mailAccounts`        | email accounts that travelled without their password                                   |
+| `sftpHosts`           | password SFTP hosts whose password the backup did not hold (it was in the vault)       |
+| `providerConnections` | provider connections whose key file holds only vault references                        |
+| `accounts`            | accounts with their own key that is only a vault reference                             |
+| `githubConnections`   | GitHub connections whose token file holds only vault references                        |
+| `telegramChannels`    | AgentPier's Telegram channels whose bot token is a vault reference (by bot name)       |
+| `agentBots`           | agents' own Telegram bots whose token is a vault reference (by bot name)               |
+| `braveKey`            | the Brave Search key, when it is a vault reference                                     |
+| `mcpHeaders`          | MCP servers whose header values are vault markers                                      |
+| `unchecked`           | the kinds above whose store could not be read; the restore itself does not fail for it |
+
+Only kinds with entries appear; without any, the field is left out and the summary shows
+no row. The summary shows one row per kind with the names. An email account asks for
+its password in any case ("enter the password again"): the restored account names no
+revision, so even the same vault's record is not used. For every other kind the restore
+cannot know where the restored folder will start, so it does not call the secret lost:
+"kept in the key vault of the installation the backup came from; enter again unless
+this data directory uses that vault". Restored onto the same vault instance in place of
+the enrolled folder, those references keep working
+([tokens in the key vault](#tokens-in-the-key-vault)).
+
+`credentialsRestored` still says only whether the encrypted credentials were restored,
+and `credentialsNeedingLogin` keeps its entries; a Plane connection keeps its check
+against the restoring AgentPier's own vault there. Every report also holds
+`secretsNeverInBackup: ["mcpOAuthLogins", "speechKeys"]`, and the summary says so in a
+fixed note: MCP OAuth logins and the speech keys (Deepgram and voice) never travel in a
+backup, in either mode; sign in to those MCP servers and enter those keys again.
 
 A restore rebuilds `users/users.json` without sessions, so every user signs in again.
 With the capsule, users keep their passwords. Without it, they keep their agents and

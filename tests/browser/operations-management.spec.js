@@ -89,6 +89,24 @@ test("mobile archive inspection restores only into the specified fresh target wi
   await expect(
     page.getByText("Zugangsdaten wiederhergestellt", { exact: true }).locator("+ dd"),
   ).toHaveText("Nein");
+  // Logins that came back without their secret, one row per kind, by name.
+  await expect(
+    page.getByText("E-Mail-Zugänge ohne ihr Passwort", { exact: true }).locator("+ dd"),
+  ).toHaveText("Office mail (Passwort neu eingeben)");
+  await expect(
+    page
+      .getByText("GitHub-Zugänge mit ihrem Token im Key-Vault", { exact: true })
+      .locator("+ dd"),
+  ).toHaveText(
+    "Work GitHub (liegt im Key-Vault der Installation, aus der die Sicherung stammt; neu eingeben, außer dieses Datenverzeichnis nutzt diesen Key-Vault)",
+  );
+  await expect(
+    page.getByText("Nicht geprüft", { exact: true }).locator("+ dd"),
+  ).toHaveText("Schlüssel der Websuche im Key-Vault");
+  await expect(page.getByText("Provider-Zugänge mit ihrem Schlüssel")).toHaveCount(0);
+  await expect(
+    page.getByText(/MCP-OAuth-Anmeldungen und die Sprach-Schlüssel/),
+  ).toBeVisible();
   // config.json settings: what came back, and what to set again on this host.
   const settings = page.getByRole("region", { name: "Einstellungen", exact: true });
   await expect(

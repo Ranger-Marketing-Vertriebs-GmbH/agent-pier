@@ -210,6 +210,7 @@ test("a restore brings the account back with its id and password", async (t) => 
   const made = await sealed(dataDir);
   const { target, report } = await restore(root, dataDir, made);
   assert.deepEqual(report.mailAccounts, { restored: 1 });
+  assert.equal(report.secretsElsewhere, undefined);
   assert.equal(JSON.stringify(report).includes(secret), false);
   // Only the password store holds the password; the capsule member is gone.
   assert.equal(fs.existsSync(path.join(target, mailAccountsMember)), false);
@@ -634,6 +635,8 @@ test("a sealed backup carries an account without a password through a restore", 
   );
   const { target, report } = await restore(root, dataDir, made);
   assert.deepEqual(report.mailAccounts, { restored: 2 });
+  // Only the account without its password is named.
+  assert.deepEqual(report.secretsElsewhere, { mailAccounts: ["Sales"] });
   const back = await start(target);
   const views = Object.fromEntries(back.list().map((view) => [view.id, view]));
   assert.deepEqual(

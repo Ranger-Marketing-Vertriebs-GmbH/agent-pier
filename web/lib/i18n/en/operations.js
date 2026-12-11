@@ -162,6 +162,24 @@ export const operationsCopy = {
   needsUserPassword: (name) => `User ${name} (set a new password)`,
   needsMcpServerAddress: (name) =>
     `MCP server ${name} (enter the token in its address again)`,
+  // Logins a restore brought back without their secret (restore-vault-report.js).
+  elsewhere: {
+    mailAccounts: "Email accounts without their password",
+    sftpHosts: "SFTP accesses with their password in the key vault",
+    providerConnections: "Provider connections with their key in the key vault",
+    accounts: "Accounts with their own key in the key vault",
+    githubConnections: "GitHub connections with their token in the key vault",
+    telegramChannels: "Telegram channels with their bot token in the key vault",
+    agentBots: "Agents' own Telegram bots with their token in the key vault",
+    braveKey: "Web search key in the key vault",
+    mcpHeaders: "MCP servers with their headers in the key vault",
+    unchecked: "Could not be checked",
+  },
+  elsewhereMail: (names) => `${names} (enter the password again)`,
+  elsewhereVault: (names) =>
+    `${names} (kept in the key vault of the installation the backup came from; enter again unless this data directory uses that vault)`,
+  neverInBackup:
+    "MCP OAuth logins and the speech keys (Deepgram and voice) never travel in a backup: sign in to those MCP servers and enter those keys again.",
   importedSessions: "Imported sessions",
   changedFilesLeftOut: "Files changed during the backup, not restored",
   importedRuns: "Imported runs",

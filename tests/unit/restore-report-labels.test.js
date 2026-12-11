@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setLanguage } from "../../web/lib/i18n/index.js";
 import {
+  elsewhereRows,
   needsLoginLabel,
   reportValue,
 } from "../../web/features/operations/restore-report.js";
@@ -69,4 +70,32 @@ test("a restore report names a Plane connection that needs its key by name", (t)
     needsLoginLabel("ticket-source:c1:Plane"),
     "Plane-Verbindung Plane (API-Schlüssel neu eingeben)",
   );
+});
+
+test("a restore report lists logins without their secret per kind in both languages", (t) => {
+  t.after(() => setLanguage("de"));
+  const result = {
+    secretsElsewhere: {
+      mailAccounts: ["Office mail"],
+      providerConnections: ["Router A", "Router B"],
+      unchecked: ["braveKey", "unknown-kind"],
+    },
+  };
+  setLanguage("en");
+  assert.deepEqual(elsewhereRows(result), [
+    ["Email accounts without their password", "Office mail (enter the password again)"],
+    [
+      "Provider connections with their key in the key vault",
+      "Router A, Router B (kept in the key vault of the installation the backup came from; enter again unless this data directory uses that vault)",
+    ],
+    ["Could not be checked", "Web search key in the key vault"],
+  ]);
+  setLanguage("de");
+  assert.deepEqual(elsewhereRows(result)[0], [
+    "E-Mail-Zugänge ohne ihr Passwort",
+    "Office mail (Passwort neu eingeben)",
+  ]);
+  assert.match(elsewhereRows(result)[1][1], /Key-Vault der Installation/);
+  assert.deepEqual(elsewhereRows({}), []);
+  assert.deepEqual(elsewhereRows({ secretsElsewhere: {} }), []);
 });

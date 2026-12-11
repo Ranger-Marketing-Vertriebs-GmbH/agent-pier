@@ -150,6 +150,12 @@ export function operationResponse(state, path, method, body, query) {
         setAgain: ["remoteUrl", "ownerLogin"],
       },
       omissions: state.inspection.omissions,
+      secretsElsewhere: {
+        mailAccounts: ["Office mail"],
+        githubConnections: ["Work GitHub"],
+        unchecked: ["braveKey"],
+      },
+      secretsNeverInBackup: ["mcpOAuthLogins", "speechKeys"],
     });
   if (operation.startsWith("/jobs/"))
     return { job: { ...state.jobs[operation.split("/")[2]], status: state.jobStatus } };
