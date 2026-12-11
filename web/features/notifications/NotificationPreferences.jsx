@@ -23,6 +23,7 @@ export const eventGroups = [
       "agent-reminder",
       "ticket-needs-owner",
       "craft-question",
+      "session-message",
     ],
   ],
   [

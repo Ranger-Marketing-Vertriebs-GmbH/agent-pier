@@ -12,9 +12,12 @@ const viewports = {
 
 test.use({ timezoneId: "Europe/Berlin" });
 
-async function open(page, size, { subscribed = true } = {}) {
+async function open(page, size, { subscribed = true, language = "en" } = {}) {
   await page.setViewportSize(viewports[size]);
-  await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
+  await page.addInitScript(
+    (value) => localStorage.setItem("agentpier-language", value),
+    language,
+  );
   const state = await notifications(page, {
     subscriptions: subscribed
       ? [
@@ -58,6 +61,7 @@ for (const size of ["desktop", "phone"])
       "Session could not be resumed",
       "Hook limit reached",
       "Update failed",
+      "Message from a session",
     ])
       await expect(dialog.getByRole("checkbox", { name })).toBeChecked();
     for (const name of [
@@ -130,3 +134,55 @@ test("a new device starts with names and asks nothing more", async ({ page }) =>
   );
   expect(await noHorizontalScroll(page)).toBe(true);
 });
+
+for (const [language, group, problems, name] of [
+  ["en", "Needs you", "Problems", "Message from a session"],
+  ["de", "Braucht dich", "Probleme", "Nachricht von einer Session"],
+])
+  test(`${language}: a session's message is on by default under ${group} and saves off`, async ({
+    page,
+  }) => {
+    const state = await open(page, "desktop", { language });
+    await page
+      .getByRole("button", {
+        name:
+          language === "de"
+            ? "Benachrichtigungseinstellungen für Office Mac"
+            : "Notification settings for Office Mac",
+        exact: true,
+      })
+      .click();
+    const dialog = page.getByRole("dialog");
+    const row = dialog.getByRole("checkbox", { name, exact: true });
+    await expect(row).toBeChecked();
+    // The row sits between its group's heading and the next group's.
+    const after = (first, second) =>
+      first.evaluate(
+        (a, b) =>
+          Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING),
+        second,
+      );
+    const heading = await dialog
+      .getByRole("heading", { name: group, exact: true })
+      .elementHandle();
+    const next = await dialog
+      .getByRole("heading", { name: problems, exact: true })
+      .elementHandle();
+    const handle = await row.elementHandle();
+    expect(await after(heading, handle)).toBe(true);
+    expect(await after(handle, next)).toBe(true);
+    if (shots)
+      await dialog.screenshot({
+        path: `${shots}/notification-session-message-${language}.png`,
+      });
+    await row.uncheck();
+    await dialog
+      .getByRole("button", {
+        name: language === "de" ? "Speichern" : "Save",
+        exact: true,
+      })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    const put = state.calls.find((call) => call.method === "PUT");
+    expect(put.body.events["session-message"]).toBe(false);
+  });
