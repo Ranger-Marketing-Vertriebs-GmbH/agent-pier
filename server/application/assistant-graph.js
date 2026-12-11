@@ -219,7 +219,8 @@ export function constructAssistantGraph(host, created = {}) {
   // The timezone memory-core names the flush's day note in (memory-write-policy.js).
   bridge.flushTimeZone = () =>
     overrideStore(store).get("agents.defaults.userTimezone")?.value || undefined;
-  const assistantSpeech = (created.speech = new SpeechConnections({ dataDir }));
+  const assistantSpeech =
+    host.speech ?? (created.speech = new SpeechConnections({ dataDir }));
   const assistantWebSearch = (created.webSearch = new WebSearchSettings({
     dataDir,
     connections: providerConnections,

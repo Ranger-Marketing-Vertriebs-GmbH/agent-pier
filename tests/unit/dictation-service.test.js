@@ -165,7 +165,7 @@ test("too much audio before Deepgram answers, or no key, ends without a stream",
     autoSend: false,
   });
   const off = new DictationService({ speech: () => null });
-  assert.equal(off.status().reason, "agentsOff");
+  assert.equal(off.status().reason, "unavailable");
 });
 
 test("a Deepgram socket that stops draining ends the dictation instead of queueing", () => {

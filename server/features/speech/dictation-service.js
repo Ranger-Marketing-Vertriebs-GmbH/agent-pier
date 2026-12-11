@@ -60,7 +60,8 @@ export class DictationService {
   /** Whether the composers can offer dictation, and whether it sends right away. */
   status() {
     const speech = this.speech();
-    if (!speech) return { available: false, reason: "agentsOff", autoSend: false };
+    // No speech connection: its database could not be opened (speech-wiring.js).
+    if (!speech) return { available: false, reason: "unavailable", autoSend: false };
     const settings = speech.get();
     return settings.hasSecret
       ? { available: true, autoSend: settings.dictationSend === true }

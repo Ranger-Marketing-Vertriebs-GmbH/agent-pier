@@ -55,6 +55,9 @@ import { hostOf, hostReady } from "../../features/assistants/runtimes/runtime-fo
 // (user-agents.js) and the owner's agent skill catalog are agent routes as well.
 const assistantPath =
   /^\/(?:assistants?(?:[-/]|$)|user-agents(?:\/|$)|agent-skill-catalog(?:\/|$)|mcp-servers\/[^/]+\/oauth\/)/;
+// Core routes under an agent-like name: the feature switch, and the speech settings
+// dictation uses with or without agents (dictation.js).
+const coreAssistantPaths = new Set(["/assistant-feature", "/assistant-speech"]);
 const reply = (res, status, code, message) =>
   res.status(status).json({ code, error: message, ...messageIdentity(message) });
 /**
@@ -73,7 +76,7 @@ export function assistantRoutes(services) {
   let routes = null;
   router.use(assistantFeatureRoutes(services));
   router.use((req, res, next) => {
-    if (!assistantPath.test(req.path) || req.path === "/assistant-feature") return next();
+    if (!assistantPath.test(req.path) || coreAssistantPaths.has(req.path)) return next();
     const { assistantFeature, assistants } = services;
     if (!assistants) {
       if (!assistantFeature?.enabled)

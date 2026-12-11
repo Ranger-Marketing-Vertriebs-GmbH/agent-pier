@@ -83,6 +83,7 @@ export function channelFixture(t, { language = () => "de", userId, ...options } 
   });
   t.after(async () => {
     await service.close();
+    speech.close();
     store.close();
   });
   const channel = service.store.create({

@@ -108,6 +108,7 @@ import { attachBrowserViews, mountBrowsers } from "./application/browser-wiring.
 import { attachDictationWebSocket } from "./http/dictation-websocket.js";
 import { dictationRoutes } from "./http/routes/dictation.js";
 import { DictationService } from "./features/speech/dictation-service.js";
+import { currentSpeech } from "./application/speech-wiring.js";
 import { TalkSessions } from "./features/speech/talk-sessions.js";
 import { SpeechOutput } from "./features/speech/speech-output.js";
 import { workspaceRoutes } from "./http/routes/workspace.js";
@@ -175,10 +176,11 @@ export async function createApplication(config) {
   services.identity = new Identity({ login: services.login, users: services.users });
   // Proves access to this computer when the owner is created over the plain network.
   services.setupCode = new SetupCode(config);
-  // Live dictation uses the agents' central Deepgram connection while it exists.
+  // Live dictation uses the server's speech connection, with or without agents; talk
+  // turns belong to agents' chats and end with them (speech-wiring.js).
   services.dictation = new DictationService({
-    speech: () => services.assistantSpeech || null,
-    talk: () => services.talk,
+    speech: () => currentSpeech(services),
+    talk: () => (services.assistants ? services.talk : null),
     audit: services.audit,
     ...(config.dictationConnect ? { connect: config.dictationConnect } : {}),
   });

@@ -116,6 +116,28 @@ test("tokenAdapters reads the channel and speech databases of a switched-off age
   assert.equal((await adapters[1].plaintext()).length, 1);
 });
 
+// AGENTPIER-554: the speech store is the server's and stays open with agents off; its
+// adapters use it rather than opening a second connection to the same database.
+test("tokenAdapters use the server's open speech store while agents are off", async (t) => {
+  const s = await start(t, { mode: "file" });
+  const speech = new SpeechConnections({ dataDir: s.dataDir, tokens: s.tokens });
+  t.after(() => speech.close());
+  speech.save({ revision: speech.get().revision, apiKey: "synthetic-deepgram" });
+  s.services.speech = speech;
+  let asked = 0;
+  const own = speech.tokenStore.bind(speech);
+  speech.tokenStore = () => (asked++, own());
+  const adapters = tokenAdapters(s.services);
+  assert.equal(s.services.assistantSpeech, undefined);
+  const [deepgram] = await adapters[4].plaintext();
+  const ref = randomUUID();
+  assert.equal(await adapters[4].commit(deepgram.id, ref, deepgram.secret), true);
+  // The open store was the one asked and written.
+  assert.equal(asked, 2);
+  assert.equal(speech.marker(), ref);
+  assert.equal((await adapters[2].plaintext()).length, 2);
+});
+
 test("tokenAdapters: a database that does not exist names no plaintext and cannot be asked for markers", async (t) => {
   const s = await start(t, { mode: "file", seed: false });
   const [, channels, speech] = tokenAdapters(s.services);

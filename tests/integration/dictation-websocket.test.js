@@ -60,9 +60,9 @@ async function fakeDeepgram(t, { status } = {}) {
   };
 }
 
-async function setup(t, deepgram, { configure = true } = {}) {
+async function setup(t, deepgram, { configure = true, agents = true } = {}) {
   const f = await applicationFixture(t, {
-    ...enabledAssistants,
+    ...(agents ? enabledAssistants : {}),
     dictationConnect: deepgram.connect,
   });
   if (configure) {
@@ -218,4 +218,118 @@ test("a user's dictation is audited as hers, not the owner's", async (t) => {
   ).json();
   assert.equal(audit.events.length, 1);
   assert.equal(audit.events[0].actorUserId, user.id);
+});
+
+// AGENTPIER-554: dictation in coding sessions works while agents are off. The speech
+// connection is the server's own; agents use the same one while they are on.
+test("with agents off the owner stores a key and dictates; agent speech stays off", async (t) => {
+  const deepgram = await fakeDeepgram(t);
+  const { f, open } = await setup(t, deepgram, { agents: false });
+  assert.equal(f.application.assistants, null);
+  const speech = await (await fixtureFetch(f.url + "/api/assistant-speech")).json();
+  assert.equal(speech.hasSecret, true);
+  assert.equal(speech.language, "de");
+  assert.deepEqual(await (await fixtureFetch(f.url + "/api/dictation")).json(), {
+    available: true,
+    autoSend: false,
+  });
+  const dictation = open();
+  await until(() => dictation.messages.some((m) => m.type === "ready"));
+  dictation.ws.send(pcm(100));
+  dictation.ws.send(JSON.stringify({ type: "stop" }));
+  await dictation.closed;
+  assert.deepEqual(dictation.messages.at(-1), { type: "ended", reason: "stopped" });
+  assert.equal(deepgram.calls[0].headers.authorization, `Token ${key}`);
+  // Talk mode, its voice and agents' voice messages belong to agents and stay off.
+  for (const route of ["/api/assistant-speech/voice", "/api/assistant-talk"]) {
+    const response = await fixtureFetch(f.url + route);
+    assert.equal(response.status, 404, route);
+    assert.equal((await response.json()).code, "ASSISTANTS_DISABLED", route);
+  }
+  assert.equal(f.application.assistantChannels ?? null, null);
+  assert.equal(f.application.speechOutput.status().reason, "agentsOff");
+  // A talk turn needs a talk session of agents' chats: none counts while agents are off.
+  const turn = new WebSocket(
+    `${f.url.replace("http:", "ws:")}/api/dictation/stream?talk=talk-session-1`,
+    { origin: f.url, headers: { cookie: f.cookie } },
+  );
+  const turnMessages = [];
+  turn.on("message", (data) => turnMessages.push(JSON.parse(String(data))));
+  await new Promise((resolve) => turn.on("close", resolve));
+  assert.deepEqual(turnMessages, [{ type: "error", code: "talkEnded" }]);
+  // A restricted user never reaches the settings; removing the key ends dictation.
+  const { cookie } = await signedInUser(f);
+  const foreign = await fixtureFetch(f.url + "/api/assistant-speech", {
+    headers: { cookie },
+  });
+  assert.equal(foreign.status, 404);
+  const current = await (await fixtureFetch(f.url + "/api/assistant-speech")).json();
+  const removed = await fixtureFetch(f.url + "/api/assistant-speech", {
+    method: "PUT",
+    headers: { origin: f.url, "content-type": "application/json" },
+    body: JSON.stringify({ revision: current.revision, removeApiKey: true }),
+  });
+  assert.equal(removed.status, 200);
+  assert.equal((await removed.json()).hasSecret, false);
+  assert.equal(
+    (await (await fixtureFetch(f.url + "/api/dictation")).json()).reason,
+    "notConfigured",
+  );
+  const invalid = await fixtureFetch(f.url + "/api/assistant-speech", {
+    method: "PUT",
+    headers: { origin: f.url, "content-type": "application/json" },
+    body: JSON.stringify({ revision: current.revision + 1, model: "not valid" }),
+  });
+  assert.equal(invalid.status, 400);
+});
+
+test("switching agents on and off keeps one speech connection and its key", async (t) => {
+  const deepgram = await fakeDeepgram(t);
+  const { f, open } = await setup(t, deepgram, { agents: false });
+  const toggle = (enabled) =>
+    fixtureFetch(f.url + "/api/assistant-feature", {
+      method: "PUT",
+      headers: { origin: f.url, "content-type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+  assert.equal((await toggle(true)).status, 200);
+  const shared = f.application.speech;
+  assert.ok(shared);
+  assert.equal(f.application.assistantSpeech, shared);
+  assert.equal(f.application.assistantChannels.speech, shared);
+  const speech = await (await fixtureFetch(f.url + "/api/assistant-speech")).json();
+  assert.equal(speech.hasSecret, true);
+  // With agents on the save goes through the agents' bots (restart question).
+  const saved = await fixtureFetch(f.url + "/api/assistant-speech", {
+    method: "PUT",
+    headers: { origin: f.url, "content-type": "application/json" },
+    body: JSON.stringify({ revision: speech.revision, dictationSend: true }),
+  });
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).dictationSend, true);
+  // A talk session open while agents switch off takes no further turns.
+  const token = f.cookie.slice(f.cookie.indexOf("=") + 1);
+  const holder = f.application.identity.require(token).hash;
+  const session = f.application.talk.start(holder, "agent-chat").session;
+  assert.equal((await toggle(false)).status, 200);
+  assert.equal(f.application.assistantSpeech, null);
+  const turn = new WebSocket(
+    `${f.url.replace("http:", "ws:")}/api/dictation/stream?talk=${session.id}`,
+    { origin: f.url, headers: { cookie: f.cookie } },
+  );
+  const turnMessages = [];
+  turn.on("message", (data) => turnMessages.push(JSON.parse(String(data))));
+  await new Promise((resolve) => turn.on("close", resolve));
+  assert.deepEqual(turnMessages, [{ type: "error", code: "talkEnded" }]);
+  // Switching agents off closes their services, not the speech connection.
+  assert.equal(f.application.speech, shared);
+  assert.deepEqual(await (await fixtureFetch(f.url + "/api/dictation")).json(), {
+    available: true,
+    autoSend: true,
+  });
+  const dictation = open();
+  await until(() => dictation.messages.some((m) => m.type === "ready"));
+  dictation.ws.send(JSON.stringify({ type: "stop" }));
+  await dictation.closed;
+  assert.deepEqual(dictation.messages.at(-1), { type: "ended", reason: "stopped" });
 });

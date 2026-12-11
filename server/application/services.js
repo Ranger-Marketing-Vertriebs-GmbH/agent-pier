@@ -54,6 +54,7 @@ import { fileJobsChanged } from "../features/files/live-topics.js";
 import { deliveriesChanged } from "../features/chat/live-delivery-topics.js";
 import { ExtensionsStore } from "../features/extensions/extension-store.js";
 import { openMcpServers } from "./mcp-vault-wiring.js";
+import { openSpeech } from "./speech-wiring.js";
 import { CentralMcpChanges } from "../features/mcp-servers/central-changes.js";
 import { McpPackages } from "../features/mcp-packages/mcp-packages.js";
 import { createManagedTools, managedBindingsChanged } from "./craft-wiring.js";
@@ -157,8 +158,7 @@ export async function createServices(config) {
   // Agents' email accounts; passwords in the key vault or in 0600 files under mail/.
   const mailAccounts = createMailAccounts(config, audit, sshManagement, sshVault);
   await mailAccounts.ready;
-  const sshAccesses = sshManagement.store;
-  const sshSessions = sshManagement.grants;
+  const { store: sshAccesses, grants: sshSessions } = sshManagement;
   const sshIntegration = new SshIntegration({
     dataDir: config.dataDir,
     accounts,
@@ -562,6 +562,7 @@ export async function createServices(config) {
     projectGroups,
     views,
     mcpDirectory,
+    speech: openSpeech({ config, sshVault, operationalWarnings }), // speech-wiring.js
     nonoSandbox,
     runtimeProxy: hostRuntimeProxy(config, () => services),
   };
@@ -579,8 +580,7 @@ export async function createServices(config) {
   watchPackageJobs(services, mcpPackages);
   plugins.onChange = () => pluginJobChanged(services.live);
   sshSessions.onChange = (sessionId) => sshToolsChanged(services.live, sessionId);
-  // Host and key writes, also those of a session's MCP server through the management
-  // socket, change every session's host list.
+  // Host and key writes, also a session MCP server's, change every session's host list.
   watchSshCatalog(sshManagement.catalog, () => services.live);
   sshAgentRegistry.listen("session", (id) => sshToolsChanged(services.live, id));
   // Browsers for coding sessions (browser-wiring.js), with or without agents; the

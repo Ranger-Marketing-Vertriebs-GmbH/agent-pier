@@ -572,7 +572,7 @@ export class ChannelService {
       ].map((w) => w.task),
     );
     await this.queue.catch(() => {});
+    // The speech connection is the server's or the graph's, which closes it.
     this.store.close();
-    this.speech.close();
   }
 }

@@ -39,6 +39,10 @@ export function createShutdown({ services, wss, server }) {
     await rebuildsClosed;
     // Closes only the assistant services that the opt-in actually created.
     await services.assistantFeature?.close();
+    // The speech connection outlives the agent feature (speech-wiring.js).
+    try {
+      services.speech?.close();
+    } catch {}
     // The runtime proxy outlives the agent feature (runtime-proxy-wiring.js).
     await services.runtimeProxy?.close().catch(() => {});
     services.chatStreams?.close();

@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import express from "express";
-import { assistantChannelRoutes } from "../../server/http/routes/assistant-channels.js";
+import { dictationRoutes } from "../../server/http/routes/dictation.js";
 import { SpeechConnections } from "../../server/features/speech/speech-connections.js";
 import { validSecret } from "../../server/features/ssh/vault-token-wire.js";
 import { fixture, people, token } from "../helpers/assistant-telegram-senders-fixture.js";
@@ -353,14 +353,12 @@ test("a plaintext key replaced through save by one the vault takes leaves no cop
   for (const content of s.bytes()) assert.ok(!content.includes(KEY));
 });
 
-test("PUT /assistant-speech without the agents' bots puts a new key into the vault before its write", async (t) => {
+test("PUT /assistant-speech with agents off puts a new key into the vault before its write", async (t) => {
   const s = setup(t);
   const app = express();
   app.use(express.json());
-  app.use(
-    "/api",
-    assistantChannelRoutes({ assistantSpeech: s.speech, assistantTelegramSenders: null }),
-  );
+  // The core speech route (dictation.js): with agents off there are no bots.
+  app.use("/api", dictationRoutes({ speech: s.speech, assistantTelegramSenders: null }));
   const server = await new Promise((resolve) => {
     const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
   });
