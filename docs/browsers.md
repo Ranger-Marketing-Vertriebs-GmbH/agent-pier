@@ -121,8 +121,6 @@ tabs, and which session uses it. It opens from the browser's page, from the sear
   may use now (its own and its project's, as saved), with its status. A row opens the
   browser's live view, or takes control at once (**Take over browser**) when this
   session asked you to take that browser over.
-- A session that may use exactly one browser also has **Open browser live view** (in
-  its header; on a phone and in a pane's ⋯ menu).
 
 A stopped browser opens the same way and offers to start in its live view. Opened from
 a session, the live view's back arrow returns to that session. The live view reuses the agent browser's live view: the same

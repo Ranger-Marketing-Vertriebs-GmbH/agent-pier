@@ -142,7 +142,6 @@ export const browsersCopy = {
     empty: "There are no browsers yet. Add one under Browsers.",
     manage: "Manage browsers",
     liveGroup: "Live view",
-    openLive: "Open browser live view",
     loading: "Loading the session's browsers …",
     busy: "Saving …",
     saved: "Saved. The session can use the change with its next call.",

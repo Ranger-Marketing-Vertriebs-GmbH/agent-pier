@@ -396,13 +396,18 @@ test("the session dialog opens each browser's live view and returns to the sessi
   });
   state.grants.deploy = [asked];
   const commands = await stream(page, asked);
+  // The session page reads its browsers only once the dialog opens.
+  const reads = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/sessions/deploy/browsers")
+      reads.push(request.url());
+  });
   await page.goto(`${baseURL}/sessions/deploy/chat`);
-  await liveStub.waitForSubscribe("session.browsers:deploy");
-  // Two browsers: the header has no direct live view, the dialog is the place.
-  await expect(page.getByRole("button", { name: "Open browser live view" })).toHaveCount(
-    0,
-  );
+  await expect(page.getByRole("heading", { name: "Homelab deploy" })).toBeVisible();
+  expect(reads).toEqual([]);
+  expect(liveStub.subscriptions()).not.toContain("session.browsers:deploy");
   await page.getByRole("button", { name: "Browsers", exact: true }).first().click();
+  await liveStub.waitForSubscribe("session.browsers:deploy");
   const live = dialog(page).getByRole("group", { name: "Live view" });
   // The session's own and its project's browsers, not the one it may not use.
   await expect(live.getByRole("link")).toHaveCount(2);
@@ -422,29 +427,6 @@ test("the session dialog opens each browser's live view and returns to the sessi
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
   expect(commands[0]?.type).toBe("take");
-  await page.getByRole("button", { name: "Back to Homelab deploy", exact: true }).click();
-  await expect(page).toHaveURL(`${baseURL}/sessions/deploy/chat`);
-});
-
-test("a session with one browser opens its live view from the header", async ({
-  page,
-  liveStub,
-}) => {
-  const id = "b-000000000007";
-  await setup(page, {
-    browsers: [
-      { id, name: "Shop testing", projectIds: [homelab.id], running: true },
-      { id: "b-000000000009", name: "Docs", projectIds: [] },
-    ],
-  });
-  await stream(page, id);
-  await page.goto(`${baseURL}/sessions/deploy/chat`);
-  await liveStub.waitForSubscribe("session.browsers:deploy");
-  await page.getByRole("button", { name: "Open browser live view" }).first().click();
-  await expect(page).toHaveURL(
-    `${baseURL}/browsers/${id}/live?returnTo=%2Fsessions%2Fdeploy%2Fchat`,
-  );
-  await expect(page.getByRole("button", { name: "Take over browser" })).toBeVisible();
   await page.getByRole("button", { name: "Back to Homelab deploy", exact: true }).click();
   await expect(page).toHaveURL(`${baseURL}/sessions/deploy/chat`);
 });
@@ -546,10 +528,6 @@ test.describe("at phone width", () => {
     await shoot(page, "live-phone");
     await page.goto(`${baseURL}/sessions/deploy/chat`);
     await page.getByRole("button", { name: "More actions" }).first().click();
-    // Its one browser's live view is an entry of the menu too.
-    await expect(
-      page.getByRole("menuitem", { name: "Open browser live view" }),
-    ).toBeVisible();
     await page.getByRole("menuitem", { name: "Browsers", exact: true }).click();
     await expect(
       dialog(page).getByRole("checkbox", { name: "Shop testing" }),
