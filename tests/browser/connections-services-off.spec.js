@@ -86,6 +86,30 @@ test("speech recognition stays usable while agents are off; the rest leads to En
   ).toEqual([]);
 });
 
+// The speech settings are read only where they are shown: another category with
+// agents off sends no request for them.
+test("another category with agents off does not read the speech settings", async ({
+  page,
+}) => {
+  await setup(page);
+  const reads = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/assistant-speech")
+      reads.push(request.method());
+  });
+  await page.goto(baseURL + "/connections?section=ssh");
+  await expect(
+    categories(page).getByRole("link", { name: /^Services for agents/ }),
+  ).toContainText("1");
+  await page.waitForTimeout(500);
+  expect(reads).toEqual([]);
+  await categories(page)
+    .getByRole("link", { name: /^Services for agents/ })
+    .click();
+  await expect(page.getByRole("link", { name: /^Speech recognition/ })).toBeVisible();
+  await expect.poll(() => reads).toEqual(["GET"]);
+});
+
 test("the services read correctly in German", async ({ page }) => {
   await setup(page, { english: false });
   await page.goto(baseURL + "/connections?section=services");
