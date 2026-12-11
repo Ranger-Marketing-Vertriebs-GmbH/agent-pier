@@ -14,3 +14,4 @@ export const capabilityGateCopy = localizedCopy(
   en.capabilityGateCopy,
 );
 export const componentsCopy = localizedCopy(de.componentsCopy, en.componentsCopy);
+export const storageMarkCopy = localizedCopy(de.storageMarkCopy, en.storageMarkCopy);

@@ -172,6 +172,18 @@ export const sshCopy = {
   // Der SSH-Key-Vault (SshVaultNotice.jsx, SshKeyCard.jsx) und der Schalter für den eigenen Agenten.
   vault: {
     title: "SSH-Key-Vault",
+    summary: (logins, passwords, keys) =>
+      `Key-Vault aktiv · ${logins === 1 ? "1 Zugang" : `${logins} Zugänge`}, ${passwords === 1 ? "1 Passwort" : `${passwords} Passwörter`}, ${keys} Schlüssel`,
+    details: "Details",
+    fileSummary:
+      "Key-Vault nicht eingerichtet: Sessions und Agenten können Schlüssel, Passwörter und API-Tokens lesen.",
+    passwordFile: {
+      attention:
+        "Das Passwort ließ sich nicht in den Key-Vault verschieben. Starte AgentPier neu; bleibt es eine Datei, gib es erneut ein.",
+      retry: "Starte AgentPier neu, um das Passwort in den Key-Vault zu verschieben.",
+      noRelay:
+        "Der installierte Key-Vault verwahrt noch keine SFTP-Passwörter: Führe den Einrichtungsbefehl erneut aus.",
+    },
     fileNotice:
       "Sessions und Agenten laufen unter deinem Benutzer und können diese Schlüsseldateien, gespeicherte SFTP-Passwörter, E-Mail-Passwörter und API-Tokens lesen. Der Key-Vault verwahrt Schlüssel, SFTP-Passwörter, E-Mail-Passwörter und API-Tokens bei einem eigenen Systembenutzer: Sie lassen sich nutzen, aber nicht lesen.",
     setUp: "Vault einrichten",
@@ -252,7 +264,7 @@ export const sshCopy = {
       retry: "Starte AgentPier neu, um API-Tokens in den Key-Vault zu verschieben.",
     },
     noDownload:
-      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel, Passwörter und API-Tokens zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren“ über der Schlüsselliste aus.",
+      "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Um alle Schlüssel, Passwörter und API-Tokens zurück in Dateien zu exportieren, führt ein Administrator den Befehl unter „Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren“ in den Details der Key-Vault-Zeile über den Tabs aus.",
     noDownloadNoCommand:
       "Aus dem Vault lässt sich der private Schlüssel nicht herunterladen. Ein Administrator kann alle Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren.",
     exportTitle: "Schlüssel, Passwörter und API-Tokens zurück in Dateien exportieren",

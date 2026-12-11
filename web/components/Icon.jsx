@@ -37,6 +37,8 @@ const paths = {
   book: "M12 5v16M12 5C8 2 4 3 2 4v16c4-2 7-1 10 1 3-2 6-3 10-1V4c-2-1-6-2-10 1",
   shield: "m12 3 9 4v6c0 5-9 9-9 9s-9-4-9-9V7Zm-4 9 3 3 5-6",
   check: "m5 12 4 4L19 6",
+  // A padlock: a login kept in the key vault (StorageMark).
+  lock: "M6 11h12v10H6ZM8 11V7a4 4 0 0 1 8 0v4",
   copy: "M9 9h11v11H9Z M5 15H4V4h11v1",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 5 5",
   // A magnifier with plus or minus, and arrows between two edges: zoom in a preview.

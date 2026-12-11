@@ -560,7 +560,11 @@ command is such a runner.
   the vault, which adds the headers. The server's details then say "Headers are kept in
   the key vault.", "Headers stay in a file: <reason>." or "Headers are no longer in the
   key vault. Enter them again." Environment values of local servers stay plain text
-  ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)).
+  ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)). The list under **Connections ›
+  MCP servers** marks each server with header values or an OAuth login beside its name:
+  **Key vault** with a lock, or **File** in the warning colour (with the reason as its
+  tooltip) when the headers or the login are a file; a server without either, and any
+  server without the vault, has no mark ([storage marks](ssh-access.md#storage-marks)).
 - **OAuth.** AgentPier writes each CLI's OAuth form without static headers. Only Codex
   has a reliable login state (`codex mcp list --json`); for Claude Code (`/mcp` in a
   session) and OpenCode (`opencode mcp auth <name>`) AgentPier shows the login command.

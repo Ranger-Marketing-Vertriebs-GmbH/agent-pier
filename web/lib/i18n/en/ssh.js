@@ -169,6 +169,18 @@ export const sshCopy = {
   // The SSH key vault (SshVaultNotice.jsx, SshKeyCard.jsx) and the own-agent switch.
   vault: {
     title: "SSH key vault",
+    summary: (logins, passwords, keys) =>
+      `Key vault active · ${logins === 1 ? "1 login" : `${logins} logins`}, ${passwords === 1 ? "1 password" : `${passwords} passwords`}, ${keys === 1 ? "1 key" : `${keys} keys`}`,
+    details: "Details",
+    fileSummary:
+      "Key vault not set up: sessions and agents can read keys, passwords and API tokens.",
+    passwordFile: {
+      attention:
+        "The password could not be moved into the key vault. Restart AgentPier; if it stays a file, enter it again.",
+      retry: "Restart AgentPier to move the password into the key vault.",
+      noRelay:
+        "The installed key vault does not hold SFTP passwords yet: run the setup command again.",
+    },
     fileNotice:
       "Sessions and agents run as your user and can read these key files, saved SFTP passwords, email passwords and API tokens. The key vault keeps keys, SFTP passwords, email passwords and API tokens with a separate system user, so they can be used but not read.",
     setUp: "Set up vault",
@@ -248,7 +260,7 @@ export const sshCopy = {
       retry: "Restart AgentPier to move API tokens into the key vault.",
     },
     noDownload:
-      "The private key cannot be downloaded from the vault. To export all keys, passwords and API tokens back to files, an administrator runs the command under “Export keys, passwords and API tokens back to files” above the key list.",
+      "The private key cannot be downloaded from the vault. To export all keys, passwords and API tokens back to files, an administrator runs the command under “Export keys, passwords and API tokens back to files” in the details of the key vault line above the tabs.",
     noDownloadNoCommand:
       "The private key cannot be downloaded from the vault. An administrator can export all keys, passwords and API tokens back to files.",
     exportTitle: "Export keys, passwords and API tokens back to files",

@@ -1,0 +1,76 @@
+/* The key vault as one line (SshVaultNotice.jsx): under SSH/SFTP accesses › Keys and
+   at the top of Connections. Tokens only. */
+.ssh-vault-notice {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+.ssh-vault-notice p {
+  margin: 0;
+  max-width: 760px;
+}
+.vault-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.ssh-vault-notice .vault-status-line > p {
+  flex: 1 1 240px;
+  max-width: none;
+}
+.vault-status-line > svg {
+  flex: none;
+  color: var(--text-meta);
+}
+.vault-status-toggle svg {
+  margin-left: 4px;
+  vertical-align: middle;
+  transition: transform 0.15s;
+}
+.vault-status-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.ssh-vault-warnings {
+  display: grid;
+  gap: 6px;
+}
+.ssh-vault-warnings:empty {
+  display: none;
+}
+.ssh-vault-warnings p {
+  color: var(--warning);
+}
+.vault-status-details {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--divider-soft);
+}
+.vault-status-export {
+  display: grid;
+  gap: 6px;
+}
+.vault-status-export h3 {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text);
+}
+.ssh-vault-notice .ssh-copy {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 4px 0 0;
+}
+.ssh-vault-notice .ssh-copy pre {
+  justify-self: stretch;
+}

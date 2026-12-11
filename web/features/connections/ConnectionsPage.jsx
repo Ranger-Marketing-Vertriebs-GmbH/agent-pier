@@ -13,6 +13,7 @@ import useAccountsData from "../accounts/useAccountsData.js";
 import useNarrowViewport from "../accounts/useNarrowViewport.js";
 import { useMcpOAuth } from "../mcp-servers/McpOAuthLogin.jsx";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
+import { ConnectionsVaultLine } from "../ssh/SshVaultNotice.jsx";
 import useSshCatalog from "../ssh/useSshCatalog.js";
 import ConnectionCategories from "./ConnectionCategories.jsx";
 import ConnectionsContent from "./ConnectionsContent.jsx";
@@ -216,6 +217,11 @@ export default function ConnectionsPage({
       navigationOpen={navigationOpen}
       actions={subpage ? null : local}
     >
+      {/* The key vault for every kind; SSH/SFTP accesses show it themselves, with the
+          advice about the own SSH agent next to its switch. */}
+      {(narrow ? level === "categories" : !full && section !== "ssh") && (
+        <ConnectionsVaultLine />
+      )}
       <div
         className={["connections-layout", `is-${level}`, full ? "is-full" : ""]
           .filter(Boolean)

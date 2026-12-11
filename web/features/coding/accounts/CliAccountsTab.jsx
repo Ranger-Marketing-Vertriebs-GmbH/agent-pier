@@ -9,6 +9,7 @@ import {
 import ListCard from "../../../components/ListCard.jsx";
 import ListRow from "../../../components/ListRow.jsx";
 import ProviderMark from "../../../components/ProviderMark.jsx";
+import StorageMark from "../../../components/StorageMark.jsx";
 import { routePath } from "../../../app/routes.js";
 import { screenOf } from "../../../app/route-screens.js";
 import useReturnTarget from "../../../app/useReturnTarget.js";
@@ -25,6 +26,8 @@ import useAccountUsage from "../../accounts/useAccountUsage.js";
 import useNarrowViewport from "../../accounts/useNarrowViewport.js";
 import useAssistantFeature from "../../assistants/useAssistantFeature.js";
 import CodingFrame from "../CodingFrame.jsx";
+import { keyStorage } from "../../connections/storage-marks.js";
+import useSshVault from "../../ssh/useSshVault.js";
 import {
   cliAccountRoute,
   cliAccountTitle,
@@ -39,8 +42,18 @@ import "../../accounts/accounts-page.css";
 const ids = (list) => (list || []).map((item) => item.id);
 
 // A local profile appears once its CLI login is confirmed (polled every 10 s).
-function NativeAccountRow({ account, auth, state, usage, selected, navigate }) {
+function NativeAccountRow({
+  account,
+  auth,
+  state,
+  usage,
+  selected,
+  navigate,
+  vaultMode,
+}) {
   if (account.kind === "local" && auth !== "authenticated") return null;
+  // An account with its own key names where the key is kept.
+  const storage = keyStorage(vaultMode, account.keyStorage, account.keyFileReason);
   const route = cliAccountRoute(account.id);
   const current = selected?.item === account.id;
   const description =
@@ -56,7 +69,16 @@ function NativeAccountRow({ account, auth, state, usage, selected, navigate }) {
       current={current}
       className={current ? "is-selected" : ""}
       icon={<ProviderMark tool={account.tool} />}
-      label={account.name}
+      label={
+        storage ? (
+          <>
+            {account.name}
+            <StorageMark {...storage} />
+          </>
+        ) : (
+          account.name
+        )
+      }
       sub={[
         names[account.tool],
         description,
@@ -116,6 +138,7 @@ export default function CliAccountsTab({
   const authStates = useAccountAuthStates(state.accounts);
   const entry = resolveCliAccount(route.item, accounts);
   const narrow = useNarrowViewport();
+  const { vaultMode } = useSshVault();
   const info = useInfoHint();
   const missing = entry?.kind === "missing";
   useEffect(() => {
@@ -191,6 +214,7 @@ export default function CliAccountsTab({
                     usage={usage}
                     selected={entry}
                     navigate={navigate}
+                    vaultMode={vaultMode}
                   />
                 ))}
               </ListCard>

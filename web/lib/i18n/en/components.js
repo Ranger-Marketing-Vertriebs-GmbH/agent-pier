@@ -71,3 +71,8 @@ export const componentsCopy = {
   splitDivider: "Resize panes",
   dockedPanelResize: "Resize panel",
 };
+export const storageMarkCopy = {
+  vault: "Key vault",
+  file: "File",
+  because: (reason) => `: ${reason}`,
+};

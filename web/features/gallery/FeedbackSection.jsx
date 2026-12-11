@@ -12,6 +12,7 @@ import ShareBar from "../../components/ShareBar.jsx";
 import Skeleton, { SkeletonLabel } from "../../components/Skeleton.jsx";
 import StatusChip from "../../components/StatusChip.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
+import StorageMark from "../../components/StorageMark.jsx";
 import { galleryCopy as copy } from "../../lib/i18n/messages/gallery.js";
 import { GallerySection, Specimen } from "./GallerySection.jsx";
 import { historySample, pageItems } from "./gallery-fixtures.js";
@@ -77,6 +78,16 @@ export default function FeedbackSection() {
         <StatusChip tone="ok" pill>
           {s.chipOk}
         </StatusChip>
+      </Specimen>
+      <Specimen label="StorageMark" wide>
+        <span>
+          {s.storageEntry}
+          <StorageMark storage="vault" />
+        </span>
+        <span>
+          {s.storageEntry}
+          <StorageMark storage="file" reason={s.storageReason} />
+        </span>
       </Specimen>
       <Specimen label="ErrorMessage" wide>
         <ErrorMessage error={s.error} />

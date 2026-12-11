@@ -76,8 +76,10 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       setupAndRestartCommand: null,
       exportCommand: undefined,
       keysNeedingAttention: 1,
+      keysInVault: 0,
       passwordsNeedingAttention: 0,
       passwordsInVault: false,
+      sftpPasswordsInVault: 0,
       tokensInVault: 0,
       tokensNeedingAttention: 0,
       tokensLeftAsFiles: 0,
@@ -128,6 +130,31 @@ test("passwordsNeedingAttention comes from the callback and is 0 in file mode", 
     passwordsNeedingAttention: () => 5,
   });
   assert.equal((await file.value.read()).passwordsNeedingAttention, 0);
+});
+
+test("the line's counts: keys and SFTP passwords in the vault, 0 in file mode or when unreadable", async () => {
+  const { value } = status({
+    keyStore: keys({ needsAttention: true }, {}, { preVault: true }),
+    sftpPasswordsInVault: () => 2,
+  });
+  const read = await value.read();
+  assert.equal(read.keysInVault, 2, "a key still a file does not count");
+  assert.equal(read.sftpPasswordsInVault, 2);
+  const file = status({
+    keyBackend: createFileKeyBackend({ dataDir: os.tmpdir() }),
+    keyStore: keys({}, {}),
+    sftpPasswordsInVault: () => 4,
+  });
+  const fileRead = await file.value.read();
+  assert.deepEqual([fileRead.keysInVault, fileRead.sftpPasswordsInVault], [0, 0]);
+  const unavailable = () => {
+    throw Object.assign(new Error("catalog unavailable"), { status: 503 });
+  };
+  const broken = await status({
+    keyStore: { raw: unavailable },
+    sftpPasswordsInVault: unavailable,
+  }).value.read();
+  assert.deepEqual([broken.keysInVault, broken.sftpPasswordsInVault], [0, 0]);
 });
 
 test("an unreadable catalog leaves the attention counts at 0 and the rest answers", async () => {

@@ -45,11 +45,25 @@ async function vaultFixture(page, vault, { english = true } = {}) {
 }
 
 const notice = (page) => page.getByRole("region", { name: "SSH key vault" });
+// The line's Details toggle (collapsed by default): the explanation, the advice about
+// the own SSH agent and the export command live behind it.
+const detailsToggle = (page, name = "Details") =>
+  notice(page).getByRole("button", { name, exact: true });
+async function openDetails(page, name) {
+  await detailsToggle(page, name).click();
+  await expect(detailsToggle(page, name)).toHaveAttribute("aria-expanded", "true");
+}
 
 test("file mode shows the notice and the setup command", async ({ page }) => {
   await vaultFixture(page, fileMode);
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  // One short line with the setup action; the explanation behind Details.
+  await expect(notice(page)).toContainText(
+    "Key vault not set up: sessions and agents can read keys, passwords and API tokens.",
+  );
+  await expect(notice(page)).not.toContainText(fileNotice);
+  await openDetails(page);
   await expect(notice(page)).toContainText(fileNotice);
   await expect(notice(page)).toContainText("can be used but not read");
   await expect(notice(page)).not.toContainText(vaultLine);
@@ -135,6 +149,65 @@ test("an update that needs a restart chains it; a reload-only one does not", asy
   }
 });
 
+test("vault mode is one line with counts; details are collapsed until asked for", async ({
+  page,
+}) => {
+  await vaultFixture(page, {
+    ...vaultMode,
+    keysInVault: 1,
+    sftpPasswordsInVault: 2,
+    mailPasswordsInVault: 1,
+    tokensInVault: 4,
+    passwordlessSudo: true,
+  });
+  await page.goto(baseURL + "/settings/ssh");
+  await expect(notice(page)).toContainText(
+    "Key vault active · 4 logins, 3 passwords, 1 key",
+  );
+  await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(notice(page)).not.toContainText(vaultLine);
+  await expect(notice(page).getByLabel("Export command", { exact: true })).toHaveCount(0);
+  // A warning that needs action stays visible while the details are shut.
+  await expect(notice(page).getByRole("status")).toContainText("without a password");
+  await openDetails(page);
+  await expect(notice(page)).toContainText(vaultLine);
+  await expect(notice(page).getByLabel("Export command", { exact: true })).toHaveText(
+    exportCommand,
+  );
+  await detailsToggle(page).click();
+  await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(notice(page)).not.toContainText(vaultLine);
+});
+
+test("the line also heads Connections, once per page, with its setup action", async ({
+  page,
+}) => {
+  await vaultFixture(page, fileMode);
+  await page.goto(baseURL + "/connections?section=mail");
+  await expect(notice(page)).toHaveCount(1);
+  await expect(notice(page)).toContainText("Key vault not set up");
+  await notice(page).getByRole("button", { name: "Set up vault", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Set up the SSH key vault" });
+  await expect(dialog.getByLabel("Setup command", { exact: true })).toHaveText(
+    setupCommand,
+  );
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  // SSH/SFTP accesses show the same line themselves: still one on the page.
+  await page.goto(baseURL + "/connections?section=ssh");
+  await expect(page.getByRole("tab", { name: /^Keys/ })).toBeVisible();
+  await expect(notice(page)).toHaveCount(1);
+  // Phones show it above the categories, not in a category's list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(baseURL + "/connections");
+  await expect(notice(page)).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "Categories" })).toBeVisible();
+  await page.goto(baseURL + "/connections?section=mail");
+  await expect(
+    page.getByRole("heading", { name: "Email accounts", exact: true }),
+  ).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+});
+
 test("vault mode hides the key download and shows the pre-vault badge", async ({
   page,
 }) => {
@@ -142,6 +215,7 @@ test("vault mode hides the key download and shows the pre-vault badge", async ({
   state.keys[0] = { ...state.keys[0], preVault: true, needsAttention: false };
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(vaultLine);
   await expect(notice(page)).toContainText("cannot read them");
   await expect(notice(page)).not.toContainText(fileNotice);
@@ -168,15 +242,19 @@ test("vault mode hides the key download and shows the pre-vault badge", async ({
   ).toBeVisible();
 });
 
-test("vault mode offers the server's export command once, above the key list", async ({
+test("vault mode offers the server's export command once, in the line's details", async ({
   page,
 }) => {
   await vaultFixture(page, vaultMode);
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
-  await notice(page)
-    .getByText("Export keys, passwords and API tokens back to files", { exact: true })
-    .click();
+  await expect(notice(page).getByLabel("Export command", { exact: true })).toHaveCount(0);
+  await openDetails(page);
+  await expect(
+    notice(page).getByRole("region", {
+      name: "Export keys, passwords and API tokens back to files",
+    }),
+  ).toBeVisible();
   // Read-only, exactly the value's command, with a copy action.
   await expect(notice(page).getByLabel("Export command", { exact: true })).toHaveText(
     exportCommand,
@@ -195,6 +273,7 @@ test("without an export command the card says so without naming one", async ({
   await vaultFixture(page, value);
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(vaultLine);
   await expect(
     notice(page).getByText("Export keys, passwords and API tokens back to files"),
@@ -219,6 +298,7 @@ test("without a setup command there is no dead button and no empty field", async
   const state = await vaultFixture(page, { ...fileMode, setupCommand: "" });
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(fileNotice);
   await expect(notice(page).getByRole("button", { name: "Set up vault" })).toHaveCount(0);
   state.vault = { ...vaultMode, updateNeeded: true, setupCommand: undefined };
@@ -233,7 +313,7 @@ test("an unreachable vault shows the warning", async ({ page, liveStub }) => {
   const state = await vaultFixture(page, vaultMode);
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
-  await expect(notice(page)).toContainText(vaultLine);
+  await expect(notice(page)).toContainText("Key vault active");
   await expect(notice(page)).not.toContainText("dev.agentpier.vault");
   // The topic pushes the change; the page follows without a reload.
   state.vault = { ...vaultMode, reachable: false };
@@ -273,6 +353,7 @@ test("vault mode says keys and passwords are in the vault and counts passwords n
   const state = await vaultFixture(page, { ...vaultMode, passwordsNeedingAttention: 2 });
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(
     "Your SSH keys and SFTP passwords are in the key vault. Sessions and agents can use them but cannot read them.",
   );
@@ -295,6 +376,7 @@ test("a vault that serves no relay says only the keys are in it", async ({ page 
   await vaultFixture(page, { ...vaultMode, passwordsInVault: false });
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(
     "Your SSH keys are in the key vault. Sessions and agents can use them but cannot read them.",
   );
@@ -396,6 +478,7 @@ test("an older vault keeps the passwords in files and says so", async ({ page })
   await vaultFixture(page, { ...vaultMode, updateNeeded: true, passwordsInVault: false });
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(
     "Your SSH keys are in the key vault. Sessions and agents can use them but cannot read them.",
   );
@@ -419,6 +502,7 @@ test("vault mode names the tokens in the vault", async ({ page }) => {
   await vaultFixture(page, { ...vaultMode, ...tokenFields, tokensInVault: 3 });
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(
     "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers, MCP OAuth logins) are in the key vault. AgentPier can use them but cannot read them.",
   );
@@ -494,6 +578,7 @@ test("a proxy is named when every token is in the vault, other reasons are not",
   await liveStub.pushRest("ssh.vault");
   await expect(notice(page)).not.toContainText("proxy");
   await expect(notice(page)).not.toContainText("does not serve its connection");
+  await openDetails(page);
   await expect(notice(page)).toContainText(
     "3 API tokens (GitHub, Plane, Telegram bots, agents' own Telegram bots, speech, web search, provider keys, MCP server headers, MCP OAuth logins)",
   );
@@ -519,6 +604,7 @@ test("without tokens the notice has no token text", async ({ page }) => {
   await vaultFixture(page, { ...vaultMode, ...tokenFields });
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(vaultLine);
   await expect(notice(page)).not.toContainText("API tokens (Plane");
   await expect(notice(page)).not.toContainText("API token is");
@@ -534,6 +620,8 @@ test("the token texts read correctly in German", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
+  await expect(region).toContainText("Key-Vault aktiv · 1 Zugang, 0 Passwörter");
+  await region.getByRole("button", { name: "Details", exact: true }).click();
   await expect(region).toContainText(
     "1 API-Token (GitHub, Plane, Telegram-Bot, eigener Telegram-Bot eines Agenten, Sprachausgabe, Websuche, Provider-Schlüssel, MCP-Server-Header oder MCP-OAuth-Anmeldung) liegt im Key-Vault.",
   );
@@ -598,12 +686,14 @@ test("vault mode recommends switching the own agent off only while it is on", as
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   const advice = "switch it off";
+  await openDetails(page);
   await expect(notice(page)).toContainText(advice);
   await page.getByRole("switch", { name: switchLabel }).click();
   await expect(page.getByRole("switch", { name: switchLabel })).not.toBeChecked();
   await expect(notice(page)).not.toContainText(advice);
   await page.reload();
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(vaultLine);
   await expect(notice(page)).not.toContainText(advice);
   expect(state.base.preferences.sessionsUseOwnSshAgent).toBe(false);
@@ -630,6 +720,7 @@ test("the page reads correctly in German", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
+  await region.getByRole("button", { name: "Details", exact: true }).click();
   await expect(region).toContainText(
     "Deine SSH-Schlüssel und SFTP-Passwörter liegen im Key-Vault.",
   );
@@ -654,6 +745,7 @@ test("screenshots for the pull request", async ({ page }) => {
   });
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
+  await openDetails(page);
   await expect(notice(page)).toContainText(fileNotice);
   await page.screenshot({ path: `${folder}/ssh-vault-file-mode.png` });
   state.vault = { ...vaultMode, passwordlessSudo: true, keysNeedingAttention: 1 };
@@ -662,10 +754,8 @@ test("screenshots for the pull request", async ({ page }) => {
   await page.reload();
   await showKeys(page);
   await openKey(page, "Deployment key");
+  await openDetails(page);
   await expect(notice(page)).toContainText(vaultLine);
-  await notice(page)
-    .getByText("Export keys, passwords and API tokens back to files", { exact: true })
-    .click();
   await page.screenshot({ path: `${folder}/ssh-vault-vault-mode.png` });
   state.vault = { ...vaultMode, passwordsNeedingAttention: 1 };
   await page.reload();
@@ -710,6 +800,7 @@ test("an older vault reads correctly in German", async ({ page }) => {
   await page.goto(baseURL + "/settings/ssh");
   await showKeys(page);
   const region = page.getByRole("region", { name: "SSH-Key-Vault" });
+  await region.getByRole("button", { name: "Details", exact: true }).click();
   await expect(region).toContainText(
     "Deine SSH-Schlüssel liegen im Key-Vault. Sessions und Agenten können sie nutzen, aber nicht lesen.",
   );

@@ -11,6 +11,7 @@ import SshProjectReassign from "../ssh/SshProjectReassign.jsx";
 import SshVaultNotice, { SshVaultSetupDialog } from "../ssh/SshVaultNotice.jsx";
 import useSshVault from "../ssh/useSshVault.js";
 import { passwordMark } from "../ssh/password-mark.js";
+import { sftpPasswordStorage } from "./storage-marks.js";
 import UnderlineTabs from "../../components/UnderlineTabs.jsx";
 import CategorySection from "./CategorySection.jsx";
 import EmptyCategory from "./EmptyCategory.jsx";
@@ -264,6 +265,7 @@ export default function SshCategory({
           )}
           columns={{ type: copy.columns.type, last: copy.columns.last }}
           cells={(item) => ({
+            storage: sftpPasswordStorage(item.record, vault.value),
             type: item.kind === "sftp" ? sshCopy.typeSftp : sshCopy.typeSsh,
             usedBy: usedSummary(item),
             // Rows of the same name tell their owner and key apart for screen readers.
@@ -356,6 +358,14 @@ export default function SshCategory({
         </div>
       ))}
       {!catalog.ready && !catalog.errors.length && <p role="status">{sshCopy.loading}</p>}
+      {/* The key vault line, where its setup starts; Connections shows it on top. */}
+      {catalog.keysLoaded && vault.value && (
+        <SshVaultNotice
+          vault={vault.value}
+          ownAgent={ownAgent === true}
+          onSetup={() => setVaultSetup(true)}
+        />
+      )}
       <UnderlineTabs
         label={copy.sections.ssh}
         idPrefix="ssh"
@@ -371,14 +381,6 @@ export default function SshCategory({
         role="tabpanel"
         aria-labelledby={`ssh-tab-${view}`}
       >
-        {/* The key vault, directly above the key list. */}
-        {view === "keys" && catalog.keysLoaded && vault.value && (
-          <SshVaultNotice
-            vault={vault.value}
-            ownAgent={ownAgent === true}
-            onSetup={() => setVaultSetup(true)}
-          />
-        )}
         {(view === "keys" ? catalog.keysLoaded : catalog.ready) && content}
       </div>
       {ownAgent !== null && <SshOwnAgentSetting stored={ownAgent} refresh={refresh} />}

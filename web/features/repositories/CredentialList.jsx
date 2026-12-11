@@ -6,6 +6,9 @@ import {
 import React, { useState } from "react";
 import api from "../../lib/api.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
+import StorageMark from "../../components/StorageMark.jsx";
+import { githubStorage } from "../connections/storage-marks.js";
+import useSshVault from "../ssh/useSshVault.js";
 import { hostHasPort } from "./hosts.js";
 import TokenCheckStatus from "./TokenCheckStatus.jsx";
 // Where the token is kept; a file shows only when the vault gave a reason it is one.
@@ -27,6 +30,7 @@ export default function CredentialList({
   marker,
 }) {
   const [checking, setChecking] = useState(null);
+  const { vaultMode } = useSshVault();
   const [errors, setErrors] = useState({});
   const check = async (credential) => {
     setChecking(credential.id);
@@ -49,7 +53,10 @@ export default function CredentialList({
         <li className="github-access-card" key={credential.id}>
           <div className="github-access-top">
             <div className="github-access-name">
-              <h2>{credential.name}</h2>
+              <h2>
+                {credential.name}
+                <StorageMark {...githubStorage(credential, vaultMode)} />
+              </h2>
               {marker?.(credential)}
               {credential.agentDefault && (
                 <span className="repository-agent-badge">
