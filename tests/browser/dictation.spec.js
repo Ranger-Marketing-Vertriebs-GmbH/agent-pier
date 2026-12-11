@@ -190,6 +190,22 @@ test("session chat without a key: the hint leads to speech recognition, not to a
   ).toHaveAttribute("href", "/connections?section=services&item=speech");
 });
 
+test("a speech store that could not be opened is named, without a setup link", async ({
+  page,
+}) => {
+  await sessionChat(page);
+  await page.route("**/api/dictation", (route) =>
+    route.fulfill({ json: { available: false, reason: "unavailable", autoSend: false } }),
+  );
+  await page.goto(baseURL + "/sessions/dictate/chat");
+  await page
+    .getByRole("button", { name: "Voice input unavailable" })
+    .click({ force: true });
+  const hint = page.locator(".dictation-hint");
+  await expect(hint).toContainText("could not open its speech recognition storage");
+  await expect(hint.getByRole("link")).toHaveCount(0);
+});
+
 test("over plain HTTP from another host the microphone explains the secure context", async ({
   page,
 }) => {
