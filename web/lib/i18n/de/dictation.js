@@ -9,6 +9,8 @@ export const dictationCopy = Object.freeze({
   setup: "Spracherkennung einrichten",
   close: "Hinweis schließen",
   reasons: {
+    ownerSetup:
+      "Spracheingabe ist nicht verfügbar. Der Besitzer dieses AgentPier richtet sie ein.",
     notConfigured: "Für die Spracheingabe fehlt ein Deepgram-Schlüssel.",
     unavailable:
       "Die Spracheingabe ist nicht verfügbar: AgentPier konnte den Speicher der Spracherkennung nicht öffnen. Starte AgentPier neu und versuche es erneut.",

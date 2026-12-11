@@ -5137,6 +5137,7 @@
   "dictation:dictationCopy.finishing": "de:d2d3abc40117 en:413beac91edd",
   "dictation:dictationCopy.reasons.insecure": "de:08117dbbcec8 en:7bda3772dd26",
   "dictation:dictationCopy.reasons.notConfigured": "de:3762b54b7f06 en:60bad3cc5c53",
+  "dictation:dictationCopy.reasons.ownerSetup": "de:a375742a6941 en:d15859b3570a",
   "dictation:dictationCopy.reasons.unavailable": "de:8fbcbad5f0fc en:4c2471965437",
   "dictation:dictationCopy.reasons.unknown": "de:b76d1210c2f9 en:0578db9d8638",
   "dictation:dictationCopy.reasons.unsupported": "de:8a7450918641 en:a7bd48164342",
