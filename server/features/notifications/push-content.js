@@ -20,6 +20,8 @@ const previewKinds = new Set([
   "session-completed",
   "agent-checkin",
   "session-limited",
+  // A session's message to its owner (session-messages.js).
+  "session-message",
 ]);
 const previewAllowed = (event) =>
   previewKinds.has(event.kind) ||
@@ -67,7 +69,7 @@ const clip = (text, limit) => {
 
 // Control and formatting characters (bidi overrides, zero-width marks) never reach
 // a lock screen.
-const plain = (text) =>
+export const plain = (text) =>
   text
     .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
     .replace(/\s+/g, " ")
@@ -206,12 +208,23 @@ export function buildPayload(event, preferences, { count } = {}) {
     // A CLI approval names the tool that asks (never its input).
     const toolName = event.kind === "permission" && safeToolName(event.toolName);
     if (toolName) payload.toolName = toolName;
+    // A session message's title stands beside the session's name.
+    const title = event.kind === "session-message" && safeLabel(event.title, 80);
+    if (title) payload.title = title;
   }
   if (preferences.level === "preview" && previewAllowed(event)) {
     const preview = safePreview(event.preview);
     if (preview) payload.preview = preview;
   }
-  for (const key of ["preview", "stage", "project", "tool", "toolName", "label"]) {
+  for (const key of [
+    "preview",
+    "stage",
+    "project",
+    "tool",
+    "toolName",
+    "title",
+    "label",
+  ]) {
     if (bytes(payload) <= payloadBudget) break;
     delete payload[key];
   }

@@ -28,6 +28,8 @@ import {
   browserTools,
   callBrowserTool,
 } from "../browsers/browser-mcp.js";
+import { callNotifyTool, notifyToolEntries, notifyTools } from "./notify-tool.js";
+import { SessionMessages } from "../notifications/session-messages.js";
 import { StartRequests, orderGrantPrefix } from "./start-requests.js";
 import { queueTools } from "./queue-tools.js";
 import { serverMessages } from "../../lib/i18n/de.js";
@@ -53,6 +55,8 @@ export class McpTools {
     this.requests = new StartRequests(services.config.dataDir);
     // The latest start of each grant and request ID that has not settled yet.
     this.startsInFlight = new Map();
+    // The notify tool's sender, with each session's rate limit (in memory).
+    this.sessionMessages = new SessionMessages(services);
   }
   /**
    * Runs the starts of one grant and request ID one after another. A duplicate sent
@@ -91,6 +95,7 @@ export class McpTools {
       ...previewToolEntries(grant, context),
       ...craftToolEntries(grant, context, this.services),
       ...talkToolEntries(grant, context),
+      ...notifyToolEntries(grant, context),
       ...deviceToolEntries(grant, context, this.services),
       ...browserToolEntries(grant, context, this.services),
     ];
@@ -123,6 +128,9 @@ export class McpTools {
     // to about two minutes, which must not hold a snapshot back that long.
     if (Object.hasOwn(talkTools, name))
       return callTalkTool(this.services, name, input, context);
+    // A push waits for its delivery and is in no backup.
+    if (Object.hasOwn(notifyTools, name))
+      return callNotifyTool(this.services, this.sessionMessages, name, input, context);
     // Outside the mutation barrier as well: a call may wait for a device to boot and
     // for a command on it, and devices are in no backup.
     if (Object.hasOwn(deviceTools, name))

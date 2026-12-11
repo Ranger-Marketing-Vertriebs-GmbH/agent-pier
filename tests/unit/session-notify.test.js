@@ -1,0 +1,250 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import { createECDH, randomBytes } from "node:crypto";
+import { buildPayload } from "../../server/features/notifications/push-content.js";
+import {
+  defaultPreferences,
+  normalizePreferences,
+} from "../../server/features/notifications/push-preferences.js";
+import {
+  pushEvent,
+  pushMessage,
+} from "../../server/features/notifications/push-validation.js";
+import { NotificationService } from "../../server/features/notifications/notification-service.js";
+import {
+  SessionMessages,
+  messageLimit,
+  titleLimit,
+} from "../../server/features/notifications/session-messages.js";
+import { notifyTools } from "../../server/features/mcp/notify-tool.js";
+
+const scope = {};
+const context = vm.createContext({ self: scope });
+for (const name of ["pwa-de.js", "pwa-en.js", "pwa-render.js"])
+  vm.runInContext(
+    fs.readFileSync(new URL(`../../public/${name}`, import.meta.url), "utf8"),
+    context,
+  );
+const worker = scope.agentPierNotificationRender;
+const en = scope.agentPierNotificationCopyEn;
+const de = scope.agentPierNotificationCopy;
+
+const event = (fields = {}) =>
+  pushEvent({
+    kind: "session-message",
+    eventId: "m1",
+    sessionId: "s1",
+    label: "api-refactor",
+    tool: "claude",
+    project: "shop",
+    title: "Tests finished",
+    preview: "All 812 tests passed on the second run.",
+    ...fields,
+  });
+const at = (level, fields) =>
+  buildPayload(event(fields), { ...defaultPreferences(), level });
+
+test("the notify schema caps title and message and allows nothing else", () => {
+  const { schema } = notifyTools.notify;
+  assert.equal(titleLimit, 80);
+  assert.equal(messageLimit, 300);
+  assert.equal(schema.safeParse({ title: "Done" }).success, true);
+  assert.equal(schema.safeParse({ title: "Done", message: "Ready." }).success, true);
+  assert.equal(schema.safeParse({ title: "" }).success, false);
+  assert.equal(schema.safeParse({ title: "x".repeat(81) }).success, false);
+  assert.equal(schema.safeParse({ title: "a", message: "x".repeat(301) }).success, false);
+  assert.equal(schema.safeParse({ title: "a", urgent: true }).success, false);
+  assert.equal(schema.safeParse({}).success, false);
+  // The description tells the model when to use it.
+  assert.match(notifyTools.notify.description, /only when the user asked/i);
+  assert.match(notifyTools.notify.description, /not for routine progress/i);
+});
+
+test("the text is plain: control and formatting characters go", () => {
+  const messages = new SessionMessages({ notifications: null, sessions: null });
+  assert.deepEqual(
+    messages.clean({ title: " Build\u0007 done‮ ", message: "line one\nline\ttwo" }),
+    { title: "Build done", message: "line one line two" },
+  );
+  assert.deepEqual(messages.clean({ title: "Done", message: " \u0000 " }), {
+    title: "Done",
+    message: "",
+  });
+  assert.equal(messages.clean({ title: "\u0000​" }), null);
+});
+
+test("a session may notify once per 30 seconds and 20 times per hour", () => {
+  let now = Date.parse("2026-12-11T10:00:00Z");
+  const messages = new SessionMessages({
+    notifications: null,
+    sessions: null,
+    now: () => now,
+  });
+  assert.equal(messages.wait("s1"), 0);
+  messages.count("s1");
+  assert.equal(messages.wait("s1"), 30);
+  now += 12_000;
+  assert.equal(messages.wait("s1"), 18);
+  // Another session has its own budget.
+  assert.equal(messages.wait("s2"), 0);
+  now += 18_000;
+  assert.equal(messages.wait("s1"), 0);
+  for (let i = 1; i < 20; i++) {
+    messages.count("s1");
+    now += 30_000;
+  }
+  // 20 within the hour (the first at 10:00, now 10:10): the next waits until the first
+  // is an hour old.
+  assert.equal(messages.wait("s1"), 3000);
+  now = Date.parse("2026-12-11T11:00:00Z");
+  assert.equal(messages.wait("s1"), 0);
+});
+
+test("each detail level shows exactly what it allows", () => {
+  const type = at("type");
+  for (const key of ["label", "title", "preview", "tool", "project"])
+    assert.equal(type[key], undefined, key);
+  // The worker runs in its own realm: compare a plain copy.
+  assert.deepEqual(
+    { ...worker.render(type, en) },
+    {
+      title: "AgentPier: Message from a session",
+      body: "A session has a message for you.",
+    },
+  );
+  assert.equal(worker.render(type, de).title, "AgentPier: Nachricht von einer Session");
+
+  const label = at("label");
+  assert.equal(label.label, "api-refactor");
+  assert.equal(label.title, "Tests finished");
+  assert.equal(label.preview, undefined);
+  const named = worker.render(label, en);
+  assert.equal(named.title, "api-refactor · Tests finished");
+  assert.doesNotMatch(named.body, /812/);
+
+  const preview = at("preview");
+  assert.equal(preview.preview, "All 812 tests passed on the second run.");
+  assert.match(worker.render(preview, en).body, /All 812 tests passed/);
+  for (const payload of [type, label, preview]) {
+    assert.equal(payload.link, "/sessions/s1/chat");
+    assert.doesNotThrow(() => pushMessage(payload));
+  }
+});
+
+test("a title or message that looks like a path, URL or secret is not shown", () => {
+  const payload = at("preview", {
+    title: "see https://example.com/report",
+    preview: "Run git push --force now",
+  });
+  assert.equal(payload.title, undefined);
+  assert.equal(payload.preview, undefined);
+  // The name still shows, with the event's own name instead of the title.
+  assert.equal(worker.render(payload, en).title, "api-refactor · Message from a session");
+});
+
+const subscription = (name) => {
+  const key = createECDH("prime256v1");
+  key.generateKeys();
+  return {
+    endpoint: `https://push.example.com/send/${name}`,
+    keys: {
+      p256dh: key.getPublicKey().toString("base64url"),
+      auth: randomBytes(16).toString("base64url"),
+    },
+  };
+};
+
+async function service(t) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-session-notify-"));
+  const sent = [];
+  const notifications = new NotificationService({
+    dataDir,
+    send: async (secret, payload) => {
+      sent.push({ endpoint: secret.endpoint, payload });
+    },
+  });
+  t.after(async () => {
+    await notifications.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const add = async (deviceId, userId = null) =>
+    (
+      await notifications.subscribe(
+        { deviceId, label: deviceId, subscription: subscription(deviceId) },
+        { userId },
+      )
+    ).subscription;
+  const session = { id: "s1", name: "api-refactor", tool: "claude", cwd: "/x/shop" };
+  const messages = new SessionMessages({
+    notifications,
+    sessions: { get: async (id) => ({ ...session, id }) },
+  });
+  return { notifications, sent, add, messages };
+}
+
+test("a session's message reaches the owner's devices, never a user's", async (t) => {
+  const f = await service(t);
+  await f.add("owner-phone");
+  await f.add("user-phone", "user-1");
+  const result = await f.messages.send("s1", {
+    title: "Tests finished",
+    message: "Done.",
+  });
+  assert.equal(result.status, "sent");
+  assert.equal(result.devices, 1);
+  assert.match(result.note, /1 device/);
+  assert.deepEqual(
+    f.sent.map((s) => s.endpoint.split("/").at(-1)),
+    ["owner-phone"],
+  );
+  assert.equal(f.sent[0].payload.kind, "session-message");
+  assert.equal(f.sent[0].payload.link, "/sessions/s1/chat");
+});
+
+test("the result says honestly why nothing was sent", async (t) => {
+  const f = await service(t);
+  let result = await f.messages.send("s1", { title: "One" });
+  assert.equal(result.status, "not-sent");
+  assert.equal(result.reason, "no-device");
+  assert.match(result.note, /no device is registered/i);
+
+  const device = await f.add("owner-phone");
+  await f.notifications.setPreferences(device.id, {
+    events: { "session-message": false },
+  });
+  result = await f.messages.send("s2", { title: "Two" });
+  assert.equal(result.reason, "off");
+  assert.match(result.note, /switched off/);
+  assert.doesNotMatch(result.note, /owner-phone/);
+
+  await f.notifications.setPreferences(device.id, {
+    events: { "session-message": true },
+  });
+  // The owner looks at that session: the existing presence rule holds the push back.
+  f.notifications.reportPresence("/sessions/s3/chat");
+  result = await f.messages.send("s3", { title: "Three" });
+  assert.equal(result.reason, "watching");
+  assert.equal(f.sent.length, 0);
+});
+
+test("over the limit the call fails with the wait and sends nothing", async (t) => {
+  const f = await service(t);
+  await f.add("owner-phone");
+  await f.messages.send("s1", { title: "First" });
+  await assert.rejects(f.messages.send("s1", { title: "Second" }), (error) => {
+    assert.equal(error.code, "NOTIFY_RATE_LIMITED");
+    assert.equal(error.status, 429);
+    assert.match(error.message, /wait 30 seconds/);
+    return true;
+  });
+  assert.equal(f.sent.length, 1);
+});
+
+test("devices registered before the event existed get it switched on", () => {
+  const stored = { level: "label", events: { question: true, "craft-question": false } };
+  assert.equal(normalizePreferences(stored).events["session-message"], true);
+});

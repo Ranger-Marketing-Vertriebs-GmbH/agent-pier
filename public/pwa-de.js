@@ -112,6 +112,11 @@ self.agentPierNotificationCopy = {
       body: "Ein Nachbau von Craft Anything wartet auf deine Antwort oder Freigabe.",
       name: "Nachbau braucht dich",
     },
+    "session-message": {
+      title: "AgentPier: Nachricht von einer Session",
+      body: "Eine Session hat eine Nachricht für dich.",
+      name: "Nachricht von einer Session",
+    },
     "update-available": {
       title: "AgentPier: Update verfügbar",
       body: "Eine neue AgentPier-Version ist verfügbar. Öffne die Updates, um sie zu installieren.",

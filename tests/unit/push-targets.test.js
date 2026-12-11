@@ -102,6 +102,12 @@ const rows = [
     { sessionId: "s1", mode: "reader" },
   ],
   [
+    "session-message",
+    { ...sessionNotice(session), title: "Tests finished", preview: "All green." },
+    "/sessions/s1/chat",
+    { sessionId: "s1", mode: "reader" },
+  ],
+  [
     "pipeline-gate",
     runNotice(run, true),
     "/pipelines/runs/run1",

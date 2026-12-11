@@ -52,6 +52,8 @@
     // An agent's question waits for an answer, not for a decision.
     const waits = (subject && catalog.subjectBodies?.[payload.subject]) || copy.body;
     const preview = text(payload.preview, 160);
+    // A session message's own title, in place of the event's name.
+    const heading = payload.kind === "session-message" ? text(payload.title, 80) : "";
     // A CLI approval names the tool that asks, never what it would run.
     const toolName =
       payload.kind === "permission" &&
@@ -67,12 +69,12 @@
       .filter(Boolean)
       .join(" · ");
     // At the "event type only" level the server sends none of these.
-    if (!label && !subject && !preview && !context && !toolName)
+    if (!label && !subject && !preview && !context && !toolName && !heading)
       return { title: copy.title, body: copy.body };
     return {
       title:
-        label || subject
-          ? `${label || "AgentPier"} · ${subject || copy.name}`
+        label || subject || heading
+          ? `${label || "AgentPier"} · ${heading || subject || copy.name}`
           : copy.title,
       body: [
         preview
