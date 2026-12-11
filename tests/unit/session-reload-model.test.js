@@ -180,3 +180,22 @@ test("a tool without a picker resolver keeps an exact displayed id only", () => 
     modelId: "observed-id",
   });
 });
+
+test("a listed Codex label resolves to an id that starts with a tilde", () => {
+  assert.deepEqual(
+    resolveReloadModel({
+      tool: "codex",
+      displayedModel: "OpenAI: GPT Sol Latest",
+      fallbackModel: "~openai/gpt-sol-latest",
+      models: [{ label: "OpenAI: GPT Sol Latest", modelId: "~openai/gpt-sol-latest" }],
+    }),
+    { modelId: "~openai/gpt-sol-latest" },
+  );
+});
+
+test("a model id with shell characters is still not an identifier", () => {
+  assert.deepEqual(
+    resolveReloadModel({ tool: "opencode", displayedModel: "a;rm -rf b" }),
+    { modelId: undefined, unresolved: "a;rm -rf b" },
+  );
+});
