@@ -104,16 +104,37 @@ export class SshKeyStore {
       throw problem(serverMessages.ssh.keyNotFound, 404);
     return path.join(this.directory, id);
   }
-  project({
-    id,
-    name,
-    publicKey,
-    fingerprint,
-    createdAt,
-    projectId = null,
-    preVault,
-    needsAttention,
-  }) {
+  /**
+   * Where a row's private key is in vault mode: "file" while its identity file is on
+   * disk (the start's move, vault-move.js, stopped or failed), "missing" for a flagged
+   * key that never moved and has no file (the move found it in the vault neither),
+   * else "vault"; null outside vault mode. A moved key whose foreign legacy copy needs
+   * the owner is "vault": its flag names that problem.
+   */
+  storageOf(row) {
+    if (!this.inVault || !row) return null;
+    let onDisk;
+    try {
+      onDisk = !!fs.lstatSync(path.join(this.identityDirectory(row.id), "identity"), {
+        throwIfNoEntry: false,
+      });
+    } catch {
+      return null;
+    }
+    if (onDisk) return "file";
+    return row.needsAttention === true && row.preVault !== true ? "missing" : "vault";
+  }
+  project(row) {
+    const {
+      id,
+      name,
+      publicKey,
+      fingerprint,
+      createdAt,
+      projectId = null,
+      preVault,
+      needsAttention,
+    } = row;
     return {
       id,
       name,
@@ -125,6 +146,7 @@ export class SshKeyStore {
       // the clear; its file needs the owner (wrong, unreadable or lost key).
       preVault: preVault === true,
       needsAttention: needsAttention === true,
+      storage: this.storageOf(row),
       hosts: this.accesses()
         .filter((host) => host.keyId === id)
         .map(({ id, name }) => ({ id, name })),

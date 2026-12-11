@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { SshAccessStore } from "../../server/features/ssh/ssh-access-store.js";
+import { SshKeyStore } from "../../server/features/ssh/ssh-key-store.js";
 import { runOpenSsh } from "../../server/features/ssh/ssh-keys.js";
 
 function fixture(t, options = {}) {
@@ -249,4 +250,49 @@ test("interrupted multi-host migration retries without leaving duplicate private
   fs.writeFileSync(path.join(dataDir, "ssh/keys", hosts[1].id, "identity"), privateKey);
   assert.equal(store.list().length, 2);
   assert.equal(fs.readdirSync(path.join(dataDir, "ssh/identities")).length, 1);
+});
+
+// Where a key is (`storage`), from its identity file: the move into the vault
+// (vault-move.js) runs only at a start and leaves every file when the vault is down
+// or refuses the access key, and a moved key can keep a foreign legacy copy.
+test("a key's storage follows its identity file, not its attention flag", async (t) => {
+  const { store, dataDir } = fixture(t);
+  const created = [];
+  for (const name of ["Unmoved", "Moved", "Legacy", "Flagged", "Lost", "Vault born"])
+    created.push(await store.keyStore.create({ name }));
+  const [, moved, legacy, flagged, lost, born] = created;
+  const identity = (key) =>
+    path.join(store.keyStore.identityDirectory(key.id), "identity");
+  for (const key of [moved, legacy, lost, born]) fs.rmSync(identity(key));
+  const flags = {
+    [moved.id]: { preVault: true },
+    [legacy.id]: { preVault: true, needsAttention: true },
+    [flagged.id]: { needsAttention: true },
+    [lost.id]: { needsAttention: true },
+  };
+  store.keyStore.save(store.keyStore.raw().map((row) => ({ ...row, ...flags[row.id] })));
+  assert.deepEqual(
+    store.keyStore.list().map((key) => key.storage),
+    [null, null, null, null, null, null],
+    "no storage outside vault mode",
+  );
+  const vaultMode = new SshKeyStore({
+    root: path.join(dataDir, "ssh"),
+    keyBackend: { mode: "vault" },
+  });
+  const storage = Object.fromEntries(
+    vaultMode.list().map((key) => [key.name, key.storage]),
+  );
+  assert.deepEqual(storage, {
+    // The vault was down at the start: no row touched, the file stays.
+    Unmoved: "file",
+    Moved: "vault",
+    // Moved; only its foreign legacy copy needs the owner.
+    Legacy: "vault",
+    Flagged: "file",
+    // Neither a file nor ever moved: the vault does not hold it either.
+    Lost: "missing",
+    "Vault born": "vault",
+  });
+  assert.equal(JSON.stringify(vaultMode.list()).includes("PRIVATE KEY"), false);
 });

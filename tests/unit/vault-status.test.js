@@ -38,7 +38,8 @@ function fakeVault({ version = VAULT_PROTOCOL, up = true } = {}) {
   });
 }
 
-const keys = (...rows) => ({ raw: () => rows });
+// The key store's rows; `storageOf` answers where each one is (ssh-key-store.js).
+const keys = (...rows) => ({ raw: () => rows, storageOf: (row) => row.storage ?? null });
 
 function status(options = {}) {
   const changes = [];
@@ -134,11 +135,20 @@ test("passwordsNeedingAttention comes from the callback and is 0 in file mode", 
 
 test("the line's counts: keys and SFTP passwords in the vault, 0 in file mode or when unreadable", async () => {
   const { value } = status({
-    keyStore: keys({ needsAttention: true }, {}, { preVault: true }),
+    keyStore: keys(
+      { needsAttention: true, storage: "file" },
+      { storage: "vault" },
+      // Moved, with a foreign legacy copy: in the vault all the same.
+      { preVault: true, needsAttention: true, storage: "vault" },
+      // Not moved because the vault was down at the start: no flag, still a file.
+      { storage: "file" },
+      { storage: "file" },
+      { needsAttention: true, storage: "missing" },
+    ),
     sftpPasswordsInVault: () => 2,
   });
   const read = await value.read();
-  assert.equal(read.keysInVault, 2, "a key still a file does not count");
+  assert.equal(read.keysInVault, 2, "only keys whose storage is the vault count");
   assert.equal(read.sftpPasswordsInVault, 2);
   const file = status({
     keyBackend: createFileKeyBackend({ dataDir: os.tmpdir() }),

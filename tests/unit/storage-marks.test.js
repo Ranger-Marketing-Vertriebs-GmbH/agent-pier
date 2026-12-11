@@ -22,13 +22,26 @@ test.after(() => setLanguage(before, { persist: false }));
 
 const vault = { storage: "vault", reason: "" };
 
-test("an SSH key: in the vault unless its move failed; nothing without a vault", () => {
-  assert.deepEqual(sshKeyStorage({ id: "k" }, true), vault);
-  assert.deepEqual(sshKeyStorage({ id: "k", needsAttention: true }, true), {
+test("an SSH key: where the server says it is; nothing without a vault", () => {
+  const fileMark = {
     storage: "file",
     reason: "This key could not be moved into the vault and is still a file.",
-  });
-  assert.equal(sshKeyStorage({ id: "k" }, false), null);
+  };
+  assert.deepEqual(sshKeyStorage({ id: "k", storage: "vault" }, true), vault);
+  assert.deepEqual(sshKeyStorage({ id: "k", storage: "file" }, true), fileMark);
+  // A moved key with a leftover legacy copy: its badge names the problem, not a file.
+  assert.deepEqual(
+    sshKeyStorage({ id: "k", storage: "vault", needsAttention: true }, true),
+    vault,
+  );
+  // Not moved (the vault was down at the start): no flag, still a file.
+  assert.deepEqual(sshKeyStorage({ id: "k", storage: "file" }, true), fileMark);
+  assert.equal(
+    sshKeyStorage({ id: "k", storage: "missing", needsAttention: true }, true),
+    null,
+  );
+  assert.equal(sshKeyStorage({ id: "k" }, true), null);
+  assert.equal(sshKeyStorage({ id: "k", storage: "vault" }, false), null);
 });
 
 test("an SFTP password: vault, a file with its reason, no mark for key sign-in", () => {

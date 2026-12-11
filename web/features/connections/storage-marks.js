@@ -23,10 +23,12 @@ function fromStorage(vaultMode, storage, reasonLine) {
   return null;
 }
 
-/** An SSH key: in the vault unless its move failed and it is still a file. */
+/**
+ * An SSH key: where the server found it (`storage`, SshKeyStore.storageOf). A moved key
+ * whose legacy copy needs the owner is in the vault; its own badge names the problem.
+ */
 export function sshKeyStorage(key, vaultMode) {
-  if (!vaultMode || !key) return null;
-  return key.needsAttention ? file(sshCopy.vault.needsAttentionHint) : vault;
+  return fromStorage(vaultMode, key?.storage, () => sshCopy.vault.needsAttentionHint);
 }
 
 /**
