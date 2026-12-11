@@ -231,9 +231,9 @@ and it sends you a push notification when they are.
   is switched off, or in quiet hours, on every device), `watching` (you have the session
   open) or `unavailable`, or `failed` when every push service refused it. It never names
   a device. The call and its result stay in the session's chat as a tool row.
-- At most one call per 30 seconds and 20 per hour for each session; a call over the
-  limit fails with `NOTIFY_RATE_LIMITED` (status 429) and the seconds to wait, and sends
-  nothing. Every accepted call counts, also one that reached no device. The limit is
+- At most one call per 30 seconds and 20 per hour for each session, also for calls
+  sent side by side; a call over the limit fails with `NOTIFY_RATE_LIMITED` (status 429) and the seconds to wait, and sends
+  nothing. Every accepted call counts, also one that reached no device; a call whose session could not be read gives its slot back. The limit is
   kept in memory, so restarting AgentPier resets it. Other errors: `NOTIFY_INVALID`
   (a title without visible text) and `NOTIFY_UNAVAILABLE` (access revoked or the
   session ended).

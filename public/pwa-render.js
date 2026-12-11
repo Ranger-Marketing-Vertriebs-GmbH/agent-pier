@@ -52,7 +52,8 @@
     // An agent's question waits for an answer, not for a decision.
     const waits = (subject && catalog.subjectBodies?.[payload.subject]) || copy.body;
     const preview = text(payload.preview, 160);
-    // A session message's own title, in place of the event's name.
+    // A session message's own title, marked as a message so it never reads as
+    // another notice ("Message: Approval required").
     const heading = payload.kind === "session-message" ? text(payload.title, 80) : "";
     // A CLI approval names the tool that asks, never what it would run.
     const toolName =
@@ -74,7 +75,7 @@
     return {
       title:
         label || subject || heading
-          ? `${label || "AgentPier"} · ${heading || subject || copy.name}`
+          ? `${label || "AgentPier"} · ${heading ? catalog.message(heading) : subject || copy.name}`
           : copy.title,
       body: [
         preview

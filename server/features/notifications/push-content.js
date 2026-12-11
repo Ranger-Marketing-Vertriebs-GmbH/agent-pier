@@ -27,6 +27,9 @@ const previewAllowed = (event) =>
   previewKinds.has(event.kind) ||
   (event.kind === "agent-approval" && ["team", "question"].includes(event.subject));
 
+// Kinds that never group, though they have a source (pushSource, which presence uses).
+const ungroupedKinds = new Set(["session-message"]);
+
 const sensitivePatterns = [
   // URLs and mail addresses.
   /\b[a-z][a-z0-9+.-]*:\/\/\S/i,
@@ -180,7 +183,11 @@ const bytes = (payload) => Buffer.byteLength(JSON.stringify(payload), "utf8");
  */
 export function buildPayload(event, preferences, { count } = {}) {
   const source = pushSource(event);
-  const grouped = Boolean(preferences.grouping && source);
+  // A session's message never replaces a notice of its session (a waiting approval
+  // among them), nor one message the next: each has its own tag and no group.
+  const grouped = Boolean(
+    preferences.grouping && source && !ungroupedKinds.has(event.kind),
+  );
   const payload = {
     v: 2,
     kind: event.kind,

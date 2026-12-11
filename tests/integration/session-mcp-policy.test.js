@@ -274,3 +274,18 @@ test("every session context lists the talk tools; an OAuth client does not", asy
     false,
   );
 });
+
+test("every session context lists notify; an OAuth client neither lists nor calls it", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f);
+  const client = await connect(t, f, issued);
+  const names = (await client.listTools()).tools.map((tool) => tool.name);
+  assert.ok(names.includes("notify"));
+  const grant = f.application.sessionMcp.check(issued.token).extra.grant;
+  const oauth = f.application.mcpTools.list(grant, undefined).map(([name]) => name);
+  assert.equal(oauth.includes("notify"), false);
+  await assert.rejects(
+    f.application.mcpTools.call("notify", { title: "Done" }, grant, null, undefined),
+    { code: "NOTIFY_UNAVAILABLE", status: 403 },
+  );
+});

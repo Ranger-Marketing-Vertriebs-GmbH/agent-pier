@@ -158,6 +158,8 @@ self.agentPierNotificationCopy = {
     opencode: "OpenCode",
   },
   quote: (text) => `„${text}“`,
+  // Der Titel einer Session-Nachricht (session-message), immer als Nachricht markiert.
+  message: (title) => `Nachricht: ${title}`,
   toolRequest: (name) => `Eine Session möchte ${name} verwenden.`,
   actions: { allow: "Einmal erlauben", deny: "Ablehnen" },
 };

@@ -158,6 +158,8 @@ self.agentPierNotificationCopyEn = {
     opencode: "OpenCode",
   },
   quote: (text) => `“${text}”`,
+  // A session message's title (session-message), always marked as a message.
+  message: (title) => `Message: ${title}`,
   // A CLI approval at "with names": the tool that asks.
   toolRequest: (name) => `A session wants to use ${name}.`,
   // Buttons on an approval where the platform shows them; never "always".

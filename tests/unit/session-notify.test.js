@@ -9,6 +9,7 @@ import { buildPayload } from "../../server/features/notifications/push-content.j
 import {
   defaultPreferences,
   normalizePreferences,
+  wantsEvent,
 } from "../../server/features/notifications/push-preferences.js";
 import {
   pushEvent,
@@ -123,7 +124,12 @@ test("each detail level shows exactly what it allows", () => {
   assert.equal(label.title, "Tests finished");
   assert.equal(label.preview, undefined);
   const named = worker.render(label, en);
-  assert.equal(named.title, "api-refactor · Tests finished");
+  // The kind stays visible beside the session's own title.
+  assert.equal(named.title, "api-refactor · Message: Tests finished");
+  assert.equal(
+    worker.render(label, de).title,
+    "api-refactor · Nachricht: Tests finished",
+  );
   assert.doesNotMatch(named.body, /812/);
 
   const preview = at("preview");
@@ -158,12 +164,13 @@ const subscription = (name) => {
   };
 };
 
-async function service(t) {
+async function service(t, { refuse = false, sessions = null } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-session-notify-"));
   const sent = [];
   const notifications = new NotificationService({
     dataDir,
     send: async (secret, payload) => {
+      if (refuse) throw Object.assign(new Error("refused"), { statusCode: 500 });
       sent.push({ endpoint: secret.endpoint, payload });
     },
   });
@@ -181,7 +188,7 @@ async function service(t) {
   const session = { id: "s1", name: "api-refactor", tool: "claude", cwd: "/x/shop" };
   const messages = new SessionMessages({
     notifications,
-    sessions: { get: async (id) => ({ ...session, id }) },
+    sessions: sessions || { get: async (id) => ({ ...session, id }) },
   });
   return { notifications, sent, add, messages };
 }
@@ -247,4 +254,95 @@ test("over the limit the call fails with the wait and sends nothing", async (t) 
 test("devices registered before the event existed get it switched on", () => {
   const stored = { level: "label", events: { question: true, "craft-question": false } };
   assert.equal(normalizePreferences(stored).events["session-message"], true);
+});
+
+test("a title shaped like another notice still reads as a message", () => {
+  const payload = at("label", { title: "Approval required" });
+  assert.equal(
+    worker.render(payload, en).title,
+    "api-refactor · Message: Approval required",
+  );
+  assert.equal(
+    worker.render(at("preview", { title: "Approval required" }), en).title,
+    "api-refactor · Message: Approval required",
+  );
+});
+
+test("a session message is never grouped, so it replaces no other notice", () => {
+  for (const level of ["type", "label", "preview"]) {
+    const payload = buildPayload(event(), {
+      ...defaultPreferences(),
+      level,
+      grouping: true,
+    });
+    assert.equal(payload.tag, "m1");
+    assert.equal(payload.renotify, undefined);
+    const options = worker.options(payload, en);
+    assert.equal(options.tag, "m1");
+    // No group: Safari's closeGroup never closes the session's approval for it.
+    assert.equal(options.data.group, undefined);
+  }
+  // The session's approval keeps grouping by its session.
+  const approval = buildPayload(
+    pushEvent({ kind: "permission", eventId: "r1", sessionId: "s1" }),
+    defaultPreferences(),
+  );
+  assert.equal(approval.tag, "session:s1");
+});
+
+test("quiet hours hold a session message, even when questions go through", () => {
+  const night = Date.parse("2026-12-11T23:30:00Z");
+  const quiet = (blockingThrough) =>
+    normalizePreferences({
+      events: {},
+      timeZone: "UTC",
+      quiet: { enabled: true, from: "22:00", to: "07:00", blockingThrough },
+    });
+  const kind = "session-message";
+  assert.equal(wantsEvent(quiet(false), { kind }, night), false);
+  assert.equal(wantsEvent(quiet(true), { kind }, night), false);
+  assert.equal(
+    wantsEvent(quiet(false), { kind }, Date.parse("2026-12-11T12:00:00Z")),
+    true,
+  );
+});
+
+test("parallel calls of one session send once; the rest are rate limited", async (t) => {
+  const f = await service(t);
+  await f.add("owner-phone");
+  const results = await Promise.allSettled(
+    [1, 2, 3, 4, 5].map((n) => f.messages.send("s1", { title: `Call ${n}` })),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const refused = results.filter((r) => r.status === "rejected");
+  assert.equal(refused.length, 4);
+  for (const { reason } of refused) assert.equal(reason.code, "NOTIFY_RATE_LIMITED");
+  assert.equal(f.sent.length, 1);
+});
+
+test("a call whose session is gone costs no slot", async (t) => {
+  let gone = true;
+  const f = await service(t, {
+    sessions: {
+      get: async (id) => {
+        if (gone) throw Object.assign(new Error("Session not found."), { status: 404 });
+        return { id, name: "api-refactor" };
+      },
+    },
+  });
+  await f.add("owner-phone");
+  await assert.rejects(f.messages.send("s1", { title: "Lost" }), { status: 404 });
+  gone = false;
+  const result = await f.messages.send("s1", { title: "Found" });
+  assert.equal(result.status, "sent");
+});
+
+test("a push every push service refused is reported as failed", async (t) => {
+  const f = await service(t, { refuse: true });
+  await f.add("owner-phone");
+  await f.add("office-mac");
+  const result = await f.messages.send("s1", { title: "Done" });
+  assert.equal(result.status, "failed");
+  assert.equal(result.devices, 0);
+  assert.match(result.note, /refused it for 2 devices/);
 });
