@@ -9,8 +9,6 @@ export const dictationCopy = Object.freeze({
   setup: "Spracherkennung einrichten",
   close: "Hinweis schließen",
   reasons: {
-    agentsOff:
-      "Die Spracheingabe nutzt die Spracherkennung der Agenten. Schalte die Agenten ein und hinterlege unter Zugänge › Dienste für Agenten › Spracherkennung einen Deepgram-Schlüssel.",
     notConfigured: "Für die Spracheingabe fehlt ein Deepgram-Schlüssel.",
     insecure:
       "Der Mikrofonzugriff braucht eine sichere Verbindung. Öffne AgentPier über HTTPS, zum Beispiel per Tailscale, oder auf localhost.",

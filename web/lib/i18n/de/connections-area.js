@@ -4,12 +4,12 @@ export const connectionsAreaCopy = {
   title: "Zugänge",
   intro:
     "Einmal anlegen, überall freigeben. Welcher Agent was nutzt, steht bei jedem Eintrag.",
-  // Services for agents while agents are off (AGENTPIER-551).
+  // Services for agents while agents are off (AGENTPIER-551), below speech recognition,
+  // which dictation in coding sessions uses without agents (AGENTPIER-554).
   servicesOff: {
     title: "Verfügbar, sobald Agenten eingeschaltet sind",
-    sub: "Websuche (Brave), Spracherkennung (Deepgram) und PDF-Lesen. Ihre Schlüssel speicherst du dann hier.",
+    sub: "Websuche (Brave) und PDF-Lesen. Die Spracherkennung oben dient auch dem Diktieren in Coding-Sessions und funktioniert ohne Agenten.",
     link: "Agenten aktivieren",
-    short: "Agenten aus",
   },
   cliAccounts: {
     group: "Anderswo",

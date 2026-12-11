@@ -64,7 +64,9 @@ function ItemRow({ section, id, selected, navigate, flagged, label, storage, ...
  * The entry lists of model access and services for agents (Zugänge); `groups` names
  * the ones a page shows. Native CLI accounts are listed by Coding › Accounts
  * (web/features/coding/accounts/). `flagged` holds per group the row ids with a
- * problem or warning (problemRowIds), which carry a warning mark.
+ * problem or warning (problemRowIds), which carry a warning mark. Without agents the
+ * services list speech recognition alone (dictation in coding sessions uses it), then
+ * `servicesOff`: the line about the rest.
  */
 export default function AccountsHub({
   state,
@@ -75,6 +77,7 @@ export default function AccountsHub({
   navigate,
   groups = ["models", "services"],
   flagged = {},
+  servicesOff = null,
 }) {
   const { runtime } = useAssistants();
   const { vaultMode } = useSshVault();
@@ -148,7 +151,7 @@ export default function AccountsHub({
           )}
         </HubGroup>
       )}
-      {agentsEnabled && groups.includes("services") && (
+      {groups.includes("services") && (
         <HubGroup title={hubCopy.groups.services}>
           {(labelId) => (
             <>
@@ -171,40 +174,46 @@ export default function AccountsHub({
                       ? `${hubCopy.speechProvider} · ${data.speech.hasSecret ? speech.saved : speech.missing}`
                       : unknownValue
                   }
-                  value={usageValue(usageEntry(usage, "speech"))}
+                  // Without agents no agent uses it; dictation has no usage count.
+                  value={agentsEnabled ? usageValue(usageEntry(usage, "speech")) : ""}
                 />
-                <ItemRow
-                  section="services"
-                  id="web-search"
-                  {...serviceRow}
-                  label={webSearch.title}
-                  storage={keyStorage(
-                    vaultMode,
-                    data.webSearch?.braveKeyStorage,
-                    data.webSearch?.braveKeyFileReason,
-                  )}
-                  sub={
-                    data.webSearch
-                      ? `${hubCopy.searchProviders[data.webSearch.provider] ?? data.webSearch.provider} · ${data.webSearch.ready ? webSearch.ready : hubCopy.notReady}`
-                      : unknownValue
-                  }
-                  value={usageValue(usageEntry(usage, "web-search"))}
-                />
-                <ItemRow
-                  section="services"
-                  id="pdf-model"
-                  {...serviceRow}
-                  label={pdfCopy.title}
-                  sub={
-                    data.pdfModel
-                      ? data.pdfModel.modelId
-                        ? `${data.pdfModel.modelId} · ${data.pdfModel.ready ? pdfCopy.ready : hubCopy.notReady}`
-                        : pdfCopy.notSet
-                      : unknownValue
-                  }
-                  value={usageValue(usageEntry(usage, "pdf-model"))}
-                />
+                {agentsEnabled && (
+                  <>
+                    <ItemRow
+                      section="services"
+                      id="web-search"
+                      {...serviceRow}
+                      label={webSearch.title}
+                      storage={keyStorage(
+                        vaultMode,
+                        data.webSearch?.braveKeyStorage,
+                        data.webSearch?.braveKeyFileReason,
+                      )}
+                      sub={
+                        data.webSearch
+                          ? `${hubCopy.searchProviders[data.webSearch.provider] ?? data.webSearch.provider} · ${data.webSearch.ready ? webSearch.ready : hubCopy.notReady}`
+                          : unknownValue
+                      }
+                      value={usageValue(usageEntry(usage, "web-search"))}
+                    />
+                    <ItemRow
+                      section="services"
+                      id="pdf-model"
+                      {...serviceRow}
+                      label={pdfCopy.title}
+                      sub={
+                        data.pdfModel
+                          ? data.pdfModel.modelId
+                            ? `${data.pdfModel.modelId} · ${data.pdfModel.ready ? pdfCopy.ready : hubCopy.notReady}`
+                            : pdfCopy.notSet
+                          : unknownValue
+                      }
+                      value={usageValue(usageEntry(usage, "pdf-model"))}
+                    />
+                  </>
+                )}
               </ListCard>
+              {!agentsEnabled && servicesOff}
             </>
           )}
         </HubGroup>

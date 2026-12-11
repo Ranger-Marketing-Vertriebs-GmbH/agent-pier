@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { assistantApi } from "../assistants/assistant-api.js";
 
 /**
- * What the hub lists besides /api/state: the central MCP servers (always) and, with
- * agents, the ChatGPT accounts, speech, web search and PDF model settings. Each source keeps its
+ * What the hub lists besides /api/state: the central MCP servers and the speech settings
+ * (always; dictation in coding sessions uses them too) and, with agents, the ChatGPT
+ * accounts, web search and PDF model settings. Each source keeps its
  * own load error. The newest load of the ChatGPT accounts wins over an older one still
  * in flight; they load again whenever the agent runtime becomes ready or stops being
  * ready, so their status is never stale.
@@ -86,6 +87,18 @@ export default function useAccountsData({ agentsEnabled, runtimeReady = false })
     }
   }, []);
   useEffect(() => {
+    const controller = new AbortController();
+    assistantApi
+      .speech(controller.signal)
+      .then((next) => {
+        if (!controller.signal.aborted) setSpeech(next);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setSpeechError(error.message);
+      });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
     if (!agentsEnabled) return undefined;
     const controller = new AbortController();
     const load = (read, set, fail) =>
@@ -96,7 +109,6 @@ export default function useAccountsData({ agentsEnabled, runtimeReady = false })
         .catch((error) => {
           if (!controller.signal.aborted) fail(error.message);
         });
-    load(assistantApi.speech, setSpeech, setSpeechError);
     load(assistantApi.webSearch, setWebSearch, setWebSearchError);
     load(assistantApi.pdfModel, setPdfModel, setPdfModelError);
     return () => controller.abort();

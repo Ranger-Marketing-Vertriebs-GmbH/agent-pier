@@ -4,7 +4,6 @@ import ErrorMessage from "../../components/ErrorMessage.jsx";
 import ReferenceRow from "../../components/ReferenceRow.jsx";
 import { crossLinkRoute, routePath } from "../../app/routes.js";
 import { agentsHubRoute } from "../assistants/hub-routes.js";
-import CategorySection from "./CategorySection.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { connectionsAreaCopy as copy } from "../../lib/i18n/messages/connections-area.js";
 import { detailComponents } from "../accounts/account-details.js";
@@ -83,6 +82,7 @@ function AccountsArea({ section, entry, shared, narrow }) {
       navigate={shared.navigate}
       groups={[section]}
       flagged={{ [section]: problemRowIds(shared.problems, section) }}
+      servicesOff={<ServicesOff navigate={shared.navigate} />}
     />
   );
   const pane = (
@@ -136,28 +136,25 @@ function SshItem({ shared, item }) {
 }
 
 /**
- * Services for agents while agents are off: one line that they come with agents, and
- * the way to switch agents on (Agents, whose off state offers Enable agents).
+ * Services for agents while agents are off, below speech recognition (which dictation
+ * uses without agents): one line that the others come with agents, and the way to
+ * switch agents on (Agents, whose off state offers Enable agents).
  */
 function ServicesOff({ navigate }) {
   const target = crossLinkRoute(agentsHubRoute(), connectionsRoute("services"));
   return (
-    <CategorySection title={copy.sections.services}>
-      <ReferenceRow
-        title={copy.servicesOff.title}
-        sub={copy.servicesOff.sub}
-        linkLabel={copy.servicesOff.link}
-        href={routePath(target)}
-        onOpen={() => navigate(target)}
-      />
-    </CategorySection>
+    <ReferenceRow
+      title={copy.servicesOff.title}
+      sub={copy.servicesOff.sub}
+      linkLabel={copy.servicesOff.link}
+      href={routePath(target)}
+      onOpen={() => navigate(target)}
+    />
   );
 }
 
 /** The content of one category: its list, an entry beside it, or a full view. */
 export default function ConnectionsContent({ section, route, entry, shared, narrow }) {
-  if (section === "services" && !shared.agentsEnabled)
-    return <ServicesOff navigate={shared.navigate} />;
   if (section === "models" || section === "services")
     return (
       <AccountsArea section={section} entry={entry} shared={shared} narrow={narrow} />

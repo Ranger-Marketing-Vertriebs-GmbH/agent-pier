@@ -167,6 +167,29 @@ test("without a key the microphone explains itself and links to the setup", asyn
   expect(opened).toBe(0);
 });
 
+// AGENTPIER-554: dictation works without agents; the hint never asks to switch them on
+// and leads to speech recognition, which is usable in both states.
+test("session chat without a key: the hint leads to speech recognition, not to agents", async ({
+  page,
+}) => {
+  await sessionChat(page);
+  await page.route("**/api/dictation", (route) =>
+    route.fulfill({
+      json: { available: false, reason: "notConfigured", autoSend: false },
+    }),
+  );
+  await page.goto(baseURL + "/sessions/dictate/chat");
+  await page
+    .getByRole("button", { name: "Voice input unavailable" })
+    .click({ force: true });
+  const hint = page.locator(".dictation-hint");
+  await expect(hint).toContainText("Voice input needs a Deepgram key.");
+  await expect(hint).not.toContainText(/agents/i);
+  await expect(
+    hint.getByRole("link", { name: "Set up speech recognition" }),
+  ).toHaveAttribute("href", "/connections?section=services&item=speech");
+});
+
 test("over plain HTTP from another host the microphone explains the secure context", async ({
   page,
 }) => {

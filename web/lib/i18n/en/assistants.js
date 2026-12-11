@@ -429,7 +429,7 @@ export const assistantCopy = {
   speech: {
     title: "Speech recognition",
     description:
-      "Use one central Deepgram connection for agent voice messages and dictation in the chats. Audio is sent to Deepgram for transcription.",
+      "Use one central Deepgram connection for dictation in coding sessions and agent chats, and for agent voice messages. Works without agents. Audio is sent to Deepgram for transcription.",
     saved: "Key saved",
     missing: "No key configured",
     key: "Deepgram API key",

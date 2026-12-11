@@ -3,12 +3,12 @@
 export const connectionsAreaCopy = {
   title: "Connections",
   intro: "Create once, grant everywhere. Which agent uses what is shown with each entry.",
-  // Services for agents while agents are off (AGENTPIER-551).
+  // Services for agents while agents are off (AGENTPIER-551), below speech recognition,
+  // which dictation in coding sessions uses without agents (AGENTPIER-554).
   servicesOff: {
     title: "Available once agents are switched on",
-    sub: "Web search (Brave), speech recognition (Deepgram) and PDF reading. Their keys are stored here then.",
+    sub: "Web search (Brave) and PDF reading. Speech recognition above also serves dictation in coding sessions and works without agents.",
     link: "Enable agents",
-    short: "Agents off",
   },
   cliAccounts: {
     group: "Elsewhere",

@@ -22,7 +22,7 @@ function noticeText(notice) {
  * The composers' microphone (AssistantComposer, ChatComposer): tap to dictate, the
  * words appear live in the field, tap again to stop. The text stays for editing
  * unless the speech settings send it right away. Unavailable dictation explains
- * itself (no key, no agents, plain HTTP) instead of hiding.
+ * itself (no key, plain HTTP) instead of hiding.
  */
 export default function DictationButton({ text, onText, disabled = false }) {
   const status = useDictationStatus();

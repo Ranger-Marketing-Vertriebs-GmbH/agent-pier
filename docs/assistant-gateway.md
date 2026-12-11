@@ -1058,9 +1058,17 @@ starts per login session in ten minutes. Each user has one dictation across all 
 sessions (a newer one replaces it) and 20 starts in ten minutes, and users together
 hold at most two at once. Users' dictations never count toward the owner's four, so
 they cannot lock him out. Hiding the page (a locked phone, another app) stops it. Without
-a key, with agents turned off, or over plain HTTP from another device (microphone
-access needs HTTPS or localhost, for example through Tailscale Serve) the microphone
-stays visible but explains why it is unavailable. An opt-in contract test runs against
+a key, or over plain HTTP from another device (microphone access needs HTTPS or
+localhost, for example through Tailscale Serve) the microphone stays visible but
+explains why it is unavailable.
+
+The speech connection is the server's own (`server/application/speech-wiring.js`), not
+the agent feature's: dictation in a coding session works while agents are off, and
+`GET`/`PUT /api/assistant-speech` stay owner routes in both states. While agents run
+they use the same connection, and a key change goes through their bots' restart
+question. Switching agents off leaves it open. What only agents use stays with them:
+voice messages, talk mode and its voice (`/api/assistant-speech/voice`), the service
+door, and talk turns, which dictation refuses once agents are off. An opt-in contract test runs against
 the real endpoint only with a key of its own in `AGENTPIER_DEEPGRAM_TEST_KEY`.
 
 With the Deepgram key in the [key vault](ssh-access.md#service-keys-in-the-vault),

@@ -60,16 +60,17 @@ export function resolveAccountItem(route, data) {
       return withAgents(() => lookup(data.chatgpt, "chatgpt", "chatgpt"));
     return lookup(data.connections, "connection");
   }
+  // Speech recognition also serves dictation in coding sessions: usable without agents.
   if (section === "services")
-    return withAgents(() =>
-      item === "speech"
-        ? at("speech")
-        : item === "web-search"
-          ? at("web-search")
-          : item === "pdf-model"
-            ? at("pdf-model")
-            : at("missing"),
-    );
+    return item === "speech"
+      ? at("speech")
+      : withAgents(() =>
+          item === "web-search"
+            ? at("web-search")
+            : item === "pdf-model"
+              ? at("pdf-model")
+              : at("missing"),
+        );
   if (section === "mcp-servers") {
     if (item === "new") return at("mcp-new");
     if (item === "cli-finds") return at("mcp-finds");

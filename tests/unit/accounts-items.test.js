@@ -47,11 +47,15 @@ test("unknown or hidden entries are missing, unloaded ones loading", () => {
   assert.equal(at("mcp-servers", "s1", { ...data, mcpServers: null }).kind, "loading");
   assert.equal(at("models", "c1", { ...data, connections: null }).kind, "loading");
   const off = { ...data, agentsEnabled: false };
-  assert.equal(at("services", "speech", off).kind, "missing");
+  // Speech recognition serves dictation in coding sessions too (AGENTPIER-554).
+  assert.equal(at("services", "speech", off).kind, "speech");
+  assert.equal(at("services", "web-search", off).kind, "missing");
+  assert.equal(at("services", "pdf-model", off).kind, "missing");
   assert.equal(at("models", "chatgpt", off).kind, "missing");
   assert.equal(at("models", data.chatgpt[0].id, off).kind, "missing");
   const pending = { ...data, agentsEnabled: null };
-  assert.equal(at("services", "speech", pending).kind, "loading");
+  assert.equal(at("services", "speech", pending).kind, "speech");
+  assert.equal(at("services", "web-search", pending).kind, "loading");
   assert.equal(at("mcp-servers", "s1", pending).kind, "mcp-server");
 });
 

@@ -4,12 +4,13 @@ import { connectionSections } from "./routes.js";
 // and how many of them have a problem or warning (GET /connections/problems). Counts
 // that are not known yet are null and render as "—", never as a fake 0.
 
-// Services for agents work only while agents are on. The column lists them in both
-// states, so the owner finds where the Brave and Deepgram keys go (AGENTPIER-551);
-// while agents are off the category says how to switch them on, and counts nothing.
+// Services for agents work only while agents are on, except speech recognition, which
+// dictation in coding sessions uses as well (AGENTPIER-554). The column lists the
+// category in both states (AGENTPIER-551); while agents are off it holds speech
+// recognition and says how to switch agents on for the rest, and counts no problems.
 export const agentOnlySections = ["services"];
 export const listedSections = connectionSections;
-/** The categories whose entries and problems count. */
+/** The categories whose entries and problems count (services: with agents only). */
 export const visibleSections = (agentsEnabled) =>
   connectionSections.filter(
     (section) => agentsEnabled === true || !agentOnlySections.includes(section),
@@ -75,7 +76,7 @@ export function categoryCounts({ problems, lists = {}, agentsEnabled }) {
   };
   const counts = {
     models: models(),
-    services: agentsEnabled ? 3 : null,
+    services: 3,
     "mcp-servers": length(lists.mcpServers) ?? total("mcp-servers"),
     ssh: length(lists.ssh) ?? total("ssh"),
     mail: length(lists.mail) ?? total("mail"),
@@ -88,7 +89,7 @@ export function categoryCounts({ problems, lists = {}, agentsEnabled }) {
     ...(lists.connections || []).map((item) => item.id),
     ...(agentsEnabled ? (lists.chatgpt || []).map((item) => item.id) : []),
   ]);
-  return Object.fromEntries(
+  const entries = Object.fromEntries(
     visibleSections(agentsEnabled).map((section) => {
       const ids = flaggedIds(problems, section);
       const flagged =
@@ -100,6 +101,8 @@ export function categoryCounts({ problems, lists = {}, agentsEnabled }) {
       return [section, { count: counts[section], flagged }];
     }),
   );
+  // Without agents the services hold speech recognition alone, without problems.
+  return agentsEnabled ? entries : { ...entries, services: { count: 1, flagged: null } };
 }
 
 /** The total of entries with a problem or warning over every shown category. */
