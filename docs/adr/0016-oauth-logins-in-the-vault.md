@@ -275,9 +275,10 @@ marker to a file, a plain storage line, file mode unchanged.
       step with one warning ("MCP OAuth logins could not be read at start (<code>).");
       the other kinds go on, and the `oauth` records stay;
     - the vault notice counts a marker as one token; a file login counts as left in a
-      file, and one the vault cannot take (`endpoint-unknown` included) makes the
-      notice's reason `outside-limits`, while the server's own line names the true
-      reason;
+      file. One the vault cannot take carries its own reason and does not count as
+      outside the limits: when only such logins are left, the notice's reason is
+      `login-renewal` if each waits for its next renewal (`endpoint-unknown`), else
+      `login-own-reason`, and the server's own line names the true reason;
     - `export` (`scripts/vault-export-tokens.mjs`) writes an `oauth` record as the
       vault stores it, version 2 with both tokens, to
       `vault-export/http-tokens/<ref>.json`; in file mode the start takes it in: the
@@ -355,9 +356,11 @@ marker to a file, a plain storage line, file mode unchanged.
 - **Reconciliation**: the logins' adapter waits for seals in flight; a missing login
   file keeps the records (`TOKEN_STORE_ABSENT`, as the databases do); an unreadable one
   skips only the logins' part of the token step with a warning, not the whole step.
-- **The aggregate status** counts a login the vault cannot take (also
-  `endpoint-unknown`, which moves later) as `outside-limits`; the server's line gives
-  the true reason.
+- **The aggregate status** first counted a login the vault cannot take (also
+  `endpoint-unknown`, which moves later) as `outside-limits`; that told the owner the
+  token was too long or too short. It now reads `login-renewal` when only logins that
+  wait for their next renewal are left, else `login-own-reason`; the server's line
+  gives the true reason.
 - **Stores on the host object**: the move must run with the agent feature off, so the
   single `McpOAuthVault` and `McpLoginVault` are created lazily on the services
   (`mcpLoginVaultFor`) and the agent graph uses them.

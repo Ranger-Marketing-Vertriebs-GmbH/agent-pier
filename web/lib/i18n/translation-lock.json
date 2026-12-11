@@ -9235,6 +9235,8 @@
   "ssh:sshCopy.vault.tokensActive": "de:17f9afdad740 en:c4be2d46998a",
   "ssh:sshCopy.vault.tokensLeftAsFiles": "de:3e469f766295 en:23a4ceb74c99",
   "ssh:sshCopy.vault.tokensNeedingAttention": "de:21889826f13b en:969c5d5a8d80",
+  "ssh:sshCopy.vault.tokensReason.loginOwnReason": "de:b8906d8f3e59 en:fb6efdc45fa6",
+  "ssh:sshCopy.vault.tokensReason.loginRenewal": "de:bf2bcc67a936 en:7abd18737127",
   "ssh:sshCopy.vault.tokensReason.noForwarder": "de:ba7c938ac471 en:eb38b2e826e9",
   "ssh:sshCopy.vault.tokensReason.outsideLimits": "de:79b82228f499 en:589072759ddb",
   "ssh:sshCopy.vault.tokensReason.proxyOrCa": "de:a433f9c5d4e9 en:f66a7a01101d",

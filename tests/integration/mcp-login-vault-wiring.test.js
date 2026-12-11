@@ -43,7 +43,10 @@ const keys = () => ({ raw: () => [] });
 const hour = 3_600_000;
 
 /** A login record as the login file keeps it: tokens and grant, or a marker. */
-function login(serverId, { grant = true, tokens = true, ref = null } = {}) {
+function login(
+  serverId,
+  { grant = true, tokens = true, ref = null, refresh = true } = {},
+) {
   return {
     serverId,
     name: serverId,
@@ -54,7 +57,7 @@ function login(serverId, { grant = true, tokens = true, ref = null } = {}) {
     ...(tokens && {
       tokens: {
         access_token: firstAccess,
-        refresh_token: firstRenewal,
+        ...(refresh && { refresh_token: firstRenewal }),
         token_type: "Bearer",
         expires_in: 3600,
       },
@@ -66,7 +69,7 @@ function login(serverId, { grant = true, tokens = true, ref = null } = {}) {
 
 /** The services a start has when wireVaultTokens runs, with `logins` in the file. */
 // `text` replaces the file's content, `file: false` leaves it absent; `seed` writes the
-// other stores' tokens in file mode first.
+// other stores' tokens in file mode first (an object: seedFileMode's options).
 async function start(
   t,
   { mode = "vault", logins = [], text = null, file: present = true, seed = false } = {},
@@ -78,7 +81,7 @@ async function start(
     fs.writeFileSync(file, text ?? JSON.stringify({ version: 1, servers: logins }), {
       mode: 0o600,
     });
-  if (seed) seedFileMode(dataDir);
+  if (seed) seedFileMode(dataDir, seed === true ? {} : seed);
   const v = mode === "vault" ? await startTokenVault(t, vault) : null;
   const keyBackend = v
     ? Object.assign(createVaultBackend({ socket: v.agentSocket }), {
@@ -371,8 +374,38 @@ test("records no marker names are removed at start", async (t) => {
     tokensInVault: 1,
     tokensNeedingAttention: 0,
     tokensLeftAsFiles: 1,
-    tokensFileReason: "outside-limits",
+    tokensFileReason: "login-renewal",
   });
+});
+
+test("a login left as a file for its own reason names that the server says why", async (t) => {
+  const s = await start(t, {
+    logins: [login("srv-old", { grant: false }), login("srv-bare", { refresh: false })],
+  });
+  await s.wire();
+  const status = await s.services.mcpLoginVault.status({
+    id: "srv-bare",
+    url: serverUrl,
+  });
+  assert.equal(status.oauthFileReason, "no-refresh");
+  assert.deepEqual(tokenFields(await s.services.sshVault.read()), {
+    tokensInVault: 0,
+    tokensNeedingAttention: 0,
+    tokensLeftAsFiles: 2,
+    tokensFileReason: "login-own-reason",
+  });
+});
+
+test("a token outside the limits beside a waiting login still reads outside-limits", async (t) => {
+  const s = await start(t, {
+    logins: [login("srv-old", { grant: false })],
+    // Outside the vault's printable range, which the ticket store itself accepts.
+    seed: { planeKey: "plane-words-grüße" },
+  });
+  await s.wire();
+  const fields = tokenFields(await s.services.sshVault.read());
+  assert.equal(fields.tokensLeftAsFiles, 2);
+  assert.equal(fields.tokensFileReason, "outside-limits");
 });
 
 test("an older vault keeps logins as files", async (t) => {

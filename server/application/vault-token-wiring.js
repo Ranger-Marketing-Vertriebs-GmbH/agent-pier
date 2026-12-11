@@ -177,7 +177,11 @@ async function attempt(read, fallback) {
 // the reason the backend names for the kind of a token left (github needs a later vault
 // protocol), else "outside-limits" when one is outside the vault's limits, else
 // "update-recovery" when Telegram bot tokens are left while an agent update needs
-// recovery (the start's guard held them; a restart alone does not move them); else none
+// recovery (the start's guard held them; a restart alone does not move them); else, when
+// only MCP OAuth logins that stay files for their own reason (entry.loginReason) are
+// left, "login-renewal" when each waits for its next renewal (endpoint-unknown: made
+// before grants were recorded) or "login-own-reason" (the server's line names it);
+// such a login does not count as outside the limits; else none
 // (a restart moves them: also GitHub connections left because the vault could not reach
 // their host, which every start tries again, and their files' own reasons say so).
 // A GitHub connection to a host the broker does not serve is not counted at all: no
@@ -192,6 +196,7 @@ async function tokenCounts(backend, adapters, recoveryPending) {
   let outsideLimits = false;
   let telegramLeft = false;
   let kindReason = null;
+  const loginReasons = [];
   for (const adapter of adapters) {
     const groups = await attempt(
       async () =>
@@ -210,9 +215,9 @@ async function tokenCounts(backend, adapters, recoveryPending) {
     leftAsFiles += entries.length;
     telegramLeft ||= RECOVERY_KINDS.includes(adapter.kind) && entries.length > 0;
     if (entries.length) kindReason ??= backend.fileReasonFor?.(adapter.kind) ?? null;
-    outsideLimits ||= entries.some(
-      (entry) => !validSecret(entry.placement, entry.secret, adapter.kind),
-    );
+    for (const entry of entries)
+      if (entry.loginReason) loginReasons.push(entry.loginReason);
+      else outsideLimits ||= !validSecret(entry.placement, entry.secret, adapter.kind);
   }
   let fileReason = null;
   if (inVault > 0 || leftAsFiles > 0) fileReason = backend.fileReason ?? null;
@@ -220,6 +225,10 @@ async function tokenCounts(backend, adapters, recoveryPending) {
     if (kindReason) fileReason = kindReason;
     else if (outsideLimits) fileReason = "outside-limits";
     else if (telegramLeft && recoveryPending()) fileReason = "update-recovery";
+    else if (loginReasons.length === leftAsFiles)
+      fileReason = loginReasons.every((reason) => reason === "endpoint-unknown")
+        ? "login-renewal"
+        : "login-own-reason";
   }
   return { inVault, needingAttention, leftAsFiles, fileReason };
 }

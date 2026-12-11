@@ -237,6 +237,10 @@ export const sshCopy = {
         "Manche API-Tokens sind zu kurz oder zu lang oder enthalten Zeichen, die der Key-Vault nicht annimmt; sie bleiben Dateien.",
       updateRecovery:
         "Telegram-Bot-Tokens bleiben Dateien, bis die Wiederherstellung des unfertigen Updates der Agenten-Laufzeit abgeschlossen ist.",
+      loginRenewal:
+        "MCP-OAuth-Anmeldungen, die vor dieser Version entstanden sind, ziehen bei ihrer nächsten Erneuerung in den Key-Vault um, also sobald sie wieder verwendet werden. Um eine sofort umzuziehen, melde dich unter Zugänge › MCP-Server ab und wieder an.",
+      loginOwnReason:
+        "Eine MCP-OAuth-Anmeldung bleibt eine Datei; ihr Server unter Zugänge › MCP-Server nennt den Grund.",
       retry: "Starte AgentPier neu, um API-Tokens in den Key-Vault zu verschieben.",
     },
     noDownload:
