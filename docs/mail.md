@@ -87,7 +87,10 @@ stops AgentPier's access at once; the next test or agent call then fails with
   again"); in a few rarer cases (the vault is full or serves no mail relay) the row
   reads "Password stays a file." without a reason. Without the vault the row appears
   only for an account without a saved password (for example after a restore): "No
-  password is saved. Enter it again."
+  password is saved. Enter it again." The list under **Connections › Email accounts**
+  shows the same at a glance beside each account's name: **Key vault** with a lock, or
+  **File** in the warning colour with the reason as its tooltip
+  ([storage marks](ssh-access.md#storage-marks)); without the vault it shows no mark.
 - **A password is bound to its servers.** Changing the IMAP or SMTP server, port or
   security (also by switching the provider) needs the password again: "Enter the
   password again: a saved password only works with the servers it was saved for." So

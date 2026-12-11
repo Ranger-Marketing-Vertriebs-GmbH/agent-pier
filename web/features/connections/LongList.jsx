@@ -3,6 +3,7 @@ import AnchoredSelect from "../../components/AnchoredSelect.jsx";
 import Icon from "../../components/Icon.jsx";
 import Segmented from "../../components/Segmented.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
+import StorageMark from "../../components/StorageMark.jsx";
 import { connectionsAreaCopy as copy } from "../../lib/i18n/messages/connections-area.js";
 import { activeFilters, listModel, nextRow } from "./long-list.js";
 import "./long-list.css";
@@ -83,6 +84,7 @@ function Row({
   idPrefix,
 }) {
   const describedBy = [
+    ...(cells.storage ? ["storage"] : []),
     "sub",
     ...(cells.description ? ["desc"] : []),
     "type",
@@ -122,7 +124,12 @@ function Row({
         onKeyDown={(event) => onKey(event, item)}
       >
         <span className="long-list-name">
-          <strong>{item.name}</strong>
+          <strong>
+            <span className="long-list-title">{item.name}</span>
+            {cells.storage && (
+              <StorageMark {...cells.storage} id={`${idPrefix}-${item.id}-storage`} />
+            )}
+          </strong>
           <span id={`${idPrefix}-${item.id}-sub`}>{item.sub}</span>
           {cells.description && (
             <span className="visually-hidden" id={`${idPrefix}-${item.id}-desc`}>

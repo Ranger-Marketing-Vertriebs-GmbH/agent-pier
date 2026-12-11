@@ -105,6 +105,8 @@ export const galleryCopy = {
     chipRunning: "Running",
     chipWaiting: "Waiting",
     chipDecision: "Decision needed",
+    storageEntry: "Mailbox",
+    storageReason: "Password stays a file: the account uses an unencrypted connection.",
     open: (name) => `Open ${name}`,
     modal: "Modal",
     modalFooter: "Modal with footer",

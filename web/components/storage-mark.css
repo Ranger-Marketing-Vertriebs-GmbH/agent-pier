@@ -1,0 +1,21 @@
+/* Where a login's secret is kept (StorageMark.jsx): beside a list entry's name. */
+.storage-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: var(--space-2);
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.5;
+  color: var(--text-meta);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.storage-mark.is-file {
+  border-color: currentColor;
+  color: var(--warning);
+  cursor: help;
+}

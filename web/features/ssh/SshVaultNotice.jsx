@@ -1,11 +1,16 @@
-import React from "react";
-import LearnMore from "../../components/LearnMore.jsx";
+import React, { useId, useState } from "react";
+import Icon from "../../components/Icon.jsx";
 import Modal from "../../components/Modal.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { sshCopy } from "../../lib/i18n/messages/ssh.js";
 import SshCopy from "./SshCopy.jsx";
+import useSshVault from "./useSshVault.js";
+import "./ssh.css";
+import "./vault-status.css";
 
 // The server's reason a token stays a file, as the key of `sshCopy.vault.tokensReason`.
+const countOf = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
+
 const TOKEN_REASONS = {
   "update-needed": "updateNeeded",
   "no-forwarder": "noForwarder",
@@ -63,25 +68,50 @@ export function SshVaultSetupDialog({ command, restarts = false, close }) {
 }
 
 /**
- * The key vault above the key list (`vault`: the ssh.vault value, never null here).
- * File mode: the keys are readable files, with Set up vault (`onSetup`). Vault mode:
- * one quiet line, the advice to switch the own SSH agent off while `ownAgent` is on,
- * a warning per problem the value reports (an access key the vault does not know or
- * refuses with the setup command, an unusable key file with its folder), and the
- * export command behind a
- * disclosure (shown once here, not on every key card). A missing command leaves out
- * its button or field, never a dead one.
+ * The key vault as one line, under SSH/SFTP accesses › Keys and at the top of
+ * Connections (`vault`: the ssh.vault value, never null here). File mode: a short
+ * invitation with Set up vault (`onSetup`) and the explanation behind Details. Vault
+ * mode: "Key vault active · N logins, N passwords, N keys" with a Details toggle
+ * (collapsed, not kept) that holds the explanation, the advice to switch the own SSH
+ * agent off while `ownAgent` is on, and the export command. A warning that needs action
+ * stays visible under the line until it is fixed: an access key the vault does not
+ * know or refuses with the setup command, an unusable key file with its folder, an
+ * update, sudo without a password, keys, passwords or tokens left as files with their
+ * reason, a vault that does not answer. A missing command leaves out its button or
+ * field, never a dead one.
  */
 export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
   const copy = sshCopy.vault;
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const toggle = (
+    <button
+      type="button"
+      className="button secondary compact vault-status-toggle"
+      aria-expanded={open}
+      aria-controls={detailsId}
+      onClick={() => setOpen((value) => !value)}
+    >
+      {copy.details}
+      <Icon name="down" size={14} />
+    </button>
+  );
   if (vault.mode !== "vault")
     return (
       <section className="ssh-vault-notice" aria-label={copy.title}>
-        <p>{copy.fileNotice}</p>
-        {vault.setupCommand && (
-          <button type="button" className="button secondary compact" onClick={onSetup}>
-            {copy.setUp}
-          </button>
+        <div className="vault-status-line">
+          <p>{copy.fileSummary}</p>
+          {vault.setupCommand && (
+            <button type="button" className="button secondary compact" onClick={onSetup}>
+              {copy.setUp}
+            </button>
+          )}
+          {toggle}
+        </div>
+        {open && (
+          <div className="vault-status-details" id={detailsId}>
+            <p>{copy.fileNotice}</p>
+          </div>
         )}
       </section>
     );
@@ -165,27 +195,66 @@ export default function SshVaultNotice({ vault, ownAgent, onSetup }) {
         <p key="token-proxy">{copy.tokensReason.proxyOrCa}</p>
       ),
   ].filter(Boolean);
+  const passwords =
+    countOf(vault.sftpPasswordsInVault) + countOf(vault.mailPasswordsInVault);
   return (
     <section className="ssh-vault-notice is-vault" aria-label={copy.title}>
-      {/* Passwords are in the vault only while it serves their relay. */}
-      <p>{vault.passwordsInVault === true ? copy.active : copy.activeKeysOnly}</p>
-      {vault.tokensInVault > 0 && (
-        <p className="field-description">{copy.tokensActive(vault.tokensInVault)}</p>
-      )}
-      {vault.mailPasswordsInVault > 0 && (
-        <p className="field-description">{copy.mailActive(vault.mailPasswordsInVault)}</p>
-      )}
-      {ownAgent && <p>{copy.ownAgentAdvice}</p>}
+      <div className="vault-status-line">
+        <Icon name="lock" size={14} />
+        <p>
+          {copy.summary(
+            countOf(vault.tokensInVault),
+            passwords,
+            countOf(vault.keysInVault),
+          )}
+        </p>
+        {toggle}
+      </div>
       {/* Present while empty, so a warning a push brings is announced. */}
       <div className="ssh-vault-warnings" role="status">
         {warnings}
       </div>
-      {vault.exportCommand && (
-        <LearnMore label={copy.exportTitle}>
-          <p>{copy.exportIntro}</p>
-          <SetupCommand command={vault.exportCommand} label={copy.exportCommand} />
-        </LearnMore>
+      {open && (
+        <div className="vault-status-details" id={detailsId}>
+          {/* Passwords are in the vault only while it serves their relay. */}
+          <p>{vault.passwordsInVault === true ? copy.active : copy.activeKeysOnly}</p>
+          {vault.tokensInVault > 0 && <p>{copy.tokensActive(vault.tokensInVault)}</p>}
+          {vault.mailPasswordsInVault > 0 && (
+            <p>{copy.mailActive(vault.mailPasswordsInVault)}</p>
+          )}
+          {ownAgent && <p>{copy.ownAgentAdvice}</p>}
+          {vault.exportCommand && (
+            <section className="vault-status-export" aria-label={copy.exportTitle}>
+              <h3>{copy.exportTitle}</h3>
+              <p>{copy.exportIntro}</p>
+              <SetupCommand command={vault.exportCommand} label={copy.exportCommand} />
+            </section>
+          )}
+        </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The key vault line at the top of Connections, for every kind of login: the same line
+ * and status source as under SSH/SFTP accesses, with its own setup dialog. Nothing
+ * while the ssh.vault value is unknown.
+ */
+export function ConnectionsVaultLine() {
+  const { value } = useSshVault();
+  const [setup, setSetup] = useState(false);
+  if (!value) return null;
+  return (
+    <>
+      <SshVaultNotice vault={value} onSetup={() => setSetup(true)} />
+      {setup && value.setupCommand && (
+        <SshVaultSetupDialog
+          command={value.setupAndRestartCommand || value.setupCommand}
+          restarts={Boolean(value.setupAndRestartCommand)}
+          close={() => setSetup(false)}
+        />
+      )}
+    </>
   );
 }

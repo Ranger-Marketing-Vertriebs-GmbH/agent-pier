@@ -5,6 +5,7 @@ import GroupLabel from "../../components/GroupLabel.jsx";
 import ListCard from "../../components/ListCard.jsx";
 import ListRow from "../../components/ListRow.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
+import StorageMark from "../../components/StorageMark.jsx";
 import { routePath } from "../../app/routes.js";
 import api from "../../lib/api.js";
 import { formatMessageTime } from "../../lib/i18n/index.js";
@@ -17,7 +18,9 @@ import EmptyCategory from "../connections/EmptyCategory.jsx";
 import ProblemMarker from "../connections/ProblemMarker.jsx";
 import { problemRowIds, rowHasProblem } from "../connections/connection-categories.js";
 import { auditRoute, connectionsRoute } from "../connections/routes.js";
+import { mailStorage } from "../connections/storage-marks.js";
 import { serviceKeyStorageLine } from "../provider-connections/service-key-storage.js";
+import useSshVault from "../ssh/useSshVault.js";
 import MailAccountForm from "./MailAccountForm.jsx";
 import MailTestResult, { testPassed } from "./MailTestResult.jsx";
 import { needsPlaintext } from "./mail-account-form.js";
@@ -211,6 +214,7 @@ export default function MailCategory({ shared, item, loading }) {
   const account = item ? (accounts || []).find((entry) => entry.id === item) : null;
   const missing = Boolean(item) && accounts !== null && !account;
   const flagged = problemRowIds(shared.problems, "mail");
+  const { vaultMode } = useSshVault();
   useEffect(() => {
     if (missing) navigate(connectionsRoute("mail"), true);
   }, [missing, navigate]);
@@ -283,14 +287,16 @@ export default function MailCategory({ shared, item, loading }) {
             const route = connectionsRoute("mail", entry.id);
             // The mark follows GET /connections/problems, as the category's number does.
             const problem = rowHasProblem(flagged, entry.id);
+            const storage = mailStorage(entry, vaultMode);
             return (
               <ListRow
                 key={entry.id}
                 label={
-                  problem ? (
+                  problem || storage ? (
                     <>
                       {entry.name}
-                      <ProblemMarker />
+                      {problem && <ProblemMarker />}
+                      {storage && <StorageMark {...storage} />}
                     </>
                   ) : (
                     entry.name

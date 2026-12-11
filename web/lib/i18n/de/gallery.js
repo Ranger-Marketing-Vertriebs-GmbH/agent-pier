@@ -105,6 +105,9 @@ export const galleryCopy = {
     chipRunning: "Läuft",
     chipWaiting: "Wartet",
     chipDecision: "Entscheidung nötig",
+    storageEntry: "Postfach",
+    storageReason:
+      "Passwort bleibt eine Datei: der Zugang nutzt eine unverschlüsselte Verbindung.",
     open: (name) => `${name} öffnen`,
     modal: "Modal",
     modalFooter: "Modal mit Fußzeile",

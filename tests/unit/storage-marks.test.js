@@ -1,0 +1,138 @@
+// The storage mark of each list entry (web/features/connections/storage-marks.js,
+// shown by web/components/StorageMark.jsx): "vault" or "file" with the reason the opened
+// entry shows, and no mark without a key vault, without a secret, or for a secret the
+// vault no longer holds.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { getLanguage, setLanguage } from "../../web/lib/i18n/index.js";
+import {
+  githubStorage,
+  keyStorage,
+  mailStorage,
+  mcpStorage,
+  sftpPasswordStorage,
+  sshKeyStorage,
+} from "../../web/features/connections/storage-marks.js";
+import * as deComponents from "../../web/lib/i18n/de/components.js";
+import * as enComponents from "../../web/lib/i18n/en/components.js";
+
+const before = getLanguage();
+setLanguage("en", { persist: false });
+test.after(() => setLanguage(before, { persist: false }));
+
+const vault = { storage: "vault", reason: "" };
+
+test("an SSH key: in the vault unless its move failed; nothing without a vault", () => {
+  assert.deepEqual(sshKeyStorage({ id: "k" }, true), vault);
+  assert.deepEqual(sshKeyStorage({ id: "k", needsAttention: true }, true), {
+    storage: "file",
+    reason: "This key could not be moved into the vault and is still a file.",
+  });
+  assert.equal(sshKeyStorage({ id: "k" }, false), null);
+});
+
+test("an SFTP password: vault, a file with its reason, no mark for key sign-in", () => {
+  const value = { mode: "vault", passwordsInVault: true };
+  const access = { type: "sftp", auth: "password", hasPassword: true };
+  assert.deepEqual(
+    sftpPasswordStorage({ ...access, passwordInVault: true }, value),
+    vault,
+  );
+  assert.deepEqual(
+    sftpPasswordStorage({ ...access, passwordNeedsAttention: true }, value),
+    {
+      storage: "file",
+      reason:
+        "The password could not be moved into the key vault. Restart AgentPier; if it stays a file, enter it again.",
+    },
+  );
+  assert.match(
+    sftpPasswordStorage(access, { mode: "vault", passwordsInVault: false }).reason,
+    /does not hold SFTP passwords yet/,
+  );
+  assert.match(sftpPasswordStorage(access, value).reason, /^Restart AgentPier/);
+  assert.equal(sftpPasswordStorage({ ...access, passwordInVault: true }, null), null);
+  assert.equal(sftpPasswordStorage(access, { mode: "file" }), null);
+  assert.equal(sftpPasswordStorage({ ...access, hasPassword: false }, value), null);
+  assert.equal(sftpPasswordStorage({ type: "sftp", auth: "key" }, value), null);
+  assert.equal(sftpPasswordStorage({ type: "ssh", auth: "key" }, value), null);
+});
+
+test("a GitHub token: vault, file with its reason, nothing without a token or vault", () => {
+  assert.deepEqual(
+    githubStorage({ hasSecret: true, tokenStorage: "vault" }, true),
+    vault,
+  );
+  assert.deepEqual(
+    githubStorage(
+      { hasSecret: true, tokenStorage: "file", tokenFileReason: "host-unsupported" },
+      true,
+    ).storage,
+    "file",
+  );
+  assert.match(
+    githubStorage({ hasSecret: true, tokenStorage: "file" }, true).reason,
+    /^Token is a readable file/,
+  );
+  // File mode reports "file" for every token: no mark.
+  assert.equal(githubStorage({ hasSecret: true, tokenStorage: "file" }, false), null);
+  assert.equal(githubStorage({ hasSecret: false, tokenStorage: "file" }, true), null);
+  assert.equal(githubStorage({ hasSecret: true, tokenStorage: "missing" }, true), null);
+});
+
+test("a provider, account or service key follows its record", () => {
+  assert.deepEqual(keyStorage(true, "vault", null), vault);
+  assert.deepEqual(keyStorage(true, "file", "plain-http"), {
+    storage: "file",
+    reason:
+      "Key is a readable file: the endpoint uses plain HTTP, which the key vault does not send keys over.",
+  });
+  assert.equal(keyStorage(false, "vault", null), null);
+  assert.equal(keyStorage(true, null, null), null);
+  assert.equal(keyStorage(true, "missing", null), null);
+});
+
+test("an email password follows its account", () => {
+  assert.deepEqual(mailStorage({ passwordStorage: "vault" }, true), vault);
+  assert.deepEqual(
+    mailStorage({ passwordStorage: "file", passwordFileReason: "insecure" }, true),
+    {
+      storage: "file",
+      reason: "Password stays a file: the account uses an unencrypted connection.",
+    },
+  );
+  assert.equal(mailStorage({ passwordStorage: "vault" }, false), null);
+  assert.equal(mailStorage({ passwordStorage: "missing" }, true), null);
+});
+
+test("an MCP server: a file when headers or login are one, else the vault, else none", () => {
+  assert.deepEqual(mcpStorage({ headerStorage: "vault" }, true), vault);
+  assert.deepEqual(mcpStorage({ oauthStorage: "vault", auth: "oauth" }, true), vault);
+  const mixed = mcpStorage(
+    { headerStorage: "vault", oauthStorage: "file", oauthFileReason: "insecure-url" },
+    true,
+  );
+  assert.equal(mixed.storage, "file");
+  assert.equal(
+    mixed.reason,
+    "The login stays in a file: the server or its sign-in service is not HTTPS.",
+  );
+  const both = mcpStorage(
+    { headerStorage: "file", oauthStorage: "file", oauthFileReason: "no-refresh" },
+    true,
+  );
+  assert.match(both.reason, /^Headers stay in a file\. The login stays in a file/);
+  assert.equal(mcpStorage({ transport: "stdio" }, true), null);
+  assert.equal(mcpStorage({ headerStorage: "vault" }, false), null);
+});
+
+test("the mark's own words in both languages", () => {
+  assert.deepEqual(
+    [enComponents.storageMarkCopy.vault, enComponents.storageMarkCopy.file],
+    ["Key vault", "File"],
+  );
+  assert.deepEqual(
+    [deComponents.storageMarkCopy.vault, deComponents.storageMarkCopy.file],
+    ["Key-Vault", "Datei"],
+  );
+});

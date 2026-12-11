@@ -3,6 +3,7 @@ import ErrorMessage from "../../components/ErrorMessage.jsx";
 import GroupLabel from "../../components/GroupLabel.jsx";
 import ListCard from "../../components/ListCard.jsx";
 import ListRow, { unknownValue } from "../../components/ListRow.jsx";
+import StorageMark from "../../components/StorageMark.jsx";
 import { routePath } from "../../app/routes.js";
 import { accountsHubCopy as hubCopy } from "../../lib/i18n/messages/accounts.js";
 import { assistantPdfCopy as pdfCopy } from "../../lib/i18n/messages/assistant-pdf.js";
@@ -12,6 +13,8 @@ import { connectionSummary } from "../provider-connections/connection-summary.js
 import useAssistants from "../assistants/useAssistants.js";
 import ProblemMarker from "../connections/ProblemMarker.jsx";
 import { rowHasProblem } from "../connections/connection-categories.js";
+import { keyStorage } from "../connections/storage-marks.js";
+import useSshVault from "../ssh/useSshVault.js";
 import AddLabel from "./AddLabel.jsx";
 import { itemRoute } from "./accounts-items.js";
 import { usageEntry, usageValue } from "./account-usage-view.js";
@@ -28,7 +31,8 @@ function HubGroup({ title, hint, action, children }) {
   );
 }
 
-function ItemRow({ section, id, selected, navigate, flagged, label, ...row }) {
+// `storage`: the entry's storage mark (storage-marks.js), or null for none.
+function ItemRow({ section, id, selected, navigate, flagged, label, storage, ...row }) {
   const route = itemRoute(section, id);
   const current = selected?.section === section && selected.item === id;
   const problem = rowHasProblem(flagged, id);
@@ -36,10 +40,11 @@ function ItemRow({ section, id, selected, navigate, flagged, label, ...row }) {
     <ListRow
       {...row}
       label={
-        problem ? (
+        problem || storage ? (
           <>
             {label}
-            <ProblemMarker />
+            {problem && <ProblemMarker />}
+            {storage && <StorageMark {...storage} />}
           </>
         ) : (
           label
@@ -72,6 +77,7 @@ export default function AccountsHub({
   flagged = {},
 }) {
   const { runtime } = useAssistants();
+  const { vaultMode } = useSshVault();
   const ready = runtime.availability === "ready";
   const connections = state.providerConnections || [];
   const row = { selected, navigate, flagged: flagged.models };
@@ -104,6 +110,11 @@ export default function AccountsHub({
                     id={connection.id}
                     {...row}
                     label={connection.name}
+                    storage={keyStorage(
+                      vaultMode,
+                      connection.keyStorage,
+                      connection.keyFileReason,
+                    )}
                     sub={connectionSummary(connection).join(" · ")}
                     value={usageValue(usageEntry(usage, "connection", connection.id))}
                   />
@@ -150,6 +161,11 @@ export default function AccountsHub({
                   id="speech"
                   {...serviceRow}
                   label={speech.title}
+                  storage={keyStorage(
+                    vaultMode,
+                    data.speech?.keyStorage,
+                    data.speech?.keyFileReason,
+                  )}
                   sub={
                     data.speech
                       ? `${hubCopy.speechProvider} · ${data.speech.hasSecret ? speech.saved : speech.missing}`
@@ -162,6 +178,11 @@ export default function AccountsHub({
                   id="web-search"
                   {...serviceRow}
                   label={webSearch.title}
+                  storage={keyStorage(
+                    vaultMode,
+                    data.webSearch?.braveKeyStorage,
+                    data.webSearch?.braveKeyFileReason,
+                  )}
                   sub={
                     data.webSearch
                       ? `${hubCopy.searchProviders[data.webSearch.provider] ?? data.webSearch.provider} · ${data.webSearch.ready ? webSearch.ready : hubCopy.notReady}`

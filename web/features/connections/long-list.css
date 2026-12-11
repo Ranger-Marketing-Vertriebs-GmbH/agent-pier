@@ -158,13 +158,18 @@
   min-width: 0;
 }
 .long-list-name strong {
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-width: 0;
   font-weight: var(--font-weight-medium);
   color: var(--text);
+}
+.long-list-title {
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.long-list-name span {
+.long-list-name > span {
   overflow: hidden;
   font-family: ui-monospace, Menlo, monospace;
   font-size: var(--font-size-xs);

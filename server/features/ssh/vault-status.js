@@ -17,7 +17,7 @@ import { moveKeysToVault } from "./vault-move.js";
 import { movePasswordsToVault } from "./vault-password-move.js";
 import { drainPasswordRemovals } from "./vault-password-removals.js";
 import { readEnrollment } from "./vault-enrollment.js";
-import { passwordNeedsAttention } from "./sftp-host-access.js";
+import { passwordInVault, passwordNeedsAttention } from "./sftp-host-access.js";
 import { chainRelayChange } from "./password-backend.js";
 import { vaultStatusChanged } from "./live-topics.js";
 import { createTokenBackend } from "./token-backend.js";
@@ -91,7 +91,8 @@ export function vaultExportCommand({
 
 /**
  * `read()` answers `{ mode, reachable, updateNeeded, passwordlessSudo, setupCommand,
- * setupAndRestartCommand, exportCommand, keysNeedingAttention, passwordsNeedingAttention, passwordsInVault,
+ * setupAndRestartCommand, exportCommand, keysNeedingAttention, keysInVault,
+ * passwordsNeedingAttention, passwordsInVault, sftpPasswordsInVault,
  * tokensInVault, tokensNeedingAttention, tokensLeftAsFiles, tokensFileReason,
  * mailPasswordsInVault, vaultProtocol, accessKeyUnknown, accessKeyRefused,
  * accessKeyUnusable }`. In
@@ -109,7 +110,10 @@ export function vaultExportCommand({
  * `enrollment` is this instance's entry (vault-enrollment.js) or null;
  * `passwordsNeedingAttention()` counts the SFTP passwords that could not move into the
  * vault (always 0 in file mode); `passwordRelay()` whether the vault serves the relay
- * that holds SFTP passwords (`passwordsInVault`, last known while it does not answer).
+ * that holds SFTP passwords (`passwordsInVault`, last known while it does not answer);
+ * `sftpPasswordsInVault()` counts the SFTP passwords the vault holds. `keysInVault` and
+ * `sftpPasswordsInVault` are the vault line's counts (0 in file mode or while the
+ * catalog cannot be read).
  * `setTokenCounts(counts)` names the function the token fields come from
  * (vault-token-wiring.js); until then, and while it fails, they are 0 and null.
  * `setupAndRestartCommand` is the setup command that also restarts the service, or
@@ -127,6 +131,7 @@ export function createVaultStatus({
   onChange = () => {},
   passwordsNeedingAttention = () => 0,
   passwordRelay = () => false,
+  sftpPasswordsInVault = () => 0,
   relayProbe = null,
   now = Date.now,
   setupOptions = {},
@@ -219,8 +224,16 @@ export function createVaultStatus({
       keysNeedingAttention: count(
         () => keyStore.raw().filter((key) => key?.needsAttention === true).length,
       ),
+      // In vault mode every key is in the vault but those whose move failed.
+      keysInVault: vault
+        ? count(
+            () =>
+              keyStore.raw().filter((key) => key && key.needsAttention !== true).length,
+          )
+        : 0,
       passwordsNeedingAttention: vault ? count(passwordsNeedingAttention) : 0,
       passwordsInVault: vault && passwordRelay() === true,
+      sftpPasswordsInVault: vault ? countOf(count(sftpPasswordsInVault)) : 0,
       ...(await tokenFields(tokenCounts)),
       mailPasswordsInVault: vault && mailCount ? countOf(count(mailCount)) : 0,
       vaultProtocol: answer.reachable ? answer.protocol : null,
@@ -346,6 +359,12 @@ export async function wireSshVault(
     onChange: changed,
     passwordsNeedingAttention: () => passwordAttention(store, missing),
     passwordRelay: () => Boolean(store.passwordBackend?.relay),
+    sftpPasswordsInVault: () =>
+      store.catalog
+        ? (store.catalog.read().sftpHosts || []).filter(
+            (row) => row && passwordInVault(store.passwordBackend, row),
+          ).length
+        : 0,
     // Each status probe also lets the password backend see a relay that came or went,
     // and then the token backend renew the refs the vault holds.
     relayProbe: vault

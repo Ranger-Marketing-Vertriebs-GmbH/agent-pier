@@ -122,6 +122,12 @@ export async function fixture(page) {
       result = { accesses: [], keys: [], projects: [] };
     } else if (["/api/connections/usage", "/api/connections/problems"].includes(path)) {
       result = null;
+    } else if (path === "/api/ssh-vault") {
+      // The key vault (live topic ssh.vault): unknown unless a test sets
+      // `state.vault`, so no vault line and no storage marks show.
+      if (!state.vault)
+        return route.fulfill({ status: 404, json: { error: "Not in this fixture" } });
+      result = state.vault;
     } else if (path === "/api/mail/accounts" && method === "GET") {
       // Connections counts the email accounts; this fixture has none.
       result = { accounts: [], presets: {} };

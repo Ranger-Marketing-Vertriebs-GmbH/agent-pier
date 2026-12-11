@@ -221,6 +221,16 @@ name, and list rows show their sub line in the warning tone; the long lists mark
 **Status** column and the **With problems** view. Only while the problems are unknown
 does a long list fall back to an entry's own status. Lists keep their order.
 
+While the key vault runs, each list also shows where an entry's secret is kept, beside
+its name and after any problem chip: `StorageMark` (`web/components/StorageMark.jsx`)
+with **Key vault** or **File** and its reason, fed per kind by
+`web/features/connections/storage-marks.js` from the fields the lists already load and
+the `ssh.vault` topic (`useSshVault`); without a vault, or for an entry without a
+secret, nothing ([storage marks](ssh-access.md#storage-marks)). The key vault line
+(`SshVaultNotice.jsx`, `ConnectionsVaultLine`) heads the page for every kind (phones:
+above the categories) and sits above the tabs of SSH/SFTP accesses instead of the top
+there ([key vault line](ssh-access.md#the-key-vault-line)).
+
 Defaults are left out of addresses; `useWorkspaceNavigation` replaces any address whose
 canonical form differs, which is how legacy links redirect.
 

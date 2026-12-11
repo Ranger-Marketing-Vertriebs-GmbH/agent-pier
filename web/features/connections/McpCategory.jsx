@@ -16,6 +16,8 @@ import McpBulkActions from "./McpBulkActions.jsx";
 import McpDetailPane from "./McpDetailPane.jsx";
 import { problemRowIds } from "./connection-categories.js";
 import { mcpItems, mcpSources } from "./connection-items.js";
+import { mcpStorage } from "./storage-marks.js";
+import useSshVault from "../ssh/useSshVault.js";
 
 const statuses = ["installFailed", "cliError", "loginRequired", "updateAvailable", "ok"];
 const tones = {
@@ -63,6 +65,7 @@ export default function McpCategory({
   const [bulkOpen, setBulkOpen] = useState(false);
   useEffect(() => setResultShown(true), [oauthResult]);
   const updates = useDirectoryUpdates(data.mcpServers);
+  const { vaultMode } = useSshVault();
   // An update the list just found that the problems do not name yet: they are read
   // again once, so the highlighted number and the marked rows take it in together.
   const flagged = problemRowIds(problems, "mcp-servers");
@@ -202,6 +205,7 @@ export default function McpCategory({
             }))}
             columns={{ type: copy.columns.kind, last: copy.columns.source }}
             cells={(item) => ({
+              storage: mcpStorage(item.record, vaultMode),
               type:
                 item.kind === "stdio"
                   ? mcpServerCopy.stdioBadge

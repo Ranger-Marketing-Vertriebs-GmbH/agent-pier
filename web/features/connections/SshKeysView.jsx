@@ -94,6 +94,7 @@ export default function SshKeysView({
           ownerName={catalog.ownerName}
           accesses={catalog.accessesLoaded ? catalog.accesses : null}
           rowRefs={rowRefs}
+          vaultMode={vaultMode}
         />
         {catalog.keysLoaded && !keys.length && (query || projectFilter) && (
           <div className="ssh-empty">
