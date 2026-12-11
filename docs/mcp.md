@@ -207,6 +207,40 @@ by side and queues the next ones; it keeps reading meanwhile, so it always honou
 `notifications/cancelled`. A cancelled ask becomes a late answer.
 These tools are never offered to external OAuth clients.
 
+### Notifying you from sessions
+
+Every session with **AgentPier tools** also has `notify`, whatever its permissions and
+on every coding CLI, sandboxed or not. It is part of `agentpier_session` itself, not
+an MCP server granted per session. Tell a session "notify me when the tests are done",
+and it sends you a push notification when they are.
+
+- Input: `title` (1 to 80 characters) and an optional `message` (up to 300). Both are
+  plain text: control and formatting characters are removed and line breaks become
+  spaces.
+- The tool's description tells the model to use it only when you asked to be notified,
+  or to tell you that a long task you are waiting for has finished or is blocked; never
+  for routine progress.
+- It sends **Message from a session** to your devices
+  ([what notifies you](notifications.md#what-notifies-you)): each device's detail level
+  decides whether it shows the session's name, the title and the message, and a title or
+  message that looks like a command, path, URL or secret is not shown. Tapping it opens
+  the session's chat. While you look at that session in AgentPier, nothing is sent, as
+  for every other session notice.
+- The result tells the session what happened: `status` `sent` with the number of
+  devices, `not-sent` with `reason` `no-device` (no device registered), `off` (the event
+  is switched off, or in quiet hours, on every device), `watching` (you have the session
+  open) or `unavailable`, or `failed` when every push service refused it. It never names
+  a device. The call and its result stay in the session's chat as a tool row.
+- At most one call per 30 seconds and 20 per hour for each session; a call over the
+  limit fails with `NOTIFY_RATE_LIMITED` (status 429) and the seconds to wait, and sends
+  nothing. Every accepted call counts, also one that reached no device. The limit is
+  kept in memory, so restarting AgentPier resets it. Other errors: `NOTIFY_INVALID`
+  (a title without visible text) and `NOTIFY_UNAVAILABLE` (access revoked or the
+  session ended).
+
+Coding sessions are yours alone, so a session's notice goes to your devices, never to a
+restricted user's, as **Approval for a CLI** does.
+
 ### Starting rebuilds from sessions
 
 While [Craft Anything](#managed-craft-anything) is installed, a session with full
