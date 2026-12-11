@@ -17,9 +17,12 @@ limits are in the [Gateway design](assistant-gateway.md),
 Everything about agents is in **Agents** in the sidebar **Menu** (group **Set up**).
 While agents are off, the entry stays and leads to **Agents are off** with **Enable
 agents**. **Connections › Services for agents**, where the Brave Search and Deepgram
-keys go, stays listed too: while agents are off it shows "Available once agents are
-switched on" with a link **Enable agents** to that page, and the ⌘K search finds it
-by "Brave", "Deepgram", "web search", "speech recognition" or "dictation".
+keys go, stays listed too. While agents are off it holds **Speech recognition**, which
+works without agents because dictation in coding sessions uses it, and below it the
+line "Available once agents are switched on" with a link **Enable agents** to that
+page for web search and PDF reading. The ⌘K search finds speech recognition by
+"Deepgram", "speech recognition" or "dictation", and web search by "Brave" or "web
+search", in both states.
 
 1. Choose **Enable agents**, or open **Agents › Runtime** and switch on **Enable
    agents** under **Function**, then save. AgentPier downloads the pinned OpenClaw
@@ -2207,8 +2210,9 @@ The microphone next to the send button dictates into the message field: tap it, 
 and the words appear live; tap again to stop. The text stays in the field for editing
 unless **Send dictated messages right away** is on under **Connections › Services for agents › Speech recognition**. Dictation uses that Deepgram key and needs HTTPS or
 localhost for microphone access; the coding session chat offers the same microphone.
-Dictation, in the coding session chat too, needs agents to be on: the speech key is
-part of the agent feature.
+Dictation in the coding session chat works while agents are off: the speech settings
+stay usable under **Connections › Services for agents › Speech recognition**. Talk
+mode and voice messages need agents.
 Details and limits: [live dictation](assistant-gateway.md#live-dictation-in-the-chats).
 
 ## Talk mode

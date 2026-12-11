@@ -117,7 +117,9 @@ test("category counts use loaded lists, then problem totals, and never fake a ze
     lists: { connections: [{ id: "c1" }], chatgpt: null },
     agentsEnabled: false,
   });
-  assert.equal(off.services, undefined);
+  // Speech recognition stays usable (AGENTPIER-554); problems count only with agents.
+  assert.deepEqual(off.services, { count: 1, flagged: null });
+  assert.equal(problemTotal(off), 5, "the services add no problem");
   assert.equal(off.models.count, 1);
   assert.equal(
     categoryCounts({ problems: null, agentsEnabled: true }).models.count,

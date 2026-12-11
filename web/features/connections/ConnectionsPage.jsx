@@ -232,7 +232,6 @@ export default function ConnectionsPage({
           <ConnectionCategories
             sections={sections}
             counts={counts}
-            agentsOff={agentsEnabled === false}
             current={section}
             navigate={navigate}
           />

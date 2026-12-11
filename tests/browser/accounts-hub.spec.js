@@ -94,7 +94,7 @@ test("usage stays unknown when the endpoint fails", async ({ page }) => {
   await expect(accountRow(page, "Shared router")).not.toContainText("0");
 });
 
-test("without agents the services say how to switch agents on, without agent requests", async ({
+test("without agents the services hold speech recognition and say how to switch agents on", async ({
   page,
 }) => {
   const controls = await setup(page, { agents: false });
@@ -102,10 +102,10 @@ test("without agents the services say how to switch agents on, without agent req
   await expect(
     categories(page).getByRole("link", { name: /^MCP servers/ }),
   ).toBeVisible();
-  // AGENTPIER-551: the category stays listed and names why it is empty.
+  // AGENTPIER-551: the category stays listed; AGENTPIER-554: with speech recognition.
   await expect(
     categories(page).getByRole("link", { name: /^Services for agents/ }),
-  ).toContainText("Agents off");
+  ).toContainText("1");
   await expect(accountRow(page, "Shared router")).toBeVisible();
   await expect(accountRow(page, "ChatGPT for agents")).toHaveCount(0);
   // An old link to a service lands on the category with the way to switch agents on.
@@ -116,7 +116,9 @@ test("without agents the services say how to switch agents on, without agent req
     controls.calls
       .map((call) => call.path)
       .filter(
-        (path) => path.startsWith("/api/assistant") && path !== "/api/assistant-feature",
+        (path) =>
+          path.startsWith("/api/assistant") &&
+          !["/api/assistant-feature", "/api/assistant-speech"].includes(path),
       ),
   ).toEqual([]);
 });

@@ -4,7 +4,6 @@ import { unknownValue } from "../../components/ListRow.jsx";
 import { crossLinkRoute, routePath } from "../../app/routes.js";
 import { codingRoute } from "../coding/routes.js";
 import { connectionsAreaCopy as copy } from "../../lib/i18n/messages/connections-area.js";
-import { agentOnlySections } from "./connection-categories.js";
 import { connectionsRoute } from "./routes.js";
 
 /**
@@ -13,13 +12,7 @@ import { connectionsRoute } from "./routes.js";
  * show "—", never 0. Below them a link to CLIs › Accounts: owners look for the CLIs'
  * own sign-ins here (AGENTPIER-391), which live with the CLIs.
  */
-export default function ConnectionCategories({
-  sections,
-  counts,
-  current,
-  navigate,
-  agentsOff = false,
-}) {
+export default function ConnectionCategories({ sections, counts, current, navigate }) {
   return (
     <nav className="connections-categories" aria-label={copy.categoriesLabel}>
       <p className="connections-intro">{copy.intro}</p>
@@ -43,19 +36,12 @@ export default function ConnectionCategories({
                 <span className="connections-category-name">
                   {copy.sections[section]}
                 </span>
-                {/* Services while agents are off: no count, the reason instead. */}
-                {agentsOff && agentOnlySections.includes(section) ? (
-                  <small className="connections-category-total">
-                    {copy.servicesOff.short}
-                  </small>
-                ) : (
-                  <small
-                    className="connections-category-total"
-                    aria-label={count === null ? copy.unknownCount : undefined}
-                  >
-                    {count === null ? unknownValue : count}
-                  </small>
-                )}
+                <small
+                  className="connections-category-total"
+                  aria-label={count === null ? copy.unknownCount : undefined}
+                >
+                  {count === null ? unknownValue : count}
+                </small>
                 {flagged > 0 && (
                   <span className="connections-flag" aria-label={copy.flagged(flagged)}>
                     {flagged}

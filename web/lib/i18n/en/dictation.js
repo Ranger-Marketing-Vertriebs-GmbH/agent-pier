@@ -9,8 +9,6 @@ export const dictationCopy = Object.freeze({
   setup: "Set up speech recognition",
   close: "Close hint",
   reasons: {
-    agentsOff:
-      "Voice input uses the agents' speech recognition. Turn on agents and add a Deepgram key under Connections › Services for agents › Speech recognition.",
     notConfigured: "Voice input needs a Deepgram key.",
     insecure:
       "Microphone access needs a secure connection. Open AgentPier over HTTPS, for example through Tailscale, or on localhost.",

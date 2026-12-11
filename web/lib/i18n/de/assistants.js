@@ -447,7 +447,7 @@ export const assistantCopy = {
   speech: {
     title: "Spracherkennung",
     description:
-      "Ein zentraler Deepgram-Zugang für Sprachnachrichten deiner Agenten und das Diktat in den Chats. Audio wird zur Transkription an Deepgram gesendet.",
+      "Ein zentraler Deepgram-Zugang für das Diktat in Coding-Sessions und Agenten-Chats und für Sprachnachrichten deiner Agenten. Funktioniert auch ohne Agenten. Audio wird zur Transkription an Deepgram gesendet.",
     saved: "Schlüssel gespeichert",
     missing: "Kein Schlüssel eingerichtet",
     key: "Deepgram-API-Schlüssel",

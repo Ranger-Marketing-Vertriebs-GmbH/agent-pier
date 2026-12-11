@@ -26,8 +26,10 @@ const serverOf = (settings) => ({
 const speechKeys = ["apiKey", "model", "language", "dictationSend"];
 
 /**
- * The central Deepgram connection for agent voice messages and dictation, and the
+ * The central Deepgram connection for dictation and agent voice messages, and the
  * voice that reads replies aloud in talk mode (VoiceFields.jsx): one draft, two steps.
+ * Without agents only the Deepgram step: dictation in coding sessions uses it, while
+ * talk mode and its voice belong to agents' chats (AGENTPIER-554).
  */
 export default function SpeechSettings({ entry, usage, agentsEnabled, data, navigate }) {
   const copy = assistantCopy.speech;
@@ -39,13 +41,15 @@ export default function SpeechSettings({ entry, usage, agentsEnabled, data, navi
   const { reloadSpeech } = data;
   const [voice, setVoice] = useState(null);
   const reloadVoice = useCallback(async () => {
+    if (!agentsEnabled) return null;
     const next = await assistantApi.voice();
     setVoice(next);
     return next;
-  }, []);
+  }, [agentsEnabled]);
   useEffect(() => {
+    if (!agentsEnabled) setVoice(null);
     reloadVoice().catch((e) => setError(e.message));
-  }, [reloadVoice]);
+  }, [agentsEnabled, reloadVoice]);
   const server = useMemo(
     () => ({ ...serverOf(settings), ...voiceServerOf(voice) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,7 +72,10 @@ export default function SpeechSettings({ entry, usage, agentsEnabled, data, navi
       return (
         next && {
           server: { ...serverOf(next), ...voiceServerOf(nextVoice) },
-          revisions: { speech: next.revision, voice: nextVoice.revision },
+          revisions: {
+            speech: next.revision,
+            ...(nextVoice ? { voice: nextVoice.revision } : {}),
+          },
         }
       );
     },
@@ -94,7 +101,7 @@ export default function SpeechSettings({ entry, usage, agentsEnabled, data, navi
           return next;
         },
       },
-      {
+      agentsEnabled && {
         id: "voice",
         label: talkCopy.voice.save,
         resource: "voice",
@@ -105,7 +112,7 @@ export default function SpeechSettings({ entry, usage, agentsEnabled, data, navi
           return next;
         },
       },
-    ],
+    ].filter(Boolean),
   });
   const { draft } = form;
   // Any change withdraws an open restart question; it was about the previous state.
