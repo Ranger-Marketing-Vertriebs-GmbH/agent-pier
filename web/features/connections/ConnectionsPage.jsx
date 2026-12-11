@@ -70,6 +70,8 @@ export default function ConnectionsPage({
   const data = useAccountsData({
     agentsEnabled: agentsEnabled === true,
     runtimeReady: runtime.availability === "ready",
+    // Without agents only the services show the speech settings.
+    speechShown: route.section === "services",
   });
   const [mcpNotice, setMcpNotice] = useState("");
   const oauth = useMcpOAuth({ reload: data.reloadMcp, notify: setMcpNotice });

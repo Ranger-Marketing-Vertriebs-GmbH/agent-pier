@@ -113,12 +113,7 @@ test("disabled agents make one request and render no assistant UI", async ({ pag
   await expect(page.getByText(/speech recognition/i)).toHaveCount(0);
   await expect(page.getByText("Agent model connections")).toHaveCount(0);
   expect(await hasAssistantCss(page)).toBe(false);
-  // The speech settings are a core route: dictation uses them without agents (AGENTPIER-554).
-  expect(
-    requests.every((r) =>
-      ["GET /api/assistant-feature", "GET /api/assistant-speech"].includes(r),
-    ),
-  ).toBe(true);
+  expect(requests.every((r) => r === "GET /api/assistant-feature")).toBe(true);
 });
 
 test("settings switch enables agents and shows navigation after artifacts", async ({
