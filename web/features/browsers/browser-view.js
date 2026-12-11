@@ -155,6 +155,35 @@ export function browserGrantEntries(
   });
 }
 
+/**
+ * The ids of the browsers a session may use now (its saved access, the value of
+ * `session.browsers:<id>`): its own and its project's, once each; none while the
+ * session cannot be given browsers.
+ */
+export const sessionBrowserIds = (access) =>
+  validSessionAccess(access) && access.eligible
+    ? [...new Set([...access.browserIds, ...access.inherited.map((item) => item.id)])]
+    : [];
+
+/**
+ * The session dialog's live views: each browser of `browsers` the session may use now,
+ * in the list's order, with its status and whether session `sessionId` asks the owner
+ * to take it over (its row then opens the live view taking control).
+ */
+export function sessionLiveBrowsers(browsers, access, sessionId) {
+  const usable = new Set(sessionBrowserIds(access));
+  return (Array.isArray(browsers) ? browsers : [])
+    .filter((browser) => usable.has(browser?.id))
+    .map((browser) => ({
+      id: browser.id,
+      name: browser.name,
+      status: browserStatus(browser),
+      asked: (browser.takeoverRequests ?? []).some(
+        (request) => request?.sessionId === sessionId,
+      ),
+    }));
+}
+
 /** The explicit ids of `selected` that still exist in `browsers`. */
 export const keptIds = (selected, browsers) => {
   const known = new Set(browsers.map((browser) => browser.id));
