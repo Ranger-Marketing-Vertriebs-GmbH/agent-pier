@@ -234,6 +234,9 @@ test("restore brings the password host back", async (t) => {
   const made = await sealed(dataDir);
   const { target, report } = await restore(root, dataDir, made, { passphrase });
   assert.deepEqual(report.sftpHosts, { restored: 1, withoutProject: 1 });
+  // The password travelled: nothing is elsewhere.
+  assert.equal(report.secretsElsewhere, undefined);
+  assert.deepEqual(report.secretsNeverInBackup, ["mcpOAuthLogins", "speechKeys"]);
   assert.equal(JSON.stringify(report).includes(secret), false);
   // Only the password store holds the password; the capsule member is gone.
   assert.equal(fs.existsSync(path.join(target, sftpHostsMember)), false);
@@ -517,6 +520,8 @@ test("restore brings a vault-mode host back without a password", async (t) => {
   ]) {
     const { target, report } = await restore(root, dataDir, made, { passphrase }, name);
     assert.deepEqual(report.sftpHosts, { restored: 1, withoutProject: 0 });
+    // The report names the host whose password stayed in the vault.
+    assert.deepEqual(report.secretsElsewhere, { sftpHosts: ["Webspace"] });
     assert.deepEqual(passwordFiles(target, access.id), []);
     const { store, catalog } = await firstStart(target, enrollment);
     assert.deepEqual(

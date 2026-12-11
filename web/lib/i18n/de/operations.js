@@ -162,6 +162,24 @@ export const operationsCopy = {
   needsUserPassword: (name) => `Benutzer ${name} (neues Passwort vergeben)`,
   needsMcpServerAddress: (name) =>
     `MCP-Server ${name} (Token in der Adresse neu eingeben)`,
+  // Logins a restore brought back without their secret (restore-vault-report.js).
+  elsewhere: {
+    mailAccounts: "E-Mail-Zugänge ohne ihr Passwort",
+    sftpHosts: "SFTP-Zugänge mit ihrem Passwort im Key-Vault",
+    providerConnections: "Provider-Zugänge mit ihrem Schlüssel im Key-Vault",
+    accounts: "Accounts mit eigenem Schlüssel im Key-Vault",
+    githubConnections: "GitHub-Zugänge mit ihrem Token im Key-Vault",
+    telegramChannels: "Telegram-Kanäle mit ihrem Bot-Token im Key-Vault",
+    agentBots: "Eigene Telegram-Bots von Agenten mit ihrem Token im Key-Vault",
+    braveKey: "Schlüssel der Websuche im Key-Vault",
+    mcpHeaders: "MCP-Server mit ihren Headern im Key-Vault",
+    unchecked: "Nicht geprüft",
+  },
+  elsewhereMail: (names) => `${names} (Passwort neu eingeben)`,
+  elsewhereVault: (names) =>
+    `${names} (liegt im Key-Vault der Installation, aus der die Sicherung stammt; neu eingeben, außer dieses Datenverzeichnis nutzt diesen Key-Vault)`,
+  neverInBackup:
+    "MCP-OAuth-Anmeldungen und die Sprach-Schlüssel (Deepgram und Stimme) sind in keiner Sicherung: Melde dich bei diesen MCP-Servern neu an und gib diese Schlüssel neu ein.",
   importedSessions: "Importierte Sessions",
   changedFilesLeftOut: "Während der Sicherung geänderte Dateien, nicht wiederhergestellt",
   importedRuns: "Importierte Läufe",

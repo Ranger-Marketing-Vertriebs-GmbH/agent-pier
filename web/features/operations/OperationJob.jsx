@@ -3,7 +3,7 @@ import useLiveTopic from "../../lib/live/useLiveTopic.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { operationsCopy as copy } from "../../lib/i18n/messages/operations.js";
 import { serverText } from "../../lib/server-messages.js";
-import { reportRows, reportValue } from "./restore-report.js";
+import { elsewhereRows, reportRows, reportValue } from "./restore-report.js";
 import { terminalJob } from "./operation-job-status.js";
 import RestoreSettingsReport from "./RestoreSettingsReport.jsx";
 
@@ -61,7 +61,17 @@ export default function OperationJob({ id, onComplete, onState }) {
                     <dd>{reportValue(key, value)}</dd>
                   </React.Fragment>
                 ))}
+                {elsewhereRows(job.result).map(([label, text]) => (
+                  <React.Fragment key={label}>
+                    <dt>{label}</dt>
+                    <dd>{text}</dd>
+                  </React.Fragment>
+                ))}
               </dl>
+              {/* Fixed: these never travel, so the restore cannot bring them back. */}
+              {job.result.secretsNeverInBackup && (
+                <p className="field-description">{copy.neverInBackup}</p>
+              )}
               <RestoreSettingsReport settings={job.result.settings} />
               {job.status === "succeeded" && (
                 <>

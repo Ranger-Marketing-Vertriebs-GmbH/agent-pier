@@ -44,3 +44,43 @@ export function reportRows(result) {
     );
   }).map((key) => [key, result[key]]);
 }
+
+// The kinds of `secretsElsewhere`, in the order the summary lists them.
+const ELSEWHERE_KINDS = [
+  "mailAccounts",
+  "sftpHosts",
+  "providerConnections",
+  "accounts",
+  "githubConnections",
+  "telegramChannels",
+  "agentBots",
+  "braveKey",
+  "mcpHeaders",
+];
+
+/**
+ * The `[label, text]` rows of a restore report's `secretsElsewhere`: one per kind that
+ * names entries, then the kinds that could not be checked. None for an empty or
+ * missing field.
+ */
+export function elsewhereRows(result) {
+  const value = result?.secretsElsewhere;
+  if (!value || typeof value !== "object") return [];
+  const names = (kind) =>
+    Array.isArray(value[kind])
+      ? value[kind].filter((name) => typeof name === "string")
+      : [];
+  const rows = ELSEWHERE_KINDS.filter((kind) => names(kind).length).map((kind) => [
+    copy.elsewhere[kind],
+    (kind === "mailAccounts" ? copy.elsewhereMail : copy.elsewhereVault)(
+      names(kind).join(", "),
+    ),
+  ]);
+  const unchecked = names("unchecked").filter((kind) => ELSEWHERE_KINDS.includes(kind));
+  if (unchecked.length)
+    rows.push([
+      copy.elsewhere.unchecked,
+      unchecked.map((kind) => copy.elsewhere[kind]).join(", "),
+    ]);
+  return rows;
+}
