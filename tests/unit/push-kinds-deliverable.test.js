@@ -65,6 +65,10 @@ const events = {
   "disk-space": [{}],
   "session-limited": [{ sessionId: "s1", preview: "You've hit your limit · resets 4pm" }],
   "session-resume-failed": [{ sessionId: "s1" }],
+  "session-message": [
+    { sessionId: "s1", title: "Tests finished", preview: "All 812 tests passed." },
+    { sessionId: "s1" },
+  ],
   "update-available": [{ label: "2.13.0" }],
   "update-failed": [{}],
   "ticket-needs-owner": [{ projectId: "p1" }],

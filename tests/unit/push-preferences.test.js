@@ -68,6 +68,7 @@ test("by default only what needs the owner and what went wrong notifies", () => 
     "ticket-needs-owner": true,
     "ticket-rule-failed": true,
     "craft-question": true,
+    "session-message": true,
     telegram: false,
   });
   const now = Date.UTC(2026, 9, 31, 12);

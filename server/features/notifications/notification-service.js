@@ -438,8 +438,14 @@ export class NotificationService {
       } catch {}
     return result.sent ? { sent: true } : { sent: false, error: result.error };
   }
+  /**
+   * Sends an event to the devices that want it. Resolves once delivered with what
+   * happened, for a caller that reports it (the notify tool): `{ devices, sent }`, or
+   * `{ devices: 0, reason }` with `watching` (an open page shows it), `no-device` or
+   * `off` (no device wants it now), or `unavailable`.
+   */
   async notify(input) {
-    if (this.closed) return;
+    if (this.closed) return { devices: 0, reason: "unavailable" };
     // An emitter may pass the preview as a function: it is read only for devices
     // that show previews (a reply's start needs the session's chat).
     const lazy = typeof input?.preview === "function" ? input.preview : null;
@@ -459,29 +465,33 @@ export class NotificationService {
       !systemKinds.has(event.kind) &&
       this.presence.watching(event, pushSource(event), undefined, userId)
     )
-      return;
-    const devices = this.status({ userId }).subscriptions.filter((device) =>
+      return { devices: 0, reason: "watching" };
+    const registered = this.status({ userId }).subscriptions;
+    const devices = registered.filter((device) =>
       wantsEvent(device.preferences, event, now),
     );
-    if (!devices.length) return;
+    if (!devices.length)
+      return { devices: 0, reason: registered.length ? "off" : "no-device" };
     if (lazy && devices.some((device) => device.preferences.level === "preview")) {
       const preview = await bounded(lazy, 2000);
       if (typeof preview === "string" && preview.trim())
         event.preview = preview.slice(0, 4000);
     }
     const count = await this.badgeCount({ userId });
-    if (this.closed) return;
+    if (this.closed) return { devices: 0, reason: "unavailable" };
     for (const { id, preferences } of devices) {
       const claim = this.db
         .prepare("INSERT OR IGNORE INTO deliveries VALUES(?,?,'claimed')")
         .run(event.eventId, id);
       if (claim.changes) targets.push([id, buildPayload(event, preferences, { count })]);
     }
+    let sent = 0;
     const work = (async () => {
       for (let index = 0; index < targets.length; index += 4)
         await Promise.all(
           targets.slice(index, index + 4).map(async ([id, payload]) => {
             const result = await this.attempt(id, payload);
+            if (result.sent) sent++;
             this.db
               .prepare(
                 "UPDATE deliveries SET status=? WHERE event_id=? AND subscription_id=?",
@@ -489,6 +499,7 @@ export class NotificationService {
               .run(result.sent ? "sent" : "failed", payload.eventId, id);
           }),
         );
+      return { devices: targets.length, sent };
     })();
     return this.track(work);
   }

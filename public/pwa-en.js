@@ -112,6 +112,11 @@ self.agentPierNotificationCopyEn = {
       body: "A Craft Anything rebuild is waiting for your answer or approval.",
       name: "Rebuild needs you",
     },
+    "session-message": {
+      title: "AgentPier: Message from a session",
+      body: "A session has a message for you.",
+      name: "Message from a session",
+    },
     "update-available": {
       title: "AgentPier: Update available",
       body: "A new AgentPier version is available. Open the updates to install it.",

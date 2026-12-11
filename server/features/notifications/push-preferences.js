@@ -41,6 +41,9 @@ export const pushEventDefaults = Object.freeze({
   "ticket-rule-failed": true,
   // A Craft Anything rebuild waits for an answer or an approval.
   "craft-question": true,
+  // A coding session tells its owner something it was asked to (notify tool). Not
+  // blocking: like a reminder, quiet hours hold it.
+  "session-message": true,
   telegram: false,
 });
 export const pushEvents = Object.keys(pushEventDefaults);

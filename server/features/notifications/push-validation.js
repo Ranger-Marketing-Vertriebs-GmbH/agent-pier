@@ -94,6 +94,8 @@ export const pushKinds = [
   "ticket-rule-failed",
   // A Craft Anything rebuild asks a question or for an approval (rebuild-questions.js).
   "craft-question",
+  // A coding session sent its owner a message with the notify tool (session-messages.js).
+  "session-message",
   "test",
 ];
 export const inboxItemTypes = ["question", "approval", "gate", "craft", "action", "team"];
@@ -175,6 +177,8 @@ export function pushPayload(input) {
 
 const textLimits = {
   label: 200,
+  // A session message's title (session-messages.js), shown beside the session's name.
+  title: 200,
   tool: 40,
   toolName: 64,
   project: 200,
@@ -243,6 +247,7 @@ const messageKeys = [
   "count",
   "subject",
   "label",
+  "title",
   "tool",
   "toolName",
   "project",
