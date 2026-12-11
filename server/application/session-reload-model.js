@@ -1,8 +1,12 @@
 import { isCodingCli } from "../features/clis/catalog.js";
 import { cliDriver } from "../features/clis/drivers.js";
+import { validModelId } from "../features/providers/provider-definitions.js";
 
+// An id a session may be launched with (`validModelId`, e.g. OpenRouter's
+// "~openai/…" aliases), or a CLI's own spelling such as "opus[1m]".
 const identifier = (value) =>
-  typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._/:\[\]-]{0,299}$/.test(value)
+  typeof value === "string" &&
+  (validModelId(value) || /^[a-zA-Z0-9][a-zA-Z0-9._/:\[\]-]{0,299}$/.test(value))
     ? value
     : undefined;
 const UNRESOLVED = Symbol("unresolved");
