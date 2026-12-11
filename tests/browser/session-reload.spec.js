@@ -118,6 +118,7 @@ async function fixture(page, language = "en", configure = () => {}) {
       return route.fulfill({
         json: {
           tools: state.tools,
+          ...(state.agent ? { agent: state.agent } : {}),
           assignedIds: state.assignedIds,
           accesses: [
             {
@@ -202,13 +203,10 @@ test("busy reload requires acknowledgement and preserves chat draft and history"
     path: docScreenshot("docs/screenshots/session-reload-mobile.png"),
   });
   await now.click();
-  await expect(dialog(page)).toContainText(
-    "Conversation resumed with refreshed integrations.",
-  );
+  // A reload that needs nothing more closes its dialog by itself.
+  await expect(dialog(page)).not.toBeVisible();
   expect(state.posts).toHaveLength(1);
   expect(state.posts[0]).toMatchObject({ mode: "now", interrupt: true });
-  await page.screenshot({ path: ".cache/session-reload-mobile-en.png" });
-  await dialog(page).getByRole("button", { name: "Close dialog", exact: true }).click();
   await expect(input).toHaveValue("Keep my draft");
   await expect(page.getByText("Existing answer", { exact: true })).toBeVisible();
   expect(state.inputs).toEqual([]);
@@ -229,7 +227,9 @@ test("a reload that could not keep the model says which model the session contin
   await expect(dialog(page)).toContainText(
     'The model "Mythos Preview" could not be carried over. The session continues with claude-fable-5-2, the model it was started with.',
   );
-  await dialog(page).getByRole("button", { name: "Close dialog", exact: true }).click();
+  // The note keeps the dialog open; Close ends it.
+  await dialog(page).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog(page)).not.toBeVisible();
   state.modelFallback = { displayed: "Mythos Preview", modelId: null };
   state.reload.state = "idle";
   await open(page);
@@ -279,7 +279,7 @@ test("ambiguous POST retries the same request after closing the dialog", async (
   await open(page);
   state.abortPost = false;
   await dialog(page).getByRole("button", { name: "Retry request", exact: true }).click();
-  await expect(dialog(page)).toContainText("Conversation resumed");
+  await expect(dialog(page)).not.toBeVisible();
   expect(state.posts).toHaveLength(2);
   expect(state.posts[1]).toEqual(state.posts[0]);
   expect(state.posts[0].requestId).toMatch(
@@ -311,6 +311,44 @@ test("SSH reload requires saved assignments and advanced commands stay collapsed
   ).toBeVisible();
   expect(state.assignedIds).toEqual(["ssh-one"]);
   expect(state.posts).toEqual([]);
+});
+
+// AGENTPIER-547: a sandboxed session without SSH tools says why it needs a reload.
+for (const [language, reload, plain] of [
+  [
+    "en",
+    "This session runs in a sandbox, which gets SSH tools only if it can reach an SSH access when it starts.",
+    "Plain ssh is not available in this session: a sandboxed session gets it with its SSH tools",
+  ],
+  [
+    "de",
+    "Diese Session läuft in einer Sandbox und erhält SSH-Tools nur, wenn sie beim Start einen SSH-Zugang erreichen kann.",
+    "Direktes ssh ist in dieser Session nicht verfügbar: Eine Session in einer Sandbox erhält es mit ihren SSH-Tools",
+  ],
+]) {
+  test(`a sandboxed session without SSH tools names the reason (${language})`, async ({
+    page,
+  }) => {
+    await fixture(page, language, (initial) => {
+      initial.session.sandbox = { profile: "default" };
+      initial.agent = { state: "unavailable", reason: "not-eligible", aliases: {} };
+    });
+    await sessionAction(page, language === "en" ? "SSH accesses" : "SSH-Zugänge");
+    await expect(dialog(page)).toContainText(reload);
+    await expect(dialog(page)).toContainText(plain);
+  });
+}
+
+test("an unsandboxed session keeps the short reload line", async ({ page }) => {
+  await fixture(page, "en", (initial) => {
+    initial.agent = { state: "unavailable", reason: "not-eligible", aliases: {} };
+  });
+  await sessionAction(page, "SSH accesses");
+  await expect(dialog(page)).toContainText(
+    "Reload this conversation to enable SSH tools.",
+  );
+  await expect(dialog(page)).toContainText("Plain ssh is not available in this session.");
+  await expect(dialog(page)).not.toContainText("sandbox");
 });
 
 test("SSH readiness updates without losing unsaved choices", async ({
@@ -413,7 +451,7 @@ test("successful reload reconnects the terminal using its public restart generat
   await expect.poll(() => state.sockets).toBe(1);
   await open(page);
   await dialog(page).getByRole("button", { name: "Reload now", exact: true }).click();
-  await expect(dialog(page)).toContainText("Conversation resumed");
+  await expect(dialog(page)).not.toBeVisible();
   await expect.poll(() => state.sockets).toBe(2);
   expect(state.session.restartGeneration).toBe(1);
   expect(state.inputs).toEqual([]);
@@ -479,9 +517,7 @@ test("a failed account startup can retry the current target without switching ag
   await retry.click();
   expect(state.posts).toHaveLength(3);
   expect(state.posts[1].targetAccountId).toBeUndefined();
-  await expect(dialog(page)).toContainText(
-    "Conversation resumed with refreshed integrations.",
-  );
+  await expect(dialog(page)).not.toBeVisible();
 });
 
 // A reload passes through "reloading" for a moment even when nothing needs approval:
@@ -508,7 +544,10 @@ test("a reload that keeps running opens the terminal for delayed hook approval",
   expect(state.posts).toHaveLength(1);
 });
 
-test("a reload that completes keeps the chat view open", async ({ page, liveStub }) => {
+test("a reload that completes closes its dialog and keeps the chat view open", async ({
+  page,
+  liveStub,
+}) => {
   const state = await fixture(page);
   state.reload.activity = { state: "idle" };
   state.awaitingHooks = true;
@@ -520,9 +559,8 @@ test("a reload that completes keeps the chat view open", async ({ page, liveStub
   await page.clock.fastForward(5_000);
   state.reload = { ...state.reload, state: "completed" };
   state.session.reload = { ...state.reload };
-  await expect(dialog(page)).toContainText("Conversation resumed");
+  await expect(dialog(page)).not.toBeVisible();
   await page.clock.fastForward(30_000);
-  await expect(dialog(page)).toBeVisible();
   await expect(page).toHaveURL(/\/sessions\/reload\/chat$/);
   await expect(page.getByText("Existing answer")).toBeVisible();
   expect(state.sockets).toBe(0);
@@ -568,7 +606,61 @@ test("a newer state pushed during the request is shown after its answer", async 
   await dialog(page)
     .getByRole("button", { name: "Wait until idle", exact: true })
     .click();
-  await expect(dialog(page)).toContainText("Conversation resumed", { timeout: 8000 });
+  // The completed reload read afterwards closes the dialog.
+  await expect(dialog(page)).not.toBeVisible({ timeout: 8000 });
+});
+
+test("a reload held by a hook review names it and warns about the model only once back", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await fixture(page);
+  state.reload.activity = { state: "idle" };
+  state.awaitingHooks = true;
+  state.modelFallback = { displayed: "~openai/gpt-sol-latest", modelId: null };
+  await page.clock.install();
+  await open(page);
+  await liveStub.waitForSubscribe("session.reload:reload");
+  await dialog(page).getByRole("button", { name: "Reload now", exact: true }).click();
+  await expect(dialog(page)).toContainText("Waiting for the resumed conversation");
+  state.reload = { ...state.reload, prompt: { kind: "hook-review" } };
+  await expect(dialog(page)).toContainText(
+    "Codex asks to review a new or changed hook: choose “Trust all and continue” in the terminal.",
+  );
+  await expect(dialog(page)).not.toContainText("could not be carried over");
+  // A named prompt keeps the dialog instead of switching to the terminal.
+  await page.clock.fastForward(15_000);
+  await expect(dialog(page)).toBeVisible();
+  expect(state.sockets).toBe(0);
+  // Back at its prompt, the CLI showed its model: no note, the dialog closes.
+  state.reload = {
+    ...state.reload,
+    state: "completed",
+    prompt: null,
+    modelFallback: null,
+  };
+  await expect(dialog(page)).not.toBeVisible();
+});
+
+test("a model note checked after the reload keeps the dialog open with Close", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await fixture(page);
+  state.reload.activity = { state: "idle" };
+  state.awaitingHooks = true;
+  state.modelFallback = { displayed: "Mythos Preview", modelId: null };
+  await open(page);
+  await liveStub.waitForSubscribe("session.reload:reload");
+  await dialog(page).getByRole("button", { name: "Reload now", exact: true }).click();
+  await expect(dialog(page)).toContainText("Waiting for the resumed conversation");
+  await expect(dialog(page)).not.toContainText("could not be carried over");
+  state.reload = { ...state.reload, state: "completed" };
+  await expect(dialog(page)).toContainText(
+    "The session continues with the CLI's default model.",
+  );
+  await dialog(page).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog(page)).not.toBeVisible();
 });
 
 test("REA and Craft Anything are switched per session and saved at once", async ({

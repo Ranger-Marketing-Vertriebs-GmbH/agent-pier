@@ -57,6 +57,8 @@ export const sshCopy = {
   toolsReady: "SSH-Tools sind für diese Session bereit.",
   toolsStarting: "Warte auf die Verbindung der CLI mit den SSH-Tools …",
   toolsReload: "Lade diese Unterhaltung neu, um SSH-Tools zu aktivieren.",
+  toolsReloadSandbox:
+    "Diese Session läuft in einer Sandbox und erhält SSH-Tools nur, wenn sie beim Start einen SSH-Zugang erreichen kann. Lade diese Unterhaltung neu, um SSH-Tools für die jetzt zugewiesenen Zugänge zu aktivieren.",
   toolsUnavailable: "SSH-Tools sind für diese Session nicht verfügbar.",
   agentReady:
     "Direktes ssh funktioniert in dieser Session. Nutze den Alias eines Hosts für ssh, scp, sftp, rsync, git und Tunnel.",
@@ -67,6 +69,8 @@ export const sshCopy = {
   agentFailed:
     "Der SSH-Agent dieser Session konnte nicht starten, direktes ssh funktioniert hier nicht. Nutze „Neu laden & fortsetzen“; hilft das nicht, prüfe das AgentPier-Protokoll.",
   agentNotEligible: "Direktes ssh ist in dieser Session nicht verfügbar.",
+  agentNotEligibleSandbox:
+    "Direktes ssh ist in dieser Session nicht verfügbar: Eine Session in einer Sandbox erhält es mit ihren SSH-Tools, nur wenn sie beim Start einen SSH-Zugang erreichen kann. Neu zugewiesene SSH-Zugänge gelten nach einem Neuladen.",
   agentAliasLabel: (alias) => `ssh ${alias}`,
   agentSftpAliasLabel: (alias) => `sftp ${alias}`,
   agentSshConfig: (reason) =>

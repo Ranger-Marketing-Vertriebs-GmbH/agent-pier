@@ -25,9 +25,14 @@ export const configReasons = {
  * The session's SSH agent (GET /sessions/:id/ssh-accesses `agent`, live through
  * `job.ssh-tools`): one status line and, while it is ready, a note when ~/.ssh/config
  * could not take AgentPier's block and a copyable `ssh <alias>` (`sftp <alias>` for an
- * SFTP host) per host that has an alias, in the order of `accesses`.
+ * SFTP host) per host that has an alias, in the order of `accesses`. `sandboxNoTools`:
+ * a sandboxed session started without SSH tools, which says why it has no agent.
  */
-export default function SessionSshAgentStatus({ agent, accesses = [] }) {
+export default function SessionSshAgentStatus({
+  agent,
+  accesses = [],
+  sandboxNoTools = false,
+}) {
   if (!agent) return null;
   const ready = agent.state === "ready";
   const aliases = ready ? agent.aliases || {} : {};
@@ -46,7 +51,11 @@ export default function SessionSshAgentStatus({ agent, accesses = [] }) {
         className={`dialog-status dialog-status-${ready ? "ok" : "neutral"}`}
         role="status"
       >
-        {ready ? copy.agentReady : (reasons[agent.reason] || reasons["not-eligible"])()}
+        {ready
+          ? copy.agentReady
+          : sandboxNoTools && (agent.reason || "not-eligible") === "not-eligible"
+            ? copy.agentNotEligibleSandbox
+            : (reasons[agent.reason] || reasons["not-eligible"])()}
       </p>
       {ready && agent.sshConfig && (
         <p className="dialog-hint">

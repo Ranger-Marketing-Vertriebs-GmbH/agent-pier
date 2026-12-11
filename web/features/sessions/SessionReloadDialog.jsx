@@ -3,6 +3,7 @@ import Modal from "../../components/Modal.jsx";
 import CheckRow from "../../components/CheckRow.jsx";
 import Icon from "../../components/Icon.jsx";
 import LearnMore from "../../components/LearnMore.jsx";
+import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { sessionReloadCopy as copy } from "../../lib/i18n/messages/sessions.js";
 import useSessionReload from "./useSessionReload.js";
 import { routeLabel } from "../provider-connections/route-label.js";
@@ -14,8 +15,16 @@ import "./session-reload.css";
 
 // A reload normally verifies the resumed conversation within a few seconds. One that
 // still runs after this long is probably waiting in the terminal for the user to allow
-// hooks or trust the project, so only then does the dialog switch to the terminal.
+// hooks or trust the project, so only then does the dialog switch to the terminal. A
+// prompt the server recognises is named in the dialog instead.
 const TERMINAL_AFTER_MS = 10_000;
+
+// The startup prompts the server names while a reload waits (session-reload.js).
+const promptTexts = {
+  "hook-review": () => copy.promptHookReview,
+  "folder-trust": () => copy.promptFolderTrust,
+  startup: () => copy.promptStartup,
+};
 
 const stateTones = {
   waiting: "pending",
@@ -50,11 +59,27 @@ export default function SessionReloadDialog({
   useEffect(() => {
     openTerminalRef.current = openTerminal;
   });
+  const prompt = data?.state === "reloading" ? promptTexts[data.prompt?.kind] : null;
   useEffect(() => {
-    if (busy || data?.state !== "reloading") return undefined;
+    if (busy || data?.state !== "reloading" || prompt) return undefined;
     const timer = setTimeout(() => openTerminalRef.current(), TERMINAL_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [busy, data?.state]);
+  }, [busy, data?.state, prompt]);
+  // A reload this dialog followed closes it once the conversation is back, unless
+  // the model note needs reading; a state from an earlier reload does not close it.
+  const [followed, setFollowed] = useState(false);
+  const watching = busy || ["waiting", "reloading"].includes(data?.state);
+  useEffect(() => {
+    if (watching) setFollowed(true);
+  }, [watching]);
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  });
+  const finished = data?.state === "completed" && !data.modelFallback;
+  useEffect(() => {
+    if (finished && !busy && followed) closeRef.current();
+  }, [finished, busy, followed]);
   const validTarget =
     !switchAccount || data?.accountTargets?.some((a) => a.id === targetAccountId);
   const active = ["waiting", "reloading"].includes(data?.state);
@@ -91,6 +116,12 @@ export default function SessionReloadDialog({
     data.reason === "native-session-unverified" &&
     session.status !== "running";
   const actions = [
+    // A failure or a note to read keeps a followed reload's dialog open: Close ends it.
+    followed && ["failed", "completed"].includes(data?.state) && (
+      <button key="close" className="button secondary" onClick={close}>
+        {commonCopy.close}
+      </button>
+    ),
     choosing &&
       switchAccount &&
       data.state === "failed" &&
@@ -200,10 +231,11 @@ export default function SessionReloadDialog({
           className={`dialog-status dialog-status-${stateTones[data.state]}`}
           role={data.state === "failed" ? "alert" : "status"}
         >
-          {copy[data.state]}
+          {prompt ? prompt() : copy[data.state]}
         </p>
       )}
-      {data?.modelFallback && ["reloading", "completed"].includes(data.state) && (
+      {/* Only once the CLI is back and showed its model (session-reload.js). */}
+      {data?.modelFallback && data.state === "completed" && (
         <p className="dialog-status dialog-status-warning" role="status">
           {data.modelFallback.modelId
             ? copy.modelNotKept(data.modelFallback.displayed, data.modelFallback.modelId)

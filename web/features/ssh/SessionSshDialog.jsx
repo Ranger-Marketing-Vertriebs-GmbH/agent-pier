@@ -88,6 +88,9 @@ export default function SessionSshDialog({ session, close, openReload }) {
     }
   };
   const state = tools?.state || "unavailable";
+  // A sandboxed session gets SSH tools, and with them its own agent for plain ssh,
+  // only when it can reach an SSH access at its start (ssh-integration.js).
+  const sandboxNoTools = Boolean(session.sandbox?.profile) && state === "reload-required";
   const change = (ids) => {
     setSelected(ids);
     setSaved(false);
@@ -154,7 +157,9 @@ export default function SessionSshDialog({ session, close, openReload }) {
                 {
                   ready: copy.toolsReady,
                   starting: copy.toolsStarting,
-                  "reload-required": copy.toolsReload,
+                  "reload-required": sandboxNoTools
+                    ? copy.toolsReloadSandbox
+                    : copy.toolsReload,
                   unavailable: copy.toolsUnavailable,
                 }[state]
               }
@@ -190,7 +195,11 @@ export default function SessionSshDialog({ session, close, openReload }) {
             emptyText={copy.empty}
             autoFocus
           >
-            <SessionSshAgentStatus agent={agent} accesses={data.accesses} />
+            <SessionSshAgentStatus
+              agent={agent}
+              accesses={data.accesses}
+              sandboxNoTools={sandboxNoTools}
+            />
             {data.commands.length > 0 && (
               <details className="learn-more">
                 <summary>
