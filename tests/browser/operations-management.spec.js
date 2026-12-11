@@ -85,6 +85,18 @@ test("mobile archive inspection restores only into the specified fresh target wi
     .click();
   await expect(page).toHaveURL(/job=job-restore/);
   await expect(page.getByText("/fixture/restored", { exact: true })).toBeVisible();
+  // The report's lines and headings keep a gap, none sits tight against the text above.
+  const gap = (locator, side) =>
+    locator.evaluate((node, name) => parseFloat(getComputedStyle(node)[name]), side);
+  const heading = page.getByRole("heading", { level: 3 }).first();
+  expect(await gap(heading, "marginTop")).toBeGreaterThanOrEqual(12);
+  expect(await gap(heading, "marginBottom")).toBeGreaterThanOrEqual(6);
+  expect(
+    await gap(
+      page.getByRole("status").filter({ hasText: "Abgeschlossen" }),
+      "marginBottom",
+    ),
+  ).toBeGreaterThanOrEqual(6);
   // Flags read as words, not as raw "true" or "false".
   await expect(
     page.getByText("Zugangsdaten wiederhergestellt", { exact: true }).locator("+ dd"),
