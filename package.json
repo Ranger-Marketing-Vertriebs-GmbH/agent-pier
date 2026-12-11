@@ -10,6 +10,7 @@
     "test": "node scripts/test.mjs",
     "test:e2e": "playwright test",
     "service:install": "node scripts/service.mjs install",
+    "service:restart": "node scripts/service.mjs restart",
     "service:status": "node scripts/service.mjs status",
     "service:stop": "node scripts/service.mjs stop",
     "ssh-config:remove": "node scripts/ssh-config.mjs remove",

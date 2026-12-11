@@ -11,6 +11,7 @@ const setupCommand =
   "sudo '/usr/local/bin/node' '/opt/agentpier/scripts/vault.mjs' install --user 'dev' --data-dir '/fixture/data'";
 const exportCommand =
   "sudo '/usr/local/bin/node' '/opt/agentpier/scripts/vault.mjs' export --data-dir '/fixture/data'";
+const setupAndRestartCommand = `${setupCommand} && '/opt/agentpier/bin/agentpier' service restart`;
 const fileMode = {
   mode: "file",
   reachable: true,
@@ -78,6 +79,60 @@ test("file mode shows the notice and the setup command", async ({ page }) => {
   await expect(dialog).toContainText("stay marked");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("a server run as the installed service shows the command that also restarts it", async ({
+  page,
+}) => {
+  await vaultFixture(page, { ...fileMode, setupAndRestartCommand });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await notice(page).getByRole("button", { name: "Set up vault", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Set up the SSH key vault" });
+  await expect(dialog.getByLabel("Setup command", { exact: true })).toHaveText(
+    setupAndRestartCommand,
+  );
+  await dialog.getByRole("button", { name: "Copy command", exact: true }).click();
+  expect(await page.evaluate(() => window.copiedText)).toBe(setupAndRestartCommand);
+  await expect(dialog).toContainText(
+    "The command then restarts AgentPier; running sessions keep going.",
+  );
+  await expect(dialog).not.toContainText("Afterwards, restart AgentPier");
+});
+
+test("an update that needs a restart chains it; a reload-only one does not", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await vaultFixture(page, {
+    ...vaultMode,
+    updateNeeded: true,
+    vaultProtocol: 8,
+    setupAndRestartCommand,
+  });
+  await page.goto(baseURL + "/settings/ssh");
+  await showKeys(page);
+  await expect(notice(page)).toContainText(
+    "Run the setup command again. It also restarts AgentPier, which moves the remaining files; running sessions keep going:",
+  );
+  await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
+    setupAndRestartCommand,
+  );
+  await expect(notice(page)).not.toContainText("then restart AgentPier");
+  // Protocol 9 and an unknown access key need only the install and a reload.
+  for (const vault of [
+    { ...vaultMode, updateNeeded: true, vaultProtocol: 9, setupAndRestartCommand },
+    { ...vaultMode, vaultProtocol: 10, accessKeyUnknown: true, setupAndRestartCommand },
+  ]) {
+    state.vault = vault;
+    await liveStub.pushRest("ssh.vault");
+    await expect(notice(page)).toContainText(
+      "After the command has finished, reload this page.",
+    );
+    await expect(notice(page).getByLabel("Setup command", { exact: true })).toHaveText(
+      setupCommand,
+    );
+  }
 });
 
 test("vault mode hides the key download and shows the pre-vault badge", async ({

@@ -174,6 +174,8 @@ export const sshCopy = {
     setupCommand: "Setup command",
     setupRestart:
       "Afterwards, restart AgentPier. It then moves the keys, SFTP passwords, email passwords and API tokens into the vault.",
+    setupRestarts:
+      "The command then restarts AgentPier; running sessions keep going. After the restart, AgentPier moves the keys, SFTP passwords, email passwords and API tokens into the vault.",
     setupPreVault:
       "Keys that exist before then stay marked, because they were readable until then.",
     active:
@@ -187,6 +189,8 @@ export const sshCopy = {
     updateNeeded:
       "The installed key vault is older than this AgentPier version needs. Until it is updated, email passwords and, with an even older vault, SFTP passwords or API tokens stay in files that sessions and agents can read.",
     updateAgain: "Run the setup command again, then restart AgentPier:",
+    updateAgainRestarts:
+      "Run the setup command again. It also restarts AgentPier, which moves the remaining files; running sessions keep going:",
     updateUnchecked:
       "The installed key vault is older than this AgentPier version and does not yet check who uses it. Until it is updated, sandboxed sessions can still use, not read, the SSH keys, passwords and API tokens in it: on Linux always, on macOS when the session may use the network. Run the setup command again:",
     reloadAfterSetup: "After the command has finished, reload this page.",

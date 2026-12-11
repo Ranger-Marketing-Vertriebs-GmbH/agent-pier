@@ -177,6 +177,8 @@ export const sshCopy = {
     setupCommand: "Einrichtungsbefehl",
     setupRestart:
       "Starte AgentPier danach neu. AgentPier verschiebt die Schlüssel, SFTP-Passwörter, E-Mail-Passwörter und API-Tokens dann in den Vault.",
+    setupRestarts:
+      "Der Befehl startet AgentPier danach neu; laufende Sessions laufen weiter. Nach dem Neustart verschiebt AgentPier die Schlüssel, SFTP-Passwörter, E-Mail-Passwörter und API-Tokens in den Vault.",
     setupPreVault:
       "Schlüssel, die es vorher schon gab, bleiben markiert, weil sie bis dahin lesbar waren.",
     active:
@@ -191,6 +193,8 @@ export const sshCopy = {
       "Der installierte Key-Vault ist älter, als diese AgentPier-Version braucht. Bis er aktualisiert ist, liegen E-Mail-Passwörter und bei einem noch älteren Vault auch SFTP-Passwörter oder API-Tokens weiter in Dateien, die Sessions und Agenten lesen können.",
     updateAgain:
       "Führe den Einrichtungsbefehl erneut aus und starte AgentPier danach neu:",
+    updateAgainRestarts:
+      "Führe den Einrichtungsbefehl erneut aus. Er startet AgentPier auch neu, was die übrigen Dateien verschiebt; laufende Sessions laufen weiter:",
     updateUnchecked:
       "Der installierte Key-Vault ist älter als diese AgentPier-Version und prüft noch nicht, wer ihn verwendet. Bis er aktualisiert ist, können Sessions in einer Sandbox die SSH-Schlüssel, Passwörter und API-Tokens darin weiter verwenden, aber nicht lesen: unter Linux immer, unter macOS, wenn die Session das Netzwerk nutzen darf. Führe den Einrichtungsbefehl erneut aus:",
     reloadAfterSetup: "Lade diese Seite neu, sobald der Befehl fertig ist.",

@@ -8,9 +8,11 @@ import { execFileSync } from "node:child_process";
 import {
   createVaultStatus,
   vaultExportCommand,
+  vaultSetupAndRestartCommand,
   vaultSetupCommand,
   wireSshVault,
 } from "../../server/features/ssh/vault-status.js";
+import { runsAsInstalledService } from "../../server/features/operations/service-unit.js";
 import {
   VAULT_PROTOCOL,
   createVaultBackend,
@@ -71,6 +73,7 @@ test("file mode: nothing to reach, nothing observed, no sudo claimed", async () 
       updateNeeded: false,
       passwordlessSudo: false,
       setupCommand: undefined,
+      setupAndRestartCommand: null,
       exportCommand: undefined,
       keysNeedingAttention: 1,
       passwordsNeedingAttention: 0,
@@ -761,4 +764,90 @@ test("the status carries the vault's protocol, so the notice can say what it lac
   }
   const down = await status({ keyBackend: fakeVault({ up: false }) }).value.read();
   assert.equal(down.vaultProtocol, null);
+});
+
+test("the setup command restarts the service only for an installed release run as it", () => {
+  const setup = "sudo '/n/node' '/s/vault.mjs' install --user 'x' --data-dir '/d'";
+  const release = { AGENTPIER_INSTALL_ROOT: "/opt/agent pier" };
+  assert.equal(
+    vaultSetupAndRestartCommand(setup, { env: release, asService: () => true }),
+    `${setup} && '/opt/agent pier/bin/agentpier' service restart`,
+  );
+  // A source checkout has no launcher; a release started by hand is not the service.
+  assert.equal(
+    vaultSetupAndRestartCommand(setup, { env: {}, asService: () => true }),
+    null,
+  );
+  assert.equal(
+    vaultSetupAndRestartCommand(setup, { env: release, asService: () => false }),
+    null,
+  );
+  assert.equal(
+    vaultSetupAndRestartCommand(setup, {
+      env: { AGENTPIER_INSTALL_ROOT: "relative" },
+      asService: () => true,
+    }),
+    null,
+  );
+});
+
+test("the status carries the chained command beside the plain one", async () => {
+  const setupOptions = { nodePath: "/n/node", script: "/s/vault.mjs", user: "x" };
+  const read = await status({
+    setupOptions,
+    serviceOptions: { env: { AGENTPIER_INSTALL_ROOT: "/r" }, asService: () => true },
+  }).value.read();
+  assert.equal(
+    read.setupAndRestartCommand,
+    `${read.setupCommand} && '/r/bin/agentpier' service restart`,
+  );
+  const plain = await status({
+    setupOptions,
+    serviceOptions: { env: { AGENTPIER_INSTALL_ROOT: "/r" }, asService: () => false },
+  }).value.read();
+  assert.equal(plain.setupAndRestartCommand, null);
+});
+
+test("the server knows it runs as the installed service from launchd or its cgroup", () => {
+  const cgroup = (text) => () => text;
+  assert.equal(
+    runsAsInstalledService({
+      platform: "darwin",
+      env: { XPC_SERVICE_NAME: "dev.agentpier.server" },
+    }),
+    true,
+  );
+  assert.equal(
+    runsAsInstalledService({ platform: "darwin", env: { XPC_SERVICE_NAME: "0" } }),
+    false,
+  );
+  assert.equal(
+    runsAsInstalledService({
+      platform: "linux",
+      env: {},
+      readFile: cgroup(
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/dev.agentpier.server.service\n",
+      ),
+    }),
+    true,
+  );
+  for (const text of [
+    "0::/user.slice/user-1000.slice/session-3.scope\n",
+    "0::/user.slice/user@1000.service/app.slice/dev.agentpier.server.service.d\n",
+  ])
+    assert.equal(
+      runsAsInstalledService({ platform: "linux", env: {}, readFile: cgroup(text) }),
+      false,
+    );
+  assert.equal(
+    runsAsInstalledService({
+      platform: "linux",
+      env: {},
+      readFile: () => {
+        throw new Error("no proc");
+      },
+    }),
+    false,
+  );
+  assert.equal(runsAsInstalledService({ platform: "win32", env: {} }), false);
 });

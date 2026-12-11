@@ -24,7 +24,7 @@ export const commands = Object.freeze({
   service: {
     script: "scripts/service.mjs",
     args: [],
-    about: "Manage the login service: install | status | stop",
+    about: "Manage the login service: install | restart | status | stop",
   },
   remote: {
     script: "scripts/remote.mjs",

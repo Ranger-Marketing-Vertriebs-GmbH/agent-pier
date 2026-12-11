@@ -452,7 +452,8 @@ export default function SshCategory({
       )}
       {vaultSetup && vault.value?.setupCommand && (
         <SshVaultSetupDialog
-          command={vault.value.setupCommand}
+          command={vault.value.setupAndRestartCommand || vault.value.setupCommand}
+          restarts={Boolean(vault.value.setupAndRestartCommand)}
           close={() => setVaultSetup(false)}
         />
       )}
