@@ -156,8 +156,9 @@ export default function AccountsHub({
           {(labelId) => (
             <>
               <ErrorMessage error={data.speechError} />
-              <ErrorMessage error={data.webSearchError} />
-              <ErrorMessage error={data.pdfModelError} />
+              {/* An error from before agents were switched off is no longer shown. */}
+              {agentsEnabled && <ErrorMessage error={data.webSearchError} />}
+              {agentsEnabled && <ErrorMessage error={data.pdfModelError} />}
               <ListCard labelledBy={labelId}>
                 <ItemRow
                   section="services"

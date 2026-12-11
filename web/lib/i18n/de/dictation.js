@@ -10,6 +10,8 @@ export const dictationCopy = Object.freeze({
   close: "Hinweis schließen",
   reasons: {
     notConfigured: "Für die Spracheingabe fehlt ein Deepgram-Schlüssel.",
+    unavailable:
+      "Die Spracheingabe ist nicht verfügbar: AgentPier konnte den Speicher der Spracherkennung nicht öffnen. Starte AgentPier neu und versuche es erneut.",
     insecure:
       "Der Mikrofonzugriff braucht eine sichere Verbindung. Öffne AgentPier über HTTPS, zum Beispiel per Tailscale, oder auf localhost.",
     unsupported: "Dieser Browser kann für das Diktat keinen Ton aufnehmen.",

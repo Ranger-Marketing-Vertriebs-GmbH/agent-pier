@@ -10,6 +10,8 @@ export const dictationCopy = Object.freeze({
   close: "Close hint",
   reasons: {
     notConfigured: "Voice input needs a Deepgram key.",
+    unavailable:
+      "Voice input is unavailable: AgentPier could not open its speech recognition storage. Restart AgentPier and try again.",
     insecure:
       "Microphone access needs a secure connection. Open AgentPier over HTTPS, for example through Tailscale, or on localhost.",
     unsupported: "This browser cannot record audio for dictation.",

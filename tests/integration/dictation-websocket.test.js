@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
 import WebSocket, { WebSocketServer } from "ws";
 import {
   applicationFixture,
@@ -281,6 +284,66 @@ test("with agents off the owner stores a key and dictates; agent speech stays of
     body: JSON.stringify({ revision: current.revision + 1, model: "not valid" }),
   });
   assert.equal(invalid.status, 400);
+});
+
+// A changed or removed key destroys the agents' backup keys first, with agents off too,
+// so a later runtime rollback cannot bring the old key back (backup-credentials.js).
+test("with agents off a changed or removed key destroys the backup keys first", async (t) => {
+  const deepgram = await fakeDeepgram(t);
+  const { f } = await setup(t, deepgram, { agents: false, configure: false });
+  const folder = path.join(f.dataDir, "assistants", "backup-keys");
+  const plant = () => {
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const file = path.join(folder, `${randomUUID()}.key`);
+    fs.writeFileSync(file, Buffer.alloc(32, 7), { mode: 0o600 });
+    return file;
+  };
+  const put = async (body) => {
+    const current = await (await fixtureFetch(f.url + "/api/assistant-speech")).json();
+    const response = await fixtureFetch(f.url + "/api/assistant-speech", {
+      method: "PUT",
+      headers: { origin: f.url, "content-type": "application/json" },
+      body: JSON.stringify({ revision: current.revision, ...body }),
+    });
+    assert.equal(response.status, 200);
+  };
+  let key = plant();
+  await put({ apiKey: "dg-fixture-first" });
+  assert.equal(fs.existsSync(key), false, "a new key revokes");
+  key = plant();
+  await put({ dictationSend: true });
+  assert.equal(fs.existsSync(key), true, "a settings change keeps them");
+  await put({ removeApiKey: true });
+  assert.equal(fs.existsSync(key), false, "a removed key revokes");
+});
+
+test("a restricted user is refused; agent maintenance holds speech changes", async (t) => {
+  const deepgram = await fakeDeepgram(t);
+  const { f } = await setup(t, deepgram, { configure: false });
+  const { cookie } = await signedInUser(f);
+  for (const method of ["GET", "PUT", "DELETE"]) {
+    const response = await fixtureFetch(f.url + "/api/assistant-speech", {
+      method,
+      headers: { cookie, origin: f.url, "content-type": "application/json" },
+      ...(method === "GET" ? {} : { body: JSON.stringify({ revision: 0, apiKey: key }) }),
+    });
+    assert.equal(response.status, 404, method);
+  }
+  assert.equal(
+    (await (await fixtureFetch(f.url + "/api/assistant-speech")).json()).hasSecret,
+    false,
+  );
+  f.application.assistants.maintenance = true;
+  t.after(() => {
+    if (f.application.assistants) f.application.assistants.maintenance = false;
+  });
+  const held = await fixtureFetch(f.url + "/api/assistant-speech", {
+    method: "PUT",
+    headers: { origin: f.url, "content-type": "application/json" },
+    body: JSON.stringify({ revision: 0, apiKey: key }),
+  });
+  assert.equal(held.status, 409);
+  assert.equal((await fixtureFetch(f.url + "/api/assistant-speech")).status, 200);
 });
 
 test("switching agents on and off keeps one speech connection and its key", async (t) => {

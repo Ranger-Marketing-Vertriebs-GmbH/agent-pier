@@ -68,10 +68,10 @@ export async function fulfillDormantAssistantRequest(route) {
     await route.fulfill({ json: { finds: [], problems: [] } });
     return true;
   }
-  // Dormant agents bring no speech connection: the composers' microphone explains it.
+  // Dictation works without agents (AGENTPIER-554); without a key the microphone says so.
   if (path === "/api/dictation") {
     await route.fulfill({
-      json: { available: false, reason: "agentsOff", autoSend: false },
+      json: { available: false, reason: "notConfigured", autoSend: false },
     });
     return true;
   }

@@ -1068,7 +1068,12 @@ the agent feature's: dictation in a coding session works while agents are off, a
 they use the same connection, and a key change goes through their bots' restart
 question. Switching agents off leaves it open. What only agents use stays with them:
 voice messages, talk mode and its voice (`/api/assistant-speech/voice`), the service
-door, and talk turns, which dictation refuses once agents are off. An opt-in contract test runs against
+door, and talk turns, which dictation refuses once agents are off. A changed or removed key
+destroys the agents' backup keys first in both states, so a runtime rollback cannot
+bring the old key back. With agents' own Telegram bots, the last Gateway configuration
+(`assistants/state/openclaw.json`) or a Hermes agent's home `.env` keeps a plaintext
+key until the next Gateway start or Hermes apply rewrites it with the current key or
+without one; while agents are off, that copy stays on disk unchanged. An opt-in contract test runs against
 the real endpoint only with a key of its own in `AGENTPIER_DEEPGRAM_TEST_KEY`.
 
 With the Deepgram key in the [key vault](ssh-access.md#service-keys-in-the-vault),

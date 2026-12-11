@@ -82,7 +82,7 @@ function setup(t, { tokens = stubVault(), file = false } = {}) {
       .map((name) => fs.readFileSync(name));
   const save = (input) =>
     speech.withKey(input, (vaultRef) => speech.save(input, { vaultRef }));
-  return { speech, tokens, count, bytes, save };
+  return { dataDir, speech, tokens, count, bytes, save };
 }
 
 test("a key saved in vault mode is a marker: no credentials row, hasSecret true, keyStorage vault", async (t) => {
@@ -358,7 +358,14 @@ test("PUT /assistant-speech with agents off puts a new key into the vault before
   const app = express();
   app.use(express.json());
   // The core speech route (dictation.js): with agents off there are no bots.
-  app.use("/api", dictationRoutes({ speech: s.speech, assistantTelegramSenders: null }));
+  app.use(
+    "/api",
+    dictationRoutes({
+      config: { dataDir: s.dataDir },
+      speech: s.speech,
+      assistantTelegramSenders: null,
+    }),
+  );
   const server = await new Promise((resolve) => {
     const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
   });

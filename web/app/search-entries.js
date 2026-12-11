@@ -283,8 +283,8 @@ export function pageEntries() {
         },
       ),
     ),
-    // Services for agents: each service opens its own detail; while agents are off,
-    // the category, which says how to switch them on.
+    // Services for agents: each opens its own detail; with agents off, speech does too
+    // (dictation), the others the category, which says how to switch agents on.
     ...[
       ["speech", () => assistantCopy.speech.title],
       ["web-search", () => assistantCopy.webSearch.title],

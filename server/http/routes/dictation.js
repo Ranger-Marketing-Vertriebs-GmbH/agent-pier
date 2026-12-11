@@ -1,4 +1,6 @@
 import { Router } from "express";
+import path from "node:path";
+import { destroyBackupKeys } from "../../features/assistants/backup-credentials.js";
 import { assistantProblem } from "../../features/assistants/assistant-validation.js";
 import { currentSpeech } from "../../application/speech-wiring.js";
 import { replyRestartRequired } from "./restart-required.js";
@@ -30,10 +32,24 @@ export function dictationRoutes(services) {
     const store = speech();
     const senders = services.assistantTelegramSenders;
     // A new key goes to the token backend before the write (speech-connections.js).
-    if (!senders)
+    // Without agents nothing tells whether their bots or Gateway used the old key, so a
+    // changed or removed key always destroys their backup keys first, as saveSpeech
+    // does (backup-credentials.js): a rollback never brings the old key back.
+    if (!senders) {
+      const body = req.body;
+      const changed =
+        !!body &&
+        typeof body === "object" &&
+        (body.apiKey !== undefined || !!body.removeApiKey);
       return res.json(
-        await store.withKey(req.body, (vaultRef) => store.save(req.body, { vaultRef })),
+        await store.withKey(body, (vaultRef) => {
+          store.check(body);
+          if (changed)
+            destroyBackupKeys(path.join(services.config.dataDir, "assistants"));
+          return store.save(body, { vaultRef });
+        }),
       );
+    }
     if (services.assistants?.maintenance) throw assistantProblem("active", 409);
     // With agents on, the Deepgram key may run in the Gateway with the agents' own bots:
     // a change revokes backups and, once confirmed, restarts a Gateway using another key.
