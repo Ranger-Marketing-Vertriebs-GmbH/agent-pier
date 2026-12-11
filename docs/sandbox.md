@@ -496,6 +496,15 @@ folder that the profile does not read. nono's built-in `default` profile reads
 grant. `tests/matrix/nono-cli-needs.test.js` runs the grants through a real nono,
 and Codex's app server when `codex` is installed.
 
+**AgentPier data directories in the temporary folders (macOS).** On macOS nono's
+`default` profile grants read access to the temporary folders (all of `/private/var`,
+which holds `$TMPDIR` under `/private/var/folders/…`; writing there is granted too) and
+read and write access to `/private/tmp`. An AgentPier data directory placed there, as
+development or test runs do, is therefore readable from every sandboxed session, key
+files and tokens included. Real installations keep their data under
+`~/Library/Application Support`, which the profile does not grant. Checked with
+`nono why --profile default --path <path> --op read|write` on nono 0.79.0.
+
 **Codex: the package folder of a standalone install.** A sandboxed launch may read
 its executable through a grant on that one file (`--read-file`, declared in
 `server/features/clis/codex/requests.js` for a session, by the nono adapter for a
