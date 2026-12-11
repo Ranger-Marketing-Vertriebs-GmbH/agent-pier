@@ -142,7 +142,8 @@ export function createAssistantServices(options) {
       created.dreaming,
       created.semanticMemory,
       created.mcpServers,
-      created.channels || created.speech,
+      created.channels,
+      created.speech,
       created.assistants || created.store,
       created.chatgptVault,
       // Only a proxy of the graph's own; the host's stays.
@@ -245,6 +246,7 @@ export function createAssistantFeature(services) {
     const {
       assistants,
       assistantChannels,
+      assistantSpeech,
       assistantWebSearch,
       assistantPdfModel,
       assistantDreamingSettings,
@@ -275,6 +277,10 @@ export function createAssistantFeature(services) {
     // Aborts catalog downloads and waits for a running install.
     await assistantSkillCatalog?.close().catch(() => {});
     await assistantChannels?.close().catch(() => {});
+    // The server's speech connection stays open for dictation; only a private one closes.
+    try {
+      if (assistantSpeech !== services.speech) assistantSpeech?.close();
+    } catch {}
     try {
       assistantWebSearch?.close();
     } catch {}

@@ -196,5 +196,6 @@ export async function qualifyAssistantChannels({ dataDir, assistants, assistantI
     assert.equal(delivered.length, 3);
   } finally {
     await channels.close();
+    speech.close();
   }
 }

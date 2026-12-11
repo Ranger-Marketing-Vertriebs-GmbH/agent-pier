@@ -86,6 +86,7 @@ export async function shareFixture(t) {
   t.after(async () => {
     await bridge.close();
     await channels.close();
+    channels.speech.close();
     await service.close();
     await api.close();
     fs.rmSync(dataDir, { recursive: true, force: true });

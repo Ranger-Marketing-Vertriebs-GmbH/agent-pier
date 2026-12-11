@@ -17,9 +17,10 @@
 // MCP servers' OAuth logins too (wireMcpLogins): right after the header values, a login
 // at a time; their records take part in the reconciliation, counts and take-in.
 //
-// The Telegram channel, agent bot, speech and web search stores belong to the agent
-// feature, which may be switched off: their adapters then open the database on disk for
-// one call and close it again, so the tokens of a switched-off feature move as well.
+// The Telegram channel, agent bot and web search stores belong to the agent feature,
+// which may be switched off: their adapters then open the database on disk for one call
+// and close it again, so the tokens of a switched-off feature move as well. The speech
+// store is the server's (speech-wiring.js); it opens on disk only when it could not.
 import fs from "node:fs";
 import path from "node:path";
 import { ChannelStore } from "../features/assistant-channels/channel-store.js";
@@ -27,6 +28,7 @@ import { NativeTelegramStore } from "../features/assistant-channels/native-teleg
 import { agentChannelsChanged } from "../features/assistants/live-topics.js";
 import { WebSearchSettings } from "../features/assistants/web-search-settings.js";
 import { SpeechConnections } from "../features/speech/speech-connections.js";
+import { currentSpeech } from "./speech-wiring.js";
 import { vaultStatusChanged } from "../features/ssh/live-topics.js";
 import { createFileTokenBackend } from "../features/ssh/token-backend.js";
 import {
@@ -105,7 +107,7 @@ export function tokenAdapters(services) {
     // Built as the agent feature builds it (assistant-graph.js), so the bindings match
     // the voice the speech output uses.
     storeAdapter("speech", {
-      live: () => services.assistantSpeech?.voice,
+      live: () => currentSpeech(services)?.voice,
       file: path.join(dataDir, "speech", "connections.sqlite"),
       open: () => {
         const speech = new SpeechConnections({ dataDir, tokens: tokens() });
@@ -127,7 +129,7 @@ export function tokenAdapters(services) {
       },
     }),
     storeAdapter("deepgram", {
-      live: () => services.assistantSpeech,
+      live: () => currentSpeech(services),
       file: path.join(dataDir, "speech", "connections.sqlite"),
       open: () => {
         const speech = new SpeechConnections({ dataDir, tokens: tokens() });
