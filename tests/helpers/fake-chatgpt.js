@@ -123,10 +123,33 @@ export const fakePng =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 /**
+ * The oldest Codex client the backend lists a model to (`minimal_client_version` in
+ * codex-rs/models-manager/models.json; rust-v0.177.3 for GPT-6.3-Astra).
+ */
+export const codexMinimalClientVersions = {
+  "gpt-6.2-astra": "0.166.0",
+  "gpt-6.3-astra": "0.177.0",
+};
+
+/** -1, 0 or 1 as dotted version `a` is older than, equal to or newer than `b`. */
+export function compareClientVersions(a, b) {
+  const [left, right] = [a, b].map((v) => String(v).split(".").map(Number));
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const [x, y] = [left[i] || 0, right[i] || 0];
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
  * A Codex backend (`/backend-api/codex/responses`, `/backend-api/codex/models`): it
  * streams "CODEX: <last user text>" as Responses SSE events, one write per event.
  * Its images endpoints (`images/generations`, `images/edits`) answer one fakePng as
  * the Codex images API does (`data[0].b64_json`).
+ * Its model list hides, as the backend does, every model whose
+ * `minimal_client_version` (codexMinimalClientVersions, or `{ slug,
+ * minimal_client_version }` in `models`) is above the request's `client_version`;
+ * a request without one sees all (every real caller names one).
  * `reject`: access tokens it answers 401 to (a revoked token). `requests` records
  * method, URL, headers and parsed body.
  */
@@ -151,16 +174,25 @@ export async function startFakeCodex({ models = ["gpt-5.4"] } = {}) {
       return res.end(JSON.stringify({ error: { code: "token_expired" } }));
     }
     if (req.url.startsWith("/backend-api/codex/models")) {
+      const asked = new URL(req.url, "http://fake").searchParams.get("client_version");
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(
         JSON.stringify({
-          models: models.map((slug) => ({
-            slug,
-            display_name: slug,
-            context_window: 272000,
-            supported_in_api: true,
-            visibility: "list",
-          })),
+          models: models
+            .map((model) => (typeof model === "string" ? { slug: model } : model))
+            .map(({ slug, ...rest }) => ({
+              slug,
+              display_name: slug,
+              context_window: 272000,
+              supported_in_api: true,
+              visibility: "list",
+              minimal_client_version: codexMinimalClientVersions[slug] || "0.0.0",
+              ...rest,
+            }))
+            .filter(
+              (model) =>
+                !asked || compareClientVersions(asked, model.minimal_client_version) >= 0,
+            ),
         }),
       );
     }
