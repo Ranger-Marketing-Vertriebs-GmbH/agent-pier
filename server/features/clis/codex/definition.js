@@ -12,7 +12,7 @@ const definition = {
     directory: ".local/bin",
   },
   updateArgs: ["update"],
-  minVersion: "0.175.0",
+  minVersion: "0.177.3",
   launchModes: { default: [], yolo: ["--yolo"] },
   defaultLaunchMode: "yolo",
   unattendedModes: ["yolo"],
