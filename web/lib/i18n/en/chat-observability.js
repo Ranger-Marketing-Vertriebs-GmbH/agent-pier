@@ -11,7 +11,7 @@ export const chatObservabilityCopy = {
   configuredLimit: "Configured limit",
   nativeLimit: "Native limit",
   unspecifiedLimit: "Reported limit",
-  remaining: (value) => `${value}% remaining`,
+  contextUsedPercent: (value) => `${value}% used`,
   stale: "Saved state",
   subagents: "Subagents",
   showSubagents: "Show subagents",

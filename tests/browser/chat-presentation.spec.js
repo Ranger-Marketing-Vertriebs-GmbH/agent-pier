@@ -139,7 +139,7 @@ test("snapshot context preserves last-request provenance and labels configured l
   await expect(context).toContainText("100.000");
   await expect(context).toContainText("Letzte API-Anfrage");
   await expect(context).toContainText("Konfiguriertes Limit");
-  await expect(context).toContainText("87,2 % verbleibend");
+  await expect(context).toContainText("12,8 % genutzt");
   await expect(context).toContainText("Gespeicherter Stand");
 });
 
