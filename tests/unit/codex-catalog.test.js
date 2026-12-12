@@ -83,7 +83,7 @@ test("with OpenClaw stopped, a held login's model list comes from Codex through 
   assert.equal(accounts.capabilities()[0].modelCatalog, "ready");
   assert.ok(changes >= 1);
   const [read] = codex.requests;
-  assert.equal(read.url, "/backend-api/codex/models?client_version=0.160.0");
+  assert.equal(read.url, "/backend-api/codex/models?client_version=99.0.0");
   assert.equal(read.headers.authorization, `Bearer ${pair.access_token}`);
   assert.equal(read.headers["chatgpt-account-id"], "acct-fixture");
   // A revoked token: renewed once and read again.
@@ -95,4 +95,44 @@ test("with OpenClaw stopped, a held login's model list comes from Codex through 
   const before = codex.requests.length;
   accounts.ensureModels();
   assert.equal(codex.requests.length, before);
+});
+
+test("AgentPier's own catalog read lists GPT-6.3-Astra, which a 0.160.0 client is not offered", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-catalog-"));
+  const issuer = await startFakeChatgptOAuth();
+  const models = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-5.4"];
+  const codex = await startFakeCodex({ models });
+  const vault = new ChatGptVault({
+    dataDir,
+    auth: new ChatGptAuth({ issuer: issuer.url }),
+    schedule: false,
+  });
+  t.after(async () => {
+    vault.close();
+    await Promise.all([issuer.close(), codex.close()]);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const pair = issuer.issue();
+  const profileId = vault.save({
+    access: pair.access_token,
+    refresh: pair.refresh_token,
+    expires: Date.now() + 3600_000,
+    accountId: "acct-fixture",
+    email: "owner@example.invalid",
+  });
+  const catalog = new CodexCatalog({ vault, upstream: codex.url, warn: () => {} });
+  await catalog.refresh(profileId);
+  assert.deepEqual(
+    catalog.account(profileId).models.map((model) => model.modelId),
+    models,
+  );
+  // The bug: asked as 0.160.0, the backend hides both Astra models.
+  const slugs = async (version) => {
+    const response = await fetch(`${codex.url}/codex/models?client_version=${version}`);
+    return (await response.json()).models.map((model) => model.slug);
+  };
+  assert.deepEqual(await slugs("0.160.0"), ["gpt-5.4"]);
+  assert.deepEqual(await slugs("0.169.0"), ["gpt-6.2-astra", "gpt-5.4"]);
+  assert.deepEqual(await slugs("0.177.0"), models);
+  assert.deepEqual(await slugs("2026.11.13"), models);
 });

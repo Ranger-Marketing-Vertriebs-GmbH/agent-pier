@@ -114,12 +114,12 @@ test("the proxy swaps its credential for the account's token and streams SSE thr
   assert.notEqual(request.headers["accept-encoding"], "zstd");
   assert.ok(!JSON.stringify(request.headers).includes(credential));
   // The model catalog passes its query through.
-  const models = await call("/chatgpt/codex/models?client_version=0.160.0", {
+  const models = await call("/chatgpt/codex/models?client_version=99.0.0", {
     method: "GET",
   });
   assert.equal(models.status, 200);
   assert.equal((await models.json()).models[0].slug, "gpt-5.4");
-  assert.equal(codex.requests[1].url, "/backend-api/codex/models?client_version=0.160.0");
+  assert.equal(codex.requests[1].url, "/backend-api/codex/models?client_version=99.0.0");
 });
 
 test("a 401 from the backend renews the token once and replays the request", async (t) => {

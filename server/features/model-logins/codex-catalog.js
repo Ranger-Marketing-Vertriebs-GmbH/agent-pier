@@ -7,7 +7,10 @@ import { codexUpstream } from "./chatgpt-proxy.js";
 // OpenClaw's own list stays the source (model-account-catalog.js).
 
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
-const clientVersion = "0.160.0";
+// The backend hides every model whose `minimal_client_version` is above the
+// `client_version` asked with (GPT-6.3-Astra needs 0.177.0); `99.0.0`, as Hermes asks,
+// lists them all.
+const clientVersion = "99.0.0";
 const ttlMs = 10 * 60_000;
 const retryMs = 60_000;
 const maxModels = 500;

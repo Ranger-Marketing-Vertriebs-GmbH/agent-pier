@@ -236,8 +236,8 @@ The runtimes get access only:
   usage, embeddings) stay on the profile. Without a usable refresh token OpenClaw reports
   the profile as `expiring` within 24 hours of its expiry; AgentPier counts that as
   signed in.
-  Models only the account's discovery lists (`/codex/models`, such as GPT-6.2-Astra)
-  have their ChatGPT route only from that discovery, which OpenClaw 2026.11.6 keeps
+  Models only the account's discovery lists (`/codex/models`, such as GPT-6.2-Astra
+  and GPT-6.3-Astra) have their ChatGPT route only from that discovery, which OpenClaw 2026.11.6 keeps
   per agent and does not run for a turn; its Doctor migration drops what 2026.11.3
   kept. AgentPier therefore asks for each agent's discovery (`models.list` with
   `refresh` for that agent, `account-model-discovery.js`) once a Gateway is ready, for
@@ -250,7 +250,12 @@ The runtimes get access only:
   [images](hermes-runtime.md#images). Hermes never depends on a running
   OpenClaw: while the Gateway is not running, AgentPier reads a held login's model
   list itself from the Codex backend (`/codex/models` with the login's token), so the
-  model picker works on a Hermes-only setup.
+  model picker works on a Hermes-only setup. The backend hides every model whose
+  minimal Codex client version is above the `client_version` asked with
+  (GPT-6.2-Astra needs 0.166.0, GPT-6.3-Astra 0.177.0); AgentPier asks as `99.0.0`, as
+  Hermes does, so the list carries every model of the account
+  (`codex-catalog.js`). Up to 2.24.0-rc.2 it asked as `0.160.0`, and a Hermes-only
+  setup listed neither Astra model.
 
 A sign-in waiting for the owner does not hold back an agent runtime update. During
 maintenance (an update, its snapshot or a rollback) renewals and new sign-ins reach
