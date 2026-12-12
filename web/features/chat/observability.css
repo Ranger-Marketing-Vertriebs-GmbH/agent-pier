@@ -27,8 +27,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* "Ready · 1 subagent running"; a working turn shows the detail alone. */
 .chat-activity-detail::before {
   content: "· ";
+}
+.chat-activity .visually-hidden + .chat-activity-detail::before {
+  content: none;
 }
 .chat-activity .activity-dot {
   width: 7px;

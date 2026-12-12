@@ -81,8 +81,12 @@ for (const viewport of viewports)
       const status = (value) =>
         chat.frame({ type: "live-status", status: { at: Date.now(), ...value } });
       status({ state: "working", phase: "thinking" });
-      await expect(activity).toContainText("Working");
+      // Beside a detail the word Working is for screen readers only.
+      await expect(activity.locator(".visually-hidden")).toHaveText("Working");
       await expect(detail).toHaveText("Thinking");
+      expect(
+        await detail.evaluate((node) => getComputedStyle(node, "::before").content),
+      ).toBe("none");
       // Token-sized appends, as the mod sends them about every 100 ms.
       const run = `claude-mod-${TURN}-0-1`;
       let sent = "";
@@ -113,6 +117,7 @@ for (const viewport of viewports)
       await expect(live).toHaveCount(0);
       await expect(page.locator(".chat-message.assistant")).toHaveCount(1);
       await expect(activity).toContainText("Ready");
+      await expect(activity.locator(".visually-hidden")).toHaveCount(0);
       await expect(detail).toHaveText("1 subagent running");
       // The mod is gone (a new launch without it): the polled activity alone.
       chat.frame({ type: "live-status", status: null });

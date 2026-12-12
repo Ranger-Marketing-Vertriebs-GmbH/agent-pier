@@ -20,10 +20,11 @@ const limitLabel = (source) =>
 export default function ContextBudget({ context = {}, stale = false }) {
   const used = tokenCount(context.usedTokens),
     limit = tokenCount(context.limitTokens);
-  const remaining =
+  // The share in use, from the CLI's own remaining estimate (shorter than "remaining").
+  const share =
     typeof context.remainingPercent === "number" &&
     Number.isFinite(context.remainingPercent)
-      ? context.remainingPercent
+      ? 100 - context.remainingPercent
       : null;
   const percent = used !== null && limit ? usedPercent(context) : null;
   const compaction =
@@ -32,12 +33,12 @@ export default function ContextBudget({ context = {}, stale = false }) {
     <>
       {/* Only the collapsed mobile row shows the chip, and it hides the budget
           there; display: none keeps screen readers from hearing both. */}
-      {remaining !== null && limit > 0 && (
+      {share !== null && limit > 0 && (
         <span
           className={`chat-context-chip${stale ? " stale" : ""}`}
           title={stale ? copy.stale : undefined}
         >
-          {copy.remaining(formatNumber(remaining, { maximumFractionDigits: 0 }))}
+          {copy.contextUsedPercent(formatNumber(share, { maximumFractionDigits: 0 }))}
           {stale && <span className="chat-context-chip-stale">{copy.stale}</span>}
         </span>
       )}
@@ -77,9 +78,9 @@ export default function ContextBudget({ context = {}, stale = false }) {
               : `${limitLabel(context.limitSource)}: ${formatTokens(limit)}`}
           </span>
         )}
-        {remaining !== null && (
+        {share !== null && (
           <span>
-            {copy.remaining(formatNumber(remaining, { maximumFractionDigits: 1 }))}
+            {copy.contextUsedPercent(formatNumber(share, { maximumFractionDigits: 1 }))}
           </span>
         )}
         {stale && <span>{copy.stale}</span>}

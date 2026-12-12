@@ -34,7 +34,12 @@ export default function ChatObservability({
             className={`activity-dot ${activity.state}`}
           />
         )}
-        {activity.label}
+        {/* The spinner says Working; beside a detail the word only costs room. */}
+        {activity.state === "working" && activity.detail ? (
+          <span className="visually-hidden">{activity.label}</span>
+        ) : (
+          activity.label
+        )}
         {activity.detail && (
           <span className="chat-activity-detail" title={activity.detail}>
             {activity.detail}
