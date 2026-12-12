@@ -227,6 +227,24 @@ test("Codex reload launches the displayed exact model with its explicit reasonin
   assert.deepEqual(plan.launch.args.slice(-2), ["resume", "native-exact"]);
 });
 
+test("Codex reload keeps GPT-6.3-Astra's persistent reasoning level", async () => {
+  const f = fixture();
+  f.session.tool = "codex";
+  f.services.accounts.get().tool = "codex";
+  f.services.history.readCodexModels = async () => [
+    { modelId: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
+  ];
+  // Codex 0.177.3's footer (codex-0177-composer-persistent.ansi).
+  f.services.models.read = async () => ({ currentModel: "GPT-6.3-Astra persistent" });
+  const plan = await f.prepareReload(f.session, "native-exact");
+  assert.deepEqual(plan.launch.args.slice(0, 4), [
+    "--model",
+    "gpt-6.3-astra",
+    "-c",
+    'model_reasoning_effort="persistent"',
+  ]);
+});
+
 test("Codex reload preserves attachment roots with a writable sandbox except in YOLO mode", async () => {
   for (const launchMode of ["default", "yolo"]) {
     const f = fixture();

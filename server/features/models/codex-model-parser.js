@@ -1,6 +1,7 @@
 // Model-looking prose is not an observation. Codex renders its model only in the
 // live composer footer below the prompt.
-const effort = "default|none|minimal|low|medium|high|xhigh|max|ultra";
+// Codex 0.177 adds "persistent" (GPT-6.3-Astra).
+const effort = "default|none|minimal|low|medium|high|xhigh|persistent|max|ultra";
 const footerModel = new RegExp(`^(.+?) (${effort})$`);
 const label = (value) => /^[A-Za-z0-9][A-Za-z0-9._/:\[\] ()-]{0,299}$/.test(value);
 

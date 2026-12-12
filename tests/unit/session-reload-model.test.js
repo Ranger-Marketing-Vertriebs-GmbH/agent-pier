@@ -34,6 +34,7 @@ test("Codex effort display uses exact model and known effort values only", () =>
     "medium",
     "high",
     "xhigh",
+    "persistent",
     "max",
     "ultra",
   ])
@@ -117,6 +118,13 @@ test("Codex native display capitalization preserves the canonical OpenAI model o
       modelId: "gpt-6-astra",
       reasoningEffort: "max",
     },
+  );
+  // Codex 0.177.3's footer on GPT-6.3-Astra's new level (codex-0177-composer-*.ansi).
+  assert.deepEqual(
+    resolve("codex", "GPT-6.3-Astra persistent", "gpt-6.2-astra", {
+      models: [{ modelId: "gpt-6.3-astra", label: "GPT-6.3-Astra" }],
+    }),
+    { modelId: "gpt-6.3-astra", reasoningEffort: "persistent" },
   );
   assert.deepEqual(
     resolve("codex", "GPT-6.1-Sol", "gpt-6-astra", {

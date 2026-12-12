@@ -629,7 +629,11 @@ both read like the plain composer; a rule elsewhere on the screen stays a row.
 `tests/fixtures/tui-input/codex-0175-bordered.json` holds Codex 0.175.0's idle, busy,
 queued and after-turn frames of the bound native probe of 2026-12-09 and a two-line
 draft, `codex-0175-filled.json` the filled composer empty, with a draft and over two
-rows (`tests/unit/codex-composer-frame.test.js`).
+rows (`tests/unit/codex-composer-frame.test.js`). The bound native probe
+(`--native --tool codex --local-mock --http --bound`) passed again with Codex 0.177.3
+on 2026-12-12. Codex colors the prompt by reasoning level: a purple `»` for Ultra and an
+orange `›` for Max (`tests/fixtures/tui-input/codex-0173-ultra.json`,
+`codex-0177-max.json`); the readers take both for the bold `›`.
 Codex uses a dim placeholder and bold `›`; Claude uses a `❯` composer between
 horizontal rules and an inverse-video cursor; OpenCode uses a left `┃` border,
 model footer, and bottom border. These are observations of these installed

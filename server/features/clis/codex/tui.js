@@ -18,14 +18,14 @@ import {
   unknownComposer,
 } from "../tui-screen.js";
 
-// Codex 0.173 draws its prompt as a purple » while Ultra reasoning is on for the
-// conversation (the transcript keeps ›), in truecolor or, in a 256-color tmux, as a
-// palette color. The readers below take it for the bold ›;
-// only the styled glyph counts, never a » typed or quoted in a row.
-const ultraPrompt =
-  /^\x1b\[1m\x1b\[38;(?:2;\d{1,3};\d{1,3};\d{1,3}|5;\d{1,3})m»\x1b\[0m /;
+// Codex colors its prompt by reasoning level: a purple » while Ultra is on for the
+// conversation (0.173; the transcript keeps ›) and an orange › on Max, in truecolor
+// or, in a 256-color tmux, as a palette color. The readers below take it for the bold
+// ›; only the styled glyph counts, never a » typed or quoted in a row.
+const styledPrompt =
+  /^\x1b\[1m\x1b\[38;(?:2;\d{1,3};\d{1,3};\d{1,3}|5;\d{1,3})m[›»]\x1b\[0m /;
 const promptGlyph = (raw) =>
-  raw.replace(new RegExp(ultraPrompt.source, "gm"), "\x1b[1m›\x1b[0m ");
+  raw.replace(new RegExp(styledPrompt.source, "gm"), "\x1b[1m›\x1b[0m ");
 
 // Codex sets its composer apart in one of two ways. With a known terminal background
 // it fills the composer's rows with a background color. While it cannot tell the
@@ -50,7 +50,8 @@ const unfilled = (row) =>
       })
     : row;
 const rule = /^(?:\x1b\[[\d;]*m)*─{4,}(?:\x1b\[[\d;]*m)*$/;
-const borderedPrompt = /^\x1b\[1m\x1b\[39m›\x1b\[0m |^\x1b\[1m\x1b\[38;[\d;]+m»\x1b\[0m /;
+const borderedPrompt =
+  /^\x1b\[1m\x1b\[39m›\x1b\[0m |^\x1b\[1m\x1b\[38;[\d;]+m[›»]\x1b\[0m /;
 const carried = (row = "") => row.replace(/^((?:\x1b\[1m)?)\x1b\[39m/, "$1");
 /** The styled `rows` with the composer's fill and rules read as the plain composer. */
 function plainComposer(screen) {
@@ -75,7 +76,7 @@ export function activity({ lines: rows, original: screen }) {
   const lines = rows.map((line, i) =>
     original[i] !== screen[i]
       ? clean(original[i])
-      : ultraPrompt.test(original[i] || "")
+      : styledPrompt.test(original[i] || "")
         ? `›${line.slice(1)}`
         : line,
   );
@@ -204,9 +205,10 @@ function resolveDisplayed(
   };
   const exact = lookup(displayedModel);
   if (exact) return { modelId: exact };
-  const codex = /^(.*?) (none|minimal|low|medium|high|xhigh|max|ultra)(?: effort)?$/.exec(
-    displayedModel,
-  );
+  const codex =
+    /^(.*?) (none|minimal|low|medium|high|xhigh|persistent|max|ultra)(?: effort)?$/.exec(
+      displayedModel,
+    );
   const modelId = codex && lookup(codex[1]);
   if (modelId) return { modelId, reasoningEffort: codex[2] };
   return undefined;

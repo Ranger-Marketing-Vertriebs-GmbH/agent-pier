@@ -80,6 +80,44 @@ test("Codex 0.173 lists Max and Ultra behind its More reasoning… row", async (
     null,
   );
 });
+test("Codex 0.177.3 lists Persistent among GPT-6.3-Astra's reasoning levels", async () => {
+  const select = parseModelPicker("codex", await fixture("codex-0177-model-select.ansi"));
+  assert.equal(select?.kind, "model");
+  assert.equal(select.currentModel, "GPT-6.3-Astra");
+  assert.deepEqual(
+    select.options.slice(0, 3).map((o) => o.label),
+    ["GPT-6.3-Astra", "GPT-6.2-Sol", "GPT-6.2-Astra"],
+  );
+  const levels = [
+    "Low (default)",
+    "Medium",
+    "High",
+    "Extra high",
+    "Persistent",
+    "More reasoning…",
+  ];
+  for (const [name, selected, current] of [
+    ["codex-0177-effort.ansi", "0", null],
+    ["codex-0177-effort-persistent.ansi", "4", null],
+    ["codex-0177-effort-current-persistent.ansi", "4", "Persistent"],
+    ["codex-0177-effort-more.ansi", "5", null],
+  ]) {
+    const effort = parseModelPicker("codex", await fixture(name));
+    assert.equal(effort?.kind, "effort", name);
+    assert.equal(effort.title, "Select Reasoning Level for GPT-6.3-Astra");
+    assert.deepEqual(
+      effort.options.map((o) => o.label),
+      levels,
+      name,
+    );
+    assert.equal(effort.selected, selected, name);
+    assert.equal(effort.options.find((o) => o.current)?.label ?? null, current, name);
+    assert.equal(effort.selectKey, "Enter");
+  }
+  const persistent = parseModelPicker("codex", await fixture("codex-0177-effort.ansi"))
+    .options[4];
+  assert.equal(persistent.description, "Keep working on long-running tasks");
+});
 test("choosing More reasoning… in the chat shows the advanced levels", async () => {
   const { sessions, state, calls } = fakeManager(
     "codex",
