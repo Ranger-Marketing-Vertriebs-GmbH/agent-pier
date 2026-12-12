@@ -124,7 +124,6 @@ for (const viewport of viewports)
     }) => {
       const chat = await chatFixture(page);
       const detail = page.locator(".chat-activity-detail");
-      const preparing = page.locator(".chat-live-preparing");
       const status = (value) =>
         chat.frame({ type: "live-status", status: { at: Date.now(), ...value } });
       const run = `claude-mod-${TURN}-0-0`;
@@ -145,19 +144,16 @@ for (const viewport of viewports)
       status({ state: "working", preparing: "Agent" });
       chat.frame({ type: "stream-end", runId: run });
       await expect(detail).toHaveText("Preparing Agent");
-      await expect(preparing).toHaveText("preparing Agent …");
-      await expect(preparing).toHaveAttribute("role", "status");
+      // Named once, in the status line: no second line under the reply.
+      await expect(page.getByText(/preparing Agent/i)).toHaveCount(1);
       await expect(bubble).not.toContainText("writing …");
       await expect(page.getByText("writing …")).toHaveCount(0);
-      const box = await preparing.boundingBox();
-      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       // The transcript takes the text over: shown once.
       chat.sync([{ id: "msg_01:1", role: "assistant", text: "I'll ask a subagent." }]);
       await expect(page.getByText("I'll ask a subagent.")).toHaveCount(1);
       status({ state: "working", preparing: "mcp__plane__plane_search" });
-      await expect(preparing).toHaveText("preparing plane__plane_search …");
+      await expect(detail).toHaveText("Preparing plane__plane_search");
       status({ state: "working", tool: "Agent", tools: 1 });
-      await expect(preparing).toHaveCount(0);
       await expect(detail).toHaveText("Running Agent");
     });
   });

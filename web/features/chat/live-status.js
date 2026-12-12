@@ -30,12 +30,11 @@ export function liveValue(frame) {
  * reading decides Working or Ready (a dialog the polled activity shows keeps
  * waiting). The reading's `observedAt` is when it was first seen, kept while later
  * reads find the same (session-activity.js), so the newer change wins. `detail` says
- * what the turn does now. `preparing` names the tool call the model is writing
- * while that merged state is Working, for the line below the live replies.
+ * what the turn does now.
  */
 export function liveActivity(activity, live, running = true) {
   if (!live || !running || activity.state === "waiting")
-    return { ...activity, detail: "", preparing: "" };
+    return { ...activity, detail: "" };
   const observed = Date.parse(activity.observedAt || "") || 0;
   const state = live.at >= observed ? live.state : activity.state;
   const labels = { working: commonCopy.working, idle: commonCopy.ready };
@@ -52,7 +51,6 @@ export function liveActivity(activity, live, running = true) {
             : live.agents
               ? copy.liveAgents(live.agents)
               : "";
-  const preparing = working && live.preparing ? liveToolName(live.preparing) : "";
   // A live idle report keeps the limited look; a working one means the limit is over.
   const limited = state === "idle" && Boolean(activity.limited);
   return {
@@ -60,6 +58,5 @@ export function liveActivity(activity, live, running = true) {
     label: limited ? commonCopy.limitReached : labels[state] || activity.label,
     ...(limited ? { limited } : {}),
     detail,
-    preparing,
   };
 }
