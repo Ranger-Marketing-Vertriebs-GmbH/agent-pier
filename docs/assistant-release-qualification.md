@@ -355,6 +355,11 @@ included) and patches `1649f3229f2d`. It cannot cover 2026.11.3 or older: this
 build's team plugin refuses those versions, so the harness cannot start them as the
 previous runtime.
 
+A rollback to 2026.11.6 also narrows the ChatGPT account's model list: 2026.11.6 asks
+the Codex catalog as client `0.169.0`, below GPT-6.3-Astra's minimal client 0.177.0,
+so GPT-6.3-Astra is not listed and turns of agents pinned to it fail until the owner
+rolls forward to 2026.11.13. GPT-6.2-Astra (0.166.0) stays listed.
+
 #### AgentPier v2.19.0 (OpenClaw 2026.10.9) → 2026.11.6 (2026-11-23)
 
 Qualified manually on macOS arm64 in disposable data directories with their own

@@ -625,7 +625,8 @@ and `scripts/verify-assistant-installation.mjs`; they accept the formatted (2026
 and the minified (2026.11.13) package:
 
 - The Codex client version: both fail when any `OPENAI_CODEX_CLIENT_VERSION`, literal
-  `client_version=` or attribution fallback in `dist` is older than 0.169.0, when an
+  `client_version=` or attribution fallback in `dist` is older than 0.177.0 (the
+  minimal client of GPT-6.3-Astra), when an
   attribution-based version has no attribution rule beside it, or when none is found
   at all (`tests/helpers/codex-client-version-floor.js`).
 - The superseded publication retry: both fail when no plugin lifecycle failure check

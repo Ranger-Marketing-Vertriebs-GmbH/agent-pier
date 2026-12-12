@@ -3,14 +3,15 @@ import path from "node:path";
 
 /**
  * The oldest Codex client version OpenClaw may send as `client_version` when it
- * discovers ChatGPT-account models: older clients are not offered GPT-6.2-Astra.
- * OpenClaw shipped 0.169.0 in 2026.11.6 (AgentPier patched 2026.11.3's 0.164.0 with
+ * discovers ChatGPT-account models: older clients are not offered GPT-6.3-Astra
+ * (`minimal_client_version` 0.177.0; GPT-6.2-Astra needs 0.166.0). OpenClaw shipped
+ * 0.169.0 in 2026.11.6 (AgentPier patched 2026.11.3's 0.164.0 with
  * `codex-catalog-client-version`, runtime-bundle-patches.js). 2026.11.13 drops the
  * constant: it sends its OpenAI attribution version, its own calendar version
  * (2026.x.y) or `99.0.0`, both above the floor. The installed package must keep
  * reaching it, so a pin that falls below fails until it is patched again.
  */
-export const codexClientVersionFloor = "0.169.0";
+export const codexClientVersionFloor = "0.177.0";
 
 const parts = (version) => version.split(".").map(Number);
 

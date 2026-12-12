@@ -44,7 +44,7 @@ test(
 );
 
 // Independent of any patch: the installed package asks the ChatGPT model catalog as a
-// Codex client of at least 0.169.0 (2026.11.13: its own calendar version), so a pin
+// Codex client of at least 0.177.0 (2026.11.13: its own calendar version), so a pin
 // bump cannot fall below it unnoticed.
 test(
   "the provisioned pinned runtime asks the Codex catalog as a recent client",

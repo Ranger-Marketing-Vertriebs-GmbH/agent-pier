@@ -340,7 +340,7 @@ export async function qualifyFreshInstallation() {
     assert.equal(receipt.bundlePatch, bundlePatchId(runtimeManifest.version));
     assert.equal(installed.bundlePatch, receipt.bundlePatch);
     verifyBundlePatches(path.dirname(installed.entryPath), runtimeManifest.version);
-    // ChatGPT model discovery asks as a Codex client of at least 0.169.0, patched or not
+    // ChatGPT model discovery asks as a Codex client of at least 0.177.0, patched or not
     // (2026.11.13 sends its own calendar version).
     assertCodexClientVersionFloor(path.dirname(installed.entryPath));
     // A superseded startup publication is retried, not left degraded, patched or not.
