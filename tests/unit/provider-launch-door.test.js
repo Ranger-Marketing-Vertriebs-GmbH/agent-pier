@@ -284,5 +284,5 @@ test("vault mode leaves vendor-key accounts byte-identical and never writes the 
   }
 });
 
-test("codex minVersion is 0.175.0", () =>
-  assert.equal(codexDefinition.minVersion, "0.175.0"));
+test("codex minVersion is 0.177.3", () =>
+  assert.equal(codexDefinition.minVersion, "0.177.3"));
