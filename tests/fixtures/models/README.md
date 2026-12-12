@@ -45,8 +45,8 @@ unreachable loopback address, a private tmux socket; the working directory is
 (Persistent current), `-effort-more.ansi` ("More reasoning…" focused), and the
 composer between gray rules after `/model` chose Persistent (`-composer-persistent.ansi`,
 bold `›`) and Max (`-composer-max.ansi`, an orange `›` and a dimmed footer). The
-Advanced Reasoning list and the Ultra prompt are unchanged from 0.173.0, so the older
-captures above still describe 0.177.3 apart from the Persistent row.
+Advanced Reasoning list and the Ultra prompt looked the same on 0.177.3 as on 0.173.0
+and were not captured again; the older captures above stand for them.
 `tests/fixtures/tui-input/codex-0177-max.json` and `codex-0177-persistent.json` hold the
 composer of a Codex started with `model_reasoning_effort="max"` or `"persistent"`, empty
 and with a draft.

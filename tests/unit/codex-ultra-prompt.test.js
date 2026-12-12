@@ -51,7 +51,7 @@ test("the Ultra prompt also reads in a 256-color tmux", () => {
   });
 });
 
-// Codex 0.177.3 (and 0.173) draws an orange › on Max; Persistent keeps the bold ›.
+// Codex 0.177.3 draws an orange › on Max; Persistent keeps the bold ›.
 for (const [name, model] of [
   ["codex-0177-max.json", "GPT-6.3-Astra max"],
   ["codex-0177-persistent.json", "GPT-6.3-Astra persistent"],

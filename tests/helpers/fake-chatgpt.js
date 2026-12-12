@@ -131,14 +131,25 @@ export const codexMinimalClientVersions = {
   "gpt-6.3-astra": "0.177.0",
 };
 
-/** -1, 0 or 1 as dotted version `a` is older than, equal to or newer than `b`. */
+/**
+ * -1, 0 or 1 as dotted version `a` is older than, equal to or newer than `b`. A
+ * pre-release (`0.177.0-alpha.1`) is older than its release; a part that is no number
+ * counts as 0.
+ */
 export function compareClientVersions(a, b) {
-  const [left, right] = [a, b].map((v) => String(v).split(".").map(Number));
-  for (let i = 0; i < Math.max(left.length, right.length); i++) {
-    const [x, y] = [left[i] || 0, right[i] || 0];
+  const parse = (value) => {
+    const [core, suffix] = String(value).split("-", 2);
+    return {
+      parts: core.split(".").map((part) => Number(part) || 0),
+      pre: Boolean(suffix),
+    };
+  };
+  const [left, right] = [parse(a), parse(b)];
+  for (let i = 0; i < Math.max(left.parts.length, right.parts.length); i++) {
+    const [x, y] = [left.parts[i] || 0, right.parts[i] || 0];
     if (x !== y) return x < y ? -1 : 1;
   }
-  return 0;
+  return left.pre === right.pre ? 0 : left.pre ? -1 : 1;
 }
 
 /**
@@ -149,7 +160,8 @@ export function compareClientVersions(a, b) {
  * Its model list hides, as the backend does, every model whose
  * `minimal_client_version` (codexMinimalClientVersions, or `{ slug,
  * minimal_client_version }` in `models`) is above the request's `client_version`;
- * a request without one sees all (every real caller names one).
+ * a request without one sees all here (every real caller names one; the real backend
+ * is not known to answer such a request).
  * `reject`: access tokens it answers 401 to (a revoked token). `requests` records
  * method, URL, headers and parsed body.
  */

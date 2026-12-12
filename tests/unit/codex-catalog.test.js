@@ -10,7 +10,11 @@ import {
   CodexCatalog,
   parseCodexModels,
 } from "../../server/features/model-logins/codex-catalog.js";
-import { startFakeChatgptOAuth, startFakeCodex } from "../helpers/fake-chatgpt.js";
+import {
+  compareClientVersions,
+  startFakeChatgptOAuth,
+  startFakeCodex,
+} from "../helpers/fake-chatgpt.js";
 
 test("the Codex catalog drops hidden and invalid models and keeps the priority order", () => {
   assert.deepEqual(
@@ -135,4 +139,34 @@ test("AgentPier's own catalog read lists GPT-6.3-Astra, which a 0.160.0 client i
   assert.deepEqual(await slugs("0.169.0"), ["gpt-6.2-astra", "gpt-5.4"]);
   assert.deepEqual(await slugs("0.177.0"), models);
   assert.deepEqual(await slugs("2026.11.13"), models);
+});
+
+test("an empty answer to 99.0.0 is asked once more as a Codex client", async () => {
+  const asked = [];
+  const answers = { "99.0.0": [], "0.177.0": [{ slug: "gpt-6.3-astra" }] };
+  const catalog = new CodexCatalog({
+    vault: { credential: async () => ({ access: "fixture-access" }) },
+    upstream: "http://codex.invalid",
+    fetch: async (url) => {
+      const version = new URL(url).searchParams.get("client_version");
+      asked.push(version);
+      return Response.json({ models: answers[version] });
+    },
+    warn: () => {},
+  });
+  await catalog.refresh("profile");
+  assert.deepEqual(asked, ["99.0.0", "0.177.0"]);
+  assert.deepEqual(catalog.account("profile"), {
+    models: [{ modelId: "gpt-6.3-astra", label: "gpt-6.3-astra" }],
+    modelCatalog: "ready",
+  });
+});
+
+test("the fake backend's version compare orders calendar versions and pre-releases", () => {
+  assert.equal(compareClientVersions("2026.11.13", "0.177.0"), 1);
+  assert.equal(compareClientVersions("99.0.0", "0.177.0"), 1);
+  assert.equal(compareClientVersions("0.177", "0.177.0"), 0);
+  assert.equal(compareClientVersions("0.177.0-alpha.1", "0.177.0"), -1);
+  assert.equal(compareClientVersions("0.178.0-alpha.1", "0.177.0"), 1);
+  assert.equal(compareClientVersions("abc", "0.177.0"), -1);
 });

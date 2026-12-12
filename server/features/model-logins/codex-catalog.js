@@ -9,8 +9,9 @@ import { codexUpstream } from "./chatgpt-proxy.js";
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 // The backend hides every model whose `minimal_client_version` is above the
 // `client_version` asked with (GPT-6.3-Astra needs 0.177.0); `99.0.0`, as Hermes asks,
-// lists them all.
-const clientVersion = "99.0.0";
+// lists them all. Should the backend answer that version with an empty list, the read
+// asks once more as the Codex client that GPT-6.3-Astra needs.
+const clientVersions = ["99.0.0", "0.177.0"];
 const ttlMs = 10 * 60_000;
 const retryMs = 60_000;
 const maxModels = 500;
@@ -90,10 +91,10 @@ export class CodexCatalog {
     return entry.loading;
   }
   async #read(profileId) {
-    const get = async (stale) => {
+    const get = async (version, stale) => {
       const credential = await this.vault.credential(profileId, { stale });
       const response = await this.fetchImpl(
-        `${this.upstream}/codex/models?client_version=${clientVersion}`,
+        `${this.upstream}/codex/models?client_version=${version}`,
         {
           headers: {
             authorization: `Bearer ${credential.access}`,
@@ -109,11 +110,15 @@ export class CodexCatalog {
       );
       return { response, credential };
     };
-    let { response, credential } = await get();
-    if (response.status === 401) ({ response } = await get(credential.access));
-    if (!response.ok) throw Object.assign(Error(), { code: `HTTP_${response.status}` });
-    const models = parseCodexModels(await response.json().catch(() => null));
-    if (!models) throw Object.assign(Error(), { code: "UNEXPECTED_ANSWER" });
+    let models = [];
+    for (const version of clientVersions) {
+      let { response, credential } = await get(version);
+      if (response.status === 401) ({ response } = await get(version, credential.access));
+      if (!response.ok) throw Object.assign(Error(), { code: `HTTP_${response.status}` });
+      models = parseCodexModels(await response.json().catch(() => null));
+      if (!models) throw Object.assign(Error(), { code: "UNEXPECTED_ANSWER" });
+      if (models.length) break;
+    }
     return models;
   }
   forget(profileId) {
