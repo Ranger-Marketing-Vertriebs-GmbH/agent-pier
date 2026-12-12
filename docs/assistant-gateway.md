@@ -895,11 +895,12 @@ user and refuses the agent's own OAuth profiles with `FORBIDDEN`.
 Live discovery asks `chatgpt.com/backend-api/codex/models` with a `client_version`,
 and the backend lists newer models only for a recent enough client. 2026.11.13 sends
 its OpenAI attribution version, which is its own calendar version (`2026.11.13`, or
-`99.0.0` for a version without one), so current models such as GPT-6.2-Astra are
-listed (2026.11.6 sent its bundled Codex client version `0.169.0`; 2026.11.3 shipped
-`0.164.0`, which the installer patched; see `assistant-runtime-updates.md` "Package
-patches"). The installation check fails a pinned runtime that asks as a client older
-than `0.169.0`.
+`99.0.0` for a version without one), so current models such as GPT-6.2-Astra
+(minimal client 0.166.0) and GPT-6.3-Astra (0.177.0) are listed (2026.11.6 sent its
+bundled Codex client version `0.169.0`, which lists GPT-6.2-Astra but not
+GPT-6.3-Astra; 2026.11.3 shipped `0.164.0`, which the installer patched; see
+`assistant-runtime-updates.md` "Package patches"). The installation check fails a
+pinned runtime that asks as a client older than `0.177.0`.
 
 The list is cached in memory for ten minutes; a failed or stale read is retried
 after one minute, and the retry after a stale `openai` discovery is forced. Loading

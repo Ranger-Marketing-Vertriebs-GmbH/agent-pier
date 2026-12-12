@@ -35,7 +35,7 @@ test("versions compare numerically", () => {
 test("a package at or above the floor passes", (t) => {
   const dir = packageDir(t, {
     "dist/base-url-X.mjs": constant(codexClientVersionFloor),
-    "dist/extensions/openai/.setup/policy.mjs": constant("0.170.1"),
+    "dist/extensions/openai/.setup/policy.mjs": constant("0.177.3"),
   });
   assert.equal(assertCodexClientVersionFloor(dir).length, 2);
 });
