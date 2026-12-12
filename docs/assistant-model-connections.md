@@ -254,7 +254,7 @@ The runtimes get access only:
   minimal Codex client version is above the `client_version` asked with
   (GPT-6.2-Astra needs 0.166.0, GPT-6.3-Astra 0.177.0); AgentPier asks as `99.0.0`, as
   Hermes does, so the list carries every model of the account
-  (`codex-catalog.js`). Up to 2.24.0-rc.2 it asked as `0.160.0`, and a Hermes-only
+  (`codex-catalog.js`); an empty answer is asked once more as `0.177.0`. Up to 2.24.0-rc.2 it asked as `0.160.0`, and a Hermes-only
   setup listed neither Astra model.
 
 A sign-in waiting for the owner does not hold back an agent runtime update. During
