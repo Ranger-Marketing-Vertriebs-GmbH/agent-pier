@@ -1,9 +1,8 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 
-// A live row (the streamed reply, "preparing Agent …") can appear or grow from a
-// live-status frame alone, without a new transcript, and the composer can grow
-// under a followed chat. The newest row must stay fully above the composer.
+// A live row (the streamed reply) can appear or grow from a stream frame alone,
+// without a new transcript, and the composer can grow under a followed chat. The newest row must stay fully above the composer.
 // Scroll anchoring is off: WebKit has none, and Chromium's would mask a miss.
 const viewports = [
   { name: "desktop", width: 1280, height: 800 },
@@ -110,18 +109,25 @@ for (const viewport of viewports)
       });
       await expect(bubble).toBeVisible();
       await expectNewestRowVisible(page, ".chat-message.assistant:last-of-type");
-      // A status frame alone adds the preparing line below the reply.
+      // A stream frame alone grows the reply onto more rows.
+      const first = "Checking the files.";
+      chat.frame({
+        type: "stream",
+        runId: run,
+        from: first.length,
+        text: ` ${"Another sentence that wraps the reply. ".repeat(12)}`,
+        turn: TURN,
+        order: 0,
+      });
+      await expect(bubble).toContainText("Another sentence that wraps the reply.");
+      await expectNewestRowVisible(page, ".chat-message.assistant:last-of-type");
+      // A tool call the model writes is named in the status line and adds no row.
       status({ state: "working", preparing: "Agent" });
-      const preparing = page.locator(".chat-live-preparing");
-      await expect(preparing).toHaveText("preparing Agent …");
-      await expectNewestRowVisible(page, ".chat-live-preparing");
-      // A long tool name wraps the line onto more rows.
-      status({ state: "working", preparing: `mcp__${"long_tool_name_".repeat(8)}` });
-      await expect(preparing).toContainText("long_tool_name_long_tool_name_");
-      await expectNewestRowVisible(page, ".chat-live-preparing");
+      await expect(page.locator(".chat-activity-detail")).toHaveText("Preparing Agent");
+      await expectNewestRowVisible(page, ".chat-message.assistant:last-of-type");
       // A multi-line draft grows the composer.
       const field = page.locator(".chat-composer textarea");
       await field.fill("First line\nSecond line\nThird line\nFourth line\nFifth line");
-      await expectNewestRowVisible(page, ".chat-live-preparing");
+      await expectNewestRowVisible(page, ".chat-message.assistant:last-of-type");
     });
   });
