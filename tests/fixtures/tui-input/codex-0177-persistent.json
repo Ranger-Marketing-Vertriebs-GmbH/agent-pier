@@ -1,0 +1,21 @@
+{
+  "_comment": "Real Codex 0.177.3 screens on gpt-6.3-astra started with model_reasoning_effort=\"persistent\": the prompt stays the default bold › and the footer reads \"GPT-6.3-Astra persistent\" (disposable CODEX_HOME, custom loopback provider, private tmux socket).",
+  "idle": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.177.3)\u001b[0m\n     \u001b[2m~/fixture\u001b[0m\n\n\u001b[2m  To get started, describe a task or try one of these commands:\u001b[0m\n\n  /init\u001b[2m - create an AGENTS.md file with instructions for Codex\u001b[0m\n  /status\u001b[2m - show current session configuration\u001b[0m\n  /permissions\u001b[2m - choose what Codex is allowed to do\u001b[0m\n  /model\u001b[2m - choose what model and reasoning effort to use\u001b[0m\n  /review\u001b[2m - review any changes and find issues\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3-Astra persistent\u001b[39m · \u001b[38;2;171;223;167m~/fixture\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+    "pane": {
+      "cursorX": 2,
+      "cursorY": 13,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "draft": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.177.3)\u001b[0m\n     \u001b[2m~/fixture\u001b[0m\n\n\u001b[2m  To get started, describe a task or try one of these commands:\u001b[0m\n\n  /init\u001b[2m - create an AGENTS.md file with instructions for Codex\u001b[0m\n  /status\u001b[2m - show current session configuration\u001b[0m\n  /permissions\u001b[2m - choose what Codex is allowed to do\u001b[0m\n  /model\u001b[2m - choose what model and reasoning effort to use\u001b[0m\n  /review\u001b[2m - review any changes and find issues\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m hello draft\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3-Astra persistent\u001b[39m · \u001b[38;2;171;223;167m~/fixture\u001b[39m\n                                                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+    "pane": {
+      "cursorX": 13,
+      "cursorY": 13,
+      "width": 120,
+      "height": 40
+    }
+  }
+}

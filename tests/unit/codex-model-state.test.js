@@ -54,6 +54,7 @@ test("Codex current footer keeps supported effort and provider model labels", ()
   for (const [footer, expected] of [
     ["gpt-6-astra high · ~/project", "gpt-6-astra high"],
     ["gpt-6-astra max · ~/project", "gpt-6-astra max"],
+    ["gpt-6.3-astra persistent · ~/project", "gpt-6.3-astra persistent"],
     ["gpt-6-astra ultra · ~/project", "gpt-6-astra ultra"],
     ["provider/custom-model default · ~/project", "provider/custom-model"],
     ["Probe default · ~", "Probe"],
@@ -137,4 +138,23 @@ test("Codex 0.169.1 is ready with its footer wrapped over a long working directo
     "GPT-5.5 default · /a/long/\n  path\n\n  ← for agents · ? for shortcuts",
   );
   assert.equal(currentModel("codex", quoted), null);
+});
+
+test("Codex 0.177.3 reads GPT-6.3-Astra's footer at every captured level", async () => {
+  const { modelPromptReady } =
+    await import("../../server/features/models/model-parser.js");
+  for (const [name, expected] of [
+    ["codex-0177-composer-persistent.ansi", "GPT-6.3-Astra persistent"],
+    // Max colors the prompt orange and, right after /model, dims the footer.
+    ["codex-0177-composer-max.ansi", "GPT-6.3-Astra max"],
+  ]) {
+    const raw = await fs.readFile(
+      new URL(`../fixtures/models/${name}`, import.meta.url),
+      "utf8",
+    );
+    assert.equal(currentModel("codex", raw), expected, name);
+    assert.equal(modelPromptReady("codex", raw), true, name);
+    const draft = raw.replace(/Ask Codex to do anything/, "\x1b[0mreal draft");
+    assert.equal(modelPromptReady("codex", draft), false, name);
+  }
 });

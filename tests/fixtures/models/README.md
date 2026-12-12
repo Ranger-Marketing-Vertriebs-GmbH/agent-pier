@@ -35,3 +35,18 @@ resolved macOS path). Selecting "More reasoning…"
 opens Codex's "Advanced Reasoning" list (Max, Ultra), a picker of its own. Ultra applies
 to the conversation only and turns the composer prompt into a purple `»`
 (`tests/fixtures/tui-input/codex-0173-ultra.json`).
+
+`codex-0177-*.ansi` are Codex 0.177.3 screens (120 × 40) on `gpt-6.3-astra`, taken on
+2026-12-12 the same way (disposable `HOME` and `CODEX_HOME`, a custom provider at an
+unreachable loopback address, a private tmux socket; the working directory is
+`~/fixture` in that `HOME`): `-model-select.ansi` (`/model`, GPT-6.3-Astra current),
+`-effort.ansi` with the new level Persistent between Extra high and "More reasoning…",
+`-effort-persistent.ansi` (Persistent focused), `-effort-current-persistent.ansi`
+(Persistent current), `-effort-more.ansi` ("More reasoning…" focused), and the
+composer between gray rules after `/model` chose Persistent (`-composer-persistent.ansi`,
+bold `›`) and Max (`-composer-max.ansi`, an orange `›` and a dimmed footer). The
+Advanced Reasoning list and the Ultra prompt are unchanged from 0.173.0, so the older
+captures above still describe 0.177.3 apart from the Persistent row.
+`tests/fixtures/tui-input/codex-0177-max.json` and `codex-0177-persistent.json` hold the
+composer of a Codex started with `model_reasoning_effort="max"` or `"persistent"`, empty
+and with a draft.

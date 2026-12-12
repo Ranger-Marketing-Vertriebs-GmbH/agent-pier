@@ -39,7 +39,7 @@ and quoted change receipts do not establish the selected model.
 
 Reload resolves native display labels through the account-scoped `model/list`
 catalog and managed provider metadata. It preserves exact model ID spelling and
-explicit reasoning levels, including `max` and `ultra`. An ambiguous or unknown
+explicit reasoning levels, including `max`, `ultra` and `persistent` (Codex 0.177). An ambiguous or unknown
 label stops reload before the running process is replaced; an independently
 observed exact ID can still be used when it is absent from the catalog.
 
