@@ -276,19 +276,19 @@ test("the header ranks preparing after compacting and before a running tool", ()
   assert.equal(detail({ preparing: "mcp__plane__search" }), "Bereitet plane__search vor");
   assert.equal(detail({ tool: "Bash" }), "Führt Bash aus");
   assert.equal(liveToolName("mcp__x__y"), "x__y");
-  // The line below the replies follows the header's merged reading.
-  assert.equal(liveActivity(activity, frame({ preparing: "Agent" })).preparing, "Agent");
+  // A waiting dialog, a newer polled Ready or an ended session name no call.
   const waiting = { ...activity, state: "waiting", label: "Waiting" };
-  assert.equal(liveActivity(waiting, frame({ preparing: "Agent" })).preparing, "");
+  assert.equal(liveActivity(waiting, frame({ preparing: "Agent" })).detail, "");
   const newerIdle = {
     state: "idle",
     label: "Ready",
     observedAt: new Date(5).toISOString(),
   };
-  assert.equal(liveActivity(newerIdle, frame({ preparing: "Agent" })).preparing, "");
+  assert.equal(liveActivity(newerIdle, frame({ preparing: "Agent" })).detail, "");
+  assert.equal(liveActivity(activity, frame({ preparing: "Agent" }), false).detail, "");
   assert.equal(
-    liveActivity(activity, frame({ preparing: "Agent" }), false).preparing,
-    "",
+    "preparing" in liveActivity(activity, frame({ preparing: "Agent" })),
+    false,
   );
   assert.equal(liveToolName("Edit"), "Edit");
 });
