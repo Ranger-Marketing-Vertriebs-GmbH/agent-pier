@@ -51,6 +51,7 @@ for (const tool of ["codex", "claude", "opencode"]) {
     }
     if (tool === "opencode") {
       assert.equal(entry.type, "remote");
+      assert.equal(entry.oauth, false);
       assert.equal(entry.timeout, 150000);
       const { OPENCODE_CONFIG_CONTENT: _config, ...env } = issued.launch.env;
       assert.equal(JSON.stringify(env).includes(shortToken), false);

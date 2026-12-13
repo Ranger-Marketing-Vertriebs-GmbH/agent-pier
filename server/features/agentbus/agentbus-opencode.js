@@ -115,6 +115,8 @@ export default async function AgentPierAgentBus(input, env = process.env) {
             type: "remote",
             url,
             headers: { Authorization: relay.authorization },
+            // No OAuth discovery: a refused bearer is a failure, not a sign-in.
+            oauth: false,
             enabled: true,
           },
         };
