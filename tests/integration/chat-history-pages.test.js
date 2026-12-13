@@ -59,7 +59,8 @@ test("native history starts bounded and pages all 1105 messages in chronological
   const { store, calls } = fixture(t);
   let result = await store.read("test");
   assert.equal(result.messages.length, 10);
-  assert.equal(calls.length, 2);
+  // The thread, then one request per turn of the page.
+  assert.equal(calls.length, 11);
   let messages = result.messages;
   while (result.history.cursor) {
     result = await store.older("test", result.history.cursor);
@@ -294,28 +295,24 @@ test("cursor entries are limited and oversized state fails explicitly", async (t
 
 test("structured Codex changes survive snapshots and older page cursors", async (t) => {
   const { store, history, dataDir } = fixture(t);
+  // Eleven turns, newest first: the first page holds ten, the cursor leads to "older".
+  const change = (index) => ({
+    id: `turn-${index}`,
+    items: [
+      {
+        id: index === 10 ? "older" : `change-${index}`,
+        type: "fileChange",
+        status: "completed",
+        changes: [{ path: "x.ts", kind: { type: "add" }, diff: "const a = 1;\n" }],
+      },
+    ],
+  });
   history.codex = () => ({
-    request: async (method, params) =>
-      method === "thread/read"
-        ? { thread: { cwd: dataDir, id: "native" } }
-        : {
-            data: [
-              {
-                id: "turn",
-                items: [
-                  {
-                    id: params.cursor ? "older" : "newest",
-                    type: "fileChange",
-                    status: "completed",
-                    changes: [
-                      { path: "x.ts", kind: { type: "add" }, diff: "const a = 1;\n" },
-                    ],
-                  },
-                ],
-              },
-            ],
-            nextCursor: params.cursor ? null : "older",
-          },
+    request: async (method, params) => {
+      if (method === "thread/read") return { thread: { cwd: dataDir, id: "native" } };
+      const index = params.cursor ? Number(params.cursor) : 0;
+      return { data: [change(index)], nextCursor: index < 10 ? String(index + 1) : null };
+    },
   });
   const first = await store.read("test");
   assert.equal(first.messages[0].fileChanges[0].operation, "create");
