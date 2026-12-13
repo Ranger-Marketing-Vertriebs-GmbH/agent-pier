@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
 import { readHistoryPage } from "../../server/features/chat/history-page.js";
+import { reconcileCodexTail } from "../../server/features/chat/codex-live-tail.js";
 import { JsonlHistoryReader } from "../../server/features/chat/jsonl-history-reader.js";
 import WebSocket from "ws";
 import { setTimeout as delay } from "node:timers/promises";
@@ -118,6 +119,36 @@ for (const failure of ["missing", "oversized", "replaced"])
     );
     assert.equal(result.observability.stale, true);
   });
+
+test("the rollout tail keeps a generated image without its data", async (t) => {
+  const x = await fixture(t);
+  await x.write([
+    event("indexed", "task_started"),
+    event("indexed", "item_completed", {
+      item: {
+        type: "Extension",
+        kind: "image_gen.generation",
+        id: "image",
+        status: "completed",
+        result: "A".repeat(1024 * 1024),
+        savedPath: "/project/sprite.png",
+      },
+    }),
+    item("indexed", "answer", "sprite is ready"),
+  ]);
+  const thread = await reconcileCodexTail(x.history, x.session, {
+    id: "thread",
+    path: x.file,
+    turns: [{ id: "indexed", items: [] }],
+  });
+  assert.deepEqual(
+    thread.turns[0].items.map(({ id, result, savedPath }) => ({ id, result, savedPath })),
+    [
+      { id: "image", result: "", savedPath: "/project/sprite.png" },
+      { id: "answer", result: undefined, savedPath: undefined },
+    ],
+  );
+});
 
 const event = (turn, type, extra = {}) => ({
   type: "event_msg",
