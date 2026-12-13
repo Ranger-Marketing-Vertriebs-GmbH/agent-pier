@@ -34,7 +34,7 @@ export function agentbusClient(env = process.env) {
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
-  return (message, { signal } = {}) =>
+  const relay = (message, { signal } = {}) =>
     new Promise((resolve, reject) => {
       const body = JSON.stringify(message);
       if (Buffer.byteLength(body) > 65536) {
@@ -92,4 +92,7 @@ export function agentbusClient(env = process.env) {
       request.once("error", () => reject(Error("AgentBus unavailable.")));
       request.end(body);
     });
+  // The same bearer for the session tools door (agentbus-opencode.js).
+  relay.authorization = authorization;
+  return relay;
 }

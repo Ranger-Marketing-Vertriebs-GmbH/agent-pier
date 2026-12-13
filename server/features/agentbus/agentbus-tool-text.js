@@ -9,7 +9,7 @@ export const toolDescriptions = Object.freeze({
   peers_list:
     "Lists the other reachable AgentPier sessions in the same project with runtime, name and working directory.",
   peer_send:
-    'Sends a message to a peer. "to" is the exact peer key or name from peers_list. The recipient is woken when it is idle. No reply is awaited.',
+    'Sends a message to a peer. "to" is the exact peer key or name from peers_list. The recipient is woken when it is idle. No reply is awaited. If the call fails, the message may still have been sent: do not resend automatically.',
   inbox_read:
     "Fetches up to eight new messages for this session and marks them as read. Call it only after a message notice or an explicit user request. After a full batch, follow the continuation hint; after an empty result, wait for a new notice.",
 });

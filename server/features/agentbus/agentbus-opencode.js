@@ -102,6 +102,24 @@ export default async function AgentPierAgentBus(input, env = process.env) {
   }
   return {
     config: async (config) => {
+      // Through the session tools door: the URL from AgentPier, the bearer the
+      // relay would send from this session's capability file.
+      const url = env.AGENTPIER_AGENTBUS_URL;
+      if (
+        typeof url === "string" &&
+        /^http:\/\/127\.0\.0\.1:\d+\/agentbus\/mcp$/.test(url)
+      ) {
+        config.mcp = {
+          ...(config.mcp || {}),
+          agentpier_agentbus: {
+            type: "remote",
+            url,
+            headers: { Authorization: relay.authorization },
+            enabled: true,
+          },
+        };
+        return;
+      }
       const runtime = env.AGENTPIER_AGENTBUS_NODE;
       try {
         if (typeof runtime !== "string" || !path.isAbsolute(runtime)) throw Error();

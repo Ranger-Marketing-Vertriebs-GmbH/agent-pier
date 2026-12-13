@@ -9,7 +9,7 @@ import { viewsRoutes } from "./http/routes/views.js";
 import { artifactsRoutes } from "./http/routes/artifacts.js";
 import { previewsRoutes } from "./http/routes/previews.js";
 import { fileTextRoutes } from "./http/routes/file-text.js";
-import { SessionMcp } from "./features/mcp/session-integration.js";
+import { startSessionTools } from "./application/session-tools-door-wiring.js";
 import { SessionReload } from "./features/sessions/session-reload.js";
 import { reloadChanged } from "./features/sessions/live-reload-topic.js";
 import { SessionAutoResume } from "./features/sessions/session-auto-resume.js";
@@ -280,8 +280,8 @@ export async function createApplication(config) {
   services.instanceId = instanceId;
   Object.assign(services, createMcpServices(services, effective));
   services.codexMcpLogins = createCodexMcpLogins(services, effective);
-  services.sessionMcp = new SessionMcp(services);
-  await services.sessionMcp.ready;
+  // The session MCP, then the door its CLIs reach it and AgentBus and memory through.
+  await startSessionTools(services);
   // Items MCP clients queued wait until their grants can be checked again.
   services.pipelineQueue.authorize = (item) => services.mcpTools.queuedStart(item);
   services.pipelineQueue.changed();

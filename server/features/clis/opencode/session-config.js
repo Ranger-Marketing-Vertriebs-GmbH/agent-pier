@@ -15,14 +15,22 @@ export function inlineConfig(env) {
   return config;
 }
 
-export function addMcpServer(launch, { name, command, args, env, toolTimeoutSec }) {
+/** A server with a `url` is a remote entry that sends its `bearer`. */
+export function addMcpServer(
+  launch,
+  { name, command, args, env, url, bearer, toolTimeoutSec },
+) {
   const config = inlineConfig(launch.env);
   config.mcp = {
     ...config.mcp,
     [name]: {
-      type: "local",
-      command: [command, ...args],
-      ...(env ? { environment: env } : {}),
+      ...(url
+        ? { type: "remote", url, headers: { Authorization: `Bearer ${bearer}` } }
+        : {
+            type: "local",
+            command: [command, ...args],
+            ...(env ? { environment: env } : {}),
+          }),
       enabled: true,
       // OpenCode passes the server's request timeout to every tool call.
       ...(toolTimeoutSec ? { timeout: toolTimeoutSec * 1000 } : {}),

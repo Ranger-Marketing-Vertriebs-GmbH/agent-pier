@@ -3,49 +3,61 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
-import { issue, connect, selection } from "../helpers/session-mcp.js";
+import {
+  issue,
+  connect,
+  connectDoor,
+  doorEntry,
+  selection,
+} from "../helpers/session-mcp.js";
 import { capabilityDirectory } from "../../server/features/mcp/session-capability.js";
 
 for (const tool of ["codex", "claude", "opencode"]) {
-  test(`${tool}: native MCP config and real stdio client use session grants without OAuth`, async (t) => {
+  test(`${tool}: native MCP config reaches the session tools through the door without OAuth`, async (t) => {
     const f = await applicationFixture(t);
     const issued = await issue(f, { tool });
-    const client = await connect(t, f, issued);
+    const { port } = f.application.sessionToolsDoor;
+    const { entry, url, bearer } = await doorEntry(tool, issued.launch);
+    assert.equal(url, `http://127.0.0.1:${port}/session/mcp`);
+    // The bearer the stdio bridge sends: the credential file's token.
+    assert.equal(bearer, issued.token);
+    assert.deepEqual(issued.launch.openPorts, [port]);
+    const client = await connectDoor(t, { url, bearer });
     const listed = await client.listTools();
-    assert.ok(listed.tools.some((entry) => entry.name === "projects_list"));
-    assert.ok(!listed.tools.some((entry) => entry.name === "run_start"));
+    assert.ok(listed.tools.some((item) => item.name === "projects_list"));
+    assert.ok(!listed.tools.some((item) => item.name === "run_start"));
     const projects = await client.callTool({ name: "projects_list", arguments: {} });
     assert.equal(projects.isError, undefined);
     assert.equal(projects.structuredContent.items.length, 1);
     const denied = await client.callTool({ name: "run_start", arguments: {} });
     assert.equal(denied.isError, true);
     assert.equal(f.application.mcpAccess.listGrants().grants.length, 0);
-    assert.equal(JSON.stringify(issued.session).includes(issued.token), false);
-    assert.equal(JSON.stringify(issued.launch).includes(issued.token), false);
+    // The session record never holds the credential, and no CLI gets it in argv.
     const shortToken = issued.token.split(".").at(-1);
-    assert.equal(JSON.stringify(issued.launch).includes(shortToken), false);
+    assert.equal(JSON.stringify(issued.session).includes(shortToken), false);
+    assert.equal(JSON.stringify(issued.launch.args).includes(shortToken), false);
     // agent_ask holds a call for up to about two minutes: every CLI waits 150 s.
     if (tool === "codex") {
-      const override = issued.launch.args.find((a) =>
-        a.startsWith("mcp_servers.agentpier_session="),
-      );
-      assert.match(override, /"tool_timeout_sec"=150[,}]/);
+      assert.equal(entry.tool_timeout_sec, 150);
+      assert.equal(entry.bearer_token_env_var, "AGENTPIER_SESSION_TOKEN");
+      const { AGENTPIER_SESSION_TOKEN: _token, ...env } = issued.launch.env;
+      assert.equal(JSON.stringify(env).includes(shortToken), false);
     }
     if (tool === "claude") {
-      const plugin = issued.launch.args[issued.launch.args.indexOf("--plugin-dir") + 1];
-      const config = JSON.parse(
-        await fs.readFile(path.join(plugin, ".mcp.json"), "utf8"),
-      );
-      assert.equal(config.mcpServers.agentpier_session.command, process.execPath);
-      assert.equal(config.mcpServers.agentpier_session.timeout, 150000);
+      assert.equal(entry.type, "http");
+      assert.equal(entry.timeout, 150000);
+      // Only the private plugin file holds it.
+      assert.equal(JSON.stringify(issued.launch).includes(shortToken), false);
     }
     if (tool === "opencode") {
-      const entry = JSON.parse(issued.launch.env.OPENCODE_CONFIG_CONTENT).mcp
-        .agentpier_session;
-      assert.equal(entry.type, "local");
+      assert.equal(entry.type, "remote");
       assert.equal(entry.timeout, 150000);
+      const { OPENCODE_CONFIG_CONTENT: _config, ...env } = issued.launch.env;
+      assert.equal(JSON.stringify(env).includes(shortToken), false);
     }
+    // Running sessions hold the URL: the restarted server listens at the same port.
     await f.restart();
+    assert.equal(f.application.sessionToolsDoor.port, port);
     assert.equal(
       (await client.callTool({ name: "projects_list", arguments: {} })).isError,
       undefined,
@@ -66,6 +78,56 @@ for (const tool of ["codex", "claude", "opencode"]) {
     );
   });
 }
+
+test("without the door a session keeps the stdio bridge, which survives a restart", async (t) => {
+  const f = await applicationFixture(t);
+  f.application.sessionMcp.door = null;
+  const issued = await issue(f, { tool: "claude" });
+  assert.equal(JSON.stringify(issued.launch).includes(issued.token), false);
+  assert.equal(issued.launch.openPorts, undefined);
+  const plugin = issued.launch.args[issued.launch.args.indexOf("--plugin-dir") + 1];
+  const config = JSON.parse(await fs.readFile(path.join(plugin, ".mcp.json"), "utf8"));
+  assert.equal(config.mcpServers.agentpier_session.command, process.execPath);
+  assert.equal(config.mcpServers.agentpier_session.timeout, 150000);
+  const client = await connect(t, f, issued);
+  assert.ok(
+    (await client.listTools()).tools.some((item) => item.name === "projects_list"),
+  );
+  await f.restart();
+  assert.equal(
+    (await client.callTool({ name: "projects_list", arguments: {} })).isError,
+    undefined,
+  );
+});
+
+test("a credential the server holds waits for the session's lock before its check", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f);
+  const sessions = f.application.sessions;
+  const running = await sessions.get(issued.session.id);
+  // A reload in progress: the session stopped, the new generation not yet recorded.
+  await sessions.save({ ...running, status: "stopped", agentpierTools: undefined });
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const reload = sessions.serial(async () => {
+    await held;
+    await sessions.save(running);
+  });
+  let settled = false;
+  const verified = f.application.sessionMcp.verify(issued.token).finally(() => {
+    settled = true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(settled, false);
+  release();
+  await reload;
+  assert.equal((await verified).sessionId, issued.session.id);
+  // A credential the server does not hold is refused at once, without waiting.
+  await assert.rejects(
+    f.application.sessionMcp.verify(`${issued.session.id}.x.${"ab".repeat(32)}`),
+    { status: 403 },
+  );
+});
 
 test("process exit, session identity mismatch and generation rotation reject old capabilities", async (t) => {
   const f = await applicationFixture(t);

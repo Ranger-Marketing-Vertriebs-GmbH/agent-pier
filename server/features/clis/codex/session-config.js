@@ -4,14 +4,27 @@ import { codexHookCommand } from "../../../lib/codex-hook-command.js";
 import { tomlValue } from "../../../lib/launch-serialization.js";
 import { codexSandboxArguments } from "../../../lib/sandbox.js";
 
+/** The launch variable holding the bearer of server `name` (agentpier_memory -> AGENTPIER_MEMORY_TOKEN). */
+export const bearerVariable = (name) =>
+  `AGENTPIER_${name
+    .replace(/^agentpier_/, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "_")}_TOKEN`;
+
+/**
+ * A server with a `url` is reached over HTTP: its `bearer` goes into the launch
+ * environment and the override names only that variable, since the arguments of a
+ * process are readable by every user on Linux.
+ */
 export function addMcpServer(
   launch,
-  { name, command, args, env, startupTimeoutSec, toolTimeoutSec },
+  { name, command, args, env, url, bearer, startupTimeoutSec, toolTimeoutSec },
 ) {
+  if (url) launch.env[bearerVariable(name)] = bearer;
   const entry = {
-    command,
-    args,
-    ...(env ? { env } : {}),
+    ...(url
+      ? { url, bearer_token_env_var: bearerVariable(name) }
+      : { command, args, ...(env ? { env } : {}) }),
     // Only Codex knows a start timeout; Claude Code and OpenCode ignore the field.
     ...(startupTimeoutSec ? { startup_timeout_sec: startupTimeoutSec } : {}),
     ...(toolTimeoutSec ? { tool_timeout_sec: toolTimeoutSec } : {}),
