@@ -8,6 +8,7 @@ import path from "node:path";
 import {
   SessionToolsDoor,
   doorDir,
+  doorLimits,
   doorRoutes,
 } from "../../server/features/session-tools-door/session-tools-door.js";
 
@@ -39,7 +40,7 @@ async function backend(t, root, name, handler) {
   return { socketPath, seen };
 }
 
-async function fixture(t, { handler, routes, log } = {}) {
+async function fixture(t, { handler, routes, limits, log } = {}) {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-tools-door-")),
   );
@@ -67,6 +68,7 @@ async function fixture(t, { handler, routes, log } = {}) {
       dataDir,
       sockets,
       routes,
+      limits,
       log: log ?? { warn: (line) => warnings.push(line) },
     });
   const door = make();
@@ -227,26 +229,19 @@ test("request bodies are capped per route: 64 kB for AgentBus and memory, 128 kB
   assert.equal(doorRoutes.agentbus.maxBody, 65536);
   assert.equal(doorRoutes.memory.maxBody, 65536);
   assert.equal(doorRoutes.session.maxBody, 131072);
-  // Refused with 413, or the connection is cut while the client still writes.
-  const refused = (request) =>
-    send(f.door, request).then(
-      (response) => response.status,
-      (error) => error.code,
-    );
   for (const route of ["agentbus", "memory"]) {
     assert.equal((await send(f.door, { route, body: sized(65536) })).status, 200);
-    assert.ok(
-      [413, "ECONNRESET", "EPIPE"].includes(await refused({ route, body: sized(65537) })),
-    );
+    const refused = await send(f.door, { route, body: sized(65537) });
+    assert.equal(refused.status, 413);
+    assert.deepEqual(JSON.parse(refused.data), { error: "body_too_large" });
   }
   assert.equal(
     (await send(f.door, { route: "session", body: sized(131072) })).status,
     200,
   );
-  assert.ok(
-    [413, "ECONNRESET", "EPIPE"].includes(
-      await refused({ route: "session", body: sized(131073) }),
-    ),
+  assert.equal(
+    (await send(f.door, { route: "session", body: sized(131073) })).status,
+    413,
   );
   // Only the requests within their caps reached a socket.
   assert.equal(f.backends.agentbus.seen.length, 1);
@@ -279,12 +274,88 @@ test("a body larger than declared is cut off at its route's cap", async (t) => {
     request.write("x".repeat(40000));
     request.end("x".repeat(40000));
   });
-  assert.ok([413, "ECONNRESET", "EPIPE"].includes(status), String(status));
+  assert.equal(status, 413);
   assert.equal(f.backends.agentbus.seen.length, 0);
 });
 
-test("the session route allows a call of 150 s; a socket past its route's bound gets 504", async (t) => {
+test("a body that never ends gets its 413 and the connection closes soon after", async (t) => {
+  const f = await fixture(t);
+  const started = Date.now();
+  const { status, closed } = await new Promise((resolve) => {
+    let status;
+    const request = http.request({
+      host: "127.0.0.1",
+      port: f.door.port,
+      path: "/memory/mcp",
+      method: "POST",
+      headers: {
+        host: `127.0.0.1:${f.door.port}`,
+        authorization: `Bearer ${bearer}`,
+        "content-type": "application/json",
+        "transfer-encoding": "chunked",
+      },
+    });
+    const writer = setInterval(() => request.write("x".repeat(16384)), 5);
+    request.on("response", (res) => {
+      status = res.statusCode;
+      res.resume();
+    });
+    request.on("close", () => {
+      clearInterval(writer);
+      resolve({ status, closed: Date.now() - started });
+    });
+    request.on("error", () => {});
+  });
+  assert.equal(status, 413);
+  assert.ok(closed < 5000, `closed after ${closed} ms`);
+  assert.equal(f.backends.memory.seen.length, 0);
+});
+
+test("a call may wait for its answer longer than receiving a request may take", async (t) => {
+  // The session route's bound lies above agent_ask's wait and the CLIs' 150 s.
   assert.ok(doorRoutes.session.timeoutMs > 150000);
+  const f = await fixture(t, {
+    limits: { headMs: 100, requestMs: 150 },
+    handler: async (req, res) => {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      res.writeHead(200, { "content-type": "application/json" }).end("{}");
+    },
+  });
+  const response = await send(f.door, { route: "session" });
+  assert.equal(response.status, 200);
+  assert.equal(response.data, "{}");
+});
+
+test("the door's connection cap is that of the three sockets together, and holds", async (t) => {
+  assert.equal(doorLimits.maxConnections, 3 * 64);
+  const f = await fixture(t, {
+    limits: { maxConnections: 1 },
+    handler: () => {
+      // Never answers: the one connection stays held.
+    },
+  });
+  const held = http.request({
+    host: "127.0.0.1",
+    port: f.door.port,
+    path: "/session/mcp",
+    method: "POST",
+    headers: {
+      host: `127.0.0.1:${f.door.port}`,
+      authorization: `Bearer ${bearer}`,
+      "content-type": "application/json",
+    },
+  });
+  held.on("error", () => {});
+  held.end("{}");
+  for (let i = 0; i < 50 && !f.backends.session.seen.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(f.backends.session.seen.length, 1);
+  await assert.rejects(send(f.door, { route: "memory" }));
+  assert.equal(f.backends.memory.seen.length, 0);
+  held.destroy();
+});
+
+test("a socket past its route's bound gets 504", async (t) => {
   const f = await fixture(t, {
     routes: { agentbus: { maxBody: 65536, timeoutMs: 100 } },
     handler: async (req, res) => {
