@@ -44,6 +44,8 @@ test("memory: each CLI reaches its memory through the door; a revoked session is
     assertNotInArgs(prepared, target.bearer);
     if (tool === "codex")
       assert.equal(target.entry.bearer_token_env_var, "AGENTPIER_MEMORY_TOKEN");
+    // A refused bearer must never start OpenCode's OAuth discovery.
+    if (tool === "opencode") assert.equal(target.entry.oauth, false);
     const client = await connectDoor(t, target);
     const listed = await client.listTools();
     assert.ok(listed.tools.some((item) => item.name === "memory_search"));
@@ -96,6 +98,7 @@ test("AgentBus: each CLI reaches the bus through the door; revocation is refused
       await hooks.dispose();
       const entry = config.mcp.agentpier_agentbus;
       assert.equal(entry.type, "remote");
+      assert.equal(entry.oauth, false);
       target = { url: entry.url, bearer: entry.headers.Authorization.slice(7) };
     } else {
       target = await doorEntry(tool, launch, "agentpier_agentbus");

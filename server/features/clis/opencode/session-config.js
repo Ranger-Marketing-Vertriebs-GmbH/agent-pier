@@ -25,7 +25,13 @@ export function addMcpServer(
     ...config.mcp,
     [name]: {
       ...(url
-        ? { type: "remote", url, headers: { Authorization: `Bearer ${bearer}` } }
+        ? // No OAuth discovery: a refused bearer is a failure, not a sign-in.
+          {
+            type: "remote",
+            url,
+            headers: { Authorization: `Bearer ${bearer}` },
+            oauth: false,
+          }
         : {
             type: "local",
             command: [command, ...args],
