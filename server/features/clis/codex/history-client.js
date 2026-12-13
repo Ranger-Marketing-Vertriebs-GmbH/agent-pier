@@ -73,6 +73,7 @@ export class CodexHistoryClient {
         "thread/list",
         "thread/read",
         "thread/turns/list",
+        "thread/items/list",
         "model/list",
       ].includes(method)
     )
