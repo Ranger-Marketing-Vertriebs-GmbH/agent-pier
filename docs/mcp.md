@@ -188,7 +188,7 @@ The door accepts only connections from 127.0.0.1 with the `Host` `127.0.0.1:<por
 refuses any request with an `Origin` header (a browser, DNS rebinding), answers 401 to a
 request without a bearer before it contacts a socket, takes only `POST` with a JSON body
 (at most 64 KiB for AgentBus and memory, 128 KiB for the session tools) and bounds its
-connections and the time a socket may take (155 s for the session tools, which hold
+connections (192 at once, the three sockets' 64 each together) and the time a socket may take (155 s for the session tools, which hold
 `agent_ask` for about two minutes). Its port is kept in
 `session-tools-door/state.json` in the data directory, because running sessions hold the
 URL. When that port cannot be had at startup, the door takes a new one and logs one
@@ -198,6 +198,14 @@ releases (`session-stdio.js`, `memory-mcp.js`, `agentbus-mcp.js`), which the CLI
 and which forward over the same sockets; running sessions of older releases keep those
 relays until they are reloaded. A [sandboxed session](sandbox.md) gets the door's port
 opened (`--open-port`).
+
+**Residual risk.** Unlike the private (0600) Unix sockets behind it, the door's loopback
+port can be reached by every local user and every local process with network access,
+before any authentication; the door only bounds that by its connection cap and the 10 s
+limit for a request's head. And while AgentPier is not running, another local user could
+bind the saved port, and a session that calls a tool in that window would send its bearer
+to that process. Both matter only on a host shared with other OS users. When the door is
+not listening, sessions launched then use the stdio relays over the private sockets.
 
 ### Tool texts and token cost
 

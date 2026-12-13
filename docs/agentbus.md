@@ -6,7 +6,11 @@ the `agentpier_agentbus` MCP server by URL through the
 [session tools door](mcp.md#session-tools-door), which forwards to that socket with the
 session's capability as bearer (without the door, a stdio relay the CLI spawns does the
 same). They receive only that socket's address or the door's URL and a session capability
-file; they do not receive the shared queue directory or run `ps`. This boundary applies
+file, plus, with the door, a copy of the capability's token for the MCP server: in Codex's
+launch variable `AGENTPIER_AGENTBUS_TOKEN` and in Claude Code's private plugin `.mcp.json`
+(OpenCode's plugin reads it from the capability file); see
+[session tools door](mcp.md#session-tools-door). They do not receive the shared queue
+directory or run `ps`. This boundary applies
 to ordinary interactive and pipeline sessions independently of optional sandboxing.
 
 Each launch gets a private capability. AgentPier checks its session, account,

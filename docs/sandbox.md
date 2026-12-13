@@ -334,6 +334,14 @@ that flag; this has been verified with nono 0.79.0 on macOS
 (`tests/matrix/nono-session-tools-door.test.js`). On Linux the flag opens the port on
 every address, as above.
 
+**Residual risk of the door.** Unlike the private (0600) Unix sockets behind it, the door's loopback
+port can be reached by every local user and every local process with network access,
+before any authentication; the door only bounds that by its connection cap and the 10 s
+limit for a request's head. And while AgentPier is not running, another local user could
+bind the saved port, and a session that calls a tool in that window would send its bearer
+to that process. Both matter only on a host shared with other OS users. When the door is
+not listening, sessions launched then use the stdio relays over the private sockets.
+
 <a id="provider-keys-in-the-key-vault"></a>
 
 **Provider keys in the key vault.** In vault mode a session whose provider key is in the
