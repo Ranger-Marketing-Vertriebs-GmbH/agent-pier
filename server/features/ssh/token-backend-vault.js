@@ -10,6 +10,7 @@
 // never falls back to a file, and is used through the vault in every case.
 import { randomUUID } from "node:crypto";
 import { proxyRouted } from "../../lib/proxy-environment.js";
+import { withoutSessionToolsCa } from "../../lib/clean-environment.js";
 import { vaultAccessDenied, vaultUnreachable } from "./ssh-errors.js";
 import { accessForSocket } from "./vault-access.js";
 import { VaultClient } from "./vault-client.js";
@@ -48,8 +49,12 @@ const kindProtocol = {
 };
 const caVariables = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
-/** Whether this server routes through a proxy or trusts its own CA. */
-export function ownNetworkSettings(env = process.env) {
+/**
+ * Whether this server routes through a proxy or trusts its own CA. The trust an outer
+ * session tools door gave a session this server runs in is not its own.
+ */
+export function ownNetworkSettings(input = process.env) {
+  const env = withoutSessionToolsCa(input);
   return (
     proxyRouted(env) ||
     caVariables.some((name) => typeof env?.[name] === "string" && env[name] !== "")

@@ -127,6 +127,8 @@ const drivers = new Map();
  *   (Claude Code also needs `{ pluginFolder, manifest, write }`).
  * extraCaVariable: the environment variable naming one more CA file the CLI trusts for
  *   HTTPS (the session tools door hands it its certificate there).
+ * ownCaVariables: the variables in which a launch names a CA of the operator's for the
+ *   CLI; one already set keeps the session tools door's stdio relays.
  * runtimeInterpreter?(command, env): the Node interpreter behind an installed JavaScript
  *   entrypoint (Claude Code), or null; absent for CLIs that run natively.
  * inlineMcpNames(env): the MCP server names the launch environment already holds
@@ -240,6 +242,7 @@ export function cliDriver(id) {
       dataRoot: profile.dataRoot,
       addMcpServer: sessions[id].addMcpServer,
       extraCaVariable: sessions[id].extraCaVariable,
+      ownCaVariables: sessions[id].ownCaVariables,
       addSessionHooks: sessions[id].addSessionHooks,
       addPluginFolder: sessions[id].addPluginFolder,
       addReminder: sessions[id].addReminder,

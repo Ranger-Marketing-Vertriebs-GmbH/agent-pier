@@ -5,6 +5,7 @@ import {
   ADAPTER_PORT_PLACEHOLDER,
   ADAPTER_URL_PLACEHOLDER,
 } from "../providers/adapter-launch.js";
+import { withoutSessionToolsCa } from "../../lib/clean-environment.js";
 import { recordAdapterPort, writeDiagnostics } from "./adapter-diagnostics.js";
 import { createAdapterListener } from "./adapter-listener.js";
 import { unavailableResponse } from "./adapter-http.js";
@@ -20,7 +21,10 @@ export const adapterExecArgv = () => ["--use-system-ca"];
 // system-CA loading honors (corporate setups use them on Linux). Never proxies or keys.
 const CA_VARIABLES = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
-export function adapterEnvironment(cliEnv = {}, own = process.env) {
+export function adapterEnvironment(launchEnv = {}, serverEnv = process.env) {
+  // The session tools door's certificate is the CLI's trust for the door, not a CA.
+  const cliEnv = withoutSessionToolsCa(launchEnv);
+  const own = withoutSessionToolsCa(serverEnv);
   const env = { PATH: own.PATH || "/usr/bin:/bin" };
   for (const name of CA_VARIABLES) {
     const value = cliEnv[name] || own[name];

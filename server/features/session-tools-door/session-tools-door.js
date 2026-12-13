@@ -16,6 +16,7 @@ import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
+import { SESSION_TOOLS_CA_VARIABLE } from "../../lib/clean-environment.js";
 import { privateFolder } from "../../lib/storage.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { doorCertificate } from "./door-certificate.js";
@@ -142,29 +143,40 @@ export class SessionToolsDoor {
   }
 
   /**
-   * The URL of `route` for a launch with environment `env` whose CLI trusts one more
-   * CA file through `variable` (the driver's `extraCaVariable`), or null: then the
-   * launch keeps its stdio relay. That is so while the door does not listen, and when
-   * `env` already names another file there (a company proxy's CA): the door does not
-   * replace it, and a CLI reads only one such file.
+   * The URL of `route` for a launch with environment `env` of the CLI whose driver is
+   * `cli` (`extraCaVariable`, the variable the door's certificate goes into, and
+   * `ownCaVariables`, those that name a CA of the operator's), or null: then the launch
+   * keeps its stdio relay. That is so while the door does not listen, and when `env`
+   * already names another file in one of those variables (a company proxy's CA): the
+   * door does not replace it, and the CLI must keep trusting it.
    */
-  reach(route, variable, env = {}) {
+  reach(route, cli, env = {}) {
     const url = this.url(route);
+    const variable = cli?.extraCaVariable;
     if (!url || !variable) return null;
-    const named = env[variable];
-    return named === undefined || named === "" || named === this.certFile ? url : null;
+    const own = [variable, ...(cli.ownCaVariables || [])];
+    const foreign = own.some((name) => {
+      const named = env[name];
+      return named !== undefined && named !== "" && named !== this.certFile;
+    });
+    return foreign ? null : url;
   }
 
   /**
-   * `launch` with what reaching the door needs once `reach` gave a URL: `variable`
-   * naming the certificate file, the door's port open in a sandbox that blocks the
-   * network, and a read grant on that file.
+   * `launch` with what reaching the door needs once `reach` gave a URL: the CLI's
+   * extra-CA variable naming the certificate file (and SESSION_TOOLS_CA_VARIABLE
+   * saying that this file is the door's), the door's port open in a sandbox that
+   * blocks the network, and a read grant on that file.
    */
-  admit(launch, variable) {
+  admit(launch, cli) {
     return addGrant(
       {
         ...launch,
-        env: { ...launch.env, [variable]: this.certFile },
+        env: {
+          ...launch.env,
+          [cli.extraCaVariable]: this.certFile,
+          [SESSION_TOOLS_CA_VARIABLE]: this.certFile,
+        },
         openPorts: [...new Set([...(launch.openPorts || []), this.port])],
       },
       { access: "read", path: this.certFile },

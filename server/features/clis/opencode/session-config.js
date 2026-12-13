@@ -4,6 +4,8 @@ import { grantOpenCode } from "./attachments.js";
 
 /** The variable naming one more CA file OpenCode (Bun) trusts for HTTPS. */
 export const extraCaVariable = "NODE_EXTRA_CA_CERTS";
+/** The variables in which a launch names a CA of the operator's for OpenCode. */
+export const ownCaVariables = ["NODE_EXTRA_CA_CERTS"];
 
 const isRecord = (value) => value && typeof value === "object" && !Array.isArray(value);
 
