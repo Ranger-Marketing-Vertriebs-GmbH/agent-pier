@@ -59,6 +59,7 @@ home, or the owning service (for example the `ProviderHistory` instance for `his
 | `defaultLaunchMode`              | The mode new accounts start in                                                                                                                |
 | `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                               |
 | `unattendedArgs`                 | Pipeline permission arguments that make a session unattended (AgentBus permission class); not launch arguments, which come from `launchModes` |
+| `accountArgs`                    | Arguments of every work session on a CLI account without a provider (Codex asks for the model's largest context window)                       |
 | `loginArgs`                      | Sign-in command (`[]`: the CLI signs in inside its own TUI)                                                                                   |
 | `authStatusArgs`                 | Command whose output `parseAuthStatus` reads                                                                                                  |
 | `apiKeyEnv`                      | Variable for API-key accounts                                                                                                                 |

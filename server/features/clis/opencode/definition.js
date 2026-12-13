@@ -20,6 +20,7 @@ const definition = {
   defaultLaunchMode: "auto",
   unattendedModes: ["auto"],
   unattendedArgs: ["--auto"],
+  accountArgs: [],
   loginArgs: ["auth", "login"],
   authStatusArgs: ["auth", "list"],
   apiKeyEnv: "OPENAI_API_KEY",

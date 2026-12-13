@@ -21,6 +21,7 @@ const definition = {
   defaultLaunchMode: "auto",
   unattendedModes: ["bypass"],
   unattendedArgs: ["bypassPermissions"],
+  accountArgs: [],
   loginArgs: [],
   authStatusArgs: ["auth", "status", "--json"],
   apiKeyEnv: "ANTHROPIC_API_KEY",

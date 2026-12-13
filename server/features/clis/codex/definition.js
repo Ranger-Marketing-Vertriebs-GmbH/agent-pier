@@ -17,6 +17,10 @@ const definition = {
   defaultLaunchMode: "yolo",
   unattendedModes: ["yolo"],
   unattendedArgs: [],
+  // Codex starts a model at its default window (GPT-6.3-Astra 272k) and clamps this
+  // request to the model's maximum (872k), so every model gets its largest window.
+  // A model outside Codex's catalog keeps its default.
+  accountArgs: ["-c", "model_context_window=2000000"],
   loginArgs: ["login", "--device-auth"],
   authStatusArgs: ["login", "status"],
   apiKeyEnv: "OPENAI_API_KEY",

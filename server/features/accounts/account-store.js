@@ -578,6 +578,7 @@ export class AccountStore {
         credentials.pin(launch, this.profile(id));
         launch.args.push(...this.credentialArgs(id));
       }
+      if (!login && cli) launch.args.push(...cliDefinition(account.tool).accountArgs);
       if (modelId) launch.args.push("--model", modelId);
       return launch;
     }
