@@ -45,8 +45,14 @@ export async function downloadNativeScript(tool, fetchImpl, signal) {
     if (![301, 302, 303, 307, 308].includes(response.status)) break;
     const next = new URL(response.headers.get("location"), url).href;
     await response.body?.cancel();
-    if (!allowed.has(next))
+    if (!allowed.has(next)) {
+      // The message cannot name the address; the log does, to tell a moved installer
+      // from a refused branch.
+      console.warn(
+        `Native installer of ${tool}: refused redirect to ${next.slice(0, 300)}`,
+      );
       throw problem(serverMessages.tools.nativeRedirectNotOfficial, 409);
+    }
     url = next;
   }
   if (!response.ok)

@@ -239,6 +239,7 @@ test("a restart-only endpoint session labels the model button with its configure
   const trigger = page.getByRole("button", { name: "Choose model", exact: true });
   await expect(trigger).toBeDisabled();
   await expect(trigger).toContainText("qwen3");
+  await page.getByText("Context & provider", { exact: true }).click();
   await expect(
     page.getByText("Configured provider model: qwen3", { exact: true }),
   ).toBeVisible();
