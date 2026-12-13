@@ -10,6 +10,7 @@ import { splitPage } from "../../chat/history-page-split.js";
 import { discoverCodex } from "../../chat/slash-discovery-others.js";
 import { configRoot, dataRoot } from "./profile.js";
 import { readThreadTurns } from "./child-thread.js";
+import { readTurnItems } from "./turn-items.js";
 
 // Codex history: threads read through the read-only app-server client
 // (history-client.js), supplemented by the rollout files under CODEX_HOME.
@@ -125,42 +126,53 @@ export async function read(history, session, id) {
 
 const PAGE_TURNS = 10;
 const PAGE_WEIGHT = 16 * 1024 * 1024;
-// The text a turn carries: generated images and command output sit inline in its items.
-const turnWeight = (turn) =>
-  (turn.items || []).reduce(
-    (sum, item) =>
-      sum +
-      Object.values(item).reduce(
-        (size, value) => size + (typeof value === "string" ? value.length : 0),
-        0,
-      ),
-    0,
-  );
 
 /**
- * The newest turns from `cursor` on, newest first: one turn per request until the page
- * holds ten turns or 16 MiB of item text. Ten heavy turns in one answer (a session that
- * generates images reached 152 MB) exceed what the history client accepts.
+ * The newest turns from `state` on, newest first: `{ data, next }`. Each turn comes
+ * without items and gets them from `readTurnItems`, until the page holds ten turns or
+ * 16 MiB of item text. A turn heavier than what is left of that ends the page with its
+ * newest items; `next` then names the turn, where its items continue and the cursor of
+ * the turns before it.
  */
-async function readTurnPage(history, session, id, cursor) {
+async function readTurnPage(history, session, id, state) {
   const data = [];
   let weight = 0;
-  do {
+  let cursor = state?.cursor || null;
+  const add = async (turn, itemsCursor) => {
+    const part = await readTurnItems(history, session, id, turn.id, {
+      cursor: itemsCursor,
+      budget: PAGE_WEIGHT - weight,
+    });
+    data.push({ ...turn, items: part.items });
+    weight += part.weight;
+    return part.next ? { turn: turn.id, items: part.next, cursor } : null;
+  };
+  if (state?.turn) {
+    // The older items of a turn whose end, state and error an earlier page showed.
+    const rest = await add(
+      { id: state.turn, status: "completed", error: null },
+      state.items,
+    );
+    if (rest) return { data, next: rest };
+  }
+  let more = !state || Boolean(cursor);
+  while (more && data.length < PAGE_TURNS && weight < PAGE_WEIGHT) {
     const page = await history.codexRequest(session, (client) =>
       client.request("thread/turns/list", {
         threadId: id,
         limit: 1,
-        itemsView: "full",
+        itemsView: "notLoaded",
         sortDirection: "desc",
         ...(cursor ? { cursor } : {}),
       }),
     );
-    const turns = page.data || [];
-    data.push(...turns);
-    weight += turns.reduce((sum, turn) => sum + turnWeight(turn), 0);
-    cursor = turns.length ? page.nextCursor : null;
-  } while (cursor && data.length < PAGE_TURNS && weight < PAGE_WEIGHT);
-  return { data, nextCursor: cursor };
+    const turn = page.data?.[0];
+    cursor = turn ? page.nextCursor || null : null;
+    more = Boolean(cursor);
+    const rest = turn && (await add(turn));
+    if (rest) return { data, next: rest };
+  }
+  return { data, next: cursor ? { cursor } : null };
 }
 
 /** The latest turns, or null when the page comes from a full read instead. */
@@ -173,9 +185,9 @@ export async function readPage(history, session, id, state) {
     throw problem(serverMessages.chat.historyProjectMismatch, 409);
   let page;
   try {
-    page = await readTurnPage(history, session, id, state?.cursor);
+    page = await readTurnPage(history, session, id, state);
   } catch (error) {
-    if (error.status !== 409 || state?.cursor) throw error;
+    if (error.status !== 409 || state) throw error;
     return null;
   }
   let full = { ...thread, turns: [...(page.data || [])].reverse() };
@@ -209,7 +221,7 @@ export async function readPage(history, session, id, state) {
       ...(children ? { subagentUsage: children } : {}),
       ...(full.tailUnavailable ? { stale: true } : {}),
     },
-    ...splitPage(content.messages, page.nextCursor ? { cursor: page.nextCursor } : null),
+    ...splitPage(content.messages, page.next),
     // The rollout the CLI appends to, for the chat's source probe.
     ...(!state && typeof thread.path === "string"
       ? { sources: [thread.path, ...childSources] }

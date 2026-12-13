@@ -2,35 +2,44 @@ import { serverMessages } from "../../../lib/i18n/de.js";
 import { problem } from "../../../lib/storage.js";
 import { providerId } from "../../chat/history-files.js";
 import { normalizeCodex } from "../../chat/history-parsers.js";
+import { readTurnItems } from "./turn-items.js";
 
 const MAX_DEPTH = 4;
 const unknownTask = () => problem(serverMessages.chat.taskUnknown, 404);
 
-/** The thread with all its turns: `includeTurns`, or paged `thread/turns/list` when the store is paginated (409). */
+/**
+ * The thread with all its turns. A paginated store lists its turns, and each turn gets
+ * its items in small pages (turn-items.js): `thread/read` with `includeTurns` answers
+ * with the whole conversation at once, which a session with generated images outgrows.
+ * A legacy store has no turn list (409) and is read with `includeTurns`.
+ */
 export async function readThreadTurns(history, session, id, thread) {
-  try {
-    return (
-      await history.codexRequest(session, (client) =>
-        client.request("thread/read", { threadId: id, includeTurns: true }),
-      )
-    ).thread;
-  } catch (error) {
-    if (error.status !== 409) throw error;
-  }
-  // Paginated stores cannot include turns in thread/read.
   const turns = [];
   let cursor;
   do {
-    const page = await history.codexRequest(session, (client) =>
-      client.request("thread/turns/list", {
-        threadId: id,
-        limit: 100,
-        itemsView: "full",
-        sortDirection: "desc",
-        ...(cursor ? { cursor } : {}),
-      }),
-    );
-    turns.push(...(page.data || []));
+    let page;
+    try {
+      page = await history.codexRequest(session, (client) =>
+        client.request("thread/turns/list", {
+          threadId: id,
+          limit: 100,
+          itemsView: "notLoaded",
+          sortDirection: "desc",
+          ...(cursor ? { cursor } : {}),
+        }),
+      );
+    } catch (error) {
+      if (error.status !== 409 || cursor) throw error;
+      return (
+        await history.codexRequest(session, (client) =>
+          client.request("thread/read", { threadId: id, includeTurns: true }),
+        )
+      ).thread;
+    }
+    for (const turn of page.data || []) {
+      const { items } = await readTurnItems(history, session, id, turn.id);
+      turns.push({ ...turn, items });
+    }
     cursor = page.nextCursor;
   } while (cursor);
   return { ...thread, turns: turns.reverse() };

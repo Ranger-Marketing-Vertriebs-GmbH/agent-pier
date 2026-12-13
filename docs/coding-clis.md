@@ -33,6 +33,7 @@ coding CLIs. They stay outside the catalog; tables that also cover them, such as
 | `<id>/sandbox.js`         | Node          | `sandboxLaunch`; `linked-folders.js` beside the CLI folders holds the helper all three share                                                      |
 | `claude/login-store.js`   | Node          | The `loginStore` members; `claude/keychain-shim.sh` is the `security` stand-in it installs                                                        |
 | `codex/history-client.js` | Node          | Codex's read-only app-server client for its history                                                                                               |
+| `codex/turn-items.js`     | Node          | Reads a Codex turn's items in small pages                                                                                                         |
 | `opencode/attachments.js` | Node          | OpenCode's attachment `references` entry (`grantDirectory`)                                                                                       |
 
 `catalog.js` imports only the definitions, and neither imports Node modules or anything
@@ -260,9 +261,13 @@ member is used.
 - `list(history, session)`, `read(history, session, id)`.
 - `readPage(history, session, id, state)`: the native page, or `null` to fall back to a
   full read.
-  Codex asks its app-server for one turn per request until the page holds ten turns or
-  16 MiB of item text: generated images sit inline in the items, and ten such turns in
-  one answer exceed the 64 MiB the history client accepts.
+  Codex lists its turns without items, one turn per request, and reads each turn's
+  items in pages of eight (`turn-items.js`, `thread/items/list`) until the page holds
+  ten turns or 16 MiB of item text. A heavier turn ends the page with its newest items
+  and the next page continues inside it. Generated images sit inline in the items
+  (megabytes each) and are dropped while reading, as the chat does not show them. The
+  full read lists a paginated store the same way; only a legacy store is read with
+  `thread/read` and `includeTurns`.
 - `readReloadContext(history, session, id)`.
 - `normalize` and `observe` take what the CLI's reader produced: Codex
   `normalize(thread)`, `observe(thread, records)`; Claude Code `normalize(records)`,
