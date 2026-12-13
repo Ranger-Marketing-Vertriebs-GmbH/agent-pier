@@ -24,6 +24,8 @@ const corporate = "/corp/proxy-ca.pem";
  */
 function assertAdmitted(launch, tool, door) {
   assert.equal(launch.env[trustVariables[tool]], door.certFile);
+  // Marked as the door's, so an AgentPier started in the session takes it for no CA.
+  assert.equal(launch.env.AGENTPIER_SESSION_TOOLS_CA, door.certFile);
   assert.deepEqual(launch.openPorts, [door.port]);
   assert.ok(
     launch.sandboxGrants.some(
@@ -193,6 +195,24 @@ test("memory: a launch whose CLI already trusts another CA file keeps the stdio 
     assert.equal(entry.url, undefined);
     assert.match(JSON.stringify(entry), /memory-mcp\.js/);
   }
+  // Codex also keeps the relay for a bundle named by SSL_CERT_FILE alone: whether it
+  // keeps that bundle once CODEX_CA_CERTIFICATE is set is unproven.
+  const bundled = await f.integration.prepare({
+    id: "corp-bundle",
+    account: { id: "profile-codex", tool: "codex" },
+    cwd: f.cwd,
+    launch: {
+      command: "inert",
+      args: [],
+      env: { HOME: f.root, SSL_CERT_FILE: corporate },
+    },
+  });
+  assert.equal(bundled.env.CODEX_CA_CERTIFICATE, undefined);
+  assert.equal(bundled.openPorts, undefined);
+  assert.match(
+    JSON.stringify((await doorEntry("codex", bundled, "agentpier_memory")).entry),
+    /memory-mcp\.js/,
+  );
   // The other CLI's variable does not matter: Codex reads only its own.
   const codex = await f.integration.prepare({
     id: "corp-other",

@@ -11,6 +11,7 @@ import {
   wrapWithNono,
   INSTALLATION_ROOT,
 } from "../../server/features/nono/nono-launch.js";
+import { cliDriver } from "../../server/features/clis/drivers.js";
 import { SessionToolsDoor } from "../../server/features/session-tools-door/session-tools-door.js";
 
 function nonoExecutable() {
@@ -93,7 +94,7 @@ function runSandboxed({ root, profile, door }, change = (launch) => launch) {
       args: ["-e", probe, door.url("session")],
       env: { PATH: process.env.PATH, HOME: root },
     },
-    "NODE_EXTRA_CA_CERTS",
+    cliDriver("claude"),
   );
   const wrapped = wrapWithNono({
     executable,

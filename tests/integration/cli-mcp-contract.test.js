@@ -318,7 +318,7 @@ async function doorEntries(t, cli) {
     ["ap-door", token],
     ["ap-door-wrong", "cd".repeat(32)],
   ]) {
-    const url = door.reach("agentbus", driver.extraCaVariable, launch.env);
+    const url = door.reach("agentbus", driver, launch.env);
     const server = { name, url, bearer: `contract.${secret}` };
     if (cli === "claude") {
       const plugin = path.join(dataDir, name);
@@ -340,7 +340,7 @@ async function doorEntries(t, cli) {
       ).x;
     }
   }
-  const admitted = door.admit(launch, driver.extraCaVariable);
+  const admitted = door.admit(launch, driver);
   return { entries, env: admitted.env, launch: admitted, broker, door, calls };
 }
 

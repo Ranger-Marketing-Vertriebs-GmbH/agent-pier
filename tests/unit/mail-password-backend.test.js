@@ -185,6 +185,12 @@ test("reasons an account stays a file", async () => {
     null,
   );
   assert.equal(backend.fileReason(row()), null);
+  // An outer session tools door's certificate (this server runs in a session) is no CA.
+  const door = {
+    NODE_EXTRA_CA_CERTS: "/door/cert.pem",
+    AGENTPIER_SESSION_TOOLS_CA: "/door/cert.pem",
+  };
+  assert.equal(backendFor(socket, { env: door }).fileReason(row()), null);
   // Before a probe answered, the vault's version is unknown.
   assert.equal(oldVault.fileReason(row()), null);
   assert.deepEqual(await oldVault.probe(), {
