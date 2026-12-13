@@ -2,7 +2,7 @@
   "launches": {
     "codex/local/default": {
       "command": "<root>/fixture-bin/codex",
-      "args": [],
+      "args": ["-c", "model_context_window=2000000"],
       "env": {
         "HOME": "<root>",
         "PATH_added": [
@@ -15,7 +15,7 @@
     },
     "codex/local/yolo": {
       "command": "<root>/fixture-bin/codex",
-      "args": ["--yolo"],
+      "args": ["--yolo", "-c", "model_context_window=2000000"],
       "env": {
         "HOME": "<root>",
         "PATH_added": [
@@ -32,7 +32,9 @@
         "-c",
         "cli_auth_credentials_store=\"file\"",
         "-c",
-        "mcp_oauth_credentials_store=\"file\""
+        "mcp_oauth_credentials_store=\"file\"",
+        "-c",
+        "model_context_window=2000000"
       ],
       "env": {
         "CODEX_HOME": "<root>/data/profiles/<account>/codex",
@@ -52,7 +54,9 @@
         "-c",
         "cli_auth_credentials_store=\"file\"",
         "-c",
-        "mcp_oauth_credentials_store=\"file\""
+        "mcp_oauth_credentials_store=\"file\"",
+        "-c",
+        "model_context_window=2000000"
       ],
       "env": {
         "CODEX_HOME": "<root>/data/profiles/<account>/codex",
@@ -92,7 +96,9 @@
         "-c",
         "cli_auth_credentials_store=\"file\"",
         "-c",
-        "mcp_oauth_credentials_store=\"file\""
+        "mcp_oauth_credentials_store=\"file\"",
+        "-c",
+        "model_context_window=2000000"
       ],
       "env": {
         "CODEX_HOME": "<root>/data/profiles/<account>/codex",
@@ -113,7 +119,9 @@
         "-c",
         "cli_auth_credentials_store=\"file\"",
         "-c",
-        "mcp_oauth_credentials_store=\"file\""
+        "mcp_oauth_credentials_store=\"file\"",
+        "-c",
+        "model_context_window=2000000"
       ],
       "env": {
         "CODEX_HOME": "<root>/data/profiles/<account>/codex",
@@ -809,6 +817,8 @@
         "cli_auth_credentials_store=\"file\"",
         "-c",
         "mcp_oauth_credentials_store=\"file\"",
+        "-c",
+        "model_context_window=2000000",
         "--model",
         "fixture-model"
       ],
