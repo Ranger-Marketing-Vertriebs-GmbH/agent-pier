@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
 import { readHistoryPage } from "../../server/features/chat/history-page.js";
+import { codexTurnStore } from "../helpers/codex-turn-store.js";
 
 // Shapes from openai/codex@rust-v0.159.2 for a TUI `!cmd` (thread/shellCommand):
 // thread/turns/list returns a v2 commandExecution item with source "userShell" and a
@@ -41,22 +42,21 @@ async function fixture(t) {
   const file = path.join(root, "rollout.jsonl");
   const session = { tool: "codex", cwd: root };
   const turns = [{ id: indexed, status: "completed", items: [apiItem] }];
+  const store = codexTurnStore(() => [...turns].reverse());
   const history = {
     environment: () => ({ CODEX_HOME: root }),
     codexRolloutIdentity: ProviderHistory.prototype.codexRolloutIdentity,
     codexRequest: async (_session, run) =>
       run({
         request: async (method, params) =>
-          method === "thread/read"
-            ? {
-                thread: {
-                  id: "thread",
-                  cwd: root,
-                  path: file,
-                  ...(params.includeTurns && { turns }),
-                },
-              }
-            : { data: [...turns].reverse(), nextCursor: null },
+          (await store(method, params)) ?? {
+            thread: {
+              id: "thread",
+              cwd: root,
+              path: file,
+              ...(params.includeTurns && { turns }),
+            },
+          },
       }),
   };
   await fs.writeFile(

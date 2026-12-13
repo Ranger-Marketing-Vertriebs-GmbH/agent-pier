@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { chatTaskRoutes } from "../../server/http/routes/chat-tasks.js";
 import { TaskReads } from "../../server/features/chat/task-reads.js";
 import { problem } from "../../server/lib/storage.js";
+import { codexTurnStore } from "../helpers/codex-turn-store.js";
 
 const NATIVE = "11111111-2222-3333-4444-555555555555";
 const AGENT = "ad8fe347eb34a68b1";
@@ -261,6 +262,7 @@ test("a symlinked output file or folder is gone", async (t) => {
   assert.equal((await f.get(output(SHELL))).body.gone, true);
 });
 
+// Threads of a legacy store: `thread/read` carries the turns, the turn list answers 409.
 function codexThreads(threads) {
   return {
     codexRequest: async (_session, run) =>
@@ -268,6 +270,7 @@ function codexThreads(threads) {
         request: async (method, params) => {
           const thread = threads[params.threadId];
           if (!thread) throw problem("Unknown thread", 404);
+          if (method === "thread/turns/list") throw problem("Legacy", 409);
           return { thread: method === "thread/read" ? thread : undefined };
         },
       }),
@@ -393,20 +396,29 @@ test("a temp root that is a link serves paths reported under either spelling", a
   }
 });
 
-test("a Codex child with paginated turns is read through the paging fallback", async (t) => {
+test("a Codex child with paginated turns is read turn by turn", async (t) => {
   const calls = [];
   const item = codexChild(NATIVE).turns[0].items[0];
+  // Newest first, as the app-server lists them.
+  const store = codexTurnStore([
+    { id: "t2", items: [] },
+    { id: "t1", items: [item] },
+  ]);
   const history = {
     codexRequest: async (_session, run) =>
       run({
         request: async (method, params) => {
           calls.push(method);
-          if (method === "thread/turns/list")
-            return params.cursor
-              ? { data: [{ id: "t1", items: [item] }] }
-              : { data: [{ id: "t2", items: [] }], nextCursor: "c1" };
-          if (params.includeTurns) throw problem("Paginated", 409);
-          return { thread: codexChild(NATIVE, { turns: undefined }) };
+          assert.notEqual(
+            params.includeTurns,
+            true,
+            "a paginated store never needs includeTurns",
+          );
+          return (
+            (await store(method, params)) ?? {
+              thread: codexChild(NATIVE, { turns: undefined }),
+            }
+          );
         },
       }),
   };
@@ -414,5 +426,29 @@ test("a Codex child with paginated turns is read through the paging fallback", a
   const { status, body } = await f.get(transcript("child1"));
   assert.equal(status, 200);
   assert.equal(body.messages[0].text, "go");
-  assert.equal(calls.filter((m) => m === "thread/turns/list").length, 2);
+  // One turn list (two turns, 100 per page), then the items of each turn.
+  assert.equal(calls.filter((m) => m === "thread/turns/list").length, 1);
+  assert.equal(calls.filter((m) => m === "thread/items/list").length, 2);
+});
+
+test("a Codex child in a legacy store is read through thread/read with includeTurns", async (t) => {
+  const calls = [];
+  const history = {
+    codexRequest: async (_session, run) =>
+      run({
+        request: async (method, params) => {
+          calls.push({ method, includeTurns: params.includeTurns });
+          // A legacy store has no turn list; its thread carries the turns.
+          if (method === "thread/turns/list") throw problem("Legacy", 409);
+          return { thread: codexChild(NATIVE) };
+        },
+      }),
+  };
+  const f = await app(t, { tool: "codex", subagents: [subagent("child1")], history });
+  const { status, body } = await f.get(transcript("child1"));
+  assert.equal(status, 200);
+  assert.equal(body.messages[0].text, "go");
+  assert.ok(
+    calls.some((call) => call.method === "thread/read" && call.includeTurns === true),
+  );
 });

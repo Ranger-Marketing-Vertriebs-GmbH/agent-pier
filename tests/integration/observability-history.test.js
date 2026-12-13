@@ -6,6 +6,7 @@ import os from "node:os";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
 import { ChatStore } from "../../server/features/chat/chat-store.js";
+import { codexTurnStore } from "../helpers/codex-turn-store.js";
 const records = (name) =>
   JSON.parse(
     fs.readFileSync(
@@ -92,18 +93,23 @@ test("Codex reuses already scoped rollout and app-server reads for observability
       .map((row) => JSON.stringify(row))
       .join("\n") + "\n",
   );
-  let calls = 0;
+  const reads = [];
+  const store = codexTurnStore([]);
   f.history.codex = () => ({
-    request: async (method) => {
-      assert.equal(method, "thread/read");
-      calls++;
-      return { thread: { id: "native-parent", cwd: f.cwd, path: file, turns: [] } };
+    request: async (method, params) => {
+      reads.push(method);
+      return (
+        (await store(method, params)) ?? {
+          thread: { id: "native-parent", cwd: f.cwd, path: file },
+        }
+      );
     },
   });
   const result = await f.history.read(f.session, "native-parent");
   assert.equal(result.observability.context.usedTokens, 70000);
   assert.equal(result.observability.subagents.length, 2);
-  assert.equal(calls, 2);
+  // The thread, then its (empty) turn list: nothing is read twice.
+  assert.deepEqual(reads, ["thread/read", "thread/turns/list"]);
 });
 test("OpenCode enriches one existing native export and never launches a second observability query", async (t) => {
   const f = fixture(t, "opencode");
