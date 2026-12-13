@@ -20,6 +20,10 @@ import {
   cliEntry,
 } from "../../server/features/mcp-servers/cli-native.js";
 import { RuntimeProxy } from "../../server/features/model-logins/runtime-proxy.js";
+import { cliDriver } from "../../server/features/clis/drivers.js";
+import { LocalRpcBroker } from "../../server/lib/local-rpc-broker.js";
+import { writePrivate } from "../../server/lib/storage.js";
+import { SessionToolsDoor } from "../../server/features/session-tools-door/session-tools-door.js";
 
 // docs/cli-mcp-qualification.md records what this contract establishes.
 const enabled = process.env.AGENTPIER_CLI_MCP_CONTRACT === "1";
@@ -243,5 +247,139 @@ test(
     delete after["ap-cwd-probe"];
     assert.deepEqual(after, entries);
     assert.deepEqual(browserAttempts(isolated), []);
+  },
+);
+
+/**
+ * The session tools door (session-tools-door.js) in front of a LocalRpcBroker, the
+ * socket AgentBus and memory serve: entries written by each CLI's URL form of
+ * addMcpServer, one with the right bearer and one with a wrong one.
+ */
+async function doorEntries(t, cli) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cli-door-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const token = "ab".repeat(32);
+  const broker = new LocalRpcBroker({
+    root: dataDir,
+    name: "contract",
+    respond: async (credential, request) => {
+      if (credential.token !== token) throw Error("refused");
+      if (request.id === undefined) return null;
+      const result =
+        request.method === "initialize"
+          ? {
+              protocolVersion: request.params?.protocolVersion ?? "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: "agentpier_contract", version: "1.0.0" },
+            }
+          : request.method === "tools/list"
+            ? { tools: [{ name: "ping", inputSchema: { type: "object" } }] }
+            : {};
+      return { jsonrpc: "2.0", id: request.id, result };
+    },
+  });
+  await broker.ready;
+  t.after(async () => {
+    await broker.close();
+    fs.rmSync(path.dirname(broker.socketPath), { recursive: true, force: true });
+  });
+  const door = new SessionToolsDoor({
+    dataDir,
+    sockets: {
+      agentbus: () => broker.socketPath,
+      memory: () => null,
+      session: () => null,
+    },
+    log: { warn: () => {} },
+  });
+  await door.start();
+  t.after(() => door.close());
+  const launch = { args: [], env: {} };
+  const entries = {};
+  for (const [name, secret] of [
+    ["ap-door", token],
+    ["ap-door-wrong", "cd".repeat(32)],
+  ]) {
+    const server = { name, url: door.url("agentbus"), bearer: `contract.${secret}` };
+    if (cli === "claude") {
+      const plugin = path.join(dataDir, name);
+      cliDriver("claude").addMcpServer(launch, server, {
+        pluginFolder: () => plugin,
+        manifest: { name, version: "1.0.0", description: "Contract." },
+        write: writePrivate,
+      });
+      entries[name] = JSON.parse(
+        fs.readFileSync(path.join(plugin, ".mcp.json"), "utf8"),
+      ).mcpServers[name];
+    } else if (cli === "opencode") {
+      cliDriver("opencode").addMcpServer(launch, server);
+      entries[name] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp[name];
+    } else {
+      cliDriver("codex").addMcpServer(launch, server);
+      entries[name] = parseToml(
+        launch.args.at(-1).replace(/^mcp_servers\.[^=]+=/, "x="),
+      ).x;
+    }
+  }
+  return { entries, env: launch.env, broker };
+}
+
+test(
+  "Claude Code connects to the session tools door with its bearer and fails without it",
+  options("claude"),
+  async (t) => {
+    const isolated = isolatedHome(t);
+    const { entries } = await doorEntries(t, "claude");
+    const file = path.join(isolated.claudeConfig, ".claude.json");
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: entries }), { mode: 0o600 });
+    const list = await run(bins.claude, ["mcp", "list"], isolated.env);
+    t.diagnostic(list.text);
+    assert.match(lineOf(list.text, "ap-door"), /\(HTTP\)[\s\S]*Connected/);
+    assert.doesNotMatch(lineOf(list.text, "ap-door-wrong"), /Connected/);
+    assert.deepEqual(browserAttempts(isolated), []);
+  },
+);
+
+test(
+  "OpenCode connects to the session tools door with its bearer and fails without it",
+  options("opencode"),
+  async (t) => {
+    const isolated = isolatedHome(t);
+    const { entries } = await doorEntries(t, "opencode");
+    const file = path.join(isolated.home, ".config/opencode/opencode.jsonc");
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, JSON.stringify({ mcp: entries }), { mode: 0o600 });
+    const list = await run(bins.opencode, ["mcp", "list"], isolated.env);
+    t.diagnostic(list.text);
+    assert.match(lineOf(list.text, "ap-door"), /connected/);
+    assert.doesNotMatch(lineOf(list.text, "ap-door-wrong"), /\bconnected/);
+    assert.deepEqual(browserAttempts(isolated), []);
+  },
+);
+
+test(
+  "Codex reads the door's URL and the bearer's variable from the launch override",
+  options("codex"),
+  async (t) => {
+    const isolated = isolatedHome(t);
+    const { entries, env } = await doorEntries(t, "codex");
+    const file = path.join(isolated.home, ".codex/config.toml");
+    fs.writeFileSync(file, stringifyToml({ mcp_servers: entries }), { mode: 0o600 });
+    const listing = await run(bins.codex, codexArgs("mcp", "list", "--json"), {
+      ...isolated.env,
+      ...env,
+    });
+    t.diagnostic(listing.stdout);
+    const byName = Object.fromEntries(
+      JSON.parse(listing.stdout).map((entry) => [entry.name, entry]),
+    );
+    assert.equal(byName["ap-door"].transport.type, "streamable_http");
+    assert.equal(byName["ap-door"].transport.url, entries["ap-door"].url);
+    assert.equal(
+      byName["ap-door"].transport.bearer_token_env_var,
+      "AGENTPIER_AP_DOOR_TOKEN",
+    );
+    // `codex mcp list` does not connect; the bearer is never in its arguments.
+    assert.equal(JSON.stringify(entries).includes("ab".repeat(32)), false);
   },
 );

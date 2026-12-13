@@ -131,3 +131,53 @@ test("a session server's tool timeout reaches each CLI's native field", (t) => {
   const config = JSON.parse(fs.readFileSync(path.join(root, ".mcp.json"), "utf8"));
   assert.equal(config.mcpServers.agentpier_slow.timeout, 150000);
 });
+
+test("a server with a URL reaches each CLI over HTTP, the bearer never in argv", (t) => {
+  const url = "http://127.0.0.1:4999/session/mcp";
+  const bearer = `fixture.${"ab".repeat(32)}`;
+  const server = { name: "agentpier_session", url, bearer, toolTimeoutSec: 150 };
+  const codex = { args: ["--keep"], env: { HOME: "/home/fixture" } };
+  cliDriver("codex").addMcpServer(codex, { ...server, startupTimeoutSec: 20 });
+  assert.deepEqual(codex, {
+    args: [
+      "--keep",
+      "-c",
+      `mcp_servers.agentpier_session={"url"="${url}","bearer_token_env_var"="AGENTPIER_SESSION_TOKEN","startup_timeout_sec"=20,"tool_timeout_sec"=150}`,
+    ],
+    env: { HOME: "/home/fixture", AGENTPIER_SESSION_TOKEN: bearer },
+  });
+  assert.equal(JSON.stringify(codex.args).includes(bearer), false);
+  const opencode = { args: [], env: {} };
+  cliDriver("opencode").addMcpServer(opencode, server);
+  assert.deepEqual(JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT).mcp, {
+    agentpier_session: {
+      type: "remote",
+      url,
+      headers: { Authorization: `Bearer ${bearer}` },
+      enabled: true,
+      timeout: 150000,
+    },
+  });
+  assert.deepEqual(opencode.args, []);
+  const root = temporary(t);
+  const claude = { args: [], env: {} };
+  const plugin = path.join(root, "plugin");
+  cliDriver("claude").addMcpServer(claude, server, {
+    pluginFolder: () => plugin,
+    manifest: manifest("agentpier-session"),
+    write: writePrivate,
+  });
+  assert.deepEqual(claude, { args: ["--plugin-dir", plugin], env: {} });
+  const file = path.join(plugin, ".mcp.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+    mcpServers: {
+      agentpier_session: {
+        type: "http",
+        url,
+        headers: { Authorization: `Bearer ${bearer}` },
+        timeout: 150000,
+      },
+    },
+  });
+  assert.equal(fs.statSync(file).mode & 0o077, 0);
+});
