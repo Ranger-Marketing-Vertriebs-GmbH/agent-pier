@@ -6,13 +6,19 @@
 //   POST /agentbus/mcp -> the AgentBus broker socket
 //   POST /memory/mcp   -> the memory broker socket
 //   POST /session/mcp  -> the session MCP socket (session-integration.js)
+// It speaks TLS with its own self-signed certificate (door-certificate.js), which each
+// CLI gets as the one file it trusts for the door: a program that took the port while
+// AgentPier restarted cannot present it, and the CLI sends it no bearer.
 // Its port is kept in <dataDir>/session-tools-door/state.json across restarts, because
 // running sessions hold the URL; a saved port that cannot be had means a new one and one
 // warning (those sessions need a reload).
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import path from "node:path";
 import { privateFolder } from "../../lib/storage.js";
+import { addGrant } from "../nono/sandbox-grants.js";
+import { doorCertificate } from "./door-certificate.js";
 
 /** The door's state folder in a data directory. */
 export const doorDir = (dataDir) => path.join(dataDir, "session-tools-door");
@@ -84,7 +90,7 @@ function readBody(req, max) {
     const chunks = [];
     let size = 0;
     const done = (value) => {
-      req.off("data", data).off("end", end).off("error", fail).off("close", gone);
+      req.off("data", data).off("end", end).off("error", abort).off("close", gone);
       resolve(value);
     };
     const data = (chunk) => {
@@ -93,12 +99,12 @@ function readBody(req, max) {
       else chunks.push(chunk);
     };
     const end = () => done(Buffer.concat(chunks));
-    const fail = (error) => {
+    const abort = (error) => {
       req.off("data", data).off("end", end).off("close", gone);
       reject(error);
     };
-    const gone = () => req.complete || fail(Error("Client gone"));
-    req.on("data", data).once("end", end).once("error", fail).once("close", gone);
+    const gone = () => req.complete || abort(Error("client_gone"));
+    req.on("data", data).once("end", end).once("error", abort).once("close", gone);
   });
 }
 
@@ -113,6 +119,8 @@ export class SessionToolsDoor {
   #starting = null;
   #closed = false;
   port = null;
+  /** The certificate file a CLI trusts for the door, while it listens. */
+  certFile = null;
 
   /**
    * `sockets` maps each route (agentbus, memory, session) to a function returning the
@@ -129,8 +137,38 @@ export class SessionToolsDoor {
   /** The URL of `route` while the door listens, else null. */
   url(route) {
     return this.port && this.#routes[route]
-      ? `http://127.0.0.1:${this.port}/${route}/mcp`
+      ? `https://127.0.0.1:${this.port}/${route}/mcp`
       : null;
+  }
+
+  /**
+   * The URL of `route` for a launch with environment `env` whose CLI trusts one more
+   * CA file through `variable` (the driver's `extraCaVariable`), or null: then the
+   * launch keeps its stdio relay. That is so while the door does not listen, and when
+   * `env` already names another file there (a company proxy's CA): the door does not
+   * replace it, and a CLI reads only one such file.
+   */
+  reach(route, variable, env = {}) {
+    const url = this.url(route);
+    if (!url || !variable) return null;
+    const named = env[variable];
+    return named === undefined || named === "" || named === this.certFile ? url : null;
+  }
+
+  /**
+   * `launch` with what reaching the door needs once `reach` gave a URL: `variable`
+   * naming the certificate file, the door's port open in a sandbox that blocks the
+   * network, and a read grant on that file.
+   */
+  admit(launch, variable) {
+    return addGrant(
+      {
+        ...launch,
+        env: { ...launch.env, [variable]: this.certFile },
+        openPorts: [...new Set([...(launch.openPorts || []), this.port])],
+      },
+      { access: "read", path: this.certFile },
+    );
   }
 
   get #stateFile() {
@@ -176,8 +214,16 @@ export class SessionToolsDoor {
 
   async #listen() {
     const { headMs, requestMs, keepAliveMs, maxConnections } = this.#limits;
-    const server = http.createServer(
+    const tls = doorCertificate(this.#dir);
+    if (tls.replaced)
+      this.#log?.warn?.(
+        "Session tools door has a new certificate; running sessions need a reload for their AgentPier tools.",
+      );
+    const server = https.createServer(
       {
+        key: tls.key,
+        cert: tls.cert,
+        handshakeTimeout: headMs,
         headersTimeout: headMs,
         // Bounds receiving a request only; a call may then wait for its answer.
         requestTimeout: requestMs,
@@ -215,6 +261,7 @@ export class SessionToolsDoor {
     // The door serves the CLIs AgentPier runs; it never keeps the process alive.
     server.unref();
     this.#server = server;
+    this.certFile = tls.certFile;
     this.port = server.address().port;
     if (this.port !== saved) this.#persist(this.port);
     return { port: this.port };
@@ -314,6 +361,7 @@ export class SessionToolsDoor {
     const server = this.#server;
     this.#server = null;
     this.port = null;
+    this.certFile = null;
     if (!server) return;
     const closed = new Promise((resolve) => server.close(() => resolve()));
     for (const socket of this.#connections) socket.destroy();

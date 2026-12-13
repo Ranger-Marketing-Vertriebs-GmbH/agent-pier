@@ -4,6 +4,9 @@ import { codexHookCommand } from "../../../lib/codex-hook-command.js";
 import { tomlValue } from "../../../lib/launch-serialization.js";
 import { codexSandboxArguments } from "../../../lib/sandbox.js";
 
+/** The variable naming one more CA file Codex trusts for HTTPS, beside its roots. */
+export const extraCaVariable = "CODEX_CA_CERTIFICATE";
+
 /** The launch variable holding the bearer of server `name` (agentpier_memory -> AGENTPIER_MEMORY_TOKEN). */
 export const bearerVariable = (name) =>
   `AGENTPIER_${name

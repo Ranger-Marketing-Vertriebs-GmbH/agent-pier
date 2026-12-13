@@ -122,9 +122,11 @@ const drivers = new Map();
  * grantDirectory(launch, directory, { reload, ensure, profile, accountDirectory }):
  *   grants the chat attachment folder (`--add-dir`, Codex's sandbox, or OpenCode's
  *   profile reference); returns whether it did.
- * addMcpServer(launch, { name, command, args, env? }, claude?): adds a stdio MCP
- *   server to the launch's own `args`/`env` (Claude Code also needs `{ pluginFolder,
- *   manifest, write }`).
+ * addMcpServer(launch, { name, command, args, env? } or { name, url, bearer },
+ *   claude?): adds a stdio or HTTP MCP server to the launch's own `args`/`env`
+ *   (Claude Code also needs `{ pluginFolder, manifest, write }`).
+ * extraCaVariable: the environment variable naming one more CA file the CLI trusts for
+ *   HTTPS (the session tools door hands it its certificate there).
  * runtimeInterpreter?(command, env): the Node interpreter behind an installed JavaScript
  *   entrypoint (Claude Code), or null; absent for CLIs that run natively.
  * inlineMcpNames(env): the MCP server names the launch environment already holds
@@ -237,6 +239,7 @@ export function cliDriver(id) {
       configRoot: profile.configRoot,
       dataRoot: profile.dataRoot,
       addMcpServer: sessions[id].addMcpServer,
+      extraCaVariable: sessions[id].extraCaVariable,
       addSessionHooks: sessions[id].addSessionHooks,
       addPluginFolder: sessions[id].addPluginFolder,
       addReminder: sessions[id].addReminder,

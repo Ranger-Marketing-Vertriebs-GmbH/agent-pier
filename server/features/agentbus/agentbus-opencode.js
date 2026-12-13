@@ -107,7 +107,7 @@ export default async function AgentPierAgentBus(input, env = process.env) {
       const url = env.AGENTPIER_AGENTBUS_URL;
       if (
         typeof url === "string" &&
-        /^http:\/\/127\.0\.0\.1:\d+\/agentbus\/mcp$/.test(url)
+        /^https:\/\/127\.0\.0\.1:\d+\/agentbus\/mcp$/.test(url)
       ) {
         config.mcp = {
           ...(config.mcp || {}),

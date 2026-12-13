@@ -136,12 +136,13 @@ export class AgentBus {
         "capability.json",
       ),
     };
-    // Through the session tools door when it listens (the OpenCode plugin builds its
-    // entry from this URL and the capability file), else the stdio relay.
-    const url = this.door?.url("agentbus");
+    const driver = cliDriver(selected.tool);
+    // Through the session tools door when it can be reached (the OpenCode plugin builds
+    // its entry from this URL and the capability file), else the stdio relay.
+    const trust = driver.extraCaVariable;
+    const url = this.door?.reach("agentbus", trust, env);
     if (url) bridgeEnv.AGENTPIER_AGENTBUS_URL = url;
     Object.assign(env, bridgeEnv);
-    const driver = cliDriver(selected.tool);
     if (!driver.addSessionHooks) throw problem(serverMessages.common.unknownCliTool);
     const plugin = path.join(home, "adapters", id);
     this.accounts.get(selected.id);
@@ -190,16 +191,14 @@ export class AgentBus {
       } catch {}
       throw error;
     }
-    const prepared = {
+    const launched = {
       ...launch,
       args,
       env,
       agentbus: { enabled: true, projectId, version: VERSION },
-      // A sandbox that blocks the network still reaches the door's loopback port.
-      ...(url
-        ? { openPorts: [...new Set([...(launch.openPorts || []), this.door.port])] }
-        : {}),
     };
+    // The CLI trusts the door's certificate, and a sandbox lets it reach the port.
+    const prepared = url ? this.door.admit(launched, trust) : launched;
     // The CLI spawns the AgentBus MCP server and hooks with node, and they read their
     // capability file and then reach AgentPier over the broker socket, which file
     // access to that path does not confer. Queue, peers, identities and launch

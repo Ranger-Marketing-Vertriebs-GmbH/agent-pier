@@ -29,6 +29,7 @@ import {
 import { addGrant } from "../nono/sandbox-grants.js";
 import { reboundProjectIds } from "../memory/project-rebind.js";
 import { isCodingCli } from "../clis/catalog.js";
+import { cliDriver } from "../clis/drivers.js";
 
 const fields = {
   projectIds: "projects",
@@ -177,18 +178,19 @@ export class SessionMcp {
         credential,
         JSON.stringify({ token: `${id}.${generation}.${token}` }),
       );
-      const url = this.door?.url("session");
-      const prepared = sessionMcpLaunch(
+      const trust = cliDriver(account.tool).extraCaVariable;
+      const url = this.door?.reach("session", trust, launch.env);
+      const launched = sessionMcpLaunch(
         launch,
         account.tool,
         folder,
         credential,
         this.socketPath,
         // The bearer the stdio bridge sends: the credential file's token.
-        url
-          ? { url, port: this.door.port, bearer: `${id}.${generation}.${token}` }
-          : null,
+        url ? { url, bearer: `${id}.${generation}.${token}` } : null,
       );
+      // The CLI trusts the door's certificate, and a sandbox lets it reach the port.
+      const prepared = url ? this.door.admit(launched, trust) : launched;
       this.services.audit.append({
         action: "mcp.accepted",
         resourceType: "session",

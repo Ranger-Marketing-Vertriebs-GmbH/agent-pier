@@ -18,27 +18,26 @@ const CA_VARIABLES = ["SSL_CERT_FILE", "CODEX_CA_CERTIFICATE"];
  * UnknownIssuer") and never reaches its provider. With `SSL_CERT_FILE` it reads the
  * roots from a file instead.
  *
- * An operator's own `SSL_CERT_FILE` or `CODEX_CA_CERTIFICATE` (set for the server,
- * which passes both on to its sessions) stays as it is: it names the bundle they
- * want. That file may lie where the sandbox profile reads nothing, so it is granted
+ * An operator's own `SSL_CERT_FILE` (set for the server, which passes it on to its
+ * sessions) stays as it is: it names the bundle they want. `CODEX_CA_CERTIFICATE`
+ * (the operator's, or the session tools door's certificate) adds to the roots
+ * `SSL_CERT_FILE` names (Codex 0.177.4), so it does not replace the system bundle.
+ * Each file may lie where the sandbox profile reads nothing, so it is granted
  * read-only, on every platform.
  */
 function trustStoreLaunch(launch, { platform, exists }) {
   const env = launch.env || {};
-  const named = CA_VARIABLES.filter((name) => env[name]);
-  if (named.length) {
-    const grants = bundleGrants(env, named);
-    if (!grants.length) return launch;
-    return { ...launch, sandboxGrants: [...(launch.sandboxGrants || []), ...grants] };
-  }
-  if (platform !== "darwin" || !exists(SYSTEM_CA_BUNDLE)) return launch;
+  const grants = bundleGrants(env, CA_VARIABLES);
+  const system = !env.SSL_CERT_FILE && platform === "darwin" && exists(SYSTEM_CA_BUNDLE);
+  if (!grants.length && !system) return launch;
   return {
     ...launch,
-    env: { ...env, SSL_CERT_FILE: SYSTEM_CA_BUNDLE },
+    ...(system ? { env: { ...env, SSL_CERT_FILE: SYSTEM_CA_BUNDLE } } : {}),
     // The built-in profiles already read /etc; a tighter one may not.
     sandboxGrants: [
       ...(launch.sandboxGrants || []),
-      { access: "read", path: SYSTEM_CA_BUNDLE },
+      ...grants,
+      ...(system ? [{ access: "read", path: SYSTEM_CA_BUNDLE }] : []),
     ],
   };
 }
