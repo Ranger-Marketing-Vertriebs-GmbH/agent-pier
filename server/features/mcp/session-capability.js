@@ -46,8 +46,8 @@ export function revokeSessionMcp(dataDir, id) {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }
-/** A session's active capability record and its running session, or throws. */
-function activeRecord(dataDir, id) {
+/** A session's capability record as the server keeps it, or throws. */
+function grantRecord(dataDir, id) {
   // A record an older release left in the session's own folder is never read.
   const directory = grantDirectory(dataDir, id);
   privatePath(directory, dataDir);
@@ -56,6 +56,11 @@ function activeRecord(dataDir, id) {
     null,
   );
   if (!record || typeof record.generation !== "string") throw Error();
+  return record;
+}
+/** A session's active capability record and its running session, or throws. */
+function activeRecord(dataDir, id) {
+  const record = grantRecord(dataDir, id);
   const { generation } = record;
   const session = readJSON(
     privatePath(path.join(dataDir, "sessions", `${id}.json`), dataDir),
@@ -76,14 +81,14 @@ function activeRecord(dataDir, id) {
     throw Error();
   return record;
 }
-export function checkSessionCapability(dataDir, token) {
+function matchingRecord(dataDir, token, read) {
   try {
     if (typeof token !== "string" || token.length > 200) throw Error();
     const [id, generation, secret, extra] = token.split(".");
     if (extra || !/^[a-f0-9]{64}$/.test(secret)) throw Error();
     // Older grants may carry expiresAt. Access now follows the session lifecycle,
     // so those credentials remain usable without restarting their running CLI.
-    const record = activeRecord(dataDir, id);
+    const record = read(dataDir, id);
     if (
       record.generation !== generation ||
       typeof record.tokenHash !== "string" ||
@@ -95,6 +100,17 @@ export function checkSessionCapability(dataDir, token) {
   } catch {
     throw problem("AgentPier access revoked or session unavailable.", 403);
   }
+}
+export function checkSessionCapability(dataDir, token) {
+  return matchingRecord(dataDir, token, activeRecord);
+}
+/**
+ * The session id of a credential the server's record still holds, whether or not its
+ * session runs yet (a reload records the new generation in the session only after it
+ * started the CLI); throws otherwise. Not access: checkSessionCapability decides that.
+ */
+export function sessionCredentialId(dataDir, token) {
+  return matchingRecord(dataDir, token, grantRecord).sessionId;
 }
 /** The grant of a session's live capability, or null once revoked or ended. */
 export function activeSessionGrant(dataDir, id) {

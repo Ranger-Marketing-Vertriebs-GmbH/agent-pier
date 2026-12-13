@@ -14,11 +14,12 @@ import {
 /**
  * Writes the plugin's manifest and `.mcp.json` with the caller's `write(file, value)`
  * into the folder `plugin()` creates and returns, and passes that folder to Claude
- * Code. Each integration keeps its own folder and file format.
+ * Code. Each integration keeps its own folder and file format. A server with a `url`
+ * is reached over HTTP with its `bearer`, which stays in that private file.
  */
 export function addMcpServer(
   launch,
-  { name, command, args, env, toolTimeoutSec },
+  { name, command, args, env, url, bearer, toolTimeoutSec },
   { pluginFolder, manifest, write },
 ) {
   const folder = pluginFolder();
@@ -26,9 +27,9 @@ export function addMcpServer(
   write(path.join(folder, ".mcp.json"), {
     mcpServers: {
       [name]: {
-        command,
-        args,
-        ...(env ? { env } : {}),
+        ...(url
+          ? { type: "http", url, headers: { Authorization: `Bearer ${bearer}` } }
+          : { command, args, ...(env ? { env } : {}) }),
         ...(toolTimeoutSec ? { timeout: toolTimeoutSec * 1000 } : {}),
       },
     },

@@ -88,7 +88,7 @@ export class AgentBusAccess {
       token,
     });
     this.revoked.delete(launch.id);
-    return folder;
+    return { folder, token };
   }
   record(id) {
     if (this.revoked.has(id)) throw Error("AgentBus access unavailable.");

@@ -24,6 +24,7 @@ import {
   revokeSessionMcp,
   checkSessionCapability,
   activeSessionGrant,
+  sessionCredentialId,
 } from "./session-capability.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { reboundProjectIds } from "../memory/project-rebind.js";
@@ -176,12 +177,17 @@ export class SessionMcp {
         credential,
         JSON.stringify({ token: `${id}.${generation}.${token}` }),
       );
+      const url = this.door?.url("session");
       const prepared = sessionMcpLaunch(
         launch,
         account.tool,
         folder,
         credential,
         this.socketPath,
+        // The bearer the stdio bridge sends: the credential file's token.
+        url
+          ? { url, port: this.door.port, bearer: `${id}.${generation}.${token}` }
+          : null,
       );
       this.services.audit.append({
         action: "mcp.accepted",
@@ -259,8 +265,11 @@ export class SessionMcp {
     }
   }
   async verify(token) {
-    const auth = this.check(token);
-    await this.services.sessions.get(auth.sessionId);
+    // A reload saves the session's new generation only after it started the CLI,
+    // under the session's lock, so the CLI's first request can come early. A
+    // credential the server's record holds waits for that lock, then is checked.
+    const id = sessionCredentialId(this.dataDir, token);
+    await this.services.sessions.get(id);
     return this.check(token);
   }
   async revoke(id) {

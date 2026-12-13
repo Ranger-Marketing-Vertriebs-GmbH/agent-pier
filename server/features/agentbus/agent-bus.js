@@ -102,6 +102,8 @@ export class AgentBus {
     delete env.AGENTBUS_HOME;
     delete env.AGENTPIER_AGENTBUS_SESSION;
     delete env.AGENTBUS_SOCKET_DIR;
+    delete env.AGENTPIER_AGENTBUS_TOKEN;
+    delete env.AGENTPIER_AGENTBUS_URL;
     const record = {
       id,
       projectId,
@@ -134,44 +136,52 @@ export class AgentBus {
         "capability.json",
       ),
     };
+    // Through the session tools door when it listens (the OpenCode plugin builds its
+    // entry from this URL and the capability file), else the stdio relay.
+    const url = this.door?.url("agentbus");
+    if (url) bridgeEnv.AGENTPIER_AGENTBUS_URL = url;
     Object.assign(env, bridgeEnv);
-    const server = {
-      name: agentBusServerName,
-      command: process.execPath,
-      args: [mcp],
-      env: bridgeEnv,
-    };
     const driver = cliDriver(selected.tool);
     if (!driver.addSessionHooks) throw problem(serverMessages.common.unknownCliTool);
     const plugin = path.join(home, "adapters", id);
-    driver.addSessionHooks(
-      { args, env },
-      {
-        name: "AGENTBUS",
-        script: hook,
-        events: { SessionStart: 10, UserPromptSubmit: 10, SessionEnd: 3 },
-        server,
-        pluginFolder: () => {
-          ensureDir(path.join(plugin, ".claude-plugin"));
-          ensureDir(path.join(plugin, "hooks"));
-          return plugin;
-        },
-        manifest: {
-          name: agentBusPluginName,
-          version: "1.0.0",
-          description: "AgentBus for this AgentPier session",
-          license: "MIT",
-        },
-        write: writeJsonAtomic,
-        pluginUrl: pathToFileURL(path.join(adapters, "agentbus-opencode.js")).href,
-        invalid: () => problem(serverMessages.common.invalidTemporaryOpenCodeConfig, 409),
-        quote,
-      },
-    );
     this.accounts.get(selected.id);
     if (replace) this.broker.revoke(id);
     try {
-      this.broker.access.issue(record);
+      // Issued first: the URL form carries the token the relay reads from its file.
+      const { token } = this.broker.access.issue(record);
+      const server = url
+        ? { name: agentBusServerName, url, bearer: `${id}.${token}` }
+        : {
+            name: agentBusServerName,
+            command: process.execPath,
+            args: [mcp],
+            env: bridgeEnv,
+          };
+      driver.addSessionHooks(
+        { args, env },
+        {
+          name: "AGENTBUS",
+          script: hook,
+          events: { SessionStart: 10, UserPromptSubmit: 10, SessionEnd: 3 },
+          server,
+          pluginFolder: () => {
+            ensureDir(path.join(plugin, ".claude-plugin"));
+            ensureDir(path.join(plugin, "hooks"));
+            return plugin;
+          },
+          manifest: {
+            name: agentBusPluginName,
+            version: "1.0.0",
+            description: "AgentBus for this AgentPier session",
+            license: "MIT",
+          },
+          write: writeJsonAtomic,
+          pluginUrl: pathToFileURL(path.join(adapters, "agentbus-opencode.js")).href,
+          invalid: () =>
+            problem(serverMessages.common.invalidTemporaryOpenCodeConfig, 409),
+          quote,
+        },
+      );
       writeJsonAtomic(existing, record);
     } catch (error) {
       this.broker.revoke(id);
@@ -185,6 +195,10 @@ export class AgentBus {
       args,
       env,
       agentbus: { enabled: true, projectId, version: VERSION },
+      // A sandbox that blocks the network still reaches the door's loopback port.
+      ...(url
+        ? { openPorts: [...new Set([...(launch.openPorts || []), this.door.port])] }
+        : {}),
     };
     // The CLI spawns the AgentBus MCP server and hooks with node, and they read their
     // capability file and then reach AgentPier over the broker socket, which file

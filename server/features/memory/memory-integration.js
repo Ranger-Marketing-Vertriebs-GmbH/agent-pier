@@ -8,6 +8,7 @@ import { issueCapability, revokeCapability } from "./memory-capability.js";
 import {
   failure,
   identifier,
+  privateFile,
   privateFolder,
   writePrivateJson,
 } from "./memory-validation.js";
@@ -15,6 +16,11 @@ import { addGrant } from "../nono/sandbox-grants.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
 const main = fileURLToPath(new URL("./memory-mcp.js", import.meta.url));
+// The bearer of a capability file, as memory-client.js builds it.
+function bearerOf(file) {
+  const { sessionId, token } = JSON.parse(privateFile(file));
+  return `${sessionId}.${token}`;
+}
 export class MemoryIntegration {
   constructor({ dataDir, accounts, memory }) {
     this.memory = memory || new ProjectMemory({ dataDir });
@@ -59,21 +65,21 @@ export class MemoryIntegration {
       account: selected,
       projectId: project.id,
     });
-    const command = {
-      command: process.execPath,
-      args: [
-        main,
-        "--socket",
-        this.broker.socketPath,
-        "--capability",
-        path.join(folder, "capability.json"),
-      ],
-    };
+    const capability = path.join(folder, "capability.json");
+    const url = this.door?.url("memory");
     try {
+      // By URL through the session tools door, with the bearer memory-mcp.js sends;
+      // else that stdio relay, which the CLI spawns.
+      const server = url
+        ? { url, bearer: bearerOf(capability) }
+        : {
+            command: process.execPath,
+            args: [main, "--socket", this.broker.socketPath, "--capability", capability],
+          };
       const plugin = path.join(folder, "plugin");
       cliDriver(selected.tool).addMcpServer(
         { args, env },
-        { name: "agentpier_memory", ...command },
+        { name: "agentpier_memory", ...server },
         {
           pluginFolder: () => {
             privateFolder(plugin);
@@ -95,6 +101,10 @@ export class MemoryIntegration {
         args,
         env,
         memory: { enabled: true, projectId: project.id },
+        // A sandbox that blocks the network still reaches the door's loopback port.
+        ...(url
+          ? { openPorts: [...new Set([...(launch.openPorts || []), this.door.port])] }
+          : {}),
       };
       // The CLI spawns the memory MCP server itself, so a sandboxed session needs
       // the node binary and that server script. Everything else the server does

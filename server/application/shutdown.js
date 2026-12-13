@@ -82,6 +82,8 @@ export function createShutdown({ services, wss, server }) {
     services.accountAuthStatus?.close();
     services.codexMcpLogins?.close();
     services.agency?.close();
+    // The door first: it forwards to the session, AgentBus and memory sockets.
+    await services.sessionToolsDoor?.close();
     await services.sessionMcp?.close();
     await services.mcpTransport?.close();
     await services.operationsEvents?.close();
