@@ -228,6 +228,14 @@ test("Claude live header takes precedence over old receipts after shortcut switc
     "gpt-6.2-sol Azure",
   );
   assert.equal(currentModel("opencode", "  ┃  Thought · 1.2s\n"), null);
+  // The sidebar's text on the same row is not part of the model.
+  assert.equal(
+    currentModel(
+      "opencode",
+      "  ┃  Build · qwen4:35b-a3b Ollama (local)                 shipping-threshold\n",
+    ),
+    "qwen4:35b-a3b Ollama (local)",
+  );
   assert.equal(
     currentModel("codex", "Switched to Plan mode\nSwitched to branch main"),
     null,

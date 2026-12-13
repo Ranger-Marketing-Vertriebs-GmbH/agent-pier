@@ -206,9 +206,13 @@ test("configured provider limits stay separate from native model confirmation an
   await expect(
     page.getByRole("button", { name: "Modell auswählen", exact: true }),
   ).toContainText("native-confirmed-model");
-  await expect(
-    page.getByText("Konfiguriertes Anbietermodell: glm-5.3", { exact: true }),
-  ).toBeVisible();
+  // The provider's lines take one row above the composer until they are opened.
+  const configured = page.getByText("Konfiguriertes Anbietermodell: glm-5.3", {
+    exact: true,
+  });
+  await expect(configured).toBeHidden();
+  await page.getByText("Kontext & Anbieter", { exact: true }).click();
+  await expect(configured).toBeVisible();
   await expect(
     page.getByText("Modellwechsel benötigt eine neue Session.", { exact: true }),
   ).toBeVisible();

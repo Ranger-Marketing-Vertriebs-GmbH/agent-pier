@@ -157,9 +157,11 @@ function promptReady(raw) {
 // A transcript line such as "Thought · 141ms" has the prompt footer's "Agent · model"
 // shape too; the footer is the last such line, and a duration is never a model.
 const duration = /^\d+(?:\.\d+)?\s*(?:ms|s|m|h)$/;
+// A wide terminal shows the sidebar on the same rows: a run of spaces ends the footer's
+// text, so the sidebar's folder or branch is never read as part of the model.
 function currentModel(raw) {
   const found = [...plain(raw).matchAll(/┃\s+[^·\n]+·\s+([^\n┃]+)/g)]
-    .map((match) => match[1].trim())
+    .map((match) => match[1].trim().split(/\s{2,}/)[0])
     .filter((value) => value && !duration.test(value));
   return found.at(-1) || null;
 }
