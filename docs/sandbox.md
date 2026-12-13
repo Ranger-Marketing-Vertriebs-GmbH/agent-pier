@@ -329,8 +329,9 @@ and `agentpier_agentbus` by URL through the
 server, so every sandboxed launch that uses it gets `--open-port <door port>` and read
 access to the door's certificate file (`session-tools-door/cert.pem`), which its CLI
 trusts for the door's TLS through `NODE_EXTRA_CA_CERTS` or `CODEX_CA_CERTIFICATE`. A
-sandboxed Codex on macOS still gets `SSL_CERT_FILE=/etc/ssl/cert.pem` beside it:
-`CODEX_CA_CERTIFICATE` adds to the roots that file names. The
+sandboxed Codex on macOS still gets `SSL_CERT_FILE=/etc/ssl/cert.pem` beside the door's
+certificate (recognised by `AGENTPIER_SESSION_TOOLS_CA`): Codex 0.177.4 adds
+`CODEX_CA_CERTIFICATE` to the roots that file names. The
 existing grants stay as they are: the AgentBus hooks still read their capability file and
 ask the broker over its socket, and a session launched while the door was unavailable
 uses the stdio relays. A profile that blocks the network reaches the door only through
@@ -486,10 +487,10 @@ variable.
   trusted in Keychain Access) is **not** trusted in a sandboxed Codex session. Export
   it, append it to a copy of `/etc/ssl/cert.pem`, and start AgentPier with
   `SSL_CERT_FILE` or Codex's own `CODEX_CA_CERTIFICATE` pointing at that bundle.
-  AgentPier passes both variables to every session, sets no `SSL_CERT_FILE` of its own
-  when one is set (`CODEX_CA_CERTIFICATE` adds to the roots `SSL_CERT_FILE` names, so
-  the system bundle is still set beside it), and grants a sandboxed Codex session read access to the file each
-  names (an absolute path to a regular file; on macOS and Linux), so the bundle may
+  AgentPier passes both variables to every session, sets nothing of its own when
+  either is set (the session tools door's certificate in `CODEX_CA_CERTIFICATE` is not
+  the operator's and keeps the system bundle), and grants a sandboxed Codex session read
+  access to the file each names (an absolute path to a regular file; on macOS and Linux), so the bundle may
   lie anywhere the server can read.
 
 **Codex and OpenCode: the shared extension folders.** The same links exist in a
