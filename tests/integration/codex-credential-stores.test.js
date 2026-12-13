@@ -47,10 +47,12 @@ const OVERRIDES = [
   "-c",
   'mcp_oauth_credentials_store="file"',
 ];
+// Work sessions also ask for the model's largest context window.
+const WINDOW = ["-c", "model_context_window=2000000"];
 
 for (const [mode, login, expected] of [
-  ["default", false, OVERRIDES],
-  ["yolo", false, ["--yolo", ...OVERRIDES]],
+  ["default", false, [...OVERRIDES, ...WINDOW]],
+  ["yolo", false, ["--yolo", ...OVERRIDES, ...WINDOW]],
   ["default", true, ["login", "--device-auth", ...OVERRIDES]],
 ])
   test(`a managed Codex ${login ? "login" : mode} launch overrides both stores on the command line`, async (t) => {

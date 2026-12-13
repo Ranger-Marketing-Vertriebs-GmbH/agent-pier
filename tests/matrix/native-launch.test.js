@@ -66,6 +66,8 @@ for (const tool of Object.keys(nativeArguments)) {
           assert.deepEqual(launch.args, [
             ...nativeArguments[tool][login ? "login" : mode],
             ...(tool === "codex" && kind === "managed" ? codexStores : []),
+            // Codex work sessions ask for the model's largest context window.
+            ...(tool === "codex" && !login ? ["-c", "model_context_window=2000000"] : []),
           ]);
           assert.equal(launch.env.HOME, root);
           assert.equal(launch.env.OPENAI_API_KEY, undefined);

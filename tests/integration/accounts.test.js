@@ -100,6 +100,8 @@ const CODEX_STORES = [
   "-c",
   'mcp_oauth_credentials_store="file"',
 ];
+// Work sessions ask Codex for the model's largest context window; a sign-in does not.
+const CODEX_WINDOW = ["-c", "model_context_window=2000000"];
 test("command builder uses installed binary and native login without permission bypass", async (t) => {
   const { store } = setup(t);
   const a = store.create({ name: "A", tool: "codex" });
@@ -122,7 +124,7 @@ test("session launch defaults preserve native args and permission environment", 
   const { store } = setup(t);
   for (const tool of ["codex", "claude", "opencode"]) {
     const native = await store.command(`local-${tool}`, { [tool]: `/opt/${tool}` });
-    assert.deepEqual(native.args, []);
+    assert.deepEqual(native.args, tool === "codex" ? CODEX_WINDOW : []);
     assert.equal(native.launchMode, "default");
     assert.equal(native.env.OPENCODE_PERMISSION, undefined);
     assert.deepEqual(
@@ -134,7 +136,7 @@ test("session launch defaults preserve native args and permission environment", 
 test("explicit launch modes use each native CLI flag and leave profile settings unchanged", async (t) => {
   const { store, dir } = setup(t);
   for (const { tool, mode, args } of [
-    { tool: "codex", mode: "yolo", args: ["--yolo", ...CODEX_STORES] },
+    { tool: "codex", mode: "yolo", args: ["--yolo", ...CODEX_STORES, ...CODEX_WINDOW] },
     { tool: "claude", mode: "auto", args: ["--permission-mode", "auto"] },
     { tool: "claude", mode: "bypass", args: ["--dangerously-skip-permissions"] },
     { tool: "opencode", mode: "auto", args: ["--auto"] },
@@ -154,7 +156,7 @@ test("explicit launch modes use each native CLI flag and leave profile settings 
     assert.equal(readFileSync(path.join(dir, "accounts.json"), "utf8"), before);
     assert.deepEqual(
       (await store.command(account.id, { [tool]: `/opt/${tool}` })).args,
-      tool === "codex" ? CODEX_STORES : [],
+      tool === "codex" ? [...CODEX_STORES, ...CODEX_WINDOW] : [],
     );
   }
 });
