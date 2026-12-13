@@ -51,7 +51,11 @@ for (const providerId of ["openrouter", "zai", "zai-coding-plan"])
       assert.equal(JSON.stringify(launch.args).includes("matrix-private-key"), false);
       assert.equal(JSON.stringify(launch.provider).includes("matrix-private-key"), false);
       const native = await accounts.command(`local-${tool}`, { [tool]: executable });
-      assert.deepEqual(native.args, []);
+      // The plain account launch carries no provider settings, only Codex's window.
+      assert.deepEqual(
+        native.args,
+        tool === "codex" ? ["-c", "model_context_window=2000000"] : [],
+      );
       assert.equal(native.env.OPENROUTER_API_KEY, undefined);
       assert.equal(native.env.ZAI_API_KEY, undefined);
       assert.equal(native.env.ZHIPU_API_KEY, undefined);
