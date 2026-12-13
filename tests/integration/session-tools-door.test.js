@@ -2,9 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import tls from "node:tls";
+import { X509Certificate } from "node:crypto";
+import {
+  certificateDays,
+  doorCertificate,
+  renewalDays,
+} from "../../server/features/session-tools-door/door-certificate.js";
+import { issueLoopbackCertificate } from "../../server/lib/loopback-certificate.js";
 import {
   SessionToolsDoor,
   doorDir,
@@ -13,6 +22,20 @@ import {
 } from "../../server/features/session-tools-door/session-tools-door.js";
 
 const bearer = `fixture-session.${"ab".repeat(32)}`;
+
+/**
+ * A request to the door from a client that trusts its certificate file, like a CLI. It
+ * verifies the certificate for 127.0.0.1 whatever Host header a test sends.
+ */
+const trusted = (door, options, callback) =>
+  https.request(
+    {
+      ...options,
+      ca: fs.readFileSync(door.certFile),
+      checkServerIdentity: (host, cert) => tls.checkServerIdentity("127.0.0.1", cert),
+    },
+    callback,
+  );
 
 /** A Unix socket standing in for a session tool socket; records what reaches it. */
 async function backend(t, root, name, handler) {
@@ -81,7 +104,8 @@ function send(door, { route = "session", method = "POST", headers = {}, body } =
   const text =
     body ?? (method === "POST" ? JSON.stringify({ jsonrpc: "2.0", id: 1 }) : "");
   return new Promise((resolve, reject) => {
-    const request = http.request(
+    const request = trusted(
+      door,
       {
         host: "127.0.0.1",
         port: door.port,
@@ -142,7 +166,7 @@ test("each route forwards to its socket with only the headers the socket needs",
     assert.equal(seen.headers["x-forwarded-for"], undefined);
     assert.equal(seen.body, JSON.stringify({ jsonrpc: "2.0", id: 1 }));
   }
-  assert.equal(f.door.url("memory"), `http://127.0.0.1:${f.door.port}/memory/mcp`);
+  assert.equal(f.door.url("memory"), `https://127.0.0.1:${f.door.port}/memory/mcp`);
   assert.equal(f.door.url("other"), null);
 });
 
@@ -194,7 +218,8 @@ test("a connection from another loopback address is refused", async (t) => {
   });
   if (!usable) return t.skip("127.0.0.2 is not configured on this host");
   const response = await new Promise((resolve, reject) => {
-    const request = http.request(
+    const request = trusted(
+      f.door,
       {
         host: "127.0.0.1",
         port: f.door.port,
@@ -252,7 +277,8 @@ test("request bodies are capped per route: 64 kB for AgentBus and memory, 128 kB
 test("a body larger than declared is cut off at its route's cap", async (t) => {
   const f = await fixture(t);
   const status = await new Promise((resolve) => {
-    const request = http.request(
+    const request = trusted(
+      f.door,
       {
         host: "127.0.0.1",
         port: f.door.port,
@@ -283,7 +309,7 @@ test("a body that never ends gets its 413 and the connection closes soon after",
   const started = Date.now();
   const { status, closed } = await new Promise((resolve) => {
     let status;
-    const request = http.request({
+    const request = trusted(f.door, {
       host: "127.0.0.1",
       port: f.door.port,
       path: "/memory/mcp",
@@ -334,7 +360,7 @@ test("the door's connection cap is that of the three sockets together, and holds
       // Never answers: the one connection stays held.
     },
   });
-  const held = http.request({
+  const held = trusted(f.door, {
     host: "127.0.0.1",
     port: f.door.port,
     path: "/session/mcp",
@@ -378,7 +404,7 @@ test("a client that gives up closes its forwarded request", async (t) => {
       // Never answers: an agent_ask that waits.
     },
   });
-  const request = http.request({
+  const request = trusted(f.door, {
     host: "127.0.0.1",
     port: f.door.port,
     path: "/session/mcp",
@@ -444,4 +470,179 @@ test("the door never logs a bearer", async (t) => {
   await send(f.door, { route: "session" });
   await send(f.door, { headers: { host: "elsewhere" } });
   assert.equal(lines.join("\n").includes("ab".repeat(32)), false);
+});
+
+/** What an HTTPS client that trusts `ca` (or the system roots) gets from the door. */
+function handshake(door, ca) {
+  return new Promise((resolve) => {
+    const request = https.request(
+      {
+        host: "127.0.0.1",
+        port: door.port,
+        path: "/session/mcp",
+        method: "POST",
+        agent: false,
+        ...(ca ? { ca } : {}),
+        headers: {
+          host: `127.0.0.1:${door.port}`,
+          authorization: `Bearer ${bearer}`,
+          "content-type": "application/json",
+        },
+      },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode));
+      },
+    );
+    request.on("error", (error) => resolve(error.code));
+    request.end(JSON.stringify({ jsonrpc: "2.0", id: 1 }));
+  });
+}
+
+test("the door speaks TLS: a client that does not trust its certificate sends nothing", async (t) => {
+  const f = await fixture(t);
+  assert.match(f.door.url("session"), /^https:\/\/127\.0\.0\.1:\d+\/session\/mcp$/);
+  assert.equal(f.door.certFile, path.join(doorDir(f.dataDir), "cert.pem"));
+  assert.equal(await handshake(f.door, fs.readFileSync(f.door.certFile)), 200);
+  // The system roots, another certificate, and plain HTTP all fail before a request.
+  const other = issueLoopbackCertificate({
+    commonName: "agentpier-session-tools",
+    days: 30,
+    endEntity: true,
+  });
+  assert.equal(await handshake(f.door), "DEPTH_ZERO_SELF_SIGNED_CERT");
+  assert.equal(await handshake(f.door, other.cert), "DEPTH_ZERO_SELF_SIGNED_CERT");
+  const plain = await new Promise((resolve) => {
+    const request = http.request({
+      host: "127.0.0.1",
+      port: f.door.port,
+      path: "/session/mcp",
+      method: "POST",
+      agent: false,
+      headers: { host: `127.0.0.1:${f.door.port}`, authorization: `Bearer ${bearer}` },
+    });
+    request.on("response", (res) => resolve(res.statusCode));
+    request.on("error", (error) => resolve(error.code));
+    request.end("{}");
+  });
+  assert.notEqual(plain, 200);
+  assert.equal(f.backends.session.seen.length, 1);
+});
+
+test("the certificate is an end entity for 127.0.0.1, valid for five years, with a private key", async (t) => {
+  const f = await fixture(t);
+  const x509 = new X509Certificate(fs.readFileSync(f.door.certFile));
+  assert.equal(x509.ca, false);
+  assert.equal(x509.subjectAltName, "IP Address:127.0.0.1");
+  assert.deepEqual(x509.keyUsage, ["1.3.6.1.5.5.7.3.1"]);
+  assert.equal(x509.checkIssued(x509), true);
+  const days = (Date.parse(x509.validTo) - Date.parse(x509.validFrom)) / 86400000;
+  assert.equal(days, certificateDays + 1);
+  assert.ok(certificateDays >= 5 * 365);
+  const key = path.join(doorDir(f.dataDir), "key.pem");
+  assert.equal(fs.statSync(key).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(f.door.certFile).mode & 0o777, 0o600);
+  assert.equal(
+    x509.checkPrivateKey(
+      (await import("node:crypto")).createPrivateKey(fs.readFileSync(key)),
+    ),
+    true,
+  );
+});
+
+test("the certificate is kept across a restart and replaced when missing, broken or near its end", async (t) => {
+  const f = await fixture(t);
+  const dir = doorDir(f.dataDir);
+  const first = fs.readFileSync(f.door.certFile, "utf8");
+  await f.door.close();
+  const again = f.make();
+  t.after(() => again.close());
+  await again.start();
+  // Running CLIs read their trust file once: a restart keeps it.
+  assert.equal(fs.readFileSync(again.certFile, "utf8"), first);
+  assert.equal(await handshake(again, first), 200);
+  assert.equal(f.warnings.length, 0);
+  await again.close();
+  // Within the last 30 days of its validity a new one is issued.
+  const day = 86400000;
+  const late = new Date(Date.now() + (certificateDays - renewalDays + 1) * day);
+  const early = new Date(Date.now() + (certificateDays - renewalDays - 2) * day);
+  assert.equal(doorCertificate(dir, { now: early }).cert, first);
+  const renewed = doorCertificate(dir, { now: late });
+  assert.notEqual(renewed.cert, first);
+  assert.equal(renewed.replaced, true);
+  // A key that does not belong to the certificate, or a missing file, means a new pair.
+  fs.writeFileSync(
+    path.join(dir, "key.pem"),
+    issueLoopbackCertificate({ commonName: "x", days: 1 }).key,
+  );
+  const mismatched = doorCertificate(dir);
+  assert.notEqual(mismatched.cert, renewed.cert);
+  fs.rmSync(path.join(dir, "cert.pem"));
+  const missing = doorCertificate(dir);
+  assert.equal(missing.replaced, false);
+  assert.notEqual(missing.cert, mismatched.cert);
+  // A door that replaced a certificate running sessions trust says so once.
+  fs.writeFileSync(path.join(dir, "cert.pem"), "not a certificate");
+  const restarted = f.make();
+  t.after(() => restarted.close());
+  await restarted.start();
+  assert.equal(f.warnings.length, 1);
+  assert.match(f.warnings[0], /new certificate/);
+  assert.equal(await handshake(restarted, fs.readFileSync(restarted.certFile)), 200);
+});
+
+test("a certificate that cannot be written keeps the door closed", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-tools-door-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // The door's folder is a file: neither certificate nor port can be had.
+  fs.writeFileSync(doorDir(root), "");
+  const door = new SessionToolsDoor({
+    dataDir: root,
+    sockets: { agentbus: () => null, memory: () => null, session: () => null },
+    log: { warn: () => {} },
+  });
+  t.after(() => door.close());
+  await assert.rejects(door.start());
+  assert.equal(door.url("session"), null);
+  assert.equal(door.certFile, null);
+});
+
+test("a launch reaches the door unless its CLI's CA variable names another file", async (t) => {
+  const f = await fixture(t);
+  const url = f.door.url("memory");
+  assert.equal(f.door.reach("memory", "NODE_EXTRA_CA_CERTS", {}), url);
+  assert.equal(
+    f.door.reach("memory", "NODE_EXTRA_CA_CERTS", { NODE_EXTRA_CA_CERTS: "" }),
+    url,
+  );
+  // Another integration of the same launch already admitted it.
+  assert.equal(
+    f.door.reach("memory", "CODEX_CA_CERTIFICATE", {
+      CODEX_CA_CERTIFICATE: f.door.certFile,
+    }),
+    url,
+  );
+  // A company proxy's CA stays, and the launch keeps its stdio relay.
+  assert.equal(
+    f.door.reach("memory", "NODE_EXTRA_CA_CERTS", {
+      NODE_EXTRA_CA_CERTS: "/corp/ca.pem",
+    }),
+    null,
+  );
+  assert.equal(f.door.reach("memory", undefined, {}), null);
+  assert.equal(f.door.reach("other", "NODE_EXTRA_CA_CERTS", {}), null);
+  const launch = {
+    args: ["a"],
+    env: { PATH: "/bin" },
+    openPorts: [9],
+    sandboxGrants: [],
+  };
+  const admitted = f.door.admit(launch, "CODEX_CA_CERTIFICATE");
+  assert.deepEqual(admitted.env, { PATH: "/bin", CODEX_CA_CERTIFICATE: f.door.certFile });
+  assert.deepEqual(admitted.openPorts, [9, f.door.port]);
+  assert.deepEqual(admitted.sandboxGrants, [{ access: "read", path: f.door.certFile }]);
+  assert.deepEqual(launch.env, { PATH: "/bin" });
+  await f.door.close();
+  assert.equal(f.door.reach("memory", "NODE_EXTRA_CA_CERTS", {}), null);
 });

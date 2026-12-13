@@ -81,18 +81,25 @@ async function setup(t) {
   return { root, profile, door };
 }
 
-function runSandboxed({ root, profile, door }, openPorts) {
+/**
+ * Runs the probe in the sandbox with the launch the door admits (its certificate in
+ * NODE_EXTRA_CA_CERTS, the open port, the read grant), changed by `change`.
+ */
+function runSandboxed({ root, profile, door }, change = (launch) => launch) {
   const work = path.join(root, "work");
+  const admitted = door.admit(
+    {
+      command: process.execPath,
+      args: ["-e", probe, door.url("session")],
+      env: { PATH: process.env.PATH, HOME: root },
+    },
+    "NODE_EXTRA_CA_CERTS",
+  );
   const wrapped = wrapWithNono({
     executable,
     profile,
     cwd: work,
-    launch: {
-      command: process.execPath,
-      args: ["-e", probe, door.url("session")],
-      env: { PATH: process.env.PATH, HOME: root },
-      openPorts,
-    },
+    launch: change(admitted),
   });
   const child = spawn(wrapped.command, wrapped.args, {
     cwd: work,
@@ -112,15 +119,25 @@ function runSandboxed({ root, profile, door }, openPorts) {
 }
 
 test(
-  "a network-blocking sandbox reaches the session tools door only through its open port",
+  "a network-blocking sandbox reaches the session tools door only through its open port and certificate grant",
   options,
   async (t) => {
     const f = await setup(t);
-    const open = await runSandboxed(f, [f.door.port]);
-    const closed = await runSandboxed(f, []);
+    const open = await runSandboxed(f);
+    const closed = await runSandboxed(f, (launch) => ({ ...launch, openPorts: [] }));
+    // Without the read grant the CLI cannot load the door's certificate and refuses it.
+    const unread = await runSandboxed(f, (launch) => ({
+      ...launch,
+      sandboxGrants: launch.sandboxGrants.filter(
+        (grant) => grant.path !== f.door.certFile,
+      ),
+    }));
     const outcome = (text) => text.match(/^(status|failed) .*$/m)?.[0];
-    t.diagnostic(`open port: ${outcome(open)}; without: ${outcome(closed)}`);
+    t.diagnostic(
+      `admitted: ${outcome(open)}; no port: ${outcome(closed)}; no grant: ${outcome(unread)}`,
+    );
     assert.match(open, /status 200/);
     assert.doesNotMatch(closed, /status 200/);
+    assert.doesNotMatch(unread, /status 200/);
   },
 );

@@ -41,7 +41,7 @@ export async function busFixture(t) {
     fs.rmSync(root, { recursive: true, force: true });
   });
   await f.bus.ready;
-  f.prepare = async (id, tool = "opencode", project = cwd) => {
+  f.prepare = async (id, tool = "opencode", project = cwd, env = {}) => {
     const account = accounts.create({ name: id, tool });
     const native = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {
       stdio: "ignore",
@@ -57,7 +57,7 @@ export async function busFixture(t) {
       launch: {
         command: process.execPath,
         args: [],
-        env: { HOME: home, PATH: process.env.PATH },
+        env: { HOME: home, PATH: process.env.PATH, ...env },
       },
     });
     rows.set(id, {

@@ -16,13 +16,20 @@ for (const tool of ["codex", "claude", "opencode"]) {
   test(`${tool}: native MCP config reaches the session tools through the door without OAuth`, async (t) => {
     const f = await applicationFixture(t);
     const issued = await issue(f, { tool });
-    const { port } = f.application.sessionToolsDoor;
-    const { entry, url, bearer } = await doorEntry(tool, issued.launch);
-    assert.equal(url, `http://127.0.0.1:${port}/session/mcp`);
+    const { port, certFile } = f.application.sessionToolsDoor;
+    const { entry, url, bearer, caFile } = await doorEntry(tool, issued.launch);
+    assert.equal(url, `https://127.0.0.1:${port}/session/mcp`);
     // The bearer the stdio bridge sends: the credential file's token.
     assert.equal(bearer, issued.token);
+    // The CLI trusts the door's certificate; a sandbox may read it and reach the port.
+    assert.equal(caFile, certFile);
     assert.deepEqual(issued.launch.openPorts, [port]);
-    const client = await connectDoor(t, { url, bearer });
+    assert.ok(
+      issued.launch.sandboxGrants.some(
+        (grant) => grant.access === "read" && grant.path === certFile,
+      ),
+    );
+    const client = await connectDoor(t, { url, bearer, caFile });
     const listed = await client.listTools();
     assert.ok(listed.tools.some((item) => item.name === "projects_list"));
     assert.ok(!listed.tools.some((item) => item.name === "run_start"));
@@ -79,6 +86,21 @@ for (const tool of ["codex", "claude", "opencode"]) {
     );
   });
 }
+
+test("a launch whose CLI already trusts another CA file keeps the stdio bridge", async (t) => {
+  const f = await applicationFixture(t);
+  for (const [tool, variable] of [
+    ["codex", "CODEX_CA_CERTIFICATE"],
+    ["claude", "NODE_EXTRA_CA_CERTS"],
+  ]) {
+    const issued = await issue(f, { tool, env: { [variable]: "/corp/proxy-ca.pem" } });
+    assert.equal(issued.launch.env[variable], "/corp/proxy-ca.pem");
+    assert.equal(issued.launch.openPorts, undefined);
+    const { entry } = await doorEntry(tool, issued.launch);
+    assert.equal(entry.url, undefined);
+    assert.match(JSON.stringify(entry), /session-stdio\.js/);
+  }
+});
 
 test("without the door a session keeps the stdio bridge, which survives a restart", async (t) => {
   const f = await applicationFixture(t);
