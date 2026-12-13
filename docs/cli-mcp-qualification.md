@@ -59,6 +59,28 @@ header. It calls no tool through AgentPier's proxy.
 - Timeouts: Codex reads `startup_timeout_sec` and `tool_timeout_sec` as seconds (floats; `codex mcp list --json` reports them, `null` when unset; `startup_timeout_ms` is an alias AgentPier does not manage). Claude Code's per-server `timeout` is the tool-call limit in milliseconds (values below 1000 are ignored; startup has only the global `MCP_TIMEOUT`). This was tried with Claude Code 2.1.302; Claude Code 2.1.335 describes the field the same way in its settings schema. The native-entry contract only checks that Claude Code keeps and lists an entry with a `timeout`, not that a tool call stops at it. OpenCode's per-server `timeout` (milliseconds, default 5000) bounds connecting and every request, tool calls included.
 - Claude Code rewrites `~/.claude.json` on every start but keeps `mcpServers` entries as written; the TOML and JSONC files keep entries as written. Entry hashes therefore stay stable.
 
+## Session tools door over HTTPS
+
+The [session tools door](mcp.md#session-tools-door) is reached by URL with a bearer and
+a self-signed certificate that each CLI trusts through its extra-CA variable
+(`NODE_EXTRA_CA_CERTS` for Claude Code and OpenCode, `CODEX_CA_CERTIFICATE` for Codex).
+On 2026-12-13 the contract passed with Claude Code 2.1.346, Codex 0.177.4 and OpenCode
+1.19.6:
+
+- Each CLI, given the launch as AgentPier builds it (the URL form of `addMcpServer` and
+  the door's certificate in the launch environment), calls a tool through the HTTPS door
+  in one turn of a stand-in model (`tests/helpers/tool-calling-model.js`: Anthropic
+  Messages, Codex's code-mode `exec` over Responses, Chat Completions for OpenCode).
+- With the same launch pointed at a server that presents a certificate of the same shape
+  but another key (what a program that took the port would serve), each CLI opens TCP
+  connections and sends no HTTP request: its bearer never leaves it.
+- `claude mcp list` and `opencode mcp list` connect with the right bearer and fail with
+  a wrong one; `codex mcp list --json` reads the URL and `bearer_token_env_var`.
+- Codex 0.177.4 adds `CODEX_CA_CERTIFICATE` to the roots `SSL_CERT_FILE` names: by hand,
+  a model behind a test CA in `SSL_CERT_FILE` and the door's certificate in
+  `CODEX_CA_CERTIFICATE` were both reached. No contract covers that, so a launch that
+  already names `SSL_CERT_FILE` for Codex keeps the stdio relays rather than rely on it.
+
 ## Listing and OAuth status
 
 - `claude mcp list` (text, health-checks each server): `<name>: <url> (HTTP|SSE) - <status>`; an OAuth server without a login shows a status asking for authentication (`! Needs authentication`), a connected one `✔ Connected`. `claude mcp get <name>` prints a `Status:` line with the same values. No machine-readable output: AgentPier shows the login hint "run `/mcp`".

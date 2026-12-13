@@ -214,12 +214,26 @@ only when none can be read, its key does not match, or less than 30 days of vali
 remain. The door then logs that running sessions need a **Reload & resume** for their
 AgentPier tools.
 
-**A CA of your own.** When the launch environment already names a file in the CLI's
-variable (a company proxy's CA set for AgentPier, which passes `NODE_EXTRA_CA_CERTS` and
-`CODEX_CA_CERTIFICATE` on to its sessions), AgentPier does not replace it: that launch
-gets the stdio relays, exactly as when the door is not listening. The variable names one
-file, and the session needs the proxy's CA more than the door. The same fallback applies when the door's certificate cannot be read or written: the
-door does not listen, and every session uses the stdio relays.
+**A CA of your own.** When the launch environment already names a CA file for the CLI (a
+company proxy's CA set for AgentPier, which passes `NODE_EXTRA_CA_CERTS`,
+`CODEX_CA_CERTIFICATE` and `SSL_CERT_FILE` on to its sessions), AgentPier does not replace
+it: that launch gets the stdio relays, exactly as when the door is not listening. For
+Claude Code and OpenCode that is `NODE_EXTRA_CA_CERTS`; for Codex it is
+`CODEX_CA_CERTIFICATE` or `SSL_CERT_FILE`: that Codex keeps a bundle named only by
+`SSL_CERT_FILE` once `CODEX_CA_CERTIFICATE` is set is not covered by a contract. A
+certificate that cannot be read is replaced at startup; only when a new one cannot be
+written does the door stay closed, and every session uses the stdio relays.
+
+A CA set only in a CLI's own settings (for example `NODE_EXTRA_CA_CERTS` in the `env` of
+Claude Code's settings or managed settings) is invisible to AgentPier: if the CLI applies
+it in place of the door's certificate, the CLI refuses the door, sends no bearer, and the
+AgentPier tools of that session fail. There is no setting that turns the door off; set
+the same CA for AgentPier itself instead, and its sessions use the stdio relays.
+
+The launch also names the certificate in `AGENTPIER_SESSION_TOOLS_CA`. An AgentPier
+started inside such a session (a stage or development instance) drops the CA variables
+whose value is that file, and the marker, from its own environment at startup, so it does
+not take the outer door's certificate for a CA of its operator's.
 
 **Residual risk.** Unlike the private (0600) Unix sockets behind it, the door's loopback
 port can be reached by every local user and every local process with network access,
