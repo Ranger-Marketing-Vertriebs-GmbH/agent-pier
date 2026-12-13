@@ -123,6 +123,46 @@ export async function read(history, session, id) {
   return result;
 }
 
+const PAGE_TURNS = 10;
+const PAGE_WEIGHT = 16 * 1024 * 1024;
+// The text a turn carries: generated images and command output sit inline in its items.
+const turnWeight = (turn) =>
+  (turn.items || []).reduce(
+    (sum, item) =>
+      sum +
+      Object.values(item).reduce(
+        (size, value) => size + (typeof value === "string" ? value.length : 0),
+        0,
+      ),
+    0,
+  );
+
+/**
+ * The newest turns from `cursor` on, newest first: one turn per request until the page
+ * holds ten turns or 16 MiB of item text. Ten heavy turns in one answer (a session that
+ * generates images reached 152 MB) exceed what the history client accepts.
+ */
+async function readTurnPage(history, session, id, cursor) {
+  const data = [];
+  let weight = 0;
+  do {
+    const page = await history.codexRequest(session, (client) =>
+      client.request("thread/turns/list", {
+        threadId: id,
+        limit: 1,
+        itemsView: "full",
+        sortDirection: "desc",
+        ...(cursor ? { cursor } : {}),
+      }),
+    );
+    const turns = page.data || [];
+    data.push(...turns);
+    weight += turns.reduce((sum, turn) => sum + turnWeight(turn), 0);
+    cursor = turns.length ? page.nextCursor : null;
+  } while (cursor && data.length < PAGE_TURNS && weight < PAGE_WEIGHT);
+  return { data, nextCursor: cursor };
+}
+
 /** The latest turns, or null when the page comes from a full read instead. */
 export async function readPage(history, session, id, state) {
   if (state?.remaining?.length || state?.legacy) return null;
@@ -133,15 +173,7 @@ export async function readPage(history, session, id, state) {
     throw problem(serverMessages.chat.historyProjectMismatch, 409);
   let page;
   try {
-    page = await history.codexRequest(session, (client) =>
-      client.request("thread/turns/list", {
-        threadId: id,
-        limit: 10,
-        itemsView: "full",
-        sortDirection: "desc",
-        ...(state?.cursor ? { cursor: state.cursor } : {}),
-      }),
-    );
+    page = await readTurnPage(history, session, id, state?.cursor);
   } catch (error) {
     if (error.status !== 409 || state?.cursor) throw error;
     return null;

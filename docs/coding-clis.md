@@ -260,6 +260,9 @@ member is used.
 - `list(history, session)`, `read(history, session, id)`.
 - `readPage(history, session, id, state)`: the native page, or `null` to fall back to a
   full read.
+  Codex asks its app-server for one turn per request until the page holds ten turns or
+  16 MiB of item text: generated images sit inline in the items, and ten such turns in
+  one answer exceed the 64 MiB the history client accepts.
 - `readReloadContext(history, session, id)`.
 - `normalize` and `observe` take what the CLI's reader produced: Codex
   `normalize(thread)`, `observe(thread, records)`; Claude Code `normalize(records)`,
