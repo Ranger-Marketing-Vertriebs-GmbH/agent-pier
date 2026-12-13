@@ -194,7 +194,13 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
 
 - `addMcpServer(launch, { name, command, args, env? }, claude?)`: adds a stdio MCP
   server to the launch's `args`/`env`. Claude Code also needs
-  `{ pluginFolder, manifest, write }`.
+  `{ pluginFolder, manifest, write }`. With `{ name, url, bearer }` instead it adds an
+  HTTP server that sends `Authorization: Bearer <bearer>` (the session tools door, see
+  [MCP](mcp.md#session-tools-door)); the bearer never goes into `args`.
+- `extraCaVariable`: the environment variable naming one more CA file the CLI trusts
+  for HTTPS (`NODE_EXTRA_CA_CERTS` for Claude Code and OpenCode,
+  `CODEX_CA_CERTIFICATE` for Codex). The session tools door hands its certificate over
+  there; a driver without it keeps the stdio relays.
 - `inlineMcpNames(env)`: the MCP server names the launch environment already holds inline
   (OpenCode's `OPENCODE_CONFIG_CONTENT`, which throws when invalid; `[]` for the others).
   The session, memory and SSH launches reject their reserved names with it.

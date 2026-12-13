@@ -326,7 +326,11 @@ not verified with nono on Linux for the broker.
 **Session tools door.** A coding session reaches `agentpier_session`, `agentpier_memory`
 and `agentpier_agentbus` by URL through the
 [session tools door](mcp.md#session-tools-door), a loopback listener of the AgentPier
-server, so every sandboxed launch that uses it gets `--open-port <door port>`. The
+server, so every sandboxed launch that uses it gets `--open-port <door port>` and read
+access to the door's certificate file (`session-tools-door/cert.pem`), which its CLI
+trusts for the door's TLS through `NODE_EXTRA_CA_CERTS` or `CODEX_CA_CERTIFICATE`. A
+sandboxed Codex on macOS still gets `SSL_CERT_FILE=/etc/ssl/cert.pem` beside it:
+`CODEX_CA_CERTIFICATE` adds to the roots that file names. The
 existing grants stay as they are: the AgentBus hooks still read their capability file and
 ask the broker over its socket, and a session launched while the door was unavailable
 uses the stdio relays. A profile that blocks the network reaches the door only through
@@ -337,10 +341,11 @@ every address, as above.
 **Residual risk of the door.** Unlike the private (0600) Unix sockets behind it, the door's loopback
 port can be reached by every local user and every local process with network access,
 before any authentication; the door only bounds that by its connection cap and the 10 s
-limit for a request's head. And while AgentPier is not running, another local user could
-bind the saved port, and a session that calls a tool in that window would send its bearer
-to that process. Both matter only on a host shared with other OS users. When the door is
-not listening, sessions launched then use the stdio relays over the private sockets.
+limit for a TLS handshake and a request's head. A process that binds the saved port while
+AgentPier is not running cannot present the door's certificate, so a CLI sends it no
+bearer (see [MCP](mcp.md#session-tools-door)). When the door is not listening, or the
+launch already names a CA file of its own, sessions use the stdio relays over the private
+sockets.
 
 <a id="provider-keys-in-the-key-vault"></a>
 
@@ -481,8 +486,9 @@ variable.
   trusted in Keychain Access) is **not** trusted in a sandboxed Codex session. Export
   it, append it to a copy of `/etc/ssl/cert.pem`, and start AgentPier with
   `SSL_CERT_FILE` or Codex's own `CODEX_CA_CERTIFICATE` pointing at that bundle.
-  AgentPier passes both variables to every session, sets nothing of its own when
-  either is set, and grants a sandboxed Codex session read access to the file each
+  AgentPier passes both variables to every session, sets no `SSL_CERT_FILE` of its own
+  when one is set (`CODEX_CA_CERTIFICATE` adds to the roots `SSL_CERT_FILE` names, so
+  the system bundle is still set beside it), and grants a sandboxed Codex session read access to the file each
   names (an absolute path to a regular file; on macOS and Linux), so the bundle may
   lie anywhere the server can read.
 

@@ -172,7 +172,7 @@ and account documentation.
 ### Session tools door
 
 The session tools door is one loopback listener of the server,
-`http://127.0.0.1:<port>`, through which coding CLIs reach AgentPier's own session tool
+`https://127.0.0.1:<port>`, through which coding CLIs reach AgentPier's own session tool
 servers without a relay process of their own: `POST /session/mcp` (`agentpier_session`),
 `POST /memory/mcp` (`agentpier_memory`, see [memory.md](memory.md#agent-access)) and
 `POST /agentbus/mcp` (`agentpier_agentbus`, see [agentbus.md](agentbus.md)). It only
@@ -197,15 +197,38 @@ tools. When the door cannot listen at all, sessions get the stdio relays of earl
 releases (`session-stdio.js`, `memory-mcp.js`, `agentbus-mcp.js`), which the CLI spawns
 and which forward over the same sockets; running sessions of older releases keep those
 relays until they are reloaded. A [sandboxed session](sandbox.md) gets the door's port
-opened (`--open-port`).
+opened (`--open-port`) and may read the door's certificate file.
+
+**TLS with a pinned certificate.** The door speaks only HTTPS, with a self-signed
+certificate of its own: EC P-256, valid for five years, for `IP:127.0.0.1` only, with
+`basicConstraints CA:FALSE` and `extendedKeyUsage serverAuth`, so it cannot sign another
+certificate. It lies in `session-tools-door/` in the data directory beside
+`state.json`: `cert.pem` and its key `key.pem`, both 0600 in a 0700 folder. Each launch
+that gets door URLs also gets that certificate file as the one extra CA its CLI trusts:
+`NODE_EXTRA_CA_CERTS` for Claude Code and OpenCode, `CODEX_CA_CERTIFICATE` for Codex.
+Both add to the CLI's own roots, so providers and other HTTPS servers stay reachable. A
+CLI that meets another certificate on the port, or plain HTTP, ends the connection
+before it sends a request, so its bearer never leaves it. The certificate is kept across
+restarts, because a CLI reads its trust file once when it starts; a new one is issued
+only when none can be read, its key does not match, or less than 30 days of validity
+remain. The door then logs that running sessions need a **Reload & resume** for their
+AgentPier tools.
+
+**A CA of your own.** When the launch environment already names a file in the CLI's
+variable (a company proxy's CA set for AgentPier, which passes `NODE_EXTRA_CA_CERTS` and
+`CODEX_CA_CERTIFICATE` on to its sessions), AgentPier does not replace it: that launch
+gets the stdio relays, exactly as when the door is not listening. The variable names one
+file, and the session needs the proxy's CA more than the door. The same fallback applies when the door's certificate cannot be read or written: the
+door does not listen, and every session uses the stdio relays.
 
 **Residual risk.** Unlike the private (0600) Unix sockets behind it, the door's loopback
 port can be reached by every local user and every local process with network access,
 before any authentication; the door only bounds that by its connection cap and the 10 s
-limit for a request's head. And while AgentPier is not running, another local user could
-bind the saved port, and a session that calls a tool in that window would send its bearer
-to that process. Both matter only on a host shared with other OS users. When the door is
-not listening, sessions launched then use the stdio relays over the private sockets.
+limit for a TLS handshake and a request's head. While AgentPier is not running, another
+local user can bind the saved port, but without the door's key that process cannot
+complete a handshake a CLI accepts: its sessions' tool calls fail until AgentPier listens
+again, and no bearer reaches it. Anyone who can read the data directory (the same OS user,
+or root) can read the key, as they can read the credentials themselves.
 
 ### Tool texts and token cost
 
