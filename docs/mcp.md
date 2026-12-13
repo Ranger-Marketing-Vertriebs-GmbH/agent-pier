@@ -114,10 +114,11 @@ The working directory is registered as a project when access is enabled.
 
 [Autopilot order sessions](autopilot-orders.md) use a grant scoped to their project and configured pipeline profiles. The session tool `autopilot_attach` accepts a title, brief and request ID for an explicit Composer commission. It uses the calling session and its Git project. Reading and starting runs in that project must be allowed. Identical retries return the same order, including after restart. While linked, the session uses order-scoped pipeline access within its original grant. Removing the completed order restores its ordinary session grant. The read-only `autopilot_policy` tool returns the owner’s execution, pause and merge decisions for the calling order session. The grant checks the order’s execution policy before a pipeline starts. Start receipts follow the order through explicit session recovery.
 
-AgentPier injects `agentpier_session` as a native stdio MCP into that session's
+AgentPier injects `agentpier_session` as a native MCP server into that session's
 launch configuration. No global MCP configuration, browser OAuth callback or SSH
 tunnel is needed. Existing external MCP registrations are independent and remain
-configured. The helper relays MCP over a private Unix socket to the same tool
+configured. The CLI reaches it by URL through the [session tools
+door](#session-tools-door), which forwards over a private Unix socket to the same tool
 service and scope/resource checks used by external OAuth clients. There is no
 second owner API or access to human approval gates through this connection.
 
@@ -136,12 +137,13 @@ the session is running. Access ends when the session stops, is removed or its ow
 revokes it. A revoked grant can be restored with **Grant again**
 (`POST /api/sessions/:id/mcp`): the session keeps its original selection, the dialog
 shows **Granted again**, and the tools return with the next **Reload & resume**,
-which starts the CLI's tool bridge with a fresh credential.
+which gives the CLI a fresh credential.
 Reloading a session with access still enabled rotates its credential while retaining
 run ownership. Existing grants with a legacy expiry also follow this session
 lifecycle; updating AgentPier restores access for running sessions without a CLI
-reload. A web-only restart preserves existing sessions and grants; the
-stdio helper reconnects on its next request. Calls made while the web service is
+reload. A web-only restart preserves existing sessions and grants; the door listens
+at the same port again and the CLI's next request works without a reconnect (a stdio
+relay reconnects on its next request the same way). Calls made while the web service is
 unavailable fail without automatically replaying mutations.
 
 Credentials are stored only in private generation-specific files below
@@ -156,7 +158,9 @@ sessions started before this layout lose their AgentPier tools after the update
 until they are reloaded. Whether tools can be granted again after a revocation
 follows the session record (tools off with a saved selection, not yet granted
 again), so a session revoked before the update can be granted again too. Launch arguments contain file
-paths, never tokens; browser session metadata contains only the enabled state,
+paths, never tokens; Codex and OpenCode get the credential for the
+[session tools door](#session-tools-door) in their launch environment, which AgentPier
+hands over in the private one-use launch file; browser session metadata contains only the enabled state,
 selection and generation. Each request validates the generation and active session
 identity, and mutations recheck authorization after asynchronous waits.
 Internal credentials are not accepted by the public HTTP MCP endpoint. Logical
@@ -164,6 +168,36 @@ backups omit the credential directory, and restored historical sessions lose thi
 integration. These grants constrain MCP access, not the host user's OS access:
 native coding processes still have the host permissions described in the pipeline
 and account documentation.
+
+### Session tools door
+
+The session tools door is one loopback listener of the server,
+`http://127.0.0.1:<port>`, through which coding CLIs reach AgentPier's own session tool
+servers without a relay process of their own: `POST /session/mcp` (`agentpier_session`),
+`POST /memory/mcp` (`agentpier_memory`, see [memory.md](memory.md#agent-access)) and
+`POST /agentbus/mcp` (`agentpier_agentbus`, see [agentbus.md](agentbus.md)). It only
+forwards each request to the private Unix socket that serves the route; the credentials,
+checks, limits and audit behind those sockets are the same as before. Each launch
+carries its session's credential as a bearer: Claude Code in its private plugin
+`.mcp.json` (`type: "http"`), Codex in a launch variable named by
+`bearer_token_env_var` (`AGENTPIER_SESSION_TOKEN`, `AGENTPIER_MEMORY_TOKEN`,
+`AGENTPIER_AGENTBUS_TOKEN`), never in its arguments, and OpenCode in a `remote` entry of
+its inline configuration. Server, plugin and tool names do not change.
+
+The door accepts only connections from 127.0.0.1 with the `Host` `127.0.0.1:<port>`,
+refuses any request with an `Origin` header (a browser, DNS rebinding), answers 401 to a
+request without a bearer before it contacts a socket, takes only `POST` with a JSON body
+(at most 64 KiB for AgentBus and memory, 128 KiB for the session tools) and bounds its
+connections and the time a socket may take (155 s for the session tools, which hold
+`agent_ask` for about two minutes). Its port is kept in
+`session-tools-door/state.json` in the data directory, because running sessions hold the
+URL. When that port cannot be had at startup, the door takes a new one and logs one
+warning; sessions launched before then need a **Reload & resume** for their AgentPier
+tools. When the door cannot listen at all, sessions get the stdio relays of earlier
+releases (`session-stdio.js`, `memory-mcp.js`, `agentbus-mcp.js`), which the CLI spawns
+and which forward over the same sockets; running sessions of older releases keep those
+relays until they are reloaded. A [sandboxed session](sandbox.md) gets the door's port
+opened (`--open-port`).
 
 ### Tool texts and token cost
 
@@ -202,8 +236,10 @@ answer only for the agents you grant it
 Errors: `AGENT_TALK_UNAVAILABLE` (access revoked or agents off), `AGENT_TALK_INVALID`
 (malformed input), `AGENT_TALK_NOT_FOUND` (an agent the session may not talk to) and
 `AGENT_TALK_LIMIT` (the pair budget). The three CLIs get a 150 second tool timeout for
-`agentpier_session`, longer than the ask's wait. The tool bridge runs up to 16 calls side
-by side and queues the next ones; it keeps reading meanwhile, so it always honours
+`agentpier_session`, longer than the ask's wait. Through the door each call is a
+request of its own; a call the CLI gives up closes its request, which ends the wait. The
+stdio relay of a session without the door runs up to 16 calls side by side and queues
+the next ones; it keeps reading meanwhile, so it always honours
 `notifications/cancelled`. A cancelled ask becomes a late answer.
 These tools are never offered to external OAuth clients.
 
@@ -358,8 +394,8 @@ assigned later needs no reload. `device` is a device's id or its name.
   client, a sign-in, pipeline, shell or imported session, or a session that an agent of
   a restricted user started. They work in [sandboxed sessions](sandbox.md) too, because
   a call goes to AgentPier over the session's own socket and AgentPier talks to adb.
-- A screenshot is larger than a text result, so the tool bridge accepts responses of up
-  to 8 MiB (a text result stays bounded at 256 KiB). Device calls do not hold the
+- A screenshot is larger than a text result, so the stdio relay accepts responses of up
+  to 8 MiB and the door passes them through (a text result stays bounded at 256 KiB). Device calls do not hold the
   mutation barrier: a call may wait for a boot, and devices are in no backup.
 
 ### Browsers from sessions

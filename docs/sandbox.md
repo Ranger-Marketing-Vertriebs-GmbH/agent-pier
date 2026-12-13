@@ -321,6 +321,19 @@ restrict connecting to a Unix socket, so on Linux the socket grant confines noth
 (see [limitation 7](#known-limitations)). Both follow from Landlock's design and were
 not verified with nono on Linux for the broker.
 
+<a id="session-tools-door"></a>
+
+**Session tools door.** A coding session reaches `agentpier_session`, `agentpier_memory`
+and `agentpier_agentbus` by URL through the
+[session tools door](mcp.md#session-tools-door), a loopback listener of the AgentPier
+server, so every sandboxed launch that uses it gets `--open-port <door port>`. The
+existing grants stay as they are: the AgentBus hooks still read their capability file and
+ask the broker over its socket, and a session launched while the door was unavailable
+uses the stdio relays. A profile that blocks the network reaches the door only through
+that flag; this has been verified with nono 0.79.0 on macOS
+(`tests/matrix/nono-session-tools-door.test.js`). On Linux the flag opens the port on
+every address, as above.
+
 <a id="provider-keys-in-the-key-vault"></a>
 
 **Provider keys in the key vault.** In vault mode a session whose provider key is in the

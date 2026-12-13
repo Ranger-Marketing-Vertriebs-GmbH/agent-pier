@@ -1,9 +1,12 @@
 # AgentBus broker and queue
 
 AgentPier owns AgentBus registration, process verification, delivery and storage.
-Native CLI hooks and MCP servers use a small HTTP client over a private Unix
-socket. They receive only that socket's address and a session capability file;
-they do not receive the shared queue directory or run `ps`. This boundary applies
+Native CLI hooks use a small HTTP client over a private Unix socket. The CLI reaches
+the `agentpier_agentbus` MCP server by URL through the
+[session tools door](mcp.md#session-tools-door), which forwards to that socket with the
+session's capability as bearer (without the door, a stdio relay the CLI spawns does the
+same). They receive only that socket's address or the door's URL and a session capability
+file; they do not receive the shared queue directory or run `ps`. This boundary applies
 to ordinary interactive and pipeline sessions independently of optional sandboxing.
 
 Each launch gets a private capability. AgentPier checks its session, account,
@@ -64,15 +67,16 @@ AgentPier uses its built-in Node SQLite driver with one database per project und
 `agentbus/projects/<project-id>/queue.sqlite`. No additional runtime or service is
 required. The shared local socket lifecycle is also used by the Memory broker.
 Client capabilities and the broker socket are private to the operating-system
-user; a sandbox must grant only the client's own capability and socket, not the
-AgentPier data directory. These capabilities restrict protocol access; they do not
+user; a sandbox must grant only the client's own capability and socket, and opens the
+door's port, not the AgentPier data directory. These capabilities restrict protocol access; they do not
 isolate an otherwise unsandboxed process running as the same OS user.
 
 `peer_send` confirms durable storage before starting an advisory wake. Wake tasks
 are bounded, timed out and cancelled during shutdown; a failed or skipped wake does
 not make successful delivery retryable. Transport failures can leave the delivery
 outcome unknown, so clients warn against automatic resend and never replay tool
-calls. Correctable tool errors return scoped error codes and messages; internal
+calls; through the door the CLI reports its own connection error, so the `peer_send`
+description itself says that a failed call may still have sent the message. Correctable tool errors return scoped error codes and messages; internal
 failures remain generic.
 `inbox_read` explicitly claims, formats and acknowledges up to eight pending
 messages for its exact peer identity. A full batch tells the agent that it may
