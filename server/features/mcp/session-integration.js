@@ -178,8 +178,8 @@ export class SessionMcp {
         credential,
         JSON.stringify({ token: `${id}.${generation}.${token}` }),
       );
-      const trust = cliDriver(account.tool).extraCaVariable;
-      const url = this.door?.reach("session", trust, launch.env);
+      const driver = cliDriver(account.tool);
+      const url = this.door?.reach("session", driver, launch.env);
       const launched = sessionMcpLaunch(
         launch,
         account.tool,
@@ -190,7 +190,7 @@ export class SessionMcp {
         url ? { url, bearer: `${id}.${generation}.${token}` } : null,
       );
       // The CLI trusts the door's certificate, and a sandbox lets it reach the port.
-      const prepared = url ? this.door.admit(launched, trust) : launched;
+      const prepared = url ? this.door.admit(launched, driver) : launched;
       this.services.audit.append({
         action: "mcp.accepted",
         resourceType: "session",

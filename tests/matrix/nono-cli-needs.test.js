@@ -172,11 +172,7 @@ test("a sandboxed Codex can read the CA file the operator names", options, (t) =
     env: { PATH: "/usr/bin:/bin", CODEX_CA_CERTIFICATE: bundle },
   };
   const prepared = cliDriver("codex").sandboxLaunch(launch);
-  // CODEX_CA_CERTIFICATE adds to the roots: on macOS the system bundle stays beside it.
-  assert.equal(
-    prepared.env.SSL_CERT_FILE,
-    process.platform === "darwin" ? "/etc/ssl/cert.pem" : undefined,
-  );
+  assert.equal(prepared.env.SSL_CERT_FILE, undefined);
   assert.match(run({ launch: prepared, profile, cwd }), /CA:1/);
   // The control: the file lies outside everything else the sandbox may read.
   assert.match(run({ launch, profile, cwd }), /CA:.*(not permitted|denied)/i);

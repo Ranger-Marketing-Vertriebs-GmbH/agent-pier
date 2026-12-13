@@ -13,6 +13,8 @@ import {
 
 /** The variable naming one more CA file Claude Code (Node) trusts for HTTPS. */
 export const extraCaVariable = "NODE_EXTRA_CA_CERTS";
+/** The variables in which a launch names a CA of the operator's for Claude Code. */
+export const ownCaVariables = ["NODE_EXTRA_CA_CERTS"];
 
 /**
  * Writes the plugin's manifest and `.mcp.json` with the caller's `write(file, value)`

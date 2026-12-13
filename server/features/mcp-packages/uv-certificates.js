@@ -2,6 +2,7 @@ import { X509Certificate } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import tls from "node:tls";
+import { withoutSessionToolsCa } from "../../lib/clean-environment.js";
 
 const limit = 1024 * 1024;
 // A block never spans another BEGIN, so a truncated block cannot swallow the next.
@@ -31,7 +32,7 @@ export function uvCertificateFile(
   environment = process.env,
   { roots = tls.rootCertificates } = {},
 ) {
-  const extra = environment?.NODE_EXTRA_CA_CERTS;
+  const extra = withoutSessionToolsCa(environment)?.NODE_EXTRA_CA_CERTS;
   if (typeof extra !== "string" || !extra) return null;
   let found;
   try {

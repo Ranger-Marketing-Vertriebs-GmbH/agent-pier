@@ -1,3 +1,5 @@
+import { withoutSessionToolsCa } from "./clean-environment.js";
+
 /**
  * Proxy settings are the only network configuration AgentPier passes on to the
  * processes it starts (npm ci, the assistant Gateway, its own service; uv receives
@@ -33,7 +35,9 @@ export function envProxySupported(version = process.versions.node) {
  * Node is told to use it, and loopback is always excluded so AgentPier, its health
  * checks and the Gateway connection never go through the proxy.
  */
-export function proxyEnvironment(parent = process.env) {
+export function proxyEnvironment(input = process.env) {
+  // An outer session tools door's certificate is no CA of this server's.
+  const parent = withoutSessionToolsCa(input);
   const picked = Object.fromEntries(
     proxyVariables
       .filter((name) => present(parent, name))

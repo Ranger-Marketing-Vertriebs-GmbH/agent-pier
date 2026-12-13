@@ -5,6 +5,7 @@ import { bundleGrants } from "../ca-files.js";
 import { SHARED_FOLDERS, linkedFolderGrants } from "../linked-folders.js";
 import { assetDirectories } from "./profile-files.js";
 import { OUTER_SANDBOX_VARIABLE } from "../../../lib/sandbox.js";
+import { SESSION_TOOLS_CA_VARIABLE } from "../../../lib/clean-environment.js";
 
 /** The CA bundle macOS ships as a file, the same roots as its system trust store. */
 export const SYSTEM_CA_BUNDLE = "/etc/ssl/cert.pem";
@@ -18,17 +19,25 @@ const CA_VARIABLES = ["SSL_CERT_FILE", "CODEX_CA_CERTIFICATE"];
  * UnknownIssuer") and never reaches its provider. With `SSL_CERT_FILE` it reads the
  * roots from a file instead.
  *
- * An operator's own `SSL_CERT_FILE` (set for the server, which passes it on to its
- * sessions) stays as it is: it names the bundle they want. `CODEX_CA_CERTIFICATE`
- * (the operator's, or the session tools door's certificate) adds to the roots
- * `SSL_CERT_FILE` names (Codex 0.177.4), so it does not replace the system bundle.
- * Each file may lie where the sandbox profile reads nothing, so it is granted
+ * An operator's own `SSL_CERT_FILE` or `CODEX_CA_CERTIFICATE` (set for the server,
+ * which passes both on to its sessions) stays as it is: it names the bundle they
+ * want. The session tools door's certificate in `CODEX_CA_CERTIFICATE` (named again
+ * in SESSION_TOOLS_CA_VARIABLE) is no such bundle: Codex adds it to the roots
+ * `SSL_CERT_FILE` names (Codex 0.177.4), so the system bundle is set beside it. Each
+ * named file may lie where the sandbox profile reads nothing, so it is granted
  * read-only, on every platform.
  */
 function trustStoreLaunch(launch, { platform, exists }) {
   const env = launch.env || {};
   const grants = bundleGrants(env, CA_VARIABLES);
-  const system = !env.SSL_CERT_FILE && platform === "darwin" && exists(SYSTEM_CA_BUNDLE);
+  const door =
+    env.CODEX_CA_CERTIFICATE !== undefined &&
+    env.CODEX_CA_CERTIFICATE === env[SESSION_TOOLS_CA_VARIABLE];
+  const system =
+    !env.SSL_CERT_FILE &&
+    (!env.CODEX_CA_CERTIFICATE || door) &&
+    platform === "darwin" &&
+    exists(SYSTEM_CA_BUNDLE);
   if (!grants.length && !system) return launch;
   return {
     ...launch,

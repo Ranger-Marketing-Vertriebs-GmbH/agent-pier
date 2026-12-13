@@ -26,6 +26,7 @@
 // access key SSH_VAULT_ACCESS_DENIED (503); nothing falls back to a file then. No error or log carries a password.
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
+import { withoutSessionToolsCa } from "../../lib/clean-environment.js";
 import { hasPasswordFile, removePasswordFiles } from "../ssh/password-backend-vault.js";
 import { accessForSocket } from "../ssh/vault-access.js";
 import { vaultAccessDenied } from "../ssh/ssh-errors.js";
@@ -101,10 +102,10 @@ function createVaultBackend({ agentSocket, passwords, env, tlsCa }) {
   const access = accessForSocket(agentSocket);
   const client = new VaultClient({ socket: agentSocket, access });
   const socket = mailSocketFor(agentSocket);
-  // A trusted CA of its own (a proxy or a private CA) is not one the vault knows.
-  const ownCa =
-    tlsCa !== undefined ||
-    (typeof env?.NODE_EXTRA_CA_CERTS === "string" && env.NODE_EXTRA_CA_CERTS !== "");
+  // A trusted CA of its own (a proxy or a private CA) is not one the vault knows; an
+  // outer session tools door's certificate is neither.
+  const extra = withoutSessionToolsCa(env)?.NODE_EXTRA_CA_CERTS;
+  const ownCa = tlsCa !== undefined || (typeof extra === "string" && extra !== "");
   // The version the last answered probe named; null before one answered.
   let version = null;
 

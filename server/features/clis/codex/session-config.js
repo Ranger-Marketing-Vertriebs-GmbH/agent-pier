@@ -6,6 +6,13 @@ import { codexSandboxArguments } from "../../../lib/sandbox.js";
 
 /** The variable naming one more CA file Codex trusts for HTTPS, beside its roots. */
 export const extraCaVariable = "CODEX_CA_CERTIFICATE";
+/**
+ * The variables in which a launch names a CA of the operator's for Codex: its own and
+ * the bundle it reads otherwise. That Codex keeps a bundle named only by
+ * SSL_CERT_FILE once CODEX_CA_CERTIFICATE is set is covered by no contract, so either
+ * keeps the stdio relays.
+ */
+export const ownCaVariables = ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"];
 
 /** The launch variable holding the bearer of server `name` (agentpier_memory -> AGENTPIER_MEMORY_TOKEN). */
 export const bearerVariable = (name) =>
