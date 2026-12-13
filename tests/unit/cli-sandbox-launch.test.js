@@ -14,6 +14,7 @@ import {
 import { sandboxLaunch as opencodeSandboxLaunch } from "../../server/features/clis/opencode/sandbox.js";
 import { NonoSandbox } from "../../server/features/nono/nono-launch.js";
 import { OUTER_SANDBOX_VARIABLE } from "../../server/lib/sandbox.js";
+import { SESSION_TOOLS_CA_VARIABLE } from "../../server/lib/clean-environment.js";
 import {
   AccountStore,
   cleanEnvironment,
@@ -74,6 +75,30 @@ test("the operator's own CA settings stay as they are, and their file is readabl
     assert.equal(prepared.sandboxGrants, undefined, value);
     assert.equal(prepared.env.SSL_CERT_FILE, undefined, value);
   }
+});
+
+test("the session tools door's certificate keeps the system bundle beside it", (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const door = path.join(root, "cert.pem");
+  fs.writeFileSync(door, "-----BEGIN CERTIFICATE-----\n");
+  // Admitted by the door: its certificate, named again in the marker.
+  const env = { CODEX_CA_CERTIFICATE: door, [SESSION_TOOLS_CA_VARIABLE]: door };
+  const prepared = codexSandboxLaunch({ command: "/bin/codex", env }, mac);
+  assert.equal(prepared.env.CODEX_CA_CERTIFICATE, door);
+  assert.equal(prepared.env.SSL_CERT_FILE, SYSTEM_CA_BUNDLE);
+  assert.deepEqual(prepared.sandboxGrants, [
+    { access: "read", path: door },
+    { access: "read", path: SYSTEM_CA_BUNDLE },
+  ]);
+  // Not on Linux, and not for an operator's own file beside a stale marker.
+  const linux = codexSandboxLaunch({ command: "/bin/codex", env }, { platform: "linux" });
+  assert.equal(linux.env.SSL_CERT_FILE, undefined);
+  const own = codexSandboxLaunch(
+    { command: "/bin/codex", env: { ...env, [SESSION_TOOLS_CA_VARIABLE]: "/other.pem" } },
+    mac,
+  );
+  assert.equal(own.env.SSL_CERT_FILE, undefined);
 });
 
 test("the server's CODEX_CA_CERTIFICATE reaches the sessions like its SSL_CERT_FILE", () => {

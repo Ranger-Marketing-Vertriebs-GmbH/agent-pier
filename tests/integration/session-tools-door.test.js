@@ -14,6 +14,7 @@ import {
   renewalDays,
 } from "../../server/features/session-tools-door/door-certificate.js";
 import { issueLoopbackCertificate } from "../../server/lib/loopback-certificate.js";
+import { cliDriver } from "../../server/features/clis/drivers.js";
 import {
   SessionToolsDoor,
   doorDir,
@@ -595,54 +596,86 @@ test("the certificate is kept across a restart and replaced when missing, broken
 test("a certificate that cannot be written keeps the door closed", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-tools-door-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  // The door's folder is a file: neither certificate nor port can be had.
-  fs.writeFileSync(doorDir(root), "");
+  // cert.pem is a directory that is not empty: the key is written, the certificate's
+  // rename into place fails.
+  fs.mkdirSync(path.join(doorDir(root), "cert.pem", "occupied"), { recursive: true });
   const door = new SessionToolsDoor({
     dataDir: root,
     sockets: { agentbus: () => null, memory: () => null, session: () => null },
     log: { warn: () => {} },
   });
   t.after(() => door.close());
-  await assert.rejects(door.start());
+  await assert.rejects(door.start(), { code: /^(EISDIR|ENOTEMPTY|EEXIST)$/ });
+  assert.ok(fs.existsSync(path.join(doorDir(root), "key.pem")));
   assert.equal(door.url("session"), null);
   assert.equal(door.certFile, null);
+  assert.equal(door.port, null);
 });
 
-test("a launch reaches the door unless its CLI's CA variable names another file", async (t) => {
+test("a certificate file that is a link is replaced, and its target left alone", (t) => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-tools-door-")),
+  );
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "door");
+  const first = doorCertificate(dir);
+  // A link to a valid pair elsewhere: never read through, never written through.
+  const elsewhere = path.join(root, "elsewhere.pem");
+  fs.writeFileSync(elsewhere, first.cert);
+  fs.rmSync(first.certFile);
+  fs.symlinkSync(elsewhere, first.certFile);
+  const second = doorCertificate(dir);
+  assert.notEqual(second.cert, first.cert);
+  assert.equal(fs.lstatSync(second.certFile).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(elsewhere, "utf8"), first.cert);
+  // The key, too.
+  const keyFile = path.join(dir, "key.pem");
+  fs.writeFileSync(elsewhere, second.key);
+  fs.rmSync(keyFile);
+  fs.symlinkSync(elsewhere, keyFile);
+  const third = doorCertificate(dir);
+  assert.notEqual(third.cert, second.cert);
+  assert.equal(fs.lstatSync(keyFile).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(elsewhere, "utf8"), second.key);
+});
+
+test("a launch reaches the door unless its CLI's CA variables name another file", async (t) => {
   const f = await fixture(t);
   const url = f.door.url("memory");
-  assert.equal(f.door.reach("memory", "NODE_EXTRA_CA_CERTS", {}), url);
-  assert.equal(
-    f.door.reach("memory", "NODE_EXTRA_CA_CERTS", { NODE_EXTRA_CA_CERTS: "" }),
-    url,
-  );
+  const claude = cliDriver("claude");
+  const codex = cliDriver("codex");
+  assert.equal(f.door.reach("memory", claude, {}), url);
+  assert.equal(f.door.reach("memory", claude, { NODE_EXTRA_CA_CERTS: "" }), url);
   // Another integration of the same launch already admitted it.
   assert.equal(
-    f.door.reach("memory", "CODEX_CA_CERTIFICATE", {
-      CODEX_CA_CERTIFICATE: f.door.certFile,
-    }),
+    f.door.reach("memory", codex, { CODEX_CA_CERTIFICATE: f.door.certFile }),
     url,
   );
   // A company proxy's CA stays, and the launch keeps its stdio relay.
   assert.equal(
-    f.door.reach("memory", "NODE_EXTRA_CA_CERTS", {
-      NODE_EXTRA_CA_CERTS: "/corp/ca.pem",
-    }),
+    f.door.reach("memory", claude, { NODE_EXTRA_CA_CERTS: "/corp/ca.pem" }),
     null,
   );
-  assert.equal(f.door.reach("memory", undefined, {}), null);
-  assert.equal(f.door.reach("other", "NODE_EXTRA_CA_CERTS", {}), null);
+  // Codex: a bundle named by SSL_CERT_FILE alone counts as the operator's CA too.
+  assert.equal(f.door.reach("memory", codex, { SSL_CERT_FILE: "/corp/roots.pem" }), null);
+  assert.equal(f.door.reach("memory", claude, { SSL_CERT_FILE: "/corp/roots.pem" }), url);
+  assert.equal(f.door.reach("memory", {}, {}), null);
+  assert.equal(f.door.reach("other", claude, {}), null);
   const launch = {
     args: ["a"],
     env: { PATH: "/bin" },
     openPorts: [9],
     sandboxGrants: [],
   };
-  const admitted = f.door.admit(launch, "CODEX_CA_CERTIFICATE");
-  assert.deepEqual(admitted.env, { PATH: "/bin", CODEX_CA_CERTIFICATE: f.door.certFile });
+  const admitted = f.door.admit(launch, codex);
+  assert.deepEqual(admitted.env, {
+    PATH: "/bin",
+    CODEX_CA_CERTIFICATE: f.door.certFile,
+    AGENTPIER_SESSION_TOOLS_CA: f.door.certFile,
+  });
   assert.deepEqual(admitted.openPorts, [9, f.door.port]);
   assert.deepEqual(admitted.sandboxGrants, [{ access: "read", path: f.door.certFile }]);
   assert.deepEqual(launch.env, { PATH: "/bin" });
   await f.door.close();
-  assert.equal(f.door.reach("memory", "NODE_EXTRA_CA_CERTS", {}), null);
+  assert.equal(f.door.reach("memory", claude, {}), null);
 });
