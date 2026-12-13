@@ -144,8 +144,11 @@ the agent gateway; stopped sessions use nothing.
 One `ps` call per sample reads every process. CPU is the share of the whole computer
 (all cores together) since the previous sample, from the change in each process's CPU
 time; on Linux the CPU time comes from `/proc/<pid>/stat` for 10 ms resolution. Memory
-is the resident set size (RSS); shared pages count once per process, so the sum can
-exceed what the processes really occupy together.
+is what the processes really occupy: on macOS the physical footprint that Activity
+Monitor shows, from one `top -l 1 -stats pid,mem` call; on Linux the proportional set
+size (PSS) from `/proc/<pid>/smaps_rollup`, which splits shared pages between the
+processes that share them. Where neither can be read, the resident set size (RSS)
+stands in; it counts shared pages once per process and is therefore higher.
 
 ## Data directory
 
@@ -274,7 +277,7 @@ each session's CPU and RAM and the last points of the history, so it never reads
 details. The server samples every five seconds and returns to its background pace
 30 seconds after the last request. In the background it takes one sample a minute (CPU
 and memory of the computer and of AgentPier's processes: one `ps` call, plus `vm_stat`
-on macOS and one tmux listing), so the sparkline covers the whole last hour even when
+and `top` on macOS and one tmux listing), so the sparkline covers the whole last hour even when
 nobody looked. The data directory and the cleanup summary are walked only while the
 details are open. A disk check runs every ten minutes for the warning below, and every
 sample stops at shutdown. Points more than 90 seconds apart, such as after a restart,
@@ -291,7 +294,7 @@ does a restart during the same low-space episode.
 ## API
 
 `GET /api/system-status` returns the bars, the warning, each running session's figures
-(`sessions`: `id`, `cpuPercent`, `rssBytes`; no name or folder) and the last 40 points
+(`sessions`: `id`, `cpuPercent`, `memoryBytes`; no name or folder) and the last 40 points
 of the history (`history`, 30-second buckets), and
 `GET /api/system-status/details` adds the host platform (`host.platform`, such as
 `darwin` or `linux`, or `null`), processes (sessions with their id, name, tool and folder

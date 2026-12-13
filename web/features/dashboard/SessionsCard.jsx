@@ -108,7 +108,7 @@ function Table({ rows, figures, navigate }) {
               <td className="numeric">
                 {usage ? statusPercent(usage.cpuPercent, 1) : "–"}
               </td>
-              <td className="numeric">{usage ? statusBytes(usage.rssBytes) : "–"}</td>
+              <td className="numeric">{usage ? statusBytes(usage.memoryBytes) : "–"}</td>
               <td className="start-open">
                 <SessionLink
                   item={item}

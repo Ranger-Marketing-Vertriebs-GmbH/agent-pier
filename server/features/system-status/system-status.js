@@ -204,7 +204,7 @@ export class SystemStatus {
       ...latest.summary,
       sessions: latest.processes
         .filter((item) => item.kind === "session")
-        .map(({ id, cpuPercent, rssBytes }) => ({ id, cpuPercent, rssBytes })),
+        .map(({ id, cpuPercent, memoryBytes }) => ({ id, cpuPercent, memoryBytes })),
       history: historyPoints(this.history, this.now()).slice(-SUMMARY_HISTORY),
     };
   }
@@ -310,9 +310,9 @@ export class SystemStatus {
     const agentPier = processes.reduce(
       (sum, item) => ({
         cpuPercent: Math.round((sum.cpuPercent + item.cpuPercent) * 10) / 10,
-        rssBytes: sum.rssBytes + item.rssBytes,
+        memoryBytes: sum.memoryBytes + item.memoryBytes,
       }),
-      { cpuPercent: 0, rssBytes: 0 },
+      { cpuPercent: 0, memoryBytes: 0 },
     );
     const diskLow = this.warning.update(disk);
     const memoryPercent =

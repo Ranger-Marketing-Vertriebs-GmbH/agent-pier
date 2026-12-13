@@ -94,7 +94,7 @@ export default function SystemProcessesTab({ data, openSession }) {
           </div>
           <div className="system-status-card">
             <dt>{copy.processMemory}</dt>
-            <dd className="memory">{statusBytes(data.agentPier.rssBytes)}</dd>
+            <dd className="memory">{statusBytes(data.agentPier.memoryBytes)}</dd>
           </div>
           <div className="system-status-card">
             <dt>{copy.processCount}</dt>
@@ -118,7 +118,7 @@ export default function SystemProcessesTab({ data, openSession }) {
               <h4>
                 {group.label}
                 <span>
-                  {statusPercent(group.cpuPercent, 1)} · {statusBytes(group.rssBytes)}
+                  {statusPercent(group.cpuPercent, 1)} · {statusBytes(group.memoryBytes)}
                 </span>
               </h4>
               <ul>
@@ -140,7 +140,7 @@ export default function SystemProcessesTab({ data, openSession }) {
                     </div>
                     <div className="system-process-card-values">
                       <span className="cpu">{statusPercent(item.cpuPercent, 1)}</span>
-                      <span className="memory">{statusBytes(item.rssBytes)}</span>
+                      <span className="memory">{statusBytes(item.memoryBytes)}</span>
                       <OpenLink item={item} openSession={openSession} />
                     </div>
                   </li>
@@ -176,7 +176,7 @@ export default function SystemProcessesTab({ data, openSession }) {
                     {group.label}
                   </th>
                   <td>{statusPercent(group.cpuPercent, 1)}</td>
-                  <td>{statusBytes(group.rssBytes)}</td>
+                  <td>{statusBytes(group.memoryBytes)}</td>
                   <td />
                 </tr>
                 {group.rows.map((item) => (
@@ -204,11 +204,11 @@ export default function SystemProcessesTab({ data, openSession }) {
                     <td>
                       <span className="system-process-value">
                         <Bar
-                          value={item.rssBytes}
-                          largest={largest.rssBytes}
+                          value={item.memoryBytes}
+                          largest={largest.memoryBytes}
                           tone="memory"
                         />
-                        {statusBytes(item.rssBytes)}
+                        {statusBytes(item.memoryBytes)}
                       </span>
                     </td>
                     <td>

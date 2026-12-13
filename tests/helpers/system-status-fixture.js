@@ -31,7 +31,7 @@ export function summary({ freePercent = 40, diskLow = false } = {}) {
       usedBytes: (500 - 5 * freePercent) * GB,
       freePercent,
     },
-    agentPier: { cpuPercent: 2.5, rssBytes: 3 * GB },
+    agentPier: { cpuPercent: 2.5, memoryBytes: 3 * GB },
     warning: { diskLow, thresholdPercent: 10 },
   };
 }
@@ -41,8 +41,8 @@ export function details(options) {
     ...summary(options),
     host: { platform: "darwin" },
     processes: [
-      { kind: "server", processes: 3, rssBytes: 0.2 * GB, cpuPercent: 0.4 },
-      { kind: "gateway", processes: 2, rssBytes: 0.8 * GB, cpuPercent: 1.1 },
+      { kind: "server", processes: 3, memoryBytes: 0.2 * GB, cpuPercent: 0.4 },
+      { kind: "gateway", processes: 2, memoryBytes: 0.8 * GB, cpuPercent: 1.1 },
       {
         kind: "session",
         id: "s1",
@@ -50,7 +50,7 @@ export function details(options) {
         tool: "claude",
         project: "agent-pier",
         processes: 4,
-        rssBytes: 2 * GB,
+        memoryBytes: 2 * GB,
         cpuPercent: 1,
       },
       {
@@ -60,7 +60,7 @@ export function details(options) {
         tool: "codex",
         project: "japanese",
         processes: 3,
-        rssBytes: 0.3 * GB,
+        memoryBytes: 0.3 * GB,
         cpuPercent: 1.6,
       },
       {
@@ -70,7 +70,7 @@ export function details(options) {
         tool: "shell",
         project: "",
         processes: 1,
-        rssBytes: 0.01 * GB,
+        memoryBytes: 0.01 * GB,
         cpuPercent: 0,
       },
     ],

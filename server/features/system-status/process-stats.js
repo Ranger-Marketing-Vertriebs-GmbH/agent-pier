@@ -46,6 +46,29 @@ export function linuxStatSeconds(stat) {
   return Number.isFinite(ticks) ? ticks / LINUX_TICKS : null;
 }
 
+/** Parses macOS `top -l 1 -stats pid,mem` into physical footprints by pid. */
+export function parseFootprints(stdout) {
+  const units = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
+  const footprints = new Map();
+  for (const line of String(stdout).split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+(?:\.\d+)?)([BKMGT])[+-]?\s*$/.exec(line);
+    if (match) footprints.set(Number(match[1]), Math.round(match[2] * units[match[3]]));
+  }
+  return footprints;
+}
+
+/** Proportional set size from Linux `/proc/<pid>/smaps_rollup`. */
+export function linuxPssBytes(rollup) {
+  const match = /^Pss:\s+(\d+)\s+kB/m.exec(String(rollup));
+  return match ? Number(match[1]) * 1024 : null;
+}
+
+/**
+ * The process table, with `memoryBytes` where the platform tells what a process really
+ * occupies: the physical footprint on macOS (one `top` call), the proportional set size
+ * on Linux (for the pids `pids` selects). RSS counts shared pages once per process, so
+ * it stays the fallback only.
+ */
 export async function readProcessTable({
   run = exec,
   read = readFile,
@@ -59,16 +82,39 @@ export async function readProcessTable({
     env: { ...process.env, LC_ALL: "C" },
   });
   const table = parseProcessTable(stdout);
+  if (platform === "darwin") {
+    try {
+      const top = await run("top", ["-l", "1", "-stats", "pid,mem"], {
+        encoding: "utf8",
+        timeout: 3000,
+        maxBuffer: 8 * 1024 * 1024,
+        env: { ...process.env, LC_ALL: "C" },
+      });
+      for (const [pid, bytes] of parseFootprints(top.stdout)) {
+        const entry = table.get(pid);
+        if (entry) entry.memoryBytes = bytes;
+      }
+    } catch {
+      // Without top the rows fall back to RSS.
+    }
+  }
   // ps on Linux rounds CPU time to whole seconds; /proc keeps 10 ms resolution.
   if (platform === "linux" && pids)
     await Promise.all(
       [...pids(table)].map(async (pid) => {
         const entry = table.get(pid);
+        if (!entry) return;
         try {
           const seconds = linuxStatSeconds(await read(`/proc/${pid}/stat`, "utf8"));
-          if (entry && seconds !== null) entry.cpuSeconds = seconds;
+          if (seconds !== null) entry.cpuSeconds = seconds;
         } catch {
           // A process that exited since ps keeps the coarser ps value.
+        }
+        try {
+          const bytes = linuxPssBytes(await read(`/proc/${pid}/smaps_rollup`, "utf8"));
+          if (bytes !== null) entry.memoryBytes = bytes;
+        } catch {
+          // Unreadable (another user's process, or gone): RSS stands in.
         }
       }),
     );
@@ -109,16 +155,16 @@ export function processTrees(table, roots) {
 }
 
 /**
- * RSS and CPU of one process tree. CPU is the share of one core since the previous
+ * Memory and CPU of one process tree. CPU is the share of one core since the previous
  * sample, from the CPU time delta; a process without a previous value uses ps %cpu.
  */
 export function treeUsage(table, pids, previous, elapsedMs) {
-  let rssBytes = 0,
+  let memoryBytes = 0,
     cpuPercent = 0;
   for (const pid of pids) {
     const entry = table.get(pid);
     if (!entry) continue;
-    rssBytes += entry.rssBytes;
+    memoryBytes += entry.memoryBytes ?? entry.rssBytes;
     const before = previous?.get(pid);
     if (
       elapsedMs > 0 &&
@@ -129,5 +175,9 @@ export function treeUsage(table, pids, previous, elapsedMs) {
       cpuPercent += ((entry.cpuSeconds - before.cpuSeconds) * 100000) / elapsedMs;
     else cpuPercent += entry.cpuPercent;
   }
-  return { processes: pids.size, rssBytes, cpuPercent: Math.round(cpuPercent * 10) / 10 };
+  return {
+    processes: pids.size,
+    memoryBytes,
+    cpuPercent: Math.round(cpuPercent * 10) / 10,
+  };
 }
