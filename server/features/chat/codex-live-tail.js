@@ -76,6 +76,8 @@ function nativeItem(item) {
   for (const [key, value] of Object.entries(item))
     if (key !== "type")
       result[key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())] = value;
+  // A generated image carries its data inline (megabytes); the chat shows none of it.
+  if (type === "extension" && item.kind === "image_gen.generation") result.result = "";
   if (type === "agentMessage")
     result.text = (item.content || []).map((part) => part.text || "").join("\n");
   if (type === "commandExecution" && Array.isArray(item.command)) {
