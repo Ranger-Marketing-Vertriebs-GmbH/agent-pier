@@ -115,7 +115,7 @@ test("a snapshot is the figures of the REST route, with session ids only", async
     const route = await (await f.request(path)).json();
     assert.deepEqual(Object.keys(frame.data).sort(), Object.keys(route).sort(), topic);
     for (const item of frame.data.sessions || [])
-      assert.deepEqual(Object.keys(item).sort(), ["cpuPercent", "id", "rssBytes"]);
+      assert.deepEqual(Object.keys(item).sort(), ["cpuPercent", "id", "memoryBytes"]);
   }
   live.ws.close();
 });

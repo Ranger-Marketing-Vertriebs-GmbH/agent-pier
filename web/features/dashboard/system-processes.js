@@ -16,13 +16,13 @@ export function processGroups(processes, sort, name) {
     name(a).localeCompare(name(b), undefined, { sensitivity: "base" });
   const by = {
     cpu: (a, b) => b.cpuPercent - a.cpuPercent || byName(a, b),
-    memory: (a, b) => b.rssBytes - a.rssBytes || byName(a, b),
+    memory: (a, b) => b.memoryBytes - a.memoryBytes || byName(a, b),
     name: byName,
   }[sort];
   const group = (rows) => ({
     rows: [...rows].sort(by),
     cpuPercent: round(sum(rows, "cpuPercent")),
-    rssBytes: sum(rows, "rssBytes"),
+    memoryBytes: sum(rows, "memoryBytes"),
     processes: sum(rows, "processes"),
   });
   return {
@@ -30,7 +30,7 @@ export function processGroups(processes, sort, name) {
     sessions: group(processes.filter((item) => item.kind === "session")),
     largest: {
       cpuPercent: Math.max(0, ...processes.map((item) => item.cpuPercent || 0)),
-      rssBytes: Math.max(0, ...processes.map((item) => item.rssBytes || 0)),
+      memoryBytes: Math.max(0, ...processes.map((item) => item.memoryBytes || 0)),
     },
   };
 }

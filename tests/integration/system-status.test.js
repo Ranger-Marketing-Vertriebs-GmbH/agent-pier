@@ -155,22 +155,22 @@ test("the sampler maps the server, the Gateway and each session to its process t
   t.after(() => status.close());
   const details = await status.details();
   assert.deepEqual(
-    details.processes.map(({ kind, id, processes, rssBytes }) => ({
+    details.processes.map(({ kind, id, processes, memoryBytes }) => ({
       kind,
       id,
       processes,
-      rssBytes,
+      memoryBytes,
     })),
     [
-      { kind: "server", id: undefined, processes: 1, rssBytes: 1000 * 1024 },
-      { kind: "gateway", id: undefined, processes: 1, rssBytes: 2000 * 1024 },
-      { kind: "session", id: "one", processes: 2, rssBytes: 6000 * 1024 },
+      { kind: "server", id: undefined, processes: 1, memoryBytes: 1000 * 1024 },
+      { kind: "gateway", id: undefined, processes: 1, memoryBytes: 2000 * 1024 },
+      { kind: "session", id: "one", processes: 2, memoryBytes: 6000 * 1024 },
     ],
   );
   assert.equal(details.processes[2].tool, "codex");
   assert.equal(details.processes[2].project, "agent-pier");
   assert.deepEqual(details.host, { platform: "linux" });
-  assert.equal(details.agentPier.rssBytes, 9000 * 1024);
+  assert.equal(details.agentPier.memoryBytes, 9000 * 1024);
   assert.equal(details.memory.percent, 25);
   assert.equal(details.disk.freePercent, 50);
   assert.deepEqual(details.cpu.load, [1.23, 1, 1]);
@@ -178,7 +178,7 @@ test("the sampler maps the server, the Gateway and each session to its process t
   // The start page reads the summary only: each session's figures and a short history.
   const summary = await status.summary();
   assert.deepEqual(summary.sessions, [
-    { id: "one", cpuPercent: details.processes[2].cpuPercent, rssBytes: 6000 * 1024 },
+    { id: "one", cpuPercent: details.processes[2].cpuPercent, memoryBytes: 6000 * 1024 },
   ]);
   assert.ok(Array.isArray(summary.history) && summary.history.length >= 1);
   assert.deepEqual(Object.keys(summary.history.at(-1)).sort(), [
@@ -280,7 +280,7 @@ test("the system status routes need the login and return no host paths", async (
   assert.ok(summary.memory.totalBytes > 0);
   const details = await (await f.request("/api/system-status/details")).json();
   assert.equal(details.processes[0].kind, "server");
-  assert.ok(details.processes[0].rssBytes > 0, "the real server process is measured");
+  assert.ok(details.processes[0].memoryBytes > 0, "the real server process is measured");
   const text = JSON.stringify(details);
   for (const secret of [f.root, f.dataDir, os.homedir()])
     assert.ok(!text.includes(secret), "no host path in the response");

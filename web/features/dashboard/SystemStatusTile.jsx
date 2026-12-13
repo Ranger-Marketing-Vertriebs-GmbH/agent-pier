@@ -204,7 +204,7 @@ export default function SystemStatusTile({ data, error, onOpen, phone }) {
             <span>
               {copy.systemAgentPier(
                 statusPercent(data.agentPier.cpuPercent, 1),
-                statusBytes(data.agentPier.rssBytes),
+                statusBytes(data.agentPier.memoryBytes),
               )}
             </span>
             <span className="start-head-link">

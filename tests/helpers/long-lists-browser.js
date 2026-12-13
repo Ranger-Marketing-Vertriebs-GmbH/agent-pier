@@ -82,7 +82,7 @@ function sessionFigures(sessions) {
     .map((session, index) => ({
       id: session.id,
       cpuPercent: ((index * 7) % 50) / 10,
-      rssBytes: (200 + index * 17) * 1024 ** 2,
+      memoryBytes: (200 + index * 17) * 1024 ** 2,
     }));
 }
 

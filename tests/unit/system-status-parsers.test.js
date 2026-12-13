@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   cpuSeconds,
+  linuxPssBytes,
   linuxStatSeconds,
+  parseFootprints,
   parseProcessTable,
   processTrees,
   readProcessTable,
@@ -62,6 +64,58 @@ test("on Linux the AgentPier pids get their CPU time from /proc", async () => {
   assert.equal(table.get(11).cpuSeconds, 1);
 });
 
+test("on Linux the AgentPier pids report their proportional set size", async () => {
+  const table = await readProcessTable({
+    platform: "linux",
+    run: async () => ({ stdout: "10 1 100 0.0 00:00:01\n11 10 100 0.0 00:00:01\n" }),
+    read: async (file) => {
+      if (file === "/proc/10/smaps_rollup") return "Rss:  100 kB\nPss:   40 kB\n";
+      throw Object.assign(Error("gone"), { code: "ENOENT" });
+    },
+    pids: () => new Set([10, 11]),
+  });
+  assert.equal(linuxPssBytes("Rss: 9 kB\n"), null);
+  assert.equal(table.get(10).memoryBytes, 40 * 1024);
+  // Without a readable rollup the tree falls back to RSS.
+  assert.equal(treeUsage(table, new Set([10, 11])).memoryBytes, 140 * 1024);
+});
+
+test("on macOS every process reports its physical footprint from top", async () => {
+  const top = [
+    "Processes: 742 total, 3 running",
+    "",
+    "PID    MEM  ",
+    "10     23M+ ",
+    "11     2832K",
+    "12     1.5G-",
+  ].join("\n");
+  assert.deepEqual(
+    [...parseFootprints(top)],
+    [
+      [10, 23 * 1024 ** 2],
+      [11, 2832 * 1024],
+      [12, 1.5 * 1024 ** 3],
+    ],
+  );
+  const stdout = "10 1 61000 0.0 0:01.00\n11 10 55000 0.0 0:01.00\n";
+  const table = await readProcessTable({
+    platform: "darwin",
+    run: async (command) => ({ stdout: command === "top" ? top : stdout }),
+  });
+  assert.equal(
+    treeUsage(table, new Set([10, 11])).memoryBytes,
+    23 * 1024 ** 2 + 2832 * 1024,
+  );
+  const withoutTop = await readProcessTable({
+    platform: "darwin",
+    run: async (command) => {
+      if (command === "top") throw new Error("no top");
+      return { stdout };
+    },
+  });
+  assert.equal(treeUsage(withoutTop, new Set([10, 11])).memoryBytes, 116000 * 1024);
+});
+
 test("process trees keep the Gateway and sessions apart from the server", () => {
   const table = parseProcessTable(
     [
@@ -94,7 +148,7 @@ test("tree CPU comes from the CPU time delta, or ps %cpu without a previous valu
   // 2.5 s CPU in 5 s = 50 % of one core; the new pid 3 adds its ps 7 %.
   assert.deepEqual(treeUsage(after, new Set([1, 2, 3]), before, 5000), {
     processes: 3,
-    rssBytes: 201 * 1024,
+    memoryBytes: 201 * 1024,
     cpuPercent: 57,
   });
   assert.equal(treeUsage(after, new Set([1]), null, 5000).cpuPercent, 50);

@@ -72,7 +72,7 @@ test("a failed ps still returns the host bars without process rows", async () =>
   const summary = await status.summary();
   assert.equal(summary.memory.percent, 50);
   assert.equal(summary.disk.freePercent, 50);
-  assert.deepEqual(summary.agentPier, { cpuPercent: 0, rssBytes: 0 });
+  assert.deepEqual(summary.agentPier, { cpuPercent: 0, memoryBytes: 0 });
   assert.deepEqual((await status.details()).processes, []);
   assert.deepEqual(state.errors, ["ps unavailable"]);
   await status.close();

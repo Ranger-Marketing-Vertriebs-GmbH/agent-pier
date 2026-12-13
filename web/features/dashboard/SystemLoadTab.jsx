@@ -128,11 +128,11 @@ export default function SystemLoadTab({ data, showProcesses }) {
           <ShareRow
             name={copy.shareMemory}
             value={copy.shareOfUsed(
-              statusBytes(agent.rssBytes),
+              statusBytes(agent.memoryBytes),
               statusBytes(data.memory.usedBytes),
             )}
             tone="memory"
-            part={agent.rssBytes}
+            part={agent.memoryBytes}
             whole={data.memory.usedBytes}
             total={data.memory.totalBytes}
           />
