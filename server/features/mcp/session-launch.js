@@ -8,7 +8,8 @@ const main = fileURLToPath(new URL("./session-stdio.js", import.meta.url));
 
 /**
  * Adds `agentpier_session` to the launch: by URL through the session tools door when
- * `door` ({ url, port, bearer }) is given, else as the stdio bridge the CLI spawns.
+ * `door` ({ url, bearer }) is given, else as the stdio bridge the CLI spawns; the
+ * caller admits the launch to the door (SessionToolsDoor#admit).
  */
 export function sessionMcpLaunch(launch, tool, folder, capability, socketPath, door) {
   const args = [...(launch.args || [])],
@@ -53,17 +54,6 @@ export function sessionMcpLaunch(launch, tool, folder, capability, socketPath, d
         writePrivateText(file, JSON.stringify(value, null, 2) + "\n"),
     },
   );
-  // The CLI spawns the stdio bridge itself; only here is its script path in hand. A
-  // sandbox that blocks the network still reaches the door's loopback port.
-  return addGrant(
-    {
-      ...launch,
-      args,
-      env,
-      ...(door
-        ? { openPorts: [...new Set([...(launch.openPorts || []), door.port])] }
-        : {}),
-    },
-    { access: "read", path: main },
-  );
+  // The CLI spawns the stdio bridge itself; only here is its script path in hand.
+  return addGrant({ ...launch, args, env }, { access: "read", path: main });
 }

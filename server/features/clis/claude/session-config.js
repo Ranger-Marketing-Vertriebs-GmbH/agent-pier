@@ -11,6 +11,9 @@ import {
   writePrivateJson,
 } from "../../memory/memory-validation.js";
 
+/** The variable naming one more CA file Claude Code (Node) trusts for HTTPS. */
+export const extraCaVariable = "NODE_EXTRA_CA_CERTS";
+
 /**
  * Writes the plugin's manifest and `.mcp.json` with the caller's `write(file, value)`
  * into the folder `plugin()` creates and returns, and passes that folder to Claude

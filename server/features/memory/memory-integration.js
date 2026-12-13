@@ -66,7 +66,8 @@ export class MemoryIntegration {
       projectId: project.id,
     });
     const capability = path.join(folder, "capability.json");
-    const url = this.door?.url("memory");
+    const trust = cliDriver(selected.tool).extraCaVariable;
+    const url = this.door?.reach("memory", trust, env);
     try {
       // By URL through the session tools door, with the bearer memory-mcp.js sends;
       // else that stdio relay, which the CLI spawns.
@@ -96,16 +97,14 @@ export class MemoryIntegration {
       );
       prepareMemoryDiscovery({ tool: selected.tool, folder: plugin, args, env });
       this.accounts?.get(selected.id);
-      const prepared = {
+      const launched = {
         ...launch,
         args,
         env,
         memory: { enabled: true, projectId: project.id },
-        // A sandbox that blocks the network still reaches the door's loopback port.
-        ...(url
-          ? { openPorts: [...new Set([...(launch.openPorts || []), this.door.port])] }
-          : {}),
       };
+      // The CLI trusts the door's certificate, and a sandbox lets it reach the port.
+      const prepared = url ? this.door.admit(launched, trust) : launched;
       // The CLI spawns the memory MCP server itself, so a sandboxed session needs
       // the node binary and that server script. Everything else the server does
       // goes over the broker socket, so it never reads the store directly: the

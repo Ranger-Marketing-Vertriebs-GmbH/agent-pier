@@ -2,6 +2,9 @@
 // inline configuration OPENCODE_CONFIG_CONTENT, merged with what it already holds.
 import { grantOpenCode } from "./attachments.js";
 
+/** The variable naming one more CA file OpenCode (Bun) trusts for HTTPS. */
+export const extraCaVariable = "NODE_EXTRA_CA_CERTS";
+
 const isRecord = (value) => value && typeof value === "object" && !Array.isArray(value);
 
 /**
