@@ -180,7 +180,7 @@ for (const tool of ["codex", "claude", "opencode"]) {
       accounts: { get: () => account },
       broker: {
         transport: { socketPath: path.join(folder, "unused.sock") },
-        access: { issue() {} },
+        access: { issue: () => ({ token: "fixture" }) },
         revoke() {},
       },
     };
