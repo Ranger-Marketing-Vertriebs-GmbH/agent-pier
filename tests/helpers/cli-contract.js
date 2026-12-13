@@ -86,15 +86,20 @@ export const browserAttempts = ({ browserLog }) => lines(browserLog);
 /** The `security` calls the CLIs made through PATH (the stub refused each one). */
 export const keychainAttempts = ({ keychainLog }) => lines(keychainLog);
 
-/** Runs one CLI command and returns its plain text output, whatever its exit code. */
+/**
+ * Runs one CLI command and returns its plain text output, whatever its exit code. Its
+ * stdin is closed at once: `codex exec` and `opencode run` would wait for more input.
+ */
 export async function run(bin, args, env, { timeout = 90000 } = {}) {
   try {
-    const { stdout, stderr } = await execute(bin, args, {
+    const running = execute(bin, args, {
       env,
       cwd: env.HOME,
       timeout,
       maxBuffer: 4 << 20,
     });
+    running.child.stdin?.end();
+    const { stdout, stderr } = await running;
     return { code: 0, stdout, text: stripVTControlCharacters(`${stdout}\n${stderr}`) };
   } catch (error) {
     if (error.killed) throw error;

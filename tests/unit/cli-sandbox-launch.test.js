@@ -39,18 +39,31 @@ test("the operator's own CA settings stay as they are, and their file is readabl
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const bundle = path.join(root, "corp-ca.pem");
   fs.writeFileSync(bundle, "-----BEGIN CERTIFICATE-----\n");
-  for (const platform of ["darwin", "linux"])
-    for (const name of ["SSL_CERT_FILE", "CODEX_CA_CERTIFICATE"]) {
-      const launch = { command: "/bin/codex", env: { [name]: bundle } };
-      const prepared = codexSandboxLaunch(launch, { platform });
-      // No CA setting of AgentPier's own is set beside the operator's choice.
-      assert.deepEqual(
-        prepared.env,
-        { ...launch.env, [OUTER_SANDBOX_VARIABLE]: "nono" },
-        name,
-      );
-      assert.deepEqual(prepared.sandboxGrants, [{ access: "read", path: bundle }], name);
-    }
+  for (const platform of ["darwin", "linux"]) {
+    const launch = { command: "/bin/codex", env: { SSL_CERT_FILE: bundle } };
+    const prepared = codexSandboxLaunch(launch, { platform, exists: () => true });
+    // No CA setting of AgentPier's own is set beside the operator's roots.
+    assert.deepEqual(prepared.env, { ...launch.env, [OUTER_SANDBOX_VARIABLE]: "nono" });
+    assert.deepEqual(prepared.sandboxGrants, [{ access: "read", path: bundle }]);
+  }
+  // CODEX_CA_CERTIFICATE (the operator's, or the session tools door's certificate)
+  // adds to the roots: on macOS the system bundle still names them.
+  const added = codexSandboxLaunch(
+    { command: "/bin/codex", env: { CODEX_CA_CERTIFICATE: bundle } },
+    mac,
+  );
+  assert.equal(added.env.CODEX_CA_CERTIFICATE, bundle);
+  assert.equal(added.env.SSL_CERT_FILE, SYSTEM_CA_BUNDLE);
+  assert.deepEqual(added.sandboxGrants, [
+    { access: "read", path: bundle },
+    { access: "read", path: SYSTEM_CA_BUNDLE },
+  ]);
+  const linux = codexSandboxLaunch(
+    { command: "/bin/codex", env: { CODEX_CA_CERTIFICATE: bundle } },
+    { platform: "linux" },
+  );
+  assert.equal(linux.env.SSL_CERT_FILE, undefined);
+  assert.deepEqual(linux.sandboxGrants, [{ access: "read", path: bundle }]);
   // Both set: both files, each once.
   const other = path.join(root, "other.pem");
   fs.writeFileSync(other, "");
@@ -71,8 +84,11 @@ test("the operator's own CA settings stay as they are, and their file is readabl
   for (const value of ["/corp/missing.pem", "relative.pem", root, "/dev/null"]) {
     const launch = { command: "/bin/codex", env: { CODEX_CA_CERTIFICATE: value } };
     const prepared = codexSandboxLaunch(launch, mac);
-    assert.equal(prepared.sandboxGrants, undefined, value);
-    assert.equal(prepared.env.SSL_CERT_FILE, undefined, value);
+    assert.deepEqual(
+      prepared.sandboxGrants,
+      [{ access: "read", path: SYSTEM_CA_BUNDLE }],
+      value,
+    );
   }
 });
 

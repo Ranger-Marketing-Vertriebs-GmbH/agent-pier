@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
@@ -24,6 +25,8 @@ import { cliDriver } from "../../server/features/clis/drivers.js";
 import { LocalRpcBroker } from "../../server/lib/local-rpc-broker.js";
 import { writePrivate } from "../../server/lib/storage.js";
 import { SessionToolsDoor } from "../../server/features/session-tools-door/session-tools-door.js";
+import { issueLoopbackCertificate } from "../../server/lib/loopback-certificate.js";
+import { toolCallingModel } from "../helpers/tool-calling-model.js";
 
 // docs/cli-mcp-qualification.md records what this contract establishes.
 const enabled = process.env.AGENTPIER_CLI_MCP_CONTRACT === "1";
@@ -253,18 +256,22 @@ test(
 /**
  * The session tools door (session-tools-door.js) in front of a LocalRpcBroker, the
  * socket AgentBus and memory serve: entries written by each CLI's URL form of
- * addMcpServer, one with the right bearer and one with a wrong one.
+ * addMcpServer, one with the right bearer and one with a wrong one, in a launch the
+ * door admitted (its certificate in the CLI's extra-CA variable). `calls` counts the
+ * tool calls that reached the broker.
  */
 async function doorEntries(t, cli) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cli-door-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const token = "ab".repeat(32);
+  const calls = [];
   const broker = new LocalRpcBroker({
     root: dataDir,
     name: "contract",
     respond: async (credential, request) => {
       if (credential.token !== token) throw Error("refused");
       if (request.id === undefined) return null;
+      if (request.method === "tools/call") calls.push(request.params?.name);
       const result =
         request.method === "initialize"
           ? {
@@ -273,8 +280,18 @@ async function doorEntries(t, cli) {
               serverInfo: { name: "agentpier_contract", version: "1.0.0" },
             }
           : request.method === "tools/list"
-            ? { tools: [{ name: "ping", inputSchema: { type: "object" } }] }
-            : {};
+            ? {
+                tools: [
+                  {
+                    name: "ping",
+                    description: "Answers pong.",
+                    inputSchema: { type: "object", properties: {} },
+                  },
+                ],
+              }
+            : request.method === "tools/call"
+              ? { content: [{ type: "text", text: "pong from the door" }] }
+              : {};
       return { jsonrpc: "2.0", id: request.id, result };
     },
   });
@@ -294,16 +311,18 @@ async function doorEntries(t, cli) {
   });
   await door.start();
   t.after(() => door.close());
+  const driver = cliDriver(cli);
   const launch = { args: [], env: {} };
   const entries = {};
   for (const [name, secret] of [
     ["ap-door", token],
     ["ap-door-wrong", "cd".repeat(32)],
   ]) {
-    const server = { name, url: door.url("agentbus"), bearer: `contract.${secret}` };
+    const url = door.reach("agentbus", driver.extraCaVariable, launch.env);
+    const server = { name, url, bearer: `contract.${secret}` };
     if (cli === "claude") {
       const plugin = path.join(dataDir, name);
-      cliDriver("claude").addMcpServer(launch, server, {
+      driver.addMcpServer(launch, server, {
         pluginFolder: () => plugin,
         manifest: { name, version: "1.0.0", description: "Contract." },
         write: writePrivate,
@@ -312,16 +331,17 @@ async function doorEntries(t, cli) {
         fs.readFileSync(path.join(plugin, ".mcp.json"), "utf8"),
       ).mcpServers[name];
     } else if (cli === "opencode") {
-      cliDriver("opencode").addMcpServer(launch, server);
+      driver.addMcpServer(launch, server);
       entries[name] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp[name];
     } else {
-      cliDriver("codex").addMcpServer(launch, server);
+      driver.addMcpServer(launch, server);
       entries[name] = parseToml(
         launch.args.at(-1).replace(/^mcp_servers\.[^=]+=/, "x="),
       ).x;
     }
   }
-  return { entries, env: launch.env, broker };
+  const admitted = door.admit(launch, driver.extraCaVariable);
+  return { entries, env: admitted.env, launch: admitted, broker, door, calls };
 }
 
 test(
@@ -329,10 +349,11 @@ test(
   options("claude"),
   async (t) => {
     const isolated = isolatedHome(t);
-    const { entries } = await doorEntries(t, "claude");
+    const { entries, env } = await doorEntries(t, "claude");
+    assert.match(entries["ap-door"].url, /^https:\/\/127\.0\.0\.1:\d+\//);
     const file = path.join(isolated.claudeConfig, ".claude.json");
     fs.writeFileSync(file, JSON.stringify({ mcpServers: entries }), { mode: 0o600 });
-    const list = await run(bins.claude, ["mcp", "list"], isolated.env);
+    const list = await run(bins.claude, ["mcp", "list"], { ...isolated.env, ...env });
     t.diagnostic(list.text);
     assert.match(lineOf(list.text, "ap-door"), /\(HTTP\)[\s\S]*Connected/);
     assert.doesNotMatch(lineOf(list.text, "ap-door-wrong"), /Connected/);
@@ -345,11 +366,14 @@ test(
   options("opencode"),
   async (t) => {
     const isolated = isolatedHome(t);
-    const { entries } = await doorEntries(t, "opencode");
+    const { entries, env } = await doorEntries(t, "opencode");
     const file = path.join(isolated.home, ".config/opencode/opencode.jsonc");
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     fs.writeFileSync(file, JSON.stringify({ mcp: entries }), { mode: 0o600 });
-    const list = await run(bins.opencode, ["mcp", "list"], isolated.env);
+    const list = await run(bins.opencode, ["mcp", "list"], {
+      ...isolated.env,
+      NODE_EXTRA_CA_CERTS: env.NODE_EXTRA_CA_CERTS,
+    });
     t.diagnostic(list.text);
     assert.match(lineOf(list.text, "ap-door"), /connected/);
     assert.doesNotMatch(lineOf(list.text, "ap-door-wrong"), /\bconnected/);
@@ -383,3 +407,148 @@ test(
     assert.equal(JSON.stringify(entries).includes("ab".repeat(32)), false);
   },
 );
+
+/**
+ * An HTTPS server on loopback that presents a certificate of the door's shape, but
+ * not the door's: what a program that took the door's port would serve. It counts
+ * TCP connections and HTTP requests.
+ */
+async function impostor(t) {
+  const { cert, key } = issueLoopbackCertificate({
+    commonName: "agentpier-session-tools",
+    days: 30,
+    endEntity: true,
+  });
+  const seen = { connections: 0, requests: 0 };
+  const server = https.createServer({ cert, key }, (req, res) => {
+    seen.requests += 1;
+    req.resume();
+    res.writeHead(401).end();
+  });
+  server.on("connection", () => (seen.connections += 1));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  return { seen, url: `https://127.0.0.1:${server.address().port}/agentbus/mcp` };
+}
+
+const modelKey = "contract-model-key-not-a-secret";
+
+/**
+ * Runs one turn of `cli` against the stand-in model with the launch's MCP entry
+ * `ap-door` (the door's URL form, as addMcpServer wrote it) and the launch's
+ * environment, which names the door's certificate in the CLI's extra-CA variable.
+ */
+async function toolTurn(t, cli, { launch }, model) {
+  const isolated = isolatedHome(t);
+  const env = { ...isolated.env, ...launch.env };
+  let args;
+  if (cli === "claude") {
+    Object.assign(env, {
+      ANTHROPIC_BASE_URL: model.url,
+      ANTHROPIC_API_KEY: modelKey,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      ENABLE_TOOL_SEARCH: "false",
+    });
+    args = [
+      "-p",
+      "Call the ping tool.",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      ...launch.args,
+      "--dangerously-skip-permissions",
+      "--model",
+      "claude-contract-model",
+    ];
+  } else if (cli === "codex") {
+    env.CONTRACT_MODEL_KEY = modelKey;
+    args = codexArgs(
+      "exec",
+      "--skip-git-repo-check",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      'model_provider="contract"',
+      "-c",
+      `model_providers.contract={name="contract",base_url=${JSON.stringify(`${model.url}/v1`)},wire_api="responses",env_key="CONTRACT_MODEL_KEY"}`,
+      ...launch.args,
+      // A model Codex knows: its metadata turns on the code-mode `exec` tool.
+      "-m",
+      "gpt-6.3-astra",
+      "Call the ping tool.",
+    );
+  } else {
+    const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT);
+    env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+      ...config,
+      provider: {
+        contract: {
+          npm: "@ai-sdk/openai-compatible",
+          name: "contract",
+          options: { baseURL: `${model.url}/v1`, apiKey: modelKey },
+          models: { m: { name: "m", tool_call: true } },
+        },
+      },
+      permission: { "*": "allow" },
+    });
+    args = ["run", "-m", "contract/m", "Call the ping tool."];
+  }
+  const turn = await run(bins[cli], args, env, { timeout: 120000 });
+  t.diagnostic(turn.text.slice(-2000));
+  assert.deepEqual(browserAttempts(isolated), []);
+  return turn;
+}
+
+/** The launch with only the `ap-door` entry, its URL replaced by `url` when given. */
+function onlyDoor(cli, prepared, url) {
+  const swap = (text) =>
+    url ? text.replace(prepared.entries["ap-door"].url, url) : text;
+  const launch = structuredClone(prepared.launch);
+  if (cli === "claude") {
+    // Keep the right bearer's plugin only, and point its `.mcp.json` at `url`.
+    const plugins = launch.args.flatMap((arg, i) =>
+      launch.args[i - 1] === "--plugin-dir" ? [arg] : [],
+    );
+    const keep = plugins.find((dir) => dir.endsWith(`${path.sep}ap-door`));
+    const file = path.join(keep, ".mcp.json");
+    fs.writeFileSync(file, swap(fs.readFileSync(file, "utf8")));
+    launch.args = ["--plugin-dir", keep];
+  } else if (cli === "codex") {
+    const args = [];
+    for (let i = 0; i < launch.args.length; i++)
+      if (launch.args[i + 1]?.startsWith("mcp_servers.ap-door-wrong=")) i++;
+      else args.push(swap(launch.args[i]));
+    launch.args = args;
+  } else {
+    const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT);
+    delete config.mcp["ap-door-wrong"];
+    launch.env.OPENCODE_CONFIG_CONTENT = swap(JSON.stringify(config));
+  }
+  return { ...prepared, launch };
+}
+
+for (const cli of ["claude", "codex", "opencode"])
+  test(
+    `${cli} calls a tool through the HTTPS door and sends nothing to another certificate`,
+    options(cli),
+    async (t) => {
+      const prepared = await doorEntries(t, cli);
+      const model = await toolCallingModel();
+      t.after(() => model.close());
+      // The launch as AgentPier builds it: the door's URL, its certificate as trust.
+      await toolTurn(t, cli, onlyDoor(cli, prepared), model);
+      assert.deepEqual(prepared.calls, ["ping"]);
+      assert.match(JSON.stringify(model.results), /pong from the door/);
+      // The same launch against a server with another certificate on the port.
+      const other = await impostor(t);
+      const before = model.results.length;
+      await toolTurn(t, cli, onlyDoor(cli, prepared, other.url), model);
+      t.diagnostic(`impostor: ${JSON.stringify(other.seen)}`);
+      assert.ok(other.seen.connections > 0, "the CLI tried the impostor");
+      assert.equal(other.seen.requests, 0);
+      assert.deepEqual(prepared.calls, ["ping"]);
+      assert.doesNotMatch(JSON.stringify(model.results.slice(before)), /pong/);
+    },
+  );
