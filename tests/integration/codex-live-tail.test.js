@@ -10,6 +10,7 @@ import WebSocket from "ws";
 import { setTimeout as delay } from "node:timers/promises";
 import { applicationFixture } from "../helpers/application.js";
 import { applyChatSync } from "../../web/features/chat/chat-sync.js";
+import { codexTurnStore } from "../helpers/codex-turn-store.js";
 
 test("real chat WebSocket publishes a new rollout answer while the API stays stale", async (t) => {
   const x = await fixture(t);
@@ -96,7 +97,7 @@ test("missing anchor cannot append older turns after the latest API history", as
     ["old"],
   );
   assert.equal(result.observability.stale, true);
-  assert.deepEqual(result.next, { cursor: "older" });
+  assert.deepEqual(result.next, { cursor: "10" });
 });
 
 for (const failure of ["missing", "oversized", "replaced"])
@@ -140,23 +141,27 @@ async function fixture(t) {
     environment: () => ({ CODEX_HOME: root }),
     codexRolloutIdentity: ProviderHistory.prototype.codexRolloutIdentity,
   };
+  // The API lists the indexed turn, then ten older ones, so a page of ten turns leaves a
+  // continuation behind. Tests change `turns` to move the API on.
+  const turns = [
+    {
+      id: "indexed",
+      status: "interrupted",
+      items: [{ id: "old", type: "agentMessage", text: "before reload" }],
+    },
+    ...Array.from({ length: 10 }, (_, index) => ({
+      id: `before-${index}`,
+      status: "completed",
+      items: [],
+    })),
+  ];
+  const store = codexTurnStore(() => turns);
   history.codexRequest = async (_session, run) =>
     run({
-      request: async (method) =>
-        method === "thread/read"
-          ? {
-              thread: { id: "thread", cwd: root, path: file },
-            }
-          : {
-              data: [
-                {
-                  id: "indexed",
-                  status: "interrupted",
-                  items: [{ id: "old", type: "agentMessage", text: "before reload" }],
-                },
-              ],
-              nextCursor: "older",
-            },
+      request: async (method, params) =>
+        (await store(method, params)) ?? {
+          thread: { id: "thread", cwd: root, path: file },
+        },
     });
   const write = (records) =>
     fs.writeFile(
@@ -165,7 +170,7 @@ async function fixture(t) {
         .map((r) => JSON.stringify(r) + "\n")
         .join(""),
     );
-  return { root, file, session, history, write };
+  return { root, file, session, history, turns, write };
 }
 
 test("resumed answers in the rollout extend a stale paginated API and retain canonical IDs", async (t) => {
@@ -202,7 +207,7 @@ test("resumed answers in the rollout extend a stale paginated API and retain can
   );
   assert.equal(result.messages.at(-1).text, "latest answer");
   assert.equal(result.messages[2].status, "completed");
-  assert.deepEqual(result.next, { cursor: "older" });
+  assert.deepEqual(result.next, { cursor: "10" });
 });
 
 test("tail reads stop at the indexed turn and ignore incomplete final JSON", async (t) => {
@@ -239,7 +244,7 @@ test("supplemental messages paginate without losing the API continuation", async
   assert.equal(first.messages.length, 50);
   assert.equal(older.messages.length, 31);
   assert.equal(new Set([...older.messages, ...first.messages].map((m) => m.id)).size, 81);
-  assert.deepEqual(older.next, { cursor: "older" });
+  assert.deepEqual(older.next, { cursor: "10" });
 });
 
 test("API catch-up does not duplicate items and foreign-thread events never appear", async (t) => {
@@ -259,29 +264,12 @@ test("API catch-up does not duplicate items and foreign-thread events never appe
     },
   ]);
   const before = await readHistoryPage(x.history, x.session, "thread");
-  x.history.codexRequest = async (_session, run) =>
-    run({
-      request: async (method) =>
-        method === "thread/read"
-          ? {
-              thread: { id: "thread", cwd: x.root, path: x.file },
-            }
-          : {
-              data: [
-                {
-                  id: "next",
-                  status: "completed",
-                  items: [{ id: "answer", type: "agentMessage", text: "latest answer" }],
-                },
-                {
-                  id: "indexed",
-                  status: "completed",
-                  items: [{ id: "old", type: "agentMessage", text: "before reload" }],
-                },
-              ],
-              nextCursor: "older",
-            },
-    });
+  x.turns.unshift({
+    id: "next",
+    status: "completed",
+    items: [{ id: "answer", type: "agentMessage", text: "latest answer" }],
+  });
+  x.turns[1].status = "completed";
   const after = await readHistoryPage(x.history, x.session, "thread");
   assert.deepEqual(after.messages, before.messages);
   assert.deepEqual(
@@ -308,18 +296,7 @@ test("a usage-limit failure survives stale API history, repeated reads and API c
     assert.equal(failures.length, 1);
     assert.equal(failures[0].text, error.message);
   }
-  const request = x.history.codexRequest;
-  x.history.codexRequest = (_session, run) =>
-    request(_session, (client) =>
-      run({
-        request: async (method, args) => {
-          const response = await client.request(method, args);
-          if (method === "thread/turns/list")
-            response.data.unshift({ id: "limited", status: "failed", error, items: [] });
-          return response;
-        },
-      }),
-    );
+  x.turns.unshift({ id: "limited", status: "failed", error, items: [] });
   const result = await readHistoryPage(x.history, x.session, "thread");
   assert.equal(
     result.messages.filter((m) => m.id === "codex-turn-error:limited").length,

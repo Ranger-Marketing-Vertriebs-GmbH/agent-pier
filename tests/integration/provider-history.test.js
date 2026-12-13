@@ -8,6 +8,7 @@ import {
   readJsonLines,
 } from "../../server/features/chat/provider-history.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { codexTurnStore } from "../helpers/codex-turn-store.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
 async function fixture(t) {
@@ -110,29 +111,27 @@ test("empty or partial Claude startup logs wait; null records cannot break disco
 test("paginated Codex history keeps newest turns and restores chronological order", async (t) => {
   const { history, cwd } = await fixture(t);
   const session = { tool: "codex", accountId: "local-codex", cwd };
-  const pages = [];
+  // A paginated store answers the turn list: 1001 turns, newest first.
+  const store = codexTurnStore(
+    Array.from({ length: 1001 }, (_, i) => ({
+      id: String(1000 - i),
+      items: [{ type: "agentMessage", id: "m" + (1000 - i), text: "Turn " + (1000 - i) }],
+    })),
+  );
+  const requests = [];
   history.codex = () => ({
     request: async (method, params) => {
-      if (method === "thread/read") {
-        if (params.includeTurns) throw Object.assign(Error("paginated"), { status: 409 });
-        return { thread: { id, cwd } };
-      }
-      assert.equal(params.sortDirection, "desc");
-      pages.push(params);
-      const start = params.cursor ? Number(params.cursor) : 1000;
-      const turns = Array.from({ length: Math.min(100, start + 1) }, (_, i) => ({
-        id: String(start - i),
-        items: [
-          { type: "agentMessage", id: "m" + (start - i), text: "Turn " + (start - i) },
-        ],
-      }));
-      return { data: turns, nextCursor: start >= 100 ? String(start - 100) : null };
+      requests.push({ method, params });
+      return (await store(method, params)) ?? { thread: { id, cwd } };
     },
   });
   const result = await history.read(session, id);
   assert.equal(result.messages.at(-1).text, "Turn 1000");
   assert.equal(result.messages[0].text, "Turn 0");
+  const pages = requests.filter((request) => request.method === "thread/turns/list");
+  assert.ok(pages.every((request) => request.params.sortDirection === "desc"));
   assert.equal(pages.length, 11);
+  assert.ok(requests.every((request) => request.params.includeTurns !== true));
 });
 test("Codex history clients are isolated per account and project", async (t) => {
   const { history, cwd } = await fixture(t);

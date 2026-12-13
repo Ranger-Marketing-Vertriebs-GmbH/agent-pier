@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { ChatStore } from "../../server/features/chat/chat-store.js";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
+import { codexTurnStore } from "../helpers/codex-turn-store.js";
 
 function fixture(t, options = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "history-pages-"));
@@ -24,6 +25,13 @@ function fixture(t, options = {}) {
     },
   });
   const calls = [];
+  // 1105 turns, newest first, one message each.
+  const turnStore = codexTurnStore(
+    Array.from({ length: 1105 }, (_, i) => ({
+      id: String(1104 - i),
+      items: [{ id: `m${1104 - i}`, type: "agentMessage", text: String(1104 - i) }],
+    })),
+  );
   history.codex = () => ({
     request: async (method, params) => {
       calls.push({ method, params });
@@ -31,17 +39,7 @@ function fixture(t, options = {}) {
         assert.equal(params.includeTurns, false);
         return { thread: { cwd: dataDir, id: "native" } };
       }
-      const end = params.cursor ? Number(params.cursor) : 1105;
-      const start = Math.max(0, end - params.limit);
-      return {
-        data: Array.from({ length: end - start }, (_, i) => ({
-          id: String(end - i - 1),
-          items: [
-            { id: `m${end - i - 1}`, type: "agentMessage", text: String(end - i - 1) },
-          ],
-        })),
-        nextCursor: start ? String(start) : null,
-      };
+      return turnStore(method, params);
     },
   });
   const store = new ChatStore({
@@ -59,8 +57,9 @@ test("native history starts bounded and pages all 1105 messages in chronological
   const { store, calls } = fixture(t);
   let result = await store.read("test");
   assert.equal(result.messages.length, 10);
-  // The thread, then one request per turn of the page.
-  assert.equal(calls.length, 11);
+  // The thread, then per turn of the page one request for the turn (without items) and
+  // one for its items.
+  assert.equal(calls.length, 21);
   let messages = result.messages;
   while (result.history.cursor) {
     result = await store.older("test", result.history.cursor);
@@ -109,23 +108,19 @@ test("slow reads remain single flight and cannot restore a removed snapshot", as
 
 test("a single oversized turn remains bounded without losing messages", async (t) => {
   const { store, history, session } = fixture(t);
+  const turnStore = codexTurnStore([
+    {
+      id: "huge",
+      items: Array.from({ length: 121 }, (_, i) => ({
+        id: `item${i}`,
+        type: "agentMessage",
+        text: String(i),
+      })),
+    },
+  ]);
   history.codex = () => ({
-    request: async (method) =>
-      method === "thread/read"
-        ? { thread: { cwd: session.cwd } }
-        : {
-            data: [
-              {
-                id: "huge",
-                items: Array.from({ length: 121 }, (_, i) => ({
-                  id: `item${i}`,
-                  type: "agentMessage",
-                  text: String(i),
-                })),
-              },
-            ],
-            nextCursor: null,
-          },
+    request: async (method, params) =>
+      (await turnStore(method, params)) ?? { thread: { cwd: session.cwd } },
   });
   let result = await store.read("test");
   const firstCursor = result.history.cursor;
@@ -307,12 +302,12 @@ test("structured Codex changes survive snapshots and older page cursors", async 
       },
     ],
   });
+  const turnStore = codexTurnStore(
+    Array.from({ length: 11 }, (_, index) => change(index)),
+  );
   history.codex = () => ({
-    request: async (method, params) => {
-      if (method === "thread/read") return { thread: { cwd: dataDir, id: "native" } };
-      const index = params.cursor ? Number(params.cursor) : 0;
-      return { data: [change(index)], nextCursor: index < 10 ? String(index + 1) : null };
-    },
+    request: async (method, params) =>
+      (await turnStore(method, params)) ?? { thread: { cwd: dataDir, id: "native" } },
   });
   const first = await store.read("test");
   assert.equal(first.messages[0].fileChanges[0].operation, "create");
