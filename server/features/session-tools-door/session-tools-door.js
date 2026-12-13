@@ -29,9 +29,14 @@ export const doorRoutes = Object.freeze({
   session: { maxBody: 131072, timeoutMs: 155000 },
 });
 
-/** Connections at once, and how long receiving a request's head and body may take. */
+/**
+ * Connections at once, and how long receiving a request's head and body may take.
+ * One door serves the three routes of every session, while each socket behind it
+ * allows 64 connections of its own and agent_ask holds one for about 110 s: the cap is
+ * theirs together (3 x 64), so the door never refuses what a socket would take.
+ */
 export const doorLimits = Object.freeze({
-  maxConnections: 64,
+  maxConnections: 192,
   headMs: 10000,
   requestMs: 15000,
   keepAliveMs: 5000,
@@ -52,16 +57,49 @@ function refuse(req, res, status, error, headers = {}) {
   req.resume();
 }
 
-/** The request body, or null once it passed `max` bytes (the socket is closed then). */
-async function readBody(req, max) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > max) return null;
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
+/**
+ * Refuses a body over its route's cap with 413. What the client still sends is read
+ * and dropped, so the client gets to read the answer before the socket closes; the
+ * socket is destroyed once the answer went out and the body ended, or a second
+ * later for a body that does not end.
+ */
+function tooLarge(req, res) {
+  refuse(req, res, 413, "body_too_large");
+  const { socket } = req;
+  res.once("finish", () => {
+    const timer = setTimeout(() => socket.destroy(), 1000);
+    timer.unref();
+    socket.once("close", () => clearTimeout(timer));
+    if (req.complete) socket.destroySoon();
+    else req.once("end", () => socket.destroySoon());
+  });
+}
+
+/**
+ * The request body, or null once it passed `max` bytes; the rest is left to the
+ * caller (tooLarge). Rejects when the client goes away.
+ */
+function readBody(req, max) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    const done = (value) => {
+      req.off("data", data).off("end", end).off("error", fail).off("close", gone);
+      resolve(value);
+    };
+    const data = (chunk) => {
+      size += chunk.length;
+      if (size > max) done(null);
+      else chunks.push(chunk);
+    };
+    const end = () => done(Buffer.concat(chunks));
+    const fail = (error) => {
+      req.off("data", data).off("end", end).off("close", gone);
+      reject(error);
+    };
+    const gone = () => req.complete || fail(Error("Client gone"));
+    req.on("data", data).once("end", end).once("error", fail).once("close", gone);
+  });
 }
 
 export class SessionToolsDoor {
@@ -204,20 +242,14 @@ export class SessionToolsDoor {
     if (type !== "application/json") return refuse(req, res, 415, "json_required");
     const { maxBody, timeoutMs } = this.#routes[route];
     const declared = Number(req.headers["content-length"]);
-    if (declared > maxBody) {
-      refuse(req, res, 413, "body_too_large");
-      return req.destroy();
-    }
+    if (declared > maxBody) return tooLarge(req, res);
     let body;
     try {
       body = await readBody(req, maxBody);
     } catch {
       return res.destroy();
     }
-    if (!body) {
-      refuse(req, res, 413, "body_too_large");
-      return req.destroy();
-    }
+    if (!body) return tooLarge(req, res);
     this.#forward(req, res, { route, body, timeoutMs, authorization });
   }
 
