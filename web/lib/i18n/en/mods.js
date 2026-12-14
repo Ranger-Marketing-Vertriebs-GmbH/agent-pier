@@ -63,7 +63,7 @@ export const modsCopy = {
     noTools: "No tools.",
     developmentMode: "Development mode",
     developmentHint:
-      "While this is on, the session may change this mod’s code without a new approval. New permissions and new tools always need your approval.",
+      "While this is on, a session that writes mods may publish changes to this mod without a new approval: its code and the rest of its manifest, such as tool descriptions, input schemas and the CLIs it applies to. New permissions and new tools always need your approval.",
     startLimit: "Session starts per hour",
     startLimitSub: "From 1 to 60.",
     order: "Order",

@@ -39,9 +39,9 @@ that observe or change AgentPier events.
    folder in its working directory, checks it and submits it (`mod_install`).
 3. Open **Menu › Set up › Mods** (or `/mods`). The mod shows **Waiting for approval**;
    choose **Review request**, read the dialog and choose **Approve** or **Reject**.
-4. Switch on **Enabled**. The mod's process starts, and **new** sessions get its tools
-   as `mod__<id>__<tool>`; a session that is already running keeps the tools it
-   started with.
+4. Switch on **Enabled**. The mod's process starts, and **new** sessions with the
+   **AgentPier tools** switch on get its tools as `mod__<id>__<tool>`; a session that
+   is already running keeps the tools it started with.
 
 Example prompts:
 
@@ -57,11 +57,13 @@ Example prompts:
 A new mod always waits for your approval. So does every change that adds a permission
 or a tool; the dialog lists what is new and which files changed. A change of code only
 also waits, unless you switch on **Development mode** for that mod: "While this is on,
-the session may change this mod’s code without a new approval. New permissions and new
-tools always need your approval." Development mode is off by default; switch it off
-again when the mod is done.
+a session that writes mods may publish changes to this mod without a new approval: its
+code and the rest of its manifest, such as tool descriptions, input schemas and the
+CLIs it applies to. New permissions and new tools always need your approval."
+Development mode is off by default; switch it off again when the mod is done.
 
-If the session submits a newer version while you are reading a request, AgentPier does
+Any session with **Write and submit AgentPier mods** can submit a new version of an
+installed mod, not only the session that wrote it. If a session submits a newer version while you are reading a request, AgentPier does
 not approve the old one: the dialog asks you to review the new version.
 
 ### What approving means
@@ -95,15 +97,17 @@ sandbox profile, launch mode, AgentBus setting and AgentPier tools, without the 
 to write mods; a new session in a project gets the launch dialog’s defaults. When a
 start is refused or fails, AgentPier sends you the prompt as a notification instead;
 these count against the mod's 30 notifications per hour, and beyond them none is sent.
-Under **Settings** you can also narrow a mod to some CLIs (**Applies to**) and some
-**Projects**.
+Under **Settings** you can also narrow which sessions get the mod's tools to some CLIs
+(**Applies to**) and some **Projects**; these settings do not limit which sessions the
+mod reaches through `sessions.*`.
 
 ## When a mod misbehaves
 
 - **Disable it:** switch off **Enabled** on its page. The process stops at once and its
   tools disappear from new sessions. **Log** shows the last 200 lines it wrote and what
   AgentPier noticed (crashes, a failed start).
-- **Roll back:** **Roll back** returns to the version you approved before.
+- **Roll back:** **Roll back** returns to the previous version: the one you approved
+  before, or one a session published in development mode.
 - **Delete:** **Delete** removes the mod and stops it; **Also delete this mod’s data**
   removes its storage too.
 - **Start without mods:** set `AGENTPIER_MODS=off` in AgentPier's environment and

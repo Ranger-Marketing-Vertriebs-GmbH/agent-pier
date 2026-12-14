@@ -68,7 +68,7 @@ export const inboxCopy = {
   },
   modTitle: (name) => `Mod “${name}” is waiting for approval`,
   mod: {
-    new: "A mod written by a session is waiting for your approval. Review its code and permissions on the Mods page, then approve or reject it there.",
+    new: "A mod written by a session is waiting for your approval. Review its permissions, tools and changed files on the Mods page, then approve or reject it there.",
     change:
       "A change to a mod is waiting for your approval. Review it on the Mods page, then approve or reject it there.",
   },
