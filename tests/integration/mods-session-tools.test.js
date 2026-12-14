@@ -314,3 +314,25 @@ test("mods: a tool whose schema zod cannot read is skipped and logged", async (t
     { x: 1 },
   );
 });
+
+test("mods: an unreadable mod index leaves a session's other tools in place", async (t) => {
+  const f = await applicationFixture(t);
+  const a = f.application;
+  await fs.mkdir(path.join(f.dataDir, "mods"), { recursive: true });
+  await fs.writeFile(path.join(f.dataDir, "mods", "index.json"), "{ not json");
+  const issued = await issue(f, author());
+  const client = await connect(t, f, issued);
+  const names = (await client.listTools()).tools.map((tool) => tool.name);
+  assert.ok(names.includes("notify"), "the non-mod tools stay");
+  assert.deepEqual(
+    names.filter((name) => isMod(name)),
+    AUTHOR,
+  );
+  const result = await client.callTool({ name: "mods_list", arguments: {} });
+  assert.equal(errorOf(result).code, "MOD_INDEX_UNREADABLE");
+  // The owner's page still learns of the problem.
+  const response = await f.request("/api/mods");
+  assert.equal(response.status, 500);
+  assert.equal((await response.json()).code, "MOD_INDEX_UNREADABLE");
+  assert.ok(a.mods);
+});
