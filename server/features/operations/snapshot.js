@@ -42,6 +42,7 @@ export const omissions = [
   "Platform-specific installed tool binaries and caches",
   "Live native processes, delivery channels, capabilities and subscriptions",
   "Global atomicity across independent native writers",
+  "Mod logs (mods/logs)",
 ];
 export function fileMember(name, value) {
   const content = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
@@ -201,6 +202,23 @@ export function capture({
     addJson("preferences.json");
     addJson("project-groups.json");
     addJson("views.json");
+    // Mods: their index, installed revisions and storage; the logs are left out.
+    // A mod writes its storage outside the mutation barrier, but every write is a
+    // rename of a finished file, so a member is always whole. Half-written drafts and
+    // temporary files are skipped.
+    addJson("mods/index.json");
+    const modTemporary = (relative) =>
+      relative.split(path.sep).some((part) => part.startsWith(".incoming-")) ||
+      relative.endsWith(".tmp");
+    for (const area of ["installed", "storage"])
+      files.push(
+        ...plan.tree(
+          path.join(dataDir, "mods", area),
+          `mods/${area}`,
+          areaComponent("applicationData"),
+          modTemporary,
+        ),
+      );
     addJson("pipelines/definitions.json");
     addJson("config.json", (value) => captureConfig(value, hostId));
     // Users without their password hashes; those go only into the capsule.

@@ -37,6 +37,12 @@ directory) is archived; after a restore, create the browsers again and sign in a
 Always, as public (unencrypted) members:
 
 - Saved split views (`views.json`), restored as saved ([Views](views.md)).
+- Installed mods: their index (`mods/index.json`), the active and previous revision of
+  each mod (`mods/installed/`, including a vendored `node_modules`) and what the mod
+  stored (`mods/storage/`). Mod logs (`mods/logs/`) are left out. Restored mods come
+  back switched off, with development mode off, no open request and no recorded
+  submitting session: a restored mod starts only after you enable it. A pending
+  revision is not archived as such, and a mod that has no active revision is dropped.
 - Accounts, provider connections, repositories, ticket sources (`ticket-sources.json`:
   Plane connections without their API keys, project links and ticket start records;
   the ticket sequences in `ticket-sequences.json` are runtime state like the pipeline
