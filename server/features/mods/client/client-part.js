@@ -6,6 +6,8 @@ import { createRpcPeer } from "../mod-rpc.js";
 
 const API_VERSION = 1;
 const HOST_TIMEOUT_MS = 90_000;
+// sessions.start may wait a minute for a resume, then launch and deliver.
+const START_TIMEOUT_MS = 180_000;
 
 const clientError = (code, message) => Object.assign(new Error(message), { code });
 
@@ -62,7 +64,8 @@ export function connect({ tools = {}, onStart } = {}) {
     process.exit(0);
   });
 
-  const call = (method, params = {}) => peer.request(method, params, HOST_TIMEOUT_MS);
+  const call = (method, params = {}, timeoutMs = HOST_TIMEOUT_MS) =>
+    peer.request(method, params, timeoutMs);
   host = {
     modId: process.env.AGENTPIER_MOD_ID,
     storageDir: process.env.AGENTPIER_MOD_STORAGE,
@@ -71,7 +74,7 @@ export function connect({ tools = {}, onStart } = {}) {
     sessions: {
       list: () => call("sessions.list"),
       send: (sessionId, text) => call("sessions.send", { sessionId, text }),
-      start: (params) => call("sessions.start", params),
+      start: (params) => call("sessions.start", params, START_TIMEOUT_MS),
     },
     storage: {
       get: (key) => call("storage.get", { key }),
