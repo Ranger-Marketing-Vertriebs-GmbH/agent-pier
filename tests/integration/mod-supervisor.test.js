@@ -249,6 +249,30 @@ test("start on a running mod restarts it on the new spec", async (t) => {
   assert.deepEqual(await supervisor.call("echo", "tool.call", 1), { echo: 1 });
 });
 
+test("a restart whose launch throws counts as a failed start, not an unhandled rejection", async (t) => {
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+  let broken = false;
+  const { supervisor, logs } = setup(t, {
+    spawn: (...args) => {
+      if (!broken) return spawn(...args);
+      // A child without pipes: wiring it up throws inside launch.
+      return Object.assign(new (class extends EventTarget {})(), { pid: undefined });
+    },
+    maxFailures: 1,
+  });
+  supervisor.start("echo", fixture("echo"));
+  await waitFor(supervisor, "echo", running);
+  broken = true;
+  supervisor.start("echo", fixture("echo"));
+  await waitFor(supervisor, "echo", (status) => status.state === "failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(unhandled, []);
+  assert.ok(logs.some((entry) => /could not start/.test(entry.line)));
+});
+
 test("stop cancels a pending backoff and nothing restarts", async (t) => {
   const { supervisor } = setup(t, { backoff: { initialMs: 60000, maxMs: 60000 } });
   supervisor.start("crash", fixture("crash"));

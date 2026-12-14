@@ -121,9 +121,17 @@ export class ModSupervisor extends EventEmitter {
     this.transition(modId, entry, "starting");
     if (!previous) return this.launch(modId, entry);
     const generation = entry.generation;
-    entry.exiting = this.terminate(previous).then(() => {
-      if (entry.generation === generation && entry.wanted) this.launch(modId, entry);
-    });
+    entry.exiting = this.terminate(previous)
+      .then(() => {
+        if (entry.generation === generation && entry.wanted) this.launch(modId, entry);
+      })
+      .catch((error) => {
+        // Never an unhandled rejection: the same path as a failed start.
+        if (entry.generation !== generation || !entry.wanted) return;
+        this.safeLog(modId, `The mod process could not start: ${error?.message}`);
+        if (entry.state !== "backoff" && entry.state !== "failed")
+          this.noteFailure(modId, entry);
+      });
   }
 
   /** Resolves once the process has exited; no restart follows. */
@@ -226,7 +234,25 @@ export class ModSupervisor extends EventEmitter {
     }
   }
 
+  // A throw while wiring up a started process counts as a failed start.
   launch(modId, entry) {
+    try {
+      this.launchProcess(modId, entry);
+    } catch (error) {
+      const run = entry.run;
+      entry.run = null;
+      if (run) {
+        run.done = true;
+        run.peer?.close();
+        this.signal(run, "SIGKILL");
+        run.resolveExited?.();
+      }
+      this.safeLog(modId, `The mod process could not start: ${error.message}`);
+      this.noteFailure(modId, entry);
+    }
+  }
+
+  launchProcess(modId, entry) {
     const { cwd, entry: file, storageDir } = entry.spec;
     let child;
     try {
