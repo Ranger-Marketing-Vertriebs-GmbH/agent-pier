@@ -1,0 +1,116 @@
+import { z } from "zod";
+import { problem } from "../../lib/storage.js";
+
+export const MOD_API_VERSION = 1;
+export const MOD_PERMISSIONS = [
+  "notify",
+  "sessions.read",
+  "sessions.send",
+  "sessions.start",
+  "storage",
+  "tools",
+];
+
+const MAX_TOOLS = 50;
+const MAX_SCHEMA_BYTES = 16 * 1024;
+
+const modId = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/);
+const toolName = z.string().regex(/^[a-z][a-z0-9_]{0,40}$/);
+const version = z.string().regex(/^\d+\.\d+\.\d+$/);
+
+function serverPath(value) {
+  if (value.startsWith("/") || value.includes("\\") || value.includes("\0")) return false;
+  if (!/\.m?js$/.test(value)) return false;
+  return value.split("/").every((part) => part && part !== "." && part !== "..");
+}
+
+const inputSchema = z
+  .record(z.string(), z.unknown())
+  .refine((schema) => schema.type === "object", "must have type object")
+  .refine(
+    (schema) => Buffer.byteLength(JSON.stringify(schema)) <= MAX_SCHEMA_BYTES,
+    "must be at most 16 KiB",
+  );
+
+const tool = z.strictObject({
+  name: toolName,
+  description: z.string().max(500),
+  inputSchema,
+  readOnly: z.boolean().default(false),
+});
+
+const manifestSchema = z
+  .strictObject({
+    id: modId,
+    name: z.string().min(1).max(60),
+    version,
+    description: z.string().max(500).default(""),
+    author: z.string().max(100).default(""),
+    apiVersion: z.literal(MOD_API_VERSION),
+    appliesTo: z
+      .union([z.literal("all"), z.array(z.string().min(1)).min(1)])
+      .default("all"),
+    permissions: z.array(z.enum(MOD_PERMISSIONS)).default([]),
+    server: z
+      .string()
+      .refine(serverPath, "must be a relative .js or .mjs path without ..")
+      .nullable()
+      .default(null),
+    tools: z.array(tool).max(MAX_TOOLS).default([]),
+  })
+  .superRefine((manifest, ctx) => {
+    if (!manifest.tools.length) return;
+    if (!manifest.permissions.includes("tools"))
+      ctx.addIssue({
+        code: "custom",
+        path: ["permissions"],
+        message: "tools require the tools permission",
+      });
+    if (!manifest.server)
+      ctx.addIssue({
+        code: "custom",
+        path: ["server"],
+        message: "tools require a server entry",
+      });
+    const seen = new Set();
+    manifest.tools.forEach((item, index) => {
+      if (seen.has(item.name))
+        ctx.addIssue({
+          code: "custom",
+          path: ["tools", index, "name"],
+          message: "duplicate tool name",
+        });
+      seen.add(item.name);
+    });
+  });
+
+export function parseManifest(raw) {
+  const result = manifestSchema.safeParse(raw);
+  if (result.success) return result.data;
+  const issues = result.error.issues.map((issue) => {
+    const path = issue.path.join(".");
+    return path ? `${path}: ${issue.message}` : issue.message;
+  });
+  throw Object.assign(problem(`Invalid mod manifest: ${issues[0]}`, 400), {
+    code: "MOD_MANIFEST_INVALID",
+    issues,
+  });
+}
+
+export function manifestWidening(previous, next) {
+  if (!previous) return ["new"];
+  const permissions = new Set(previous.permissions);
+  const tools = new Set(previous.tools.map((item) => item.name));
+  return [
+    ...next.permissions
+      .filter((name) => !permissions.has(name))
+      .map((n) => `permission:${n}`),
+    ...next.tools
+      .filter((item) => !tools.has(item.name))
+      .map((item) => `tool:${item.name}`),
+  ];
+}
+
+export function exposedToolName(modId, tool) {
+  return `mod__${modId.replaceAll("-", "_")}__${tool}`;
+}
