@@ -43,6 +43,8 @@ const addresses = [
   // A device's live view, also as the take-over link of a chat opens it.
   "/devices",
   "/devices/d-0123456789ab",
+  "/mods",
+  "/mods/echo-mod",
   "/pipelines",
   ...["runs", "definitions", "profiles", "verification", "queue"].flatMap((tab) => [
     `/pipelines/${tab}`,
@@ -100,6 +102,8 @@ test("API, asset and unknown paths are not app documents", () => {
     "/api/state",
     "/views",
     "/views/a/b",
+    "/mods/echo-mod/x",
+    "/mods/Echo",
     "/pipelines/queue/a/b",
     "/agents/a-1/pinboard/x",
     "/assets/index.js",

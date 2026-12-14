@@ -1,0 +1,124 @@
+/* The Mods page (ModsPage.jsx), a mod's detail and its approval dialog. Tokens only. */
+@media (max-width: 700px) {
+  .app:has(.mods-shell) .mobile-header {
+    display: none;
+  }
+}
+/* The list beside its detail takes more than the 720px column. */
+.mods-shell .settings-shell-content {
+  max-width: 1100px;
+}
+.mods-page,
+.mods-detail,
+.mods-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+.mods-detail section {
+  min-width: 0;
+}
+.mods-muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+.mods-switched-off {
+  margin: 0;
+  color: var(--warning);
+  font-size: var(--font-size-sm);
+}
+.mods-item {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.mods-item strong {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+.mods-item small {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+.mods-item .mods-item-pending {
+  color: var(--warning);
+}
+.mods-detail-head h2 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  overflow-wrap: anywhere;
+}
+.mods-detail-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  color: var(--text-meta);
+  font-size: var(--font-size-sm);
+}
+.mods-log {
+  margin: 0;
+  max-height: 360px;
+  overflow: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-input);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mods-approval h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.mods-approval-statements {
+  display: grid;
+  gap: var(--space-2);
+}
+.mods-approval-statements p {
+  margin: 0;
+}
+.mods-approval-statements .mods-approval-cost {
+  color: var(--warning);
+}
+.mods-approval-list {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.mods-approval-list li,
+.mods-permission {
+  min-width: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.mods-approval-list small,
+.mods-permission small {
+  color: var(--text-meta);
+  font-size: var(--font-size-xs);
+}
+.mods-files code {
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+.mods-new {
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}

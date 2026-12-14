@@ -233,7 +233,7 @@ export function pushEvent(input) {
 const craftItem =
   /inbox\/craft\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}%3A[A-Za-z0-9][A-Za-z0-9_.-]{0,79}/;
 const linkPattern =
-  /^\/(?:|inbox(?:\/(?:question|approval|gate|action|team)\/[A-Za-z0-9_-]{1,120})?|craft\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|sessions\/[A-Za-z0-9_-]{1,120}\/chat|pipelines\/runs\/[A-Za-z0-9_-]{1,120}|agents(?:\/[A-Za-z0-9_-]{1,120}\/(?:settings(?:\?tab=capabilities&page=memory)?|chats\/[A-Za-z0-9_-]{1,120}))?|projects\/[A-Za-z0-9_-]{1,120}\?tab=tickets|connections\?section=github|settings\/(?:github|notifications|updates))$/;
+  /^\/(?:|inbox(?:\/(?:question|approval|gate|action|team)\/[A-Za-z0-9_-]{1,120})?|craft\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|sessions\/[A-Za-z0-9_-]{1,120}\/chat|pipelines\/runs\/[A-Za-z0-9_-]{1,120}|agents(?:\/[A-Za-z0-9_-]{1,120}\/(?:settings(?:\?tab=capabilities&page=memory)?|chats\/[A-Za-z0-9_-]{1,120}))?|projects\/[A-Za-z0-9_-]{1,120}\?tab=tickets|connections\?section=github|mods|settings\/(?:github|notifications|updates))$/;
 
 const itemPattern = new RegExp(
   `^/(?:inbox/(?:question|approval|gate|action|team)/[A-Za-z0-9_-]{1,120}|${craftItem.source})$`,

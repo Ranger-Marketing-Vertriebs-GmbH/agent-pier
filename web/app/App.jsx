@@ -52,6 +52,7 @@ const ArtifactsPage = lazy(() => import("../features/artifacts/ArtifactsPage.jsx
 const CraftPage = lazy(() => import("../features/craft/CraftPage.jsx"));
 const DevicesArea = lazy(() => import("../features/devices/DevicesArea.jsx"));
 const BrowsersArea = lazy(() => import("../features/browsers/BrowsersArea.jsx"));
+const ModsPage = lazy(() => import("../features/mods/ModsPage.jsx"));
 const FilesPage = lazy(() => import("../features/files/FilesPage.jsx"));
 const ControlRoom = lazy(() => import("../features/autopilot/ControlRoom.jsx"));
 const InboxPage = lazy(() => import("../features/inbox/InboxPage.jsx"));
@@ -442,6 +443,22 @@ function Application() {
                     route={route}
                     navigate={navigate}
                     sessions={state.sessions}
+                    openNavigation={openNavigation}
+                    navigationOpen={mobileNav}
+                  />
+                </Suspense>
+              ) : view === "mods" ? (
+                <Suspense
+                  fallback={
+                    <p className="loading" role="status">
+                      {copy.workspaceLoading}
+                    </p>
+                  }
+                >
+                  <ModsPage
+                    route={route}
+                    navigate={navigate}
+                    tools={state.tools}
                     openNavigation={openNavigation}
                     navigationOpen={mobileNav}
                   />

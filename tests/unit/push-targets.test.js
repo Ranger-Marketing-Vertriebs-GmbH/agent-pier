@@ -110,8 +110,8 @@ const rows = [
   [
     "mod",
     { kind: "mod", eventId: "e1", title: "Backup done", preview: "Finished." },
-    "/",
-    { view: "workspace", sessionId: "" },
+    "/mods",
+    { view: "mods" },
   ],
   [
     "pipeline-gate",

@@ -510,7 +510,7 @@ The information architecture is recorded in
   [screenshot of a view](screenshots/split-view-desktop.png).
 - **Menu popover** (`web/app/SidebarMenu.jsx`, model in `web/app/sidebar-menu-model.js`):
   the only place for areas, in two groups. **Work**: Overview, Projects, Craft Anything, Pipelines, Files,
-  Artifacts, Devices. **Set up**: Agents, CLIs and extensions, Connections, Settings. Below them
+  Artifacts, Devices. **Set up**: Agents, CLIs and extensions, Mods, Connections, Settings. Below them
   the host status, **Open remotely** (as before) and **Sign out**. The current area has
   `aria-current="page"` (`menuArea()`, which reads old addresses as their new place).
   Entries may carry a status hint (decisions or failed runs, running pipelines, agents

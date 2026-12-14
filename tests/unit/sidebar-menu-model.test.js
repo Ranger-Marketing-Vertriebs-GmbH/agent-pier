@@ -40,7 +40,8 @@ test("the menu lists exactly the entries of variant A in Arbeiten and Einrichten
           "browsers",
         ],
       ],
-      ["setup", ["agents", "clis", "connections", "settings"]],
+      // Mods sit beside CLIs and extensions (ADR 0005).
+      ["setup", ["agents", "clis", "mods", "connections", "settings"]],
     ],
   );
   // The inbox stays in the sidebar and the mobile header; the old entries are gone.
@@ -78,6 +79,8 @@ test("every route marks the area it belongs to, old addresses their new place", 
     ["/coding/clis", "clis"],
     ["/coding/clis/extensions/p-1?tab=plugins", "clis"],
     ["/extensions", "clis"],
+    ["/mods", "mods"],
+    ["/mods/echo-mod", "mods"],
     ["/connections?section=ssh", "connections"],
     ["/accounts", "connections"],
     ["/settings", "settings"],

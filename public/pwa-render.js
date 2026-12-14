@@ -8,7 +8,7 @@
   // A rebuild's question: `<rebuildId>:<questionId>`.
   const question = `${uuid}:[A-Za-z0-9][A-Za-z0-9_.-]{0,79}`;
   const linkPattern = new RegExp(
-    `^/(?:|inbox(?:/(?:question|approval|gate|action|team)/${id})?|craft/${uuid}|sessions/${id}/chat|pipelines/runs/${id}|agents(?:/${id}/(?:settings(?:\\?tab=capabilities&page=memory)?|chats/${id}))?|projects/${id}\\?tab=tickets|connections\\?section=github|settings/(?:github|notifications|updates))$`,
+    `^/(?:|inbox(?:/(?:question|approval|gate|action|team)/${id})?|craft/${uuid}|sessions/${id}/chat|pipelines/runs/${id}|agents(?:/${id}/(?:settings(?:\\?tab=capabilities&page=memory)?|chats/${id}))?|projects/${id}\\?tab=tickets|connections\\?section=github|mods|settings/(?:github|notifications|updates))$`,
   );
   // The grouping tags of push-content.js pushSource: a session, rebuild, run, agent
   // chat, agent or a project's ticket sequences, or its label rules of one ticket

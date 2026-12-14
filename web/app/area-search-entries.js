@@ -18,6 +18,8 @@ import { explorerLayoutCopy } from "../lib/i18n/messages/explorer-layout.js";
 import { filesCopy } from "../lib/i18n/messages/files.js";
 import { loginCopy } from "../lib/i18n/messages/login.js";
 import { mailCopy } from "../lib/i18n/messages/mail.js";
+import { modsCopy } from "../lib/i18n/messages/mods.js";
+import { withLanguage } from "../lib/i18n/index.js";
 import { notificationCopy } from "../lib/i18n/messages/notifications.js";
 import { operationsCopy } from "../lib/i18n/messages/operations.js";
 import { pipelineCopy } from "../lib/i18n/messages/pipelines.js";
@@ -103,6 +105,20 @@ export function areaPageEntries() {
     bilingual(() => connectionsAreaCopy.sections.models),
   ];
   return [
+    // Menu › Set up › Mods, beside CLIs and extensions; owner only (the user app has
+    // no mods). The words people type for it are no old names, so they are extra words.
+    pageEntry(
+      "mods",
+      () => modsCopy.title,
+      [bilingual(text.menu), bilingual(text.setup)],
+      { route: { view: "mods" } },
+      {
+        suggested: true,
+        extra: ["de", "en"].flatMap((language) =>
+          withLanguage(language, () => Object.values({ ...modsCopy.searchWords })),
+        ),
+      },
+    ),
     ...Object.keys(projectTabLabels).map((tab) =>
       pageEntry(
         `projects-${tab}`,
