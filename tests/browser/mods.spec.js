@@ -144,16 +144,47 @@ test("a pending mod is approved in its dialog, then enabled and running", async 
   expect(state.calls[1].path).toBe("/api/mods/echo/enable");
 });
 
-test("a changed request is shown again instead of being approved", async ({ page }) => {
+const newer = "fedcba9876543210";
+// Replaces echo's pending request with a newer one asking for storage and no tools.
+const replacePending = (state) => {
+  const mod = state.mods[0];
+  mod.pending = {
+    ...mod.pending,
+    revision: newer,
+    manifest: manifest({ permissions: ["notify", "storage"], tools: [] }),
+    widening: ["new"],
+  };
+};
+const notice =
+  "The session has submitted a new version meanwhile. Review the request again.";
+
+/** Approve absent until Review new version; then Approve sends the newer revision. */
+async function reviewNewVersion(dialog, state) {
+  await expect(dialog.getByText(notice)).toBeVisible();
+  await expect(dialog.getByText("Store its own data")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Approve", exact: true })).toHaveCount(
+    0,
+  );
+  await dialog.getByRole("button", { name: "Review new version" }).click();
+  await expect(dialog.getByText(notice)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.calls.at(-1)).toEqual({
+    method: "POST",
+    path: "/api/mods/echo/approve",
+    body: { revision: newer },
+  });
+}
+
+test("a request refused as changed asks for a new look before Approve", async ({
+  page,
+}) => {
   const state = await setup(page, { mods: [pendingMod()] });
+  let refused = false;
   await page.route(/\/api\/mods\/echo\/approve$/, (route) => {
-    const mod = state.mods[0];
-    mod.pending = {
-      ...mod.pending,
-      revision: "fedcba9876543210",
-      manifest: manifest({ permissions: ["notify", "storage"], tools: [] }),
-      widening: ["new"],
-    };
+    if (refused) return route.fallback();
+    refused = true;
+    replacePending(state);
     return route.fulfill({
       status: 409,
       json: { code: "MOD_PENDING_CHANGED", error: "Changed." },
@@ -163,9 +194,58 @@ test("a changed request is shown again instead of being approved", async ({ page
   await page.getByRole("button", { name: /Review request/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("The request changed");
-  await expect(dialog.getByText("Store its own data")).toBeVisible();
   await expect(dialog.getByText(/sessions cost money/)).toHaveCount(0);
+  await reviewNewVersion(dialog, state);
+});
+
+test.describe("pushed changes while the dialog is open", () => {
+  test.use({ live: "manual" });
+
+  async function open(page, liveStub) {
+    await page.goto(`${baseURL}/mods/echo`);
+    await liveStub.pushRest("mods");
+    await page.getByRole("button", { name: /Review request/ }).click();
+    return page.getByRole("dialog");
+  }
+
+  test("a newer request pushed meanwhile needs Review new version", async ({
+    page,
+    liveStub,
+  }) => {
+    const state = await setup(page, { mods: [pendingMod()] });
+    const dialog = await open(page, liveStub);
+    await expect(
+      dialog.getByRole("button", { name: "Approve", exact: true }),
+    ).toBeVisible();
+    replacePending(state);
+    await liveStub.pushRest("mods");
+    await reviewNewVersion(dialog, state);
+  });
+
+  test("a request gone meanwhile shows that it is closed, and nothing reopens", async ({
+    page,
+    liveStub,
+  }) => {
+    const state = await setup(page, { mods: [record({ status: "running" })] });
+    state.mods[0].pending = { ...pendingMod().pending, widening: ["tool:echo_back"] };
+    const dialog = await open(page, liveStub);
+    await expect(
+      dialog.getByRole("button", { name: "Approve", exact: true }),
+    ).toBeVisible();
+    state.mods[0].pending = null;
+    await liveStub.pushRest("mods");
+    await expect(dialog.getByText("This request is no longer open.")).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Approve", exact: true }),
+    ).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // A later request for the same mod waits for the owner instead of opening.
+    state.mods[0].pending = { ...pendingMod().pending, revision: newer };
+    await liveStub.pushRest("mods");
+    await expect(page.getByRole("button", { name: /Review request/ })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
 });
 
 test("a failed mod shows failed and its log; Delete asks about its data", async ({
