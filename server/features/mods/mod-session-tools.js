@@ -24,7 +24,7 @@ const modId = z
   .regex(/^[a-z][a-z0-9-]{1,30}$/)
   .refine((id) => !id.includes("--"), "must not contain --");
 const APPROVAL =
-  "The owner approves a new mod, and every new permission or tool, in AgentPier (Mods page); while the mod's development mode is on, code-only changes publish without approval.";
+  "The owner approves a new mod, and every new permission or tool, in AgentPier (Mods page); while the mod's development mode is on, a change that adds no permission or tool (code, descriptions, schemas, appliesTo) publishes without approval.";
 
 export const modAuthorTools = {
   mod_guide: {

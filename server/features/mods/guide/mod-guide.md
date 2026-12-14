@@ -40,9 +40,11 @@ Say so plainly to the user instead of trying:
 6. The mod's tools appear in **new** sessions (a running session keeps the tool list
    it started with) as `mod__<id>__<tool>`.
 7. After changes: `mod_check`, then `mod_reload { dir }`. A change that adds a
-   permission or a tool needs the owner's approval again. A change of code only also
-   waits for approval, unless the owner turned on the mod's **development mode**; then
-   it is published at once and the running process restarts on the new code.
+   permission or a tool needs the owner's approval again. Any other change (code, tool
+   descriptions and schemas, `appliesTo`, removed permissions or tools) also waits for
+   approval, unless the owner turned on the mod's **development mode**; then it is
+   published at once and the running process restarts on the new code. Any session
+   that may write mods can submit a new version, not only the one that wrote it.
 8. `mod_logs { id, tail? }` shows the mod's stderr, its `console` output and what
    AgentPier noticed (crashes, a failed start, unsupported schemas). Use it whenever a
    tool fails or the mod does not reach `running` (see `mods_list`).
