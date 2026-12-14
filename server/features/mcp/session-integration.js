@@ -13,7 +13,7 @@ import {
   writePrivateText,
 } from "../../lib/storage.js";
 import { mcpHttpRouter } from "./http-transport.js";
-import { MCP_SCOPES } from "./oauth-provider.js";
+import { MCP_SCOPES, ALL_SESSION_SCOPES } from "./oauth-provider.js";
 import { orderGrantId, orderGrantPrefix } from "./start-requests.js";
 import { sessionMcpLaunch } from "./session-launch.js";
 import {
@@ -108,7 +108,11 @@ export class SessionMcp {
     if (selection === true || selection?.allResources === true)
       return {
         allResources: true,
-        scopes: [...MCP_SCOPES],
+        // "All" never includes mods:author; the owner selects it on its own.
+        scopes: [
+          ...ALL_SESSION_SCOPES,
+          ...(selection?.scopes?.includes?.("mods:author") ? ["mods:author"] : []),
+        ],
         currentProject: true,
         projectIds: [],
         accountIds: [],
@@ -156,6 +160,8 @@ export class SessionMcp {
     launch,
     purpose,
     pipeline,
+    startedBy,
+    autopilot,
     selection,
     replace = false,
   }) {
@@ -174,6 +180,10 @@ export class SessionMcp {
     if (!choices) return launch;
     if (purpose === "login" || pipeline || !isCodingCli(account.tool))
       throw problem(serverMessages.sessions.toolsStandaloneOnly);
+    // Only the owner, in a session they start themselves, may write mods: not an
+    // agent or Autopilot start (which also covers a restricted user's agent).
+    if (choices.scopes.includes("mods:author") && (startedBy || autopilot))
+      throw problem(serverMessages.mcp.modsAuthorOwnerOnly, 403);
     await this.ready;
     const projectIds = [...choices.projectIds];
     if (choices.currentProject) {

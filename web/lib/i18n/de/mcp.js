@@ -84,6 +84,8 @@ export const mcpCopy = {
   expiredRequest: "Diese Anfrage ist abgelaufen. Starte die Anmeldung in der CLI erneut.",
   invalidRedirect:
     "Die Rückkehr zur CLI konnte nicht sicher geöffnet werden. Starte die Anmeldung erneut.",
+  modsAuthorHint:
+    "Die Session darf Mods für AgentPier schreiben und einreichen. Ein Mod ist Code, den du vor dem Einhängen bestätigst.",
   publishingHelp:
     "Erlaubt Veröffentlichungsschritte in Pipelines, etwa Push oder Pull Requests. Nur aktivieren, wenn dieser Client solche Änderungen ausführen soll.",
   scopeLabels: {
@@ -93,5 +95,6 @@ export const mcpCopy = {
     "runs:start": "Läufe starten",
     "runs:cancel": "Eigene Läufe abbrechen",
     "runs:publish": "Veröffentlichen",
+    "mods:author": "AgentPier-Mods schreiben und einreichen",
   },
 };

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { applicationFixture } from "../helpers/application.js";
 import {
   issue,
@@ -289,4 +290,56 @@ test("session capabilities never authenticate the public HTTP MCP endpoint", asy
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
   });
   assert.equal(response.status, 401);
+});
+
+test("mods:author is granted only when selected, and never to agent, Autopilot, pipeline or login starts", async (t) => {
+  const f = await applicationFixture(t);
+  const a = f.application;
+  const account = a.accounts.get("local-codex");
+  const prepare = (extra) =>
+    a.sessionMcp.prepare({
+      id: randomUUID(),
+      account,
+      cwd: f.project,
+      launch: { args: [], env: {} },
+      ...extra,
+    });
+  const scopes = (launch) => launch.agentpierTools.selection.scopes;
+  // "All" leaves it out; a named selection keeps it.
+  assert.ok(!scopes(await prepare({ selection: true })).includes("mods:author"));
+  assert.ok(scopes(await prepare({ selection: true })).includes("runs:publish"));
+  assert.ok(
+    scopes(
+      await prepare({ selection: selection(["catalog:read", "mods:author"]) }),
+    ).includes("mods:author"),
+  );
+  const issued = await issue(f, { choices: selection(["mods:author"]) });
+  assert.ok(a.sessionMcp.check(issued.token).extra.grant.scopes.includes("mods:author"));
+  // Refused outright where an owner does not start the session.
+  const named = selection(["mods:author"]);
+  for (const extra of [
+    { startedBy: { kind: "agent", assistantId: "x", name: "X" } },
+    { autopilot: true },
+  ])
+    await assert.rejects(prepare({ selection: named, ...extra }), { status: 403 });
+  for (const extra of [{ pipeline: { headless: true } }, { purpose: "login" }])
+    await assert.rejects(prepare({ selection: named, ...extra }), { status: 400 });
+  // "All" for an agent's start still works and still lacks the scope.
+  const agent = await prepare({
+    selection: true,
+    startedBy: { kind: "agent", assistantId: "x", name: "X" },
+  });
+  assert.ok(!scopes(agent).includes("mods:author"));
+});
+
+test("all resources plus mods:author is the one way to add the scope to all tools", async (t) => {
+  const f = await applicationFixture(t);
+  const s = f.application.sessionMcp;
+  const chosen = s.validate({ allResources: true, scopes: ["mods:author"] });
+  assert.equal(chosen.allResources, true);
+  assert.ok(chosen.scopes.includes("mods:author"));
+  assert.ok(chosen.scopes.includes("runs:publish"));
+  // A stored selection validates to the same scopes on reload.
+  assert.deepEqual(s.validate(chosen).scopes, chosen.scopes);
+  assert.ok(!s.validate({ allResources: true }).scopes.includes("mods:author"));
 });

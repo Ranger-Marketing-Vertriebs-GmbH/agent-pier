@@ -1,5 +1,7 @@
 /** German browser-visible server messages, addressed through English semantic keys. */
 export const mcp = Object.freeze({
+  modsAuthorOwnerOnly:
+    "Nur der Eigentümer darf einer selbst gestarteten Session erlauben, Mods zu schreiben.",
   invalidPermissions: "Bitte gültige AgentPier-Berechtigungen wählen.",
   unavailableResources: "Bitte verfügbare AgentPier-Ressourcen wählen.",
   projectRequired: "Bitte mindestens ein AgentPier-Projekt wählen.",

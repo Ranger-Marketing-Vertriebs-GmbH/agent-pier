@@ -40,6 +40,8 @@ export default function LaunchExtensions({
     setBusEnabled,
     agentpierTools,
     setAgentpierTools,
+    modsAuthor,
+    setModsAuthor,
     sshAccessIds,
     setSshAccessIds,
     secretIds,
@@ -97,7 +99,12 @@ export default function LaunchExtensions({
           </label>
         )}
         {coding && (
-          <LaunchMcpChoices selection={agentpierTools} change={setAgentpierTools} />
+          <LaunchMcpChoices
+            selection={agentpierTools}
+            change={setAgentpierTools}
+            modsAuthor={modsAuthor}
+            changeModsAuthor={setModsAuthor}
+          />
         )}
         <LaunchSshChoices
           selected={sshAccessIds}

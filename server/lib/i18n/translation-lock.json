@@ -1015,6 +1015,7 @@
   "mcp.grantNotFound": "de:85cd0dcc5df3 en:d58d8edb7c40",
   "mcp.invalidOpenCodeMcpConfig": "de:9fea1d4cd08f en:f70b4d29eae8",
   "mcp.invalidPermissions": "de:0f6b417d7875 en:ab5447916da2",
+  "mcp.modsAuthorOwnerOnly": "de:cdcdf2932006 en:4800b164bc11",
   "mcp.onlyAvailableResources": "de:33414936b20d en:3b8666f174f5",
   "mcp.onlyRequestedScopes": "de:88a4a198e9ad en:d633be56f142",
   "mcp.projectRequired": "de:1d3c6b80b0e0 en:93ac98c46bfe",
