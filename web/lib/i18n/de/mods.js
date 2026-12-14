@@ -62,6 +62,8 @@ export const modsCopy = {
     noPermissions: "Keine Rechte.",
     tools: "Tools",
     noTools: "Keine Tools.",
+    toolsReload:
+      "Neue Sessions bekommen diese Tools; eine laufende Session bekommt sie nach Neu laden & fortsetzen.",
     developmentMode: "Entwicklungsmodus",
     developmentHint:
       "Solange das an ist, darf eine Session, die Mods schreibt, Änderungen an diesem Mod ohne neue Bestätigung veröffentlichen: seinen Code und den Rest seines Manifests, etwa Tool-Beschreibungen, Eingabeschemas und die CLIs, für die er gilt. Neue Rechte und neue Tools brauchen immer deine Bestätigung.",

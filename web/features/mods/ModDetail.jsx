@@ -186,6 +186,10 @@ export default function ModDetail({ mod, mods, clis, review, removed }) {
         ) : (
           <p className="mods-muted">{copy.noTools}</p>
         )}
+        {/* A running session keeps the tool list it started with (stateless MCP). */}
+        {tools.length > 0 && installed && (
+          <p className="mods-muted">{copy.toolsReload}</p>
+        )}
       </section>
       {installed && <ModSettings key={mod.id} mod={mod} mods={mods} clis={clis} />}
       {installed && <ModLog id={mod.id} />}
