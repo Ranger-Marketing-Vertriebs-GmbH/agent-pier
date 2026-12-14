@@ -234,7 +234,9 @@ export function modItem(mod) {
     id: `mod:${mod.id}:${pending.revision}`,
     kind: mod.revision ? "mod-change" : "mod-new",
     status: "pending",
-    revision: null,
+    // The pending request's revision. The inbox only links to the Mods page; the
+    // approval there names the revision it showed (POST /api/mods/:id/approve).
+    revision: pending.revision,
     source: { kind: "mod", id: mod.id, name },
     title: serverMessages.mods.inboxTitle(name),
     createdAt: pending.createdAt,
