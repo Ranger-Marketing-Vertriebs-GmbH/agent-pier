@@ -44,7 +44,8 @@ that observe or change AgentPier events.
    is already running, such as the one that wrote the mod, gets them after you reload
    it with **Reload & resume**; the conversation continues. AgentPier cannot add tools
    to a running session on its own (see [Architecture](architecture.md#mods)), so the
-   session asks you to reload it.
+   session asks you to reload it. The mod's page says so under **Tools**: "New
+   sessions get these tools; a running session gets them after Reload & resume."
 
 Example prompts:
 

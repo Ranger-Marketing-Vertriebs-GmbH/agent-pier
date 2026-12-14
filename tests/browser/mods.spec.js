@@ -142,6 +142,12 @@ test("a pending mod is approved in its dialog, then enabled and running", async 
   await expect(detail.getByRole("status").getByText("Running")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Mods" })).toContainText("Running");
   expect(state.calls[1].path).toBe("/api/mods/echo/enable");
+  // Running sessions do not get the tools on their own: the page says how.
+  await expect(
+    detail.getByText(
+      "New sessions get these tools; a running session gets them after Reload & resume.",
+    ),
+  ).toBeVisible();
 });
 
 const newer = "fedcba9876543210";
