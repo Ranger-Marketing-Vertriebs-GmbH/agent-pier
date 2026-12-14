@@ -221,7 +221,8 @@ export function capture({
     addJson("views.json");
     // Mods: their index, installed revisions and storage; the logs are left out.
     // A mod writes its storage outside the mutation barrier, but every write is a
-    // rename of a finished file, so a member is always whole. Only the store's own
+    // rename of a finished file, so a member is always whole; Backup's beforeCapture
+    // flushes the writes still pending (mods-wiring.js). Only the store's own
     // layout is captured: installed/<id>/<revision>/ (revision contents unfiltered),
     // storage/<id>/ (without the atomic writer's temporary files), no links.
     addJson("mods/index.json");

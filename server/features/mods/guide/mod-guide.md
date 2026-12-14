@@ -252,7 +252,10 @@ const { value: time } = await host.storage.get("reminder");
 ### `storage.set` – permission `storage`
 
 Params `{ key, value }`: any JSON value up to 256 KiB; all of the mod's storage up to
-16 MiB (`MOD_STORAGE_LIMIT`). Result `{ ok }`.
+16 MiB (`MOD_STORAGE_LIMIT`). Result `{ ok }`, once the value is on disk. Writes of
+one mod are stored in the order they were made, so the last one wins. Use the storage
+methods, not `kv.json` itself: AgentPier keeps the storage in memory while the mod
+runs and does not see edits of the file.
 
 ```js
 await host.storage.set("reminder", "09:25");

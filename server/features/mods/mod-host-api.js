@@ -1,3 +1,4 @@
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import {
   launchDefaults,
   launchModes,
 } from "../assistants/coding-sessions/session-options.js";
-import { privateDirectory, readJSON, writePrivateText } from "../../lib/storage.js";
+import { privateDirectory, readJSON } from "../../lib/storage.js";
 
 /*
  * What a mod's process may ask AgentPier to do (the supervisor calls `handle` for each
@@ -270,20 +271,53 @@ export function createModHostApi(
     }
   }
 
-  const kv = {
-    file: (modId) => path.join(store.storageDir(modId), "kv.json"),
-    read(modId) {
-      const stored = readJSON(kv.file(modId), {});
-      return Object.assign(Object.create(null), stored);
-    },
-    write(modId, data) {
-      const serialized = JSON.stringify(data);
-      if (Buffer.byteLength(serialized) > FILE_MAX_BYTES)
-        throw fail("MOD_STORAGE_LIMIT", 413, "The mod storage is full (16 MiB).");
-      privateDirectory(store.storageDir(modId));
-      writePrivateText(kv.file(modId), serialized);
-    },
-  };
+  // One copy of each mod's kv.json in memory, read on first use and dropped when the
+  // mod stops or is deleted (releaseStorage). Writes persist in the order they were
+  // made, one at a time per mod, each as a whole file renamed into place; a call
+  // resolves once its own write is on disk.
+  const kvs = new Map();
+  const kvFile = (modId) => path.join(store.storageDir(modId), "kv.json");
+  function kvOf(modId) {
+    let entry = kvs.get(modId);
+    if (!entry) {
+      const data = Object.assign(Object.create(null), readJSON(kvFile(modId), {}));
+      entry = { data, written: Promise.resolve() };
+      kvs.set(modId, entry);
+    }
+    return entry;
+  }
+  async function writeFile(modId, text) {
+    privateDirectory(store.storageDir(modId));
+    const file = kvFile(modId);
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    try {
+      const handle = await fsp.open(tmp, "wx", 0o600);
+      try {
+        await handle.writeFile(text);
+      } finally {
+        await handle.close();
+      }
+      await fsp.rename(tmp, file);
+    } finally {
+      await fsp.rm(tmp, { force: true });
+    }
+  }
+  // Applies `change` to the copy, unless the whole would exceed the limit, and persists.
+  function kvChange(modId, change, undo) {
+    const entry = kvOf(modId);
+    change(entry.data);
+    const serialized = JSON.stringify(entry.data);
+    if (Buffer.byteLength(serialized) > FILE_MAX_BYTES) {
+      undo(entry.data);
+      throw fail("MOD_STORAGE_LIMIT", 413, "The mod storage is full (16 MiB).");
+    }
+    const write = entry.written.then(() => writeFile(modId, serialized));
+    entry.written = write.catch(() => {
+      // The copy may now differ from the file: read the file again next time.
+      if (kvs.get(modId) === entry) kvs.delete(modId);
+    });
+    return write;
+  }
 
   const methods = {
     async "notify.send"(modId, _record, { title, message }) {
@@ -319,33 +353,55 @@ export function createModHostApi(
     },
     "sessions.start": startSession,
     async "storage.get"(modId, _record, { key }) {
-      const data = kv.read(modId);
-      return { value: key in data ? data[key] : null };
+      const { data } = kvOf(modId);
+      // A copy, so the caller never holds the stored object.
+      return { value: key in data ? structuredClone(data[key]) : null };
     },
     async "storage.set"(modId, _record, { key, value }) {
       const serialized = JSON.stringify(value);
       if (serialized === undefined || Buffer.byteLength(serialized) > VALUE_MAX_BYTES)
         throw fail("MOD_STORAGE_LIMIT", 413, "A value may be at most 256 KiB.");
-      const data = kv.read(modId);
-      data[key] = value;
-      kv.write(modId, data);
+      const had = key in kvOf(modId).data;
+      const before = had ? kvOf(modId).data[key] : undefined;
+      await kvChange(
+        modId,
+        (data) => (data[key] = JSON.parse(serialized)),
+        (data) => (had ? (data[key] = before) : delete data[key]),
+      );
       return { ok: true };
     },
     async "storage.delete"(modId, _record, { key }) {
-      const data = kv.read(modId);
-      const had = key in data;
-      if (had) {
-        delete data[key];
-        kv.write(modId, data);
-      }
-      return { deleted: had };
+      const { data } = kvOf(modId);
+      if (!(key in data)) return { deleted: false };
+      const before = data[key];
+      await kvChange(
+        modId,
+        (copy) => delete copy[key],
+        (copy) => (copy[key] = before),
+      );
+      return { deleted: true };
     },
     async "storage.list"(modId) {
-      return { keys: Object.keys(kv.read(modId)) };
+      return { keys: Object.keys(kvOf(modId).data) };
     },
   };
 
   return {
+    /** Waits until every storage write that was made is on disk. */
+    async flushStorage() {
+      await Promise.all([...kvs.values()].map((entry) => entry.written));
+    },
+    /** Waits for the mod's storage writes, then drops its copy (stopped or deleted). */
+    async releaseStorage(modId) {
+      const entry = kvs.get(modId);
+      if (!entry) return;
+      let written;
+      do {
+        written = entry.written;
+        await written;
+      } while (entry.written !== written);
+      if (kvs.get(modId) === entry) kvs.delete(modId);
+    },
     async handle(modId, method, params) {
       if (typeof method !== "string" || !Object.hasOwn(methods, method))
         throw fail("MOD_METHOD_UNKNOWN", 404, `Unknown method ${String(method)}.`);

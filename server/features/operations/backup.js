@@ -61,6 +61,9 @@ export class Backup {
     this.dataDir = fs.realpathSync(dataDir);
     this.directory = folder(path.join(this.dataDir, "operations/backups"));
     this.audit = audit;
+    // Writers that keep data in memory set this to flush it before the capture reads
+    // their files (mods-wiring.js: mod storage).
+    this.beforeCapture = null;
     this.withSnapshotBarrier = withSnapshotBarrier;
     this.assistantsBusy = assistantsBusy;
   }
@@ -178,6 +181,7 @@ export class Backup {
           hostId: this.hostId,
           ...options,
         });
+      await this.beforeCapture?.();
       const snapshot = this.withSnapshotBarrier
         ? await this.withSnapshotBarrier(take)
         : take();

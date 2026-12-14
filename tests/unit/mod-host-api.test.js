@@ -656,3 +656,69 @@ test("a start by project uses the launch mode the owner last selected for the CL
   });
   assert.equal(calls.launch.at(-1).launchMode, launchDefaults.launchMode.claude);
 });
+
+const kvFile = (dir) => path.join(dir, "storage", "demo", "kv.json");
+const onDisk = (dir) => JSON.parse(fs.readFileSync(kvFile(dir), "utf8"));
+
+test("storage: a value written is on disk when the call resolves", async () => {
+  const { api, dir } = setup();
+  await api.handle("demo", "storage.set", { key: "a", value: 1 });
+  assert.deepEqual(onDisk(dir), { a: 1 });
+  await api.handle("demo", "storage.delete", { key: "a" });
+  assert.deepEqual(onDisk(dir), {});
+});
+
+test("storage: concurrent writes end with the last value, in memory and on disk", async () => {
+  const { api, dir } = setup();
+  await Promise.all(
+    Array.from({ length: 20 }, (_, i) =>
+      api.handle("demo", "storage.set", { key: "n", value: i }),
+    ),
+  );
+  assert.deepEqual(onDisk(dir), { n: 19 });
+  assert.deepEqual(await api.handle("demo", "storage.get", { key: "n" }), { value: 19 });
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(kvFile(dir))).filter((name) => name.endsWith(".tmp")),
+    [],
+  );
+});
+
+test("storage keeps one copy in memory until the mod is released", async () => {
+  const { api, dir } = setup();
+  await api.handle("demo", "storage.set", { key: "a", value: 1 });
+  // An edit behind a running mod's back is not seen (and not supported) ...
+  fs.writeFileSync(kvFile(dir), JSON.stringify({ a: 2 }));
+  assert.deepEqual(await api.handle("demo", "storage.get", { key: "a" }), { value: 1 });
+  // ... until the copy is dropped, as when the mod stops or its data is deleted.
+  await api.releaseStorage("demo");
+  assert.deepEqual(await api.handle("demo", "storage.get", { key: "a" }), { value: 2 });
+});
+
+test("storage: a refused value leaves the copy unchanged", async () => {
+  const { api, dir } = setup();
+  for (let i = 0; i < 81; i++)
+    await api.handle("demo", "storage.set", {
+      key: `k${i}`,
+      value: "x".repeat(200 * 1024),
+    });
+  // Nearly full: a few KiB are left.
+  await api.handle("demo", "storage.set", { key: "pad", value: "p".repeat(180 * 1024) });
+  const before = fs.readFileSync(kvFile(dir), "utf8");
+  await rejects(
+    api.handle("demo", "storage.set", { key: "k0", value: "y".repeat(210 * 1024) }),
+    "MOD_STORAGE_LIMIT",
+    413,
+  );
+  await rejects(
+    api.handle("demo", "storage.set", { key: "new", value: "y".repeat(200 * 1024) }),
+    "MOD_STORAGE_LIMIT",
+    413,
+  );
+  assert.equal(fs.readFileSync(kvFile(dir), "utf8"), before);
+  assert.equal((await api.handle("demo", "storage.get", { key: "new" })).value, null);
+  assert.equal(
+    (await api.handle("demo", "storage.get", { key: "k0" })).value,
+    "x".repeat(200 * 1024),
+  );
+  await api.flushStorage();
+});
