@@ -8,6 +8,8 @@ import { manifestWidening, parseManifest } from "./mod-manifest.js";
 export const MAX_DRAFT_FILES = 200;
 export const MAX_DRAFT_BYTES = 5 * 1024 * 1024;
 export const MAX_LOG_BYTES = 1024 * 1024;
+/** Mod records, installed or waiting for approval; a new id beyond them is refused. */
+export const MAX_MODS = 50;
 const LOG_FLUSH_MS = 250;
 const LOG_BUFFER_BYTES = 64 * 1024;
 const MAX_DEPTH = 16;
@@ -19,6 +21,7 @@ const text = () => serverMessages.mods;
 const fail = (code, status, message) => Object.assign(problem(message, status), { code });
 const refused = (message) => fail("MOD_DRAFT_REFUSED", 400, text().draftRefused(message));
 const unknown = (id) => fail("MOD_UNKNOWN", 404, text().modUnknown(id));
+const overLimit = () => fail("MOD_LIMIT", 409, text().modLimit(MAX_MODS));
 const unknownRevision = () => fail("MOD_REVISION_UNKNOWN", 404, text().revisionUnknown);
 
 function checkId(id) {
@@ -227,7 +230,10 @@ export class ModStore {
     const revision = revisionOf(files);
     const modDir = path.join(this.dir, "installed", manifest.id);
     const target = path.join(modDir, revision);
-    const record = this.#read().mods[manifest.id];
+    const { mods } = this.#read();
+    const record = mods[manifest.id];
+    // Checked before any file is written: a new mod beyond the limit takes no space.
+    if (!record && Object.keys(mods).length >= MAX_MODS) throw overLimit();
     const active = record?.revision;
     const activeManifest = active ? this.#manifestOf(manifest.id, active) : null;
     const before = active ? hashFolder(this.revisionDir(manifest.id, active)) : new Map();
@@ -284,6 +290,7 @@ export class ModStore {
     const now = new Date().toISOString();
     if (!record) {
       if (!pending) throw unknown(id);
+      if (Object.keys(index.mods).length >= MAX_MODS) throw overLimit();
       const order = Object.values(index.mods).reduce(
         (n, m) => Math.max(n, m.order + 1),
         0,

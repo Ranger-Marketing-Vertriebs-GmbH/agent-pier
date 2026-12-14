@@ -308,6 +308,8 @@ const { keys } = await host.storage.list();
 ## Limits
 
 - 200 files and 5 MiB per mod folder; no symbolic links.
+- 50 mods, installed or waiting for approval: submitting a new id beyond them fails
+  with `MOD_LIMIT` until the owner deletes one. Submitting an existing mod again works.
 - 50 tools; 16 KiB per input schema.
 - 60 seconds per tool call; 16 concurrent host calls (`MOD_BUSY` beyond).
 - Storage: keys up to 200 characters, values up to 256 KiB, 16 MiB in all.

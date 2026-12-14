@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { ModStore } from "../../server/features/mods/mod-store.js";
+import { MAX_MODS, ModStore } from "../../server/features/mods/mod-store.js";
 
 let tmp, dataDir, root, store, changes;
 
@@ -269,4 +269,29 @@ test("an unreadable index is reported and never overwritten", async () => {
     await assert.rejects(store.intake(args(draft("d"))), expected);
     assert.equal(fs.readFileSync(file, "utf8"), broken);
   }
+});
+
+test("at most 50 mods: a 51st is refused before anything is written", async () => {
+  const add = async (id) => {
+    const made = await store.intake(args(draft(id, {}, manifest({ id }))));
+    store.setPending(id, { ...made, sessionId: "s1", createdAt: "t" });
+    return made;
+  };
+  for (let i = 0; i < MAX_MODS; i++) await add(`mod-${i}`);
+  assert.equal(store.list().length, 50);
+  await assert.rejects(
+    add("one-more"),
+    (error) =>
+      error.code === "MOD_LIMIT" && error.status === 409 && /50/.test(error.message),
+  );
+  assert.deepEqual(folders("one-more"), []);
+  // An existing mod can still be submitted again, with new code.
+  const again = await add("mod-3");
+  assert.equal(store.get("mod-3").pending.revision, again.revision);
+  const changed = draft("mod-3b", { "a.js": "1" }, manifest({ id: "mod-3" }));
+  await store.intake(args(changed));
+  // Deleting a mod frees its slot.
+  store.remove("mod-0", { deleteData: true });
+  await add("one-more");
+  assert.equal(store.list().length, 50);
 });
