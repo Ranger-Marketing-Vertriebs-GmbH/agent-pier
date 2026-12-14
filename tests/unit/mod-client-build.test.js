@@ -20,7 +20,7 @@ test("the reminder example carries the same client library, byte for byte", () =
     "../../docs/mods/examples/reminders/agentpier-mod.mjs",
     import.meta.url,
   );
-  assert.ok(exampleClientFile.href === copy.href);
+  assert.equal(exampleClientFile.href, copy.href);
   assert.ok(
     fs.readFileSync(copy).equals(fs.readFileSync(clientFile)),
     "run node scripts/build-mod-client.mjs and commit the result",

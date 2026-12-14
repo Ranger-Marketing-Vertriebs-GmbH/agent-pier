@@ -21,12 +21,16 @@ open at a time. `list` and `cancel` see only the reminders the calling session s
 ## Behaviour
 
 - The schedule is kept in the storage key `reminders`. On start, reminders that fell
-  due while the mod was down fire once and are removed.
+  due while the mod was down fire and are removed. Delivery is at least once: if the
+  mod stops between delivering a reminder and saving its removal, it fires again.
+- Every change is saved first and applied in memory only after the save succeeded;
+  saves run one after another. If the schedule cannot be loaded at start, the mod
+  exits instead of running with an empty schedule, and AgentPier restarts it later.
 - A due session reminder calls `sessions.start` for the session that set it. When
   AgentPier could not deliver it and notified the owner instead (`started: "notified"`
   or `delivered: false`), the reminder is done. When the host call fails (for example
-  `MOD_BUSY`), the reminder stays and is retried on the next check, at most a minute
-  later.
+  `MOD_BUSY`), the reminder stays and is retried on the next check, a minute later or
+  at the next change of the schedule.
 
 ## Files
 

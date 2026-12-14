@@ -139,3 +139,95 @@ test(
     assert.equal(notices.filter((n) => n.preview === "Missed while down").length, 1);
   },
 );
+
+const kvFile = (f) => path.join(f.dataDir, "mods", "storage", "reminders", "kv.json");
+const stored = async (f) => JSON.parse(await fs.readFile(kvFile(f), "utf8")).reminders;
+
+test(
+  "reminders: a session reminder AgentPier could only notify about is done",
+  { timeout },
+  async (t) => {
+    const { call, notices, delivered, f } = await installReminders(t);
+    // s2 does not exist: sessions.start answers { started: "notified" }.
+    await call("set", { text: "Nobody home", inMinutes: 0, target: "session" }, "s2");
+    await until(() => notices.some((notice) => notice.preview === "Nobody home"));
+    await until(async () => (await stored(f)).length === 0);
+    assert.deepEqual((await call("list", {}, "s2")).reminders, []);
+    assert.deepEqual(delivered, []);
+  },
+);
+
+test(
+  "reminders: a started session that did not get the text (delivered: false) is done",
+  { timeout },
+  async (t) => {
+    const { call, notices, f, cwd } = await installReminders(t);
+    const app = f.application;
+    const get = app.sessions.get;
+    app.sessions.get = async (id) =>
+      id === "s3" ? { id: "s3", tool: "claude", cwd, status: "stopped" } : get(id);
+    app.reload.request = async () => {
+      throw new Error("cannot resume");
+    };
+    const launched = [];
+    app.launch = async (body) => {
+      launched.push(body);
+      return { id: "s9", tool: "claude", cwd, status: "running" };
+    };
+    app.chatDelivery.send = async () => {
+      throw Object.assign(new Error("refused"), { status: 409 });
+    };
+    await call("set", { text: "Wake up", inMinutes: 0, target: "session" }, "s3");
+    await until(() => notices.some((notice) => notice.preview === "Wake up"));
+    await until(async () => (await stored(f)).length === 0);
+    assert.equal(launched.length, 1);
+    assert.deepEqual((await call("list", {}, "s3")).reminders, []);
+  },
+);
+
+test(
+  "reminders: a host call that throws keeps the reminder for the next try",
+  { timeout },
+  async (t) => {
+    const { call, notices, f } = await installReminders(t);
+    const notify = f.application.notifications.notify;
+    let failures = 0;
+    f.application.notifications.notify = async (notice) => {
+      if (notice.preview === "Retry me" && failures++ === 0) throw new Error("down");
+      return notify(notice);
+    };
+    const { id } = await call("set", { text: "Retry me", inMinutes: 0, target: "owner" });
+    await until(() => failures === 1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(
+      (await call("list", {})).reminders.map((item) => item.id),
+      [id],
+    );
+    assert.deepEqual(
+      (await stored(f)).map((item) => item.id),
+      [id],
+    );
+    // Any change re-arms the timer, so the due reminder is tried again now.
+    await call("set", { text: "Later", inMinutes: 600, target: "owner" });
+    await until(() => notices.some((notice) => notice.preview === "Retry me"));
+    await until(async () => (await stored(f)).every((item) => item.id !== id));
+  },
+);
+
+test(
+  "reminders: a schedule that cannot be loaded stops the mod and stays stored",
+  { timeout },
+  async (t) => {
+    const { mods, f } = await installReminders(t);
+    await mods.setEnabled("reminders", false);
+    const unreadable = '{"reminders": [ not json';
+    await fs.mkdir(path.dirname(kvFile(f)), { recursive: true });
+    await fs.writeFile(kvFile(f), unreadable);
+    await mods.setEnabled("reminders", true);
+    await until(() =>
+      mods.logs("reminders").some((line) => line.includes("Cannot load the reminders")),
+    );
+    await mods.setEnabled("reminders", false);
+    assert.equal(await fs.readFile(kvFile(f), "utf8"), unreadable);
+  },
+);
