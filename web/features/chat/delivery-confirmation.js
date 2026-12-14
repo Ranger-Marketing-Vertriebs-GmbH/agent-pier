@@ -167,3 +167,27 @@ export function followDeliveryClock(items, tick, now = () => Date.now()) {
   arm();
   return () => clearTimeout(timer);
 }
+
+const rowTime = (message) =>
+  typeof message.timestamp === "number"
+    ? message.timestamp
+    : Date.parse(message.timestamp);
+
+// A message the CLI accepted whose own row is not among the loaded ones, while a later
+// user row is: its row lies further back in the history (this browser never saw it
+// in the newest page), so it is not shown again below the newest turn.
+export function supersededByHistory(item, messages) {
+  if (item.status !== "accepted") return false;
+  const since = Number.isFinite(item.acceptedAt)
+    ? item.acceptedAt
+    : item.observation?.startedAt;
+  return (
+    Number.isFinite(since) &&
+    messages.some(
+      (message) =>
+        message.role === "user" &&
+        !item.baselineIds.includes(message.id) &&
+        rowTime(message) > since,
+    )
+  );
+}
