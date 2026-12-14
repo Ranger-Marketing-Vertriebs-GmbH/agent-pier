@@ -116,3 +116,21 @@ test("one pipeline whose accounts are all signed in is enough", async () => {
     (error) => error.message.includes("Account a") && error.message.includes("Account b"),
   );
 });
+
+test("a signed-out local account is named without the server's language", async () => {
+  const s = services({ a: "unauthenticated", b: "authenticated" });
+  s.accounts.list = () => [
+    {
+      id: "a",
+      name: "Claude Code · Lokal",
+      nameKey: "accounts.localAccountName",
+      nameArgs: ["Claude Code"],
+    },
+    { id: "b", name: "Review" },
+  ];
+  await assert.rejects(assertPipelineAccountsSignedIn(s), (error) => {
+    assert.match(error.message, /Claude Code/);
+    assert.doesNotMatch(error.message, /Lokal/);
+    return true;
+  });
+});

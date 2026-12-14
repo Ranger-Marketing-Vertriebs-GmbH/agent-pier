@@ -35,7 +35,9 @@ export async function assertPipelineAccountsSignedIn(services) {
   throw Object.assign(
     problem(
       serverMessages.autopilot.accountsSignedOut(
-        signedOut.map((account) => account.name).join(", "),
+        // A built-in local account is named in the language of the server; the name
+        // of the CLI reads the same in every language of the browser.
+        signedOut.map((account) => account.nameArgs?.[0] ?? account.name).join(", "),
       ),
       409,
     ),

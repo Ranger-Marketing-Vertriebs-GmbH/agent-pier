@@ -331,7 +331,12 @@ export function withChatInput(manager, id, operation) {
         })
       )
         throw requestPendingProblem();
-      if (fresh.generation !== initial.generation)
+      // The CLI reporting its native session while a message is on its way is the
+      // same pane, process and launch: only another one of those is a change.
+      const bound =
+        !initial.nativeStarted &&
+        fresh.observationGeneration === initial.observationGeneration;
+      if (fresh.generation !== initial.generation && !bound)
         throw problem(serverMessages.sessionInput.generationChanged, 409);
       if (inspect && !matches(fresh.composer, fresh))
         throw problem(serverMessages.sessionInput.composerConflict, 409);

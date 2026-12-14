@@ -140,13 +140,12 @@ export async function prepareClaudePrompt(manager, session, initial, snapshot, o
     const state = stateOf(fresh);
     if (state === "empty") return { fresh, appended: false };
     if (state === "unknown") {
-      // A CLI that has not reported its session yet and has drawn no prompt box is
-      // still starting. A paste and an Enter written now would reach it as one burst,
-      // the Enter swallowed as pasted text: nothing was written, so the delivery holds
-      // the message and retries.
+      // A young CLI that has drawn no prompt box is still starting. A paste and an
+      // Enter written now would reach it as one burst, and the Enter would be lost
+      // with it. Nothing was written, so the delivery holds the message and retries.
+      // The native session being reported does not prove that the box is drawn.
       if (
         round === 0 &&
-        !fresh.nativeStarted &&
         Number.isFinite(fresh.paneStartedAt) &&
         Date.now() - fresh.paneStartedAt < (options?.startupMs ?? 120_000)
       )
