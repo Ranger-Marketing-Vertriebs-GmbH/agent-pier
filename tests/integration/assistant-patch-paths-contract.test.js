@@ -46,15 +46,15 @@ test(
       if (!paths) continue;
       read++;
       // The guard classifies every spelling OpenClaw may repair a path to ("@x" is x).
-      const checked = new Set(
-        paths.flatMap((p) => repairs(p)).map((p) => path.posix.normalize(p)),
-      );
+      // The guard reads "a/b/" as the file a/b (relativeTarget drops the slash), and
+      // so does OpenClaw: seed 434497500 added notes/new.md from "notes/new.md/".
+      const spelled = (p) => path.posix.normalize(p).replace(/\/$/, "");
+      const checked = new Set(paths.flatMap((p) => repairs(p)).map(spelled));
       const touched = result.error
         ? []
         : [...result.added, ...result.modified, ...result.deleted];
       for (const target of touched)
-        if (!checked.has(path.posix.normalize(target)))
-          bypasses.push({ patch, target, paths });
+        if (!checked.has(spelled(target))) bypasses.push({ patch, target, paths });
     }
     t.diagnostic(
       `${cases.length} patches, ${applied} applied by OpenClaw, ${read} read by the guard`,
