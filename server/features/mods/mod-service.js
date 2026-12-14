@@ -1,0 +1,303 @@
+import path from "node:path";
+import { isCodingCli } from "../clis/catalog.js";
+import { serverMessages } from "../../lib/i18n/de.js";
+import { modsChanged } from "./live-topics.js";
+import { exposedToolName } from "./mod-manifest.js";
+import { createModHostApi, isModReachableSession } from "./mod-host-api.js";
+import { ModStore } from "./mod-store.js";
+import { ModSupervisor } from "./mod-supervisor.js";
+
+const CALL_TIMEOUT_MS = 60_000;
+const RUNNING_OR_COMING = ["starting", "running", "backoff"];
+
+const messages = () => serverMessages.mods;
+const fail = (code, status, key) =>
+  Object.assign(new Error(messages()[key]), { code, status });
+const isList = (value) =>
+  Array.isArray(value) && value.length > 0 && value.every((item) => item);
+
+// What `update` accepts, field by field; anything else is MOD_UPDATE_INVALID (400).
+const SETTINGS = {
+  developmentMode: (v) => typeof v === "boolean",
+  appliesTo: (v) =>
+    v === null || v === "all" || (isList(v) && v.every((id) => isCodingCli(id))),
+  projectIds: (v) =>
+    v === "all" ||
+    (Array.isArray(v) && v.every((id) => typeof id === "string" && id.length > 0)),
+  startLimitPerHour: (v) => Number.isSafeInteger(v) && v >= 1 && v <= 60,
+  order: (v) => Number.isSafeInteger(v) && v >= 0,
+};
+
+/**
+ * Ties the mod store, the supervisor and the host API to the application: submitting,
+ * approving and running mods, and the tools they offer to sessions. Mod code never runs
+ * here. With `AGENTPIER_MODS=off` nothing starts and no tool is offered.
+ */
+export function createModService(services, { dataDir, env = process.env } = {}) {
+  const enabledGlobally = env.AGENTPIER_MODS !== "off";
+  let closed = false;
+  const announce = () => modsChanged(services.live);
+  const store = new ModStore({ dataDir, onChange: announce });
+  const log = (id, line) => store.appendLog(id, line);
+  const hostApi = createModHostApi(services, { store });
+  const supervisor = new ModSupervisor({
+    log,
+    // A mod only ever sees MOD_* codes: anything else is an internal error to it.
+    onRequest: async (modId, method, params) => {
+      try {
+        return await hostApi.handle(modId, method, params);
+      } catch (error) {
+        if (typeof error?.code === "string" && error.code.startsWith("MOD_")) throw error;
+        throw Object.assign(new Error("The host could not handle the request."), {
+          code: "MOD_INTERNAL",
+          status: 500,
+        });
+      }
+    },
+  });
+  supervisor.on("status", announce);
+
+  // One chain of lifecycle steps per mod, so an old and a new process never overlap.
+  const chains = new Map();
+  const started = new Map(); // mod id -> the revision its process was started on
+  const lifecycle = (id, task) => {
+    const run = (chains.get(id) ?? Promise.resolve()).then(task).catch((error) => {
+      try {
+        log(id, `Lifecycle step failed: ${error?.message ?? error}`);
+      } catch {
+        // The mod may be gone; there is no log to write to.
+      }
+    });
+    chains.set(id, run);
+    return run;
+  };
+
+  function wanted(id) {
+    if (!enabledGlobally || closed) return null;
+    let record;
+    try {
+      record = store.get(id);
+    } catch {
+      return null;
+    }
+    if (!record.enabled || !record.revision || !record.manifest?.server) return null;
+    return {
+      revision: record.revision,
+      spec: {
+        cwd: store.revisionDir(id, record.revision),
+        entry: record.manifest.server,
+        storageDir: store.storageDir(id),
+      },
+    };
+  }
+
+  // Brings the process of one mod in line with its record (start, restart, stop).
+  const reconcile = (id) =>
+    lifecycle(id, async () => {
+      const goal = wanted(id);
+      const state = supervisor.status(id).state;
+      if (!goal) {
+        started.delete(id);
+        if (state !== "stopped") await supervisor.stop(id);
+        return;
+      }
+      if (started.get(id) === goal.revision && RUNNING_OR_COMING.includes(state)) return;
+      await supervisor.stop(id);
+      started.set(id, goal.revision);
+      supervisor.start(id, goal.spec);
+    });
+
+  const view = (record) => ({
+    ...record,
+    status: supervisor.status(record.id).state,
+    effectiveAppliesTo: record.appliesTo ?? record.manifest?.appliesTo ?? "all",
+  });
+
+  async function reachableSession(sessionId) {
+    let session = null;
+    try {
+      session = (await services.sessions.get(sessionId)) ?? null;
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+    }
+    if (!isModReachableSession(session, services))
+      throw fail("MOD_SESSION_UNKNOWN", 404, "sessionUnknown");
+    return session;
+  }
+
+  async function announcePending(manifest, isNew) {
+    services.inbox?.changed();
+    const { pendingNewTitle, pendingChangeTitle, pendingPreview } = messages();
+    try {
+      await services.notifications?.notify({
+        kind: "mod",
+        eventId: `mod-pending-${manifest.id}-${Date.now()}`,
+        title: (isNew ? pendingNewTitle : pendingChangeTitle)(manifest.name),
+        preview: pendingPreview,
+      });
+    } catch {
+      // A notice is advisory; the request is stored either way.
+    }
+  }
+
+  const matches = (record, cli, projectId) => {
+    const applies = record.appliesTo ?? record.manifest.appliesTo;
+    if (applies !== "all" && !applies.includes(cli)) return false;
+    return record.projectIds === "all" || record.projectIds.includes(projectId);
+  };
+
+  const api = {
+    enabledGlobally,
+
+    start() {
+      if (!enabledGlobally) return;
+      try {
+        for (const record of store.list()) void reconcile(record.id);
+      } catch (error) {
+        console.error(
+          `AgentPier could not start mods: ${error?.code || "unknown error"}`,
+        );
+      }
+    },
+
+    async close() {
+      closed = true;
+      await Promise.allSettled([...chains.values()]);
+      await supervisor.stopAll();
+    },
+
+    list: () => store.list().map(view),
+    get: (id) => view(store.get(id)),
+
+    async submit({ sessionId, path: relative }) {
+      const session = await reachableSession(sessionId);
+      const draft = await store.intake({
+        sourceDir: path.resolve(session.cwd, String(relative ?? "")),
+        rootDir: session.cwd,
+      });
+      const { id, revision, manifest, widening, changedFiles } = draft;
+      let record = null;
+      try {
+        record = store.get(id);
+      } catch (error) {
+        if (error?.code !== "MOD_UNKNOWN") throw error;
+      }
+      const published = { id, outcome: "published", widening: [], changedFiles: [] };
+      if (record?.revision === revision) {
+        if (record.pending) store.setPending(id, null);
+        return published;
+      }
+      if (record?.pending?.revision === revision)
+        return { id, outcome: "pending", widening, changedFiles };
+      if (record?.revision && !widening.length && record.developmentMode) {
+        store.activate(id, revision);
+        await reconcile(id);
+        return { ...published, changedFiles };
+      }
+      store.setPending(id, {
+        revision,
+        manifest,
+        widening,
+        changedFiles,
+        sessionId,
+        createdAt: new Date().toISOString(),
+      });
+      await announcePending(manifest, !record?.revision);
+      return { id, outcome: "pending", widening, changedFiles };
+    },
+
+    async approve(id) {
+      const { pending } = store.get(id);
+      if (!pending) throw fail("MOD_NO_PENDING", 409, "noPending");
+      store.activate(id, pending.revision);
+      services.inbox?.changed();
+      await reconcile(id);
+      return api.get(id);
+    },
+
+    reject(id) {
+      store.get(id);
+      store.setPending(id, null);
+      services.inbox?.changed();
+      return api.get(id);
+    },
+
+    async setEnabled(id, enabled) {
+      const record = store.get(id);
+      if (enabled && !record.revision)
+        throw fail("MOD_NOT_INSTALLED", 409, "notInstalled");
+      store.patch(id, { enabled: Boolean(enabled) });
+      await reconcile(id);
+      return api.get(id);
+    },
+
+    update(id, settings) {
+      store.get(id);
+      const entries = Object.entries(settings ?? {});
+      if (
+        !settings ||
+        typeof settings !== "object" ||
+        Array.isArray(settings) ||
+        !entries.length ||
+        entries.some(
+          ([key, value]) => !Object.hasOwn(SETTINGS, key) || !SETTINGS[key](value),
+        )
+      )
+        throw fail("MOD_UPDATE_INVALID", 400, "updateInvalid");
+      store.patch(id, Object.fromEntries(entries));
+      return api.get(id);
+    },
+
+    async rollback(id) {
+      store.rollback(id);
+      await reconcile(id);
+      return api.get(id);
+    },
+
+    async remove(id, { deleteData = false } = {}) {
+      store.get(id);
+      await lifecycle(id, async () => {
+        started.delete(id);
+        await supervisor.stop(id);
+        store.remove(id, { deleteData });
+      });
+      services.inbox?.changed();
+    },
+
+    logs: (id, { tail = 200 } = {}) => {
+      store.get(id);
+      return store.readLog(id, { tail });
+    },
+
+    toolsFor({ cli, projectId }) {
+      if (!enabledGlobally) return [];
+      const tools = [];
+      for (const record of store.list()) {
+        if (!record.enabled || !record.revision || !record.manifest) continue;
+        if (supervisor.status(record.id).state !== "running") continue;
+        if (!matches(record, cli, projectId)) continue;
+        for (const tool of record.manifest.tools)
+          tools.push({
+            exposedName: exposedToolName(record.id, tool.name),
+            modId: record.id,
+            tool,
+          });
+      }
+      return tools;
+    },
+
+    async callTool(exposedName, input, { sessionId, cli, projectId }) {
+      const found = api
+        .toolsFor({ cli, projectId })
+        .find((item) => item.exposedName === exposedName);
+      if (!found) throw fail("MOD_TOOL_UNKNOWN", 404, "toolUnknown");
+      return supervisor.call(
+        found.modId,
+        "tool.call",
+        { tool: found.tool.name, input, session: { id: sessionId, cli, projectId } },
+        CALL_TIMEOUT_MS,
+      );
+    },
+  };
+  return api;
+}

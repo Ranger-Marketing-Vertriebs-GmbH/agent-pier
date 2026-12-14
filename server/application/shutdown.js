@@ -64,6 +64,8 @@ export function createShutdown({ services, wss, server }) {
         ws.once("close", () => clearTimeout(timeout));
       }
     await services.artifacts?.close();
+    // Mod processes end (their process groups, bounded per mod).
+    await services.mods?.close();
     // Android devices stop and a running SDK download ends (bounded, about 3 s),
     // before the previews, which never forward to a device's ports.
     await shutdownDevices(services);

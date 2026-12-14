@@ -36,6 +36,7 @@ import { pipelines } from "./de/pipelines.js";
 import { pipelineQueue } from "./de/pipeline-queue.js";
 import { projectGroups } from "./de/project-groups.js";
 import { views } from "./de/views.js";
+import { mods } from "./de/mods.js";
 import { pipelineProfiles } from "./de/pipeline-profiles.js";
 import { pipelineGraph } from "./de/pipeline-graph.js";
 import { pipelineWorkspaces } from "./de/pipeline-workspaces.js";
@@ -75,6 +76,7 @@ export const germanServerMessages = Object.freeze({
   pipelineQueue,
   projectGroups,
   views,
+  mods,
   pipelineProfiles,
   pipelineGraph,
   pipelineWorkspaces,
