@@ -69,6 +69,7 @@ const events = {
     { sessionId: "s1", title: "Tests finished", preview: "All 812 tests passed." },
     { sessionId: "s1" },
   ],
+  mod: [{ title: "Backup done", preview: "Nightly backup finished." }, {}],
   "update-available": [{ label: "2.13.0" }],
   "update-failed": [{}],
   "ticket-needs-owner": [{ projectId: "p1" }],

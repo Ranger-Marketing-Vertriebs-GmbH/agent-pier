@@ -44,6 +44,8 @@ export const pushEventDefaults = Object.freeze({
   // A coding session tells its owner something it was asked to (notify tool). Not
   // blocking: like a reminder, quiet hours hold it.
   "session-message": true,
+  // A mod tells its owner something, or a start it could not make (mod-host-api.js).
+  mod: true,
   telegram: false,
 });
 export const pushEvents = Object.keys(pushEventDefaults);

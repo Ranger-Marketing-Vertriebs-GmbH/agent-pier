@@ -1,0 +1,274 @@
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { sessionScope } from "../chat/chat-delivery.js";
+import { privateDirectory, readJSON, writePrivateText } from "../../lib/storage.js";
+
+/*
+ * What a mod's process may ask AgentPier to do (the supervisor calls `handle` for each
+ * request of the mod). Every method checks a permission of the mod's ACTIVE manifest
+ * first; a mod without an active revision has none. Errors carry `code` and `status`,
+ * which the supervisor turns into the JSON-RPC error. Texts are English: a mod reads them.
+ */
+const HOUR_MS = 3_600_000;
+const NOTIFY_PER_HOUR = 30;
+const KEY_MAX = 200;
+const VALUE_MAX_BYTES = 256 * 1024;
+const FILE_MAX_BYTES = 16 * 1024 * 1024;
+const RESUME_POLL_MS = 500;
+const RESUME_TIMEOUT_MS = 60_000;
+const RELOAD_ACTIVE = ["waiting", "reloading"];
+
+const fail = (code, status, message) =>
+  Object.assign(new Error(message), { code, status });
+
+const text = (max) => z.string().min(1).max(max);
+const schemas = {
+  "notify.send": z.strictObject({
+    title: text(120),
+    message: z.string().max(1000).optional(),
+  }),
+  "sessions.list": z.strictObject({}),
+  "sessions.send": z.strictObject({ sessionId: text(200), text: text(32000) }),
+  "sessions.start": z
+    .strictObject({
+      sessionId: text(200).optional(),
+      projectId: text(200).optional(),
+      cli: text(40).optional(),
+      text: text(32000),
+    })
+    .refine((p) => p.sessionId !== undefined || p.projectId !== undefined, {
+      message: "sessionId or projectId is required",
+    }),
+  "storage.get": z.strictObject({ key: text(KEY_MAX) }),
+  "storage.set": z.strictObject({
+    key: text(KEY_MAX),
+    value: z.unknown().refine((value) => value !== undefined, "value is required"),
+  }),
+  "storage.delete": z.strictObject({ key: text(KEY_MAX) }),
+  "storage.list": z.strictObject({}),
+};
+const permissionOf = (method) => {
+  if (method === "sessions.list") return "sessions.read";
+  const group = method.split(".")[0];
+  return group === "storage" || group === "notify" ? group : method;
+};
+
+function parseParams(method, params) {
+  const result = schemas[method].safeParse(params ?? {});
+  if (!result.success)
+    throw fail(
+      "MOD_PARAMS_INVALID",
+      400,
+      `Invalid parameters for ${method}: ${result.error.issues
+        .map((issue) => `${issue.path.join(".") || "params"} ${issue.message}`)
+        .join("; ")}`,
+    );
+  return result.data;
+}
+
+export function createModHostApi(services, { store, now = Date.now } = {}) {
+  // Sliding one-hour windows, in memory: a restart of AgentPier resets them.
+  const windows = new Map();
+  const slot = (key, limit) => {
+    const at = now();
+    const times = (windows.get(key) || []).filter((time) => at - time < HOUR_MS);
+    if (times.length >= limit) {
+      windows.set(key, times);
+      return false;
+    }
+    times.push(at);
+    windows.set(key, times);
+    return true;
+  };
+
+  const projectIdOf = (sessionId) =>
+    services.sessionMcp?.grantFor(sessionId)?.projectIds?.[0] ?? null;
+
+  async function sessionOrNull(id) {
+    try {
+      return (await services.sessions.get(id)) ?? null;
+    } catch (error) {
+      if (error?.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async function deliver(session, body) {
+    try {
+      await services.chatDelivery.send(session.id, {
+        deliveryId: randomUUID(),
+        deliveryScope: sessionScope(session),
+        text: body,
+        submit: true,
+      });
+    } catch (error) {
+      throw fail(
+        "MOD_DELIVERY_FAILED",
+        error?.status === 409 ? 409 : 502,
+        "The session did not accept the text.",
+      );
+    }
+  }
+
+  // Resumes a stopped session and waits until it runs again.
+  async function resume(session) {
+    let result = await services.reload.request(session.id, {
+      requestId: randomUUID(),
+      mode: "now",
+    });
+    const deadline = now() + RESUME_TIMEOUT_MS;
+    while (RELOAD_ACTIVE.includes(result?.state) && now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+      result = await services.reload.status(session.id);
+    }
+    if (result?.state === "failed") throw new Error("reload failed");
+    const current = await services.sessions.get(session.id);
+    if (current?.status !== "running") throw new Error("session did not resume");
+    return current;
+  }
+
+  function launchBody(modName, session, params) {
+    if (session)
+      return {
+        cwd: session.cwd,
+        accountId: session.accountId,
+        tool: session.tool,
+        name: session.name,
+      };
+    const project = services.memory.project(params.projectId);
+    return {
+      cwd: project.cwd,
+      tool: params.cli ?? "claude",
+      name: project.name || modName,
+    };
+  }
+
+  async function notifyOwner(manifest, body) {
+    try {
+      await services.notifications?.notify({
+        kind: "mod",
+        eventId: randomUUID(),
+        title: manifest.name,
+        preview: body,
+      });
+    } catch {
+      /* A notice is advisory; the caller already has its answer. */
+    }
+  }
+
+  async function startSession(modId, record, params) {
+    const { manifest } = record;
+    const notified = { sessionId: null, started: "notified" };
+    try {
+      const session = params.sessionId ? await sessionOrNull(params.sessionId) : null;
+      if (session?.status === "running") {
+        await deliver(session, params.text);
+        return { sessionId: session.id, started: "delivered" };
+      }
+      if (!session && !params.projectId) throw new Error("unknown session");
+      if (!slot(`start:${modId}`, record.startLimitPerHour)) throw new Error("limit");
+      let target = null;
+      let started = "resumed";
+      if (session) {
+        // A session that cannot be resumed continues as a new one in the same place.
+        target = await resume(session).catch(() => null);
+      }
+      if (!target) {
+        target = await services.launch(launchBody(manifest.name, session, params));
+        started = "new";
+      }
+      await deliver(target, params.text);
+      return { sessionId: target.id, started };
+    } catch (error) {
+      await notifyOwner(manifest, params.text);
+      return notified;
+    }
+  }
+
+  const kv = {
+    file: (modId) => path.join(store.storageDir(modId), "kv.json"),
+    read(modId) {
+      const stored = readJSON(kv.file(modId), {});
+      return Object.assign(Object.create(null), stored);
+    },
+    write(modId, data) {
+      const serialized = JSON.stringify(data);
+      if (Buffer.byteLength(serialized) > FILE_MAX_BYTES)
+        throw fail("MOD_STORAGE_LIMIT", 413, "The mod storage is full (16 MiB).");
+      privateDirectory(store.storageDir(modId));
+      writePrivateText(kv.file(modId), serialized);
+    },
+  };
+
+  const methods = {
+    async "notify.send"(modId, _record, { title, message }) {
+      if (!slot(`notify:${modId}`, NOTIFY_PER_HOUR))
+        throw fail("MOD_RATE_LIMIT", 429, "At most 30 notifications per hour.");
+      const outcome = await services.notifications?.notify({
+        kind: "mod",
+        eventId: randomUUID(),
+        title,
+        ...(message ? { preview: message } : {}),
+      });
+      return { sent: Boolean(outcome?.sent) };
+    },
+    async "sessions.list"() {
+      const sessions = await services.sessions.list();
+      return sessions.map((s) => ({
+        id: s.id,
+        name: s.name,
+        cli: s.tool,
+        projectId: projectIdOf(s.id),
+        status: s.status,
+      }));
+    },
+    async "sessions.send"(_modId, _record, { sessionId, text: body }) {
+      const session = await sessionOrNull(sessionId);
+      if (!session) throw fail("MOD_SESSION_UNKNOWN", 404, "Unknown session.");
+      if (session.status !== "running")
+        throw fail("MOD_SESSION_NOT_RUNNING", 409, "The session is not running.");
+      await deliver(session, body);
+      return { delivered: true };
+    },
+    "sessions.start": startSession,
+    async "storage.get"(modId, _record, { key }) {
+      const data = kv.read(modId);
+      return { value: key in data ? data[key] : null };
+    },
+    async "storage.set"(modId, _record, { key, value }) {
+      const serialized = JSON.stringify(value);
+      if (serialized === undefined || Buffer.byteLength(serialized) > VALUE_MAX_BYTES)
+        throw fail("MOD_STORAGE_LIMIT", 413, "A value may be at most 256 KiB.");
+      const data = kv.read(modId);
+      data[key] = value;
+      kv.write(modId, data);
+      return { ok: true };
+    },
+    async "storage.delete"(modId, _record, { key }) {
+      const data = kv.read(modId);
+      const had = key in data;
+      if (had) {
+        delete data[key];
+        kv.write(modId, data);
+      }
+      return { deleted: had };
+    },
+    async "storage.list"(modId) {
+      return { keys: Object.keys(kv.read(modId)) };
+    },
+  };
+
+  return {
+    async handle(modId, method, params) {
+      if (typeof method !== "string" || !Object.hasOwn(methods, method))
+        throw fail("MOD_METHOD_UNKNOWN", 404, `Unknown method ${String(method)}.`);
+      const record = store.get(modId);
+      const permission = permissionOf(method);
+      if (!record.revision || !record.manifest?.permissions?.includes(permission))
+        throw fail("MOD_PERMISSION", 403, `The mod lacks the ${permission} permission.`);
+      const data = parseParams(method, params);
+      return methods[method](modId, record, data);
+    },
+  };
+}

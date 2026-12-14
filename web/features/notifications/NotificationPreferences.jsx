@@ -24,6 +24,7 @@ export const eventGroups = [
       "ticket-needs-owner",
       "craft-question",
       "session-message",
+      "mod",
     ],
   ],
   [

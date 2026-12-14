@@ -117,6 +117,11 @@ self.agentPierNotificationCopyEn = {
       body: "A session has a message for you.",
       name: "Message from a session",
     },
+    mod: {
+      title: "AgentPier: Message from a mod",
+      body: "A mod has a message for you.",
+      name: "Message from a mod",
+    },
     "update-available": {
       title: "AgentPier: Update available",
       body: "A new AgentPier version is available. Open the updates to install it.",
