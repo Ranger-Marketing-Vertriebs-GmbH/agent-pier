@@ -85,6 +85,18 @@ test("OpenClaw's own modules live in the adapter", () => {
   );
 });
 
+test("the mod protocol of server/features/mods/ is not a Gateway method", () => {
+  const call = 'await peer.request("mod.hello", {}); x.call("sessions.list")';
+  assert.deepEqual(
+    gatewayMethods([{ file: "server/features/mods/mod-supervisor.js", text: call }]),
+    {},
+  );
+  // Outside the mods feature the same text still offends.
+  assert.deepEqual(gatewayMethods([{ file: "server/features/x.js", text: call }]), {
+    "server/features/x.js": ["mod.hello", "sessions.list"],
+  });
+});
+
 test("the scanners recognise each kind of offender", () => {
   const scan = (text) => [{ file: "server/x.js", text }];
   const feature = (text) => [{ file: "server/features/assistants/x.js", text }];

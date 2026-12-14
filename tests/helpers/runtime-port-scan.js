@@ -40,10 +40,15 @@ const gatewayMethod =
 // `assistantRuntime.client`; never `runtime.clientFactory`.
 const clientAccess = /[rR]untime\??\.client\b/g;
 
+// AgentPier mods speak their own JSON-RPC with the mod process (mod.hello, tool.call),
+// not the Gateway protocol; their method names are not Gateway methods.
+export const modsDirectory = "server/features/mods/";
+
 /** { file: [method, …] } for the Gateway methods each file names, sorted. */
 export function gatewayMethods(sources) {
   const found = {};
   for (const { file, text } of sources) {
+    if (file.startsWith(modsDirectory)) continue;
     const methods = [...new Set([...text.matchAll(gatewayMethod)].map((m) => m[1]))];
     if (methods.length) found[file] = methods.sort();
   }
