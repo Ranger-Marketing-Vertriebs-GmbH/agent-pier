@@ -1,0 +1,50 @@
+{
+  "id": "reminders",
+  "name": "Reminders",
+  "version": "1.0.0",
+  "description": "Lets a session set reminders: at the due time the text comes back to that session as a prompt, or to the owner as a notification.",
+  "author": "AgentPier example",
+  "apiVersion": 1,
+  "appliesTo": "all",
+  "permissions": ["tools", "storage", "notify", "sessions.send", "sessions.start"],
+  "server": "server.mjs",
+  "tools": [
+    {
+      "name": "set",
+      "description": "Sets a reminder. Give exactly one of \"at\" (an ISO 8601 time; a past time fires at once) or \"inMinutes\" (0 to 525600). target \"session\" sends the text back to this session as a prompt (resuming or restarting it if needed); target \"owner\" sends it to the owner as a notification. Returns { id, dueAt }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "at": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "inMinutes": { "type": "number", "minimum": 0, "maximum": 525600 },
+          "target": { "type": "string", "enum": ["session", "owner"] }
+        },
+        "required": ["text", "target"],
+        "additionalProperties": false
+      },
+      "readOnly": false
+    },
+    {
+      "name": "list",
+      "description": "Lists the open reminders this session set, soonest first: { reminders: [{ id, text, dueAt, target }] }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "readOnly": true
+    },
+    {
+      "name": "cancel",
+      "description": "Cancels an open reminder this session set, by its id. Returns { cancelled: id }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 40 } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "readOnly": false
+    }
+  ]
+}

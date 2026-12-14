@@ -1,0 +1,132 @@
+# Mods
+
+Mods add server features to AgentPier. You tell a coding session in plain words what
+you want ("remind me of X at 5 pm"), the session writes the mod, and you decide on the
+**Mods** page whether it may run. A mod can offer its own tools to your sessions and
+work in the background: send you notifications, send a prompt to a session, resume or
+start a session, and keep its own data.
+
+![The Mods page with a mod's permissions, settings and log](screenshots/mods-page.png)
+
+The design is recorded in [ADR 0019](adr/0019-agentpier-mods.md); the technical
+overview is in [Architecture](architecture.md#mods).
+
+## What stage 1 can and cannot do
+
+This first version has **server mods only**:
+
+- **No UI changes.** A mod cannot add pages, buttons or panels, or change how
+  AgentPier looks.
+- **No HTTP routes.** A mod cannot serve pages or receive webhooks through AgentPier.
+- **No hooks yet.** A mod cannot intercept or change sessions, messages or other
+  AgentPier events; it acts only when one of its tools is called or on its own timers.
+- **Your interactive coding sessions only.** Mods are written from, and their tools are
+  offered to, the owner's interactive coding sessions. Pipeline stage sessions, agent
+  sessions, shells and restricted users' sessions get no mod tools.
+- **No package installation.** AgentPier runs no `npm install` and no install scripts
+  for a mod; a mod uses Node.js built-ins or ships the files it needs.
+
+Later stages add a web part (pages, sidebar and search entries, theme tokens, icons and
+texts), overriding parts of the existing UI such as the chat input, and server hooks
+that observe or change AgentPier events.
+
+## Let a session write a mod
+
+1. Start a coding session with the switch **Write and submit AgentPier mods** on, in the
+   session launch dialog ([MCP](mcp.md#writing-and-using-mods-from-sessions) lists the
+   tools it gets).
+2. Ask for what you want. The session reads the mod guide (`mod_guide`), creates a
+   folder in its working directory, checks it and submits it (`mod_install`).
+3. Open **Menu › Set up › Mods** (or `/mods`). The mod shows **Waiting for approval**;
+   choose **Review request**, read the dialog and choose **Approve** or **Reject**.
+4. Switch on **Enabled**. The mod's process starts, and **new** sessions get its tools
+   as `mod__<id>__<tool>`; a session that is already running keeps the tools it
+   started with.
+
+Example prompts:
+
+- "Build an AgentPier mod that reminds me: I tell you a text and a time, and at that
+  time you get the text as a prompt."
+- "Write an AgentPier mod that sends me a notification every weekday at 9:25 that the
+  standup starts in five minutes."
+- "Make an AgentPier mod with a tool `note` that keeps short notes per project in its
+  storage and lists them again when I ask."
+
+## Approval and development mode
+
+A new mod always waits for your approval. So does every change that adds a permission
+or a tool; the dialog lists what is new and which files changed. A change of code only
+also waits, unless you switch on **Development mode** for that mod: "While this is on,
+the session may change this mod’s code without a new approval. New permissions and new
+tools always need your approval." Development mode is off by default; switch it off
+again when the mod is done.
+
+If the session submits a newer version while you are reading a request, AgentPier does
+not approve the old one: the dialog asks you to review the new version.
+
+### What approving means
+
+The approval dialog says, in these words:
+
+- "The server part of a mod runs as a program under your user account. It can read
+  files and use the network like any program you start."
+- "The permissions below only limit what the mod may ask AgentPier to do."
+- For a mod with **Resume or start sessions**: "This mod may start sessions, and
+  sessions cost money. You set the limit per hour."
+
+Approve a mod the way you would install a program or a CLI plugin: only when you trust
+what it does. Its own process keeps a crash or a hang away from AgentPier, but it is not
+a sandbox against code that means harm.
+
+## Permissions
+
+| Permission       | On the Mods page                  | What the mod may ask AgentPier                             |
+| ---------------- | --------------------------------- | ---------------------------------------------------------- |
+| `tools`          | Offer its own tools to sessions   | Offer the tools of its manifest to your sessions           |
+| `notify`         | Send you notifications            | Push notifications to your devices (30 per hour)           |
+| `sessions.read`  | List your sessions                | Name, CLI, project and status of your coding sessions      |
+| `sessions.send`  | Send a prompt to running sessions | Type a prompt into a running session and submit it         |
+| `sessions.start` | Resume or start sessions          | Deliver a prompt, resuming or starting a session if needed |
+| `storage`        | Store its own data                | A private key-value store and folder                       |
+
+**Session starts per hour** limits `sessions.start` (default 6, from 1 to 60). When a
+start is refused or fails, AgentPier sends you the prompt as a notification instead.
+Under **Settings** you can also narrow a mod to some CLIs (**Applies to**) and some
+**Projects**.
+
+## When a mod misbehaves
+
+- **Disable it:** switch off **Enabled** on its page. The process stops at once and its
+  tools disappear from new sessions. **Log** shows the last 200 lines it wrote and what
+  AgentPier noticed (crashes, a failed start).
+- **Roll back:** **Roll back** returns to the version you approved before.
+- **Delete:** **Delete** removes the mod and stops it; **Also delete this mod’s data**
+  removes its storage too.
+- **Start without mods:** set `AGENTPIER_MODS=off` in AgentPier's environment and
+  restart it. No mod process runs and no session gets mod tools (nor the authoring
+  tools); the Mods page says that mods are switched off. Remove the setting to bring
+  them back.
+
+A crashing mod is restarted with a growing pause; after five failures in a row it
+stays **Failed** until you enable it again.
+
+## Where the data lives
+
+Everything is under `<data dir>/mods/`:
+
+- `index.json`: each mod's record (enabled, settings, pending request).
+- `installed/<id>/<revision>/`: the approved version and the one before it, for
+  rollback.
+- `storage/<id>/`: what the mod stored. Disabling and rolling back keep it.
+- `logs/<id>.log`: the mod's log.
+
+[Backups](backups.md) include mods without their logs; restored mods come back
+disabled.
+
+## Example: reminders
+
+[`docs/mods/examples/reminders/`](mods/examples/reminders/README.md) is a complete mod
+written only against the mod guide: a session sets a reminder, and when it is due the
+text returns to that session as a prompt or reaches you as a notification. To try it,
+ask a session with **Write and submit AgentPier mods** to copy the folder into its
+working directory and submit it, then approve and enable it.

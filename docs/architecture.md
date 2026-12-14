@@ -503,6 +503,38 @@ are in the key vault is written as an entry of AgentPier's MCP proxy, and entrie
 that shape are never adopted ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)). See
 [MCP](mcp.md#central-mcp-servers-in-the-coding-clis).
 
+## Mods
+
+`server/features/mods/` runs AgentPier mods: owner-approved server code that coding
+sessions write ([mods](mods.md), [ADR 0019](adr/0019-agentpier-mods.md)).
+
+- **Process per mod.** Mod code never runs in the server. The supervisor
+  (`mod-supervisor.js`) starts one Node process per enabled mod, restarts it with a
+  growing pause after a crash and marks it `failed` after five failures in a row.
+- **Launcher with process-group guard.** The supervisor starts `mod-launcher.js`
+  detached, as the leader of the mod's own process group, with the mod folder as working
+  directory and a minimal environment; the launcher runs the mod entry. Its guard
+  (`server/lib/process-group-guard.js`) kills the whole group once the server process
+  is gone, however it died, so neither a mod that ignores the closed stdin nor its
+  children outlive the server.
+- **JSON-RPC over stdio.** `mod-rpc.js` frames requests and answers on stdin and stdout;
+  stderr goes to the mod log. The mod side uses the generated client library
+  `client/agentpier-mod.mjs`.
+- **Host API with permissions.** `mod-host-api.js` answers `notify.send`,
+  `sessions.*` and `storage.*` only when the approved manifest holds the matching
+  permission, with rate limits for notifications and session starts.
+- **Approval gate with revision check.** `mod-service.js` stores every submission as a
+  revision (`mod-store.js`); a new mod and every widening wait for the owner, and an
+  approval names the pending revision it was shown, so a newer submission cannot be
+  approved unseen. Code-only changes skip the gate only in development mode.
+- **Owner sessions only.** Authoring tools need the `mods:author` scope, and mod tools
+  and the host's session calls reach only the owner's interactive coding sessions:
+  never shells, pipeline stages, sign-in sessions, sessions an agent started or
+  restricted users' sessions. `AGENTPIER_MODS=off` starts no mod and offers no mod
+  tool.
+
+The live topic `mods` is described under [Live channel](#live-channel).
+
 ## Artifacts
 
 `server/features/artifacts/` stores private static pages published by sessions and
