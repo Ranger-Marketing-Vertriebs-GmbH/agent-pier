@@ -8,6 +8,8 @@ import { manifestWidening, parseManifest } from "./mod-manifest.js";
 export const MAX_DRAFT_FILES = 200;
 export const MAX_DRAFT_BYTES = 5 * 1024 * 1024;
 export const MAX_LOG_BYTES = 1024 * 1024;
+const LOG_FLUSH_MS = 250;
+const LOG_BUFFER_BYTES = 64 * 1024;
 const MAX_DEPTH = 16;
 const MANIFEST_FILE = "mod.json";
 const ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -151,6 +153,8 @@ function changedFiles(before, files) {
  * previous revision are kept; everything older is deleted.
  */
 export class ModStore {
+  #logBuffers = new Map(); // mod id -> { lines, bytes, timer }
+
   constructor({ dataDir, onChange = () => {} }) {
     this.dir = path.join(dataDir, "mods");
     this.indexFile = path.join(this.dir, "index.json");
@@ -385,24 +389,73 @@ export class ModStore {
     if (!index.mods[id]) throw unknown(id);
     delete index.mods[id];
     this.#write(index);
+    this.#dropLogBuffer(id);
     fs.rmSync(path.join(this.dir, "installed", id), { recursive: true, force: true });
     fs.rmSync(this.#logFile(id), { force: true });
     if (deleteData) fs.rmSync(this.storageDir(id), { recursive: true, force: true });
   }
 
+  /**
+   * Buffers a log line; the buffer is written at most every 250 ms (or once it holds
+   * 64 KiB), so a chatty mod costs one write per batch instead of one per line.
+   */
   appendLog(id, line) {
+    checkId(id);
+    let buffer = this.#logBuffers.get(id);
+    if (!buffer) {
+      buffer = { lines: [], bytes: 0, timer: null };
+      this.#logBuffers.set(id, buffer);
+    }
+    const text = `${String(line).replace(/[\r\n]+/g, " ")}\n`;
+    buffer.lines.push(text);
+    buffer.bytes += Buffer.byteLength(text);
+    if (buffer.bytes >= LOG_BUFFER_BYTES) return this.flushLog(id);
+    if (!buffer.timer) {
+      buffer.timer = setTimeout(() => {
+        buffer.timer = null;
+        try {
+          this.flushLog(id);
+        } catch {
+          // A failing log write must not break the server; the lines are lost.
+        }
+      }, LOG_FLUSH_MS);
+      buffer.timer.unref?.();
+    }
+  }
+
+  /** Writes the buffered lines of a mod, trimming the file once it passes the cap. */
+  flushLog(id) {
+    const buffer = this.#logBuffers.get(id);
+    if (!buffer) return;
+    this.#dropLogBuffer(id);
+    if (!buffer.lines.length) return;
     const file = this.#logFile(id);
     privateDirectory(path.dirname(file));
-    fs.appendFileSync(file, `${String(line).replace(/[\r\n]+/g, " ")}\n`, {
-      mode: 0o600,
-    });
+    fs.appendFileSync(file, buffer.lines.join(""), { mode: 0o600 });
     if (fs.statSync(file).size <= MAX_LOG_BYTES) return;
     const data = fs.readFileSync(file);
     const cut = data.indexOf(0x0a, data.length >> 1);
     writeLogFile(file, cut < 0 ? Buffer.alloc(0) : data.subarray(cut + 1));
   }
 
+  flushLogs() {
+    for (const id of [...this.#logBuffers.keys()]) {
+      try {
+        this.flushLog(id);
+      } catch {
+        // Keep flushing the others.
+      }
+    }
+  }
+
+  #dropLogBuffer(id) {
+    const buffer = this.#logBuffers.get(id);
+    if (buffer) clearTimeout(buffer.timer);
+    this.#logBuffers.delete(id);
+  }
+
   readLog(id, { tail = 200 } = {}) {
+    this.flushLog(checkId(id));
     let text;
     try {
       text = fs.readFileSync(this.#logFile(id), "utf8");

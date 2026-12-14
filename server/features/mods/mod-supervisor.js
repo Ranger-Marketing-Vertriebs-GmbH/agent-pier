@@ -7,6 +7,9 @@ import { MOD_API_VERSION } from "./mod-manifest.js";
 const MAX_HOST_REQUESTS = 16;
 const MAX_LOG_LINE = 4000;
 const MAX_STDIN_BACKLOG = 8 * 1024 * 1024;
+// Output lines a mod may log: 200 per second with a burst of 200; the rest is counted.
+const LOG_RATE = 200;
+const DROPPED_NOTICE_MS = 1000;
 const GROUPS = process.platform !== "win32";
 const LAUNCHER = fileURLToPath(new URL("./mod-launcher.js", import.meta.url));
 
@@ -33,6 +36,7 @@ export class ModSupervisor extends EventEmitter {
   constructor({
     onRequest,
     log,
+    flushLog,
     spawn = spawnProcess,
     timers = globalThis,
     now = Date.now,
@@ -44,9 +48,19 @@ export class ModSupervisor extends EventEmitter {
     stopTimeoutMs = 3000,
   }) {
     super();
-    Object.assign(this, { onRequest, log, spawn, timers, now, backoff, stableMs });
+    Object.assign(this, {
+      onRequest,
+      log,
+      flushLog,
+      spawn,
+      timers,
+      now,
+      backoff,
+      stableMs,
+    });
     Object.assign(this, { maxFailures, env, helloTimeoutMs, stopTimeoutMs });
     this.mods = new Map();
+    this.buckets = new Map();
   }
 
   entryOf(modId) {
@@ -125,7 +139,7 @@ export class ModSupervisor extends EventEmitter {
     this.transition(modId, entry, "stopped");
     const waits = [entry.exiting];
     if (run) waits.push(this.terminate(run));
-    return Promise.all(waits).then(() => undefined);
+    return Promise.all(waits).then(() => this.flushOutput(modId));
   }
 
   stopAll() {
@@ -165,6 +179,53 @@ export class ModSupervisor extends EventEmitter {
     }
   }
 
+  // A line the mod printed: limited by a token bucket per mod.
+  modOutput(modId, line) {
+    let bucket = this.buckets.get(modId);
+    const at = this.now();
+    if (!bucket) {
+      bucket = { tokens: LOG_RATE, at, dropped: 0, timer: null };
+      this.buckets.set(modId, bucket);
+    }
+    bucket.tokens = Math.min(
+      LOG_RATE,
+      bucket.tokens + ((at - bucket.at) * LOG_RATE) / 1000,
+    );
+    bucket.at = at;
+    if (bucket.tokens >= 1) {
+      this.reportDropped(modId);
+      bucket.tokens -= 1;
+      this.safeLog(modId, line);
+      return;
+    }
+    bucket.dropped += 1;
+    if (bucket.timer) return;
+    bucket.timer = this.timers.setTimeout(() => {
+      bucket.timer = null;
+      this.reportDropped(modId);
+    }, DROPPED_NOTICE_MS);
+    bucket.timer?.unref?.();
+  }
+
+  reportDropped(modId) {
+    const bucket = this.buckets.get(modId);
+    if (!bucket?.dropped) return;
+    this.timers.clearTimeout(bucket.timer);
+    bucket.timer = null;
+    this.safeLog(modId, `${bucket.dropped} lines dropped`);
+    bucket.dropped = 0;
+  }
+
+  // Writes what is buffered for the mod's log (on stop and exit).
+  flushOutput(modId) {
+    this.reportDropped(modId);
+    try {
+      this.flushLog?.(modId);
+    } catch {
+      // A failing log sink must not break supervision.
+    }
+  }
+
   launch(modId, entry) {
     const { cwd, entry: file, storageDir } = entry.spec;
     let child;
@@ -193,7 +254,7 @@ export class ModSupervisor extends EventEmitter {
         stdin.write(text);
       },
       onRequest: (method, params) => this.hostRequest(modId, run, method, params),
-      onGarbage: (line) => this.safeLog(modId, line),
+      onGarbage: (line) => this.modOutput(modId, line),
       timers: this.timers,
     });
     entry.run = run;
@@ -220,6 +281,7 @@ export class ModSupervisor extends EventEmitter {
       run.peer.close();
       this.signal(run, "SIGKILL"); // a leader's descendants can outlive it
       this.flushStderr(run);
+      this.flushOutput(modId);
       run.resolveExited();
       if (entry.run !== run) return; // superseded or stopped
       entry.run = null;
@@ -242,7 +304,7 @@ export class ModSupervisor extends EventEmitter {
     );
     child.stdout.on("data", (chunk) => run.peer.feed(chunk));
     run.stderrText = "";
-    run.logStderr = (line) => this.safeLog(modId, line);
+    run.logStderr = (line) => this.modOutput(modId, line);
     child.stderr.setEncoding("utf8");
     child.stderr.on("error", (error) =>
       this.safeLog(modId, `Error output: ${error.message}`),

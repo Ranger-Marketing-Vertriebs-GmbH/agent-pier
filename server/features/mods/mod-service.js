@@ -42,6 +42,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
   const hostApi = createModHostApi(services, { store });
   const supervisor = new ModSupervisor({
     log,
+    flushLog: (id) => store.flushLog(id),
     // A mod only ever sees MOD_* codes: anything else is an internal error to it.
     onRequest: async (modId, method, params) => {
       try {
@@ -164,6 +165,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       closed = true;
       await Promise.allSettled([...chains.values()]);
       await supervisor.stopAll();
+      store.flushLogs();
     },
 
     list: () => store.list().map(view),
