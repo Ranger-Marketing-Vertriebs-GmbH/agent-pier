@@ -253,3 +253,20 @@ test("log is capped at 1 MiB and read by tail", () => {
   assert.ok(tail[0].startsWith("1299 "));
   assert.ok(store.readLog("demo", { tail: 5000 }).every((l) => /^\d+ x+$/.test(l)));
 });
+
+test("an unreadable index is reported and never overwritten", async () => {
+  const r = await store.intake(args(draft("d")));
+  store.setPending("demo", { ...r, sessionId: "s1", createdAt: "t" });
+  const file = path.join(dataDir, "mods", "index.json");
+  for (const broken of ["{ not json", "null", JSON.stringify({ mods: [] })]) {
+    fs.writeFileSync(file, broken);
+    const expected = { code: "MOD_INDEX_UNREADABLE", status: 500 };
+    assert.throws(() => store.list(), expected);
+    assert.throws(() => store.get("demo"), expected);
+    assert.throws(() => store.patch("demo", { enabled: true }), expected);
+    assert.throws(() => store.setPending("demo", null), expected);
+    assert.throws(() => store.remove("demo"), expected);
+    await assert.rejects(store.intake(args(draft("d"))), expected);
+    assert.equal(fs.readFileSync(file, "utf8"), broken);
+  }
+});
