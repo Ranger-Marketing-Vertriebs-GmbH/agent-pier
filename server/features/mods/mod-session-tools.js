@@ -120,11 +120,29 @@ function toolSchema(services, { exposedName, modId: id, tool }) {
   return schema;
 }
 
-function modTools(services, sessionId) {
+function reachableModTools(services, sessionId) {
   const session = storedSession(services, sessionId);
   if (!isModReachableSession(session, services)) return [];
   const projectId = modSessionProjectId(services, sessionId);
   return services.mods.toolsFor({ cli: session.tool, projectId });
+}
+
+// Every session lists its tools through here: a mods failure (an unreadable index)
+// costs only the mod tools, logged once per process; the authoring tools stay and
+// answer with the store's error when called.
+let listFailureLogged = false;
+function modTools(services, sessionId) {
+  try {
+    return reachableModTools(services, sessionId);
+  } catch (error) {
+    if (!listFailureLogged) {
+      listFailureLogged = true;
+      console.error(
+        `AgentPier offers no mod tools: ${error?.code || error?.message || "unknown error"}`,
+      );
+    }
+    return [];
+  }
 }
 
 export function modToolEntries(grant, context, services) {
