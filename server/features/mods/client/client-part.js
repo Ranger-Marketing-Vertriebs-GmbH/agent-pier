@@ -1,6 +1,6 @@
 // The mod side of the client library. scripts/build-mod-client.mjs joins it with
-// mod-rpc.js into agentpier-mod.js, the single file every mod folder carries; edit
-// this file (or mod-rpc.js) and rebuild, never agentpier-mod.js itself.
+// mod-rpc.js into agentpier-mod.mjs, the single file every mod folder carries; edit
+// this file (or mod-rpc.js) and rebuild, never agentpier-mod.mjs itself.
 import { format } from "node:util";
 import { createRpcPeer } from "../mod-rpc.js";
 

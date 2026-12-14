@@ -29,9 +29,9 @@ Say so plainly to the user instead of trying:
 1. `mod_guide` – read this guide (you are here).
 2. `mod_create { id, name, dir }` – writes a working template into `dir` (relative to
    your working folder; the folder must not exist or be empty): `mod.json`,
-   `server.js` with one example tool, `agentpier-mod.js` (the client library; never
+   `server.mjs` with one example tool, `agentpier-mod.mjs` (the client library; never
    edit it) and `README.md`.
-3. Edit `mod.json` and `server.js`.
+3. Edit `mod.json` and `server.mjs`.
 4. `mod_check { dir }` – parses `mod.json` and syntax-checks the server entry with
    `node --check`. It never runs your code. Fix every issue it reports.
 5. `mod_install { dir }` – submits the folder. A new mod always waits for the
@@ -64,7 +64,7 @@ is offered.
   "apiVersion": 1,
   "appliesTo": "all",
   "permissions": ["tools", "notify", "sessions.read", "storage"],
-  "server": "server.js",
+  "server": "server.mjs",
   "tools": [
     {
       "name": "set_reminder",
@@ -103,8 +103,9 @@ characters; sessions read it, so say what the tool does and returns), `inputSche
 offered (a line in `mod_logs` says why). AgentPier checks every call's input against
 the schema before your handler runs.
 
-Write the mod as ES modules (`import`/`export`), as the template does: Node detects
-module syntax in `.js` files; `.mjs` works as well. Do not use `require`.
+Write the mod as ES modules (`import`/`export`) in `.mjs` files, as the template does:
+`.mjs` is always an ES module, whatever a surrounding `package.json` says
+(`"type": "commonjs"` would break `import` in a `.js` file). Do not use `require`.
 
 ## Permissions
 
@@ -124,7 +125,7 @@ A call without its permission fails with `MOD_PERMISSION`.
 ## The client library
 
 ```js
-import { connect } from "./agentpier-mod.js";
+import { connect } from "./agentpier-mod.mjs";
 
 const host = connect({
   tools: {
@@ -199,7 +200,10 @@ otherwise resumes it, otherwise starts a new session (in the session's folder, o
 the project `projectId`). Result `{ sessionId, started, delivered }` with `started`
 one of `"delivered"`, `"resumed"`, `"new"` or `"notified"`. When nothing could be
 started (or the limit is reached) AgentPier notifies the owner with `text` instead and
-answers `started: "notified"`, `delivered: false`. Limit: 6 starts per hour by default;
+answers `{ sessionId: null, started: "notified", delivered: false }`. A result can
+also carry a real `sessionId` with `started: "new"` or `"resumed"` and
+`delivered: false`: the session was brought up but the text did not arrive, and the
+owner was notified with it; do not start another session for it. Limit: 6 starts per hour by default;
 the owner can change it per mod (1–60). Resuming can take up to a minute.
 
 ```js
