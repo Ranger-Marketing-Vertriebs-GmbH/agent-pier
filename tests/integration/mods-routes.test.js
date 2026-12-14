@@ -184,6 +184,7 @@ test("a pending request is an inbox item until it is decided", { timeout }, asyn
   assert.equal(item.id, `mod:echo:${revision()}`);
   assert.equal(item.link, "/mods/echo");
   assert.equal(item.status, "pending");
+  assert.equal(item.revision, revision());
   assert.match(item.title, /echo/i);
   const status = await call(`/inbox/mod/${encodeURIComponent(item.id)}`);
   assert.equal(status.status, 200);
@@ -199,6 +200,10 @@ test("a pending request is an inbox item until it is decided", { timeout }, asyn
 
 test("approving removes the inbox item", { timeout }, async (t) => {
   const { call, inbox, revision } = await pending(t);
+  assert.equal((await inbox()).length, 1);
+  // Nothing approves without naming the shown revision; the item stays.
+  const blind = await call("/mods/echo/approve", { method: "POST", body: {} });
+  assert.ok(blind.status >= 400, String(blind.status));
   assert.equal((await inbox()).length, 1);
   await call("/mods/echo/approve", { method: "POST", body: { revision: revision() } });
   assert.deepEqual(await inbox(), []);

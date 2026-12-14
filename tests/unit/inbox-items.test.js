@@ -464,7 +464,8 @@ test("modItem is one approval item per pending revision", () => {
     id: "mod:echo-mod:0123456789abcdef",
     kind: "mod-new",
     status: "pending",
-    revision: null,
+    // The request's revision: what an approval must name (mod-service.js approve).
+    revision: "0123456789abcdef",
     source: { kind: "mod", id: "echo-mod", name: "Echo" },
     title: "Mod „Echo“ wartet auf Bestätigung",
     createdAt: at(-1000),
