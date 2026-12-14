@@ -40,8 +40,11 @@ that observe or change AgentPier events.
 3. Open **Menu › Set up › Mods** (or `/mods`). The mod shows **Waiting for approval**;
    choose **Review request**, read the dialog and choose **Approve** or **Reject**.
 4. Switch on **Enabled**. The mod's process starts, and **new** sessions with the
-   **AgentPier tools** switch on get its tools as `mod__<id>__<tool>`; a session that
-   is already running keeps the tools it started with.
+   **AgentPier tools** switch on get its tools as `mod__<id>__<tool>`. A session that
+   is already running, such as the one that wrote the mod, gets them after you reload
+   it with **Reload & resume**; the conversation continues. AgentPier cannot add tools
+   to a running session on its own (see [Architecture](architecture.md#mods)), so the
+   session asks you to reload it.
 
 Example prompts:
 

@@ -109,9 +109,9 @@ test(
     const client = await connect(t, f, await issue(f, author()));
     const call = (name, args) => client.callTool({ name, arguments: args });
 
-    const listedCreate = (await client.listTools()).tools.find(
-      (tool) => tool.name === "mod_create",
-    ).description;
+    const listedTools = (await client.listTools()).tools;
+    const listed = (name) => listedTools.find((tool) => tool.name === name).description;
+    const listedCreate = listed("mod_create");
     const guide = resultOf(await call("mod_guide", {})).guide;
     for (const word of [...MOD_PERMISSIONS, ...HOST_METHODS, "AGENTPIER_MODS=off"])
       assert.ok(guide.includes(word), `the guide names ${word}`);
@@ -161,6 +161,15 @@ test(
     const installed = resultOf(await call("mod_install", { dir: "mods/hello" }));
     assert.equal(installed.outcome, "pending");
     assert.match(installed.next, /owner must approve/);
+    // A running session gets the tools after the owner reloads it; nothing else replaces them.
+    for (const text of [
+      installed.next,
+      listed("mod_install"),
+      listed("mod_reload"),
+      guide,
+    ])
+      assert.match(text, /Reload & resume/);
+    assert.match(installed.next, /instead of falling back to another scheduler/);
     assert.deepEqual(resultOf(await call("mods_list", {})).mods, [
       {
         id: "hello-mod",
