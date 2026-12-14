@@ -206,7 +206,10 @@ Params `{ sessionId?, projectId?, cli?, text }`, with `sessionId` or `projectId`
 required; `cli` is a coding CLI id for a new session (default: the owner's default
 CLI); `text` 1–32000 characters. Delivers `text` to the session if it is running,
 otherwise resumes it, otherwise starts a new session (in the session's folder, or in
-the project `projectId`). Result `{ sessionId, started, delivered }` with `started`
+the project `projectId`). A new session that replaces one which cannot be resumed
+keeps its sandbox profile, launch mode, AgentBus setting and AgentPier tools (never
+the scope to write mods); a new session in a project gets the defaults of a launch
+with untouched options. Result `{ sessionId, started, delivered }` with `started`
 one of `"delivered"`, `"resumed"`, `"new"` or `"notified"`. When nothing could be
 started (or the limit is reached) AgentPier notifies the owner with `text` instead and
 answers `{ sessionId: null, started: "notified", delivered: false }`. A result can

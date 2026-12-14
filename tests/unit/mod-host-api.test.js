@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createModHostApi } from "../../server/features/mods/mod-host-api.js";
+import { launchDefaults } from "../../server/features/assistants/coding-sessions/session-options.js";
 
 const ALL = ["notify", "sessions.read", "sessions.send", "sessions.start", "storage"];
 
@@ -246,6 +247,8 @@ test("sessions.start delivers, resumes, launches new and falls back to a notific
     accountId: "a2",
     tool: "codex",
     name: "Stopper",
+    agentbus: true,
+    agentpierTools: false,
   });
 
   services.launch = async () => {
@@ -472,4 +475,78 @@ test("sessions.start fallback notices share the notify window of 30 per hour", a
   clock.at += 3_600_001;
   await api.handle("demo", "sessions.start", { sessionId: "nope", text: "x" });
   assert.equal(calls.notify.length, 31);
+});
+
+test("a replacement keeps the sandbox, launch mode, AgentBus and tools, without mods:author", async () => {
+  const { api, calls, services, sessions } = setup();
+  services.reload.request = async () => {
+    throw new Error("not eligible");
+  };
+  const selection = {
+    scopes: ["catalog:read", "mods:author"],
+    currentProject: true,
+    projectIds: [],
+    accountIds: [],
+    connectionIds: [],
+  };
+  Object.assign(sessions.get("stop"), {
+    sandbox: { profile: "agentpier-strict" },
+    launchMode: "plan",
+    agentbus: { enabled: false },
+    agentpierTools: { enabled: true, generation: "g", selection },
+  });
+  await api.handle("demo", "sessions.start", { sessionId: "stop", text: "x" });
+  assert.deepEqual(calls.launch.at(-1), {
+    cwd: "/w/b",
+    accountId: "a2",
+    tool: "codex",
+    name: "Stopper",
+    nonoProfile: "agentpier-strict",
+    launchMode: "plan",
+    agentbus: false,
+    agentpierTools: { ...selection, scopes: ["catalog:read"] },
+  });
+  // Tools granted only for writing mods: none at all.
+  sessions.get("stop").status = "stopped";
+  sessions.get("stop").agentpierTools.selection = {
+    ...selection,
+    scopes: ["mods:author"],
+  };
+  await api.handle("demo", "sessions.start", { sessionId: "stop", text: "x" });
+  assert.equal(calls.launch.at(-1).agentpierTools, false);
+  // Tools the owner revoked stay off.
+  sessions.get("stop").status = "stopped";
+  sessions.get("stop").agentpierTools = { enabled: false, selection };
+  await api.handle("demo", "sessions.start", { sessionId: "stop", text: "x" });
+  assert.equal(calls.launch.at(-1).agentpierTools, false);
+});
+
+test("a replacement is never less sandboxed than the session it replaces", async () => {
+  const { api, calls, services, sessions } = setup();
+  services.reload.request = async () => {
+    throw new Error("not eligible");
+  };
+  for (const profile of ["agentpier-strict", "custom-profile"]) {
+    sessions.get("stop").status = "stopped";
+    sessions.get("stop").sandbox = { profile };
+    await api.handle("demo", "sessions.start", { sessionId: "stop", text: "x" });
+    assert.equal(calls.launch.at(-1).nonoProfile, profile);
+  }
+});
+
+test("a start by project uses the defaults of a launch with untouched options", async () => {
+  const { api, calls } = setup();
+  await api.handle("demo", "sessions.start", {
+    projectId: "p9",
+    cli: "codex",
+    text: "x",
+  });
+  assert.deepEqual(calls.launch.at(-1), {
+    cwd: "/projects/p9",
+    tool: "codex",
+    name: "Shop",
+    launchMode: launchDefaults.launchMode.codex,
+    agentbus: launchDefaults.agentbus,
+    agentpierTools: launchDefaults.agentpierTools,
+  });
 });
