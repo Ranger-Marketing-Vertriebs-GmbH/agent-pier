@@ -722,3 +722,59 @@ test("storage: a refused value leaves the copy unchanged", async () => {
   );
   await api.flushStorage();
 });
+
+test("storage: after a failed write the next call reads the file again, on one queue", async () => {
+  const { api, dir } = setup();
+  await api.handle("demo", "storage.set", { key: "x", value: 1 });
+  // A folder in kv.json's place: renaming the new file onto it fails.
+  const saved = fs.readFileSync(kvFile(dir));
+  fs.rmSync(kvFile(dir));
+  fs.mkdirSync(path.join(kvFile(dir), "block"), { recursive: true });
+  let results;
+  try {
+    results = await Promise.allSettled([
+      api.handle("demo", "storage.set", { key: "x", value: 2 }),
+      api.handle("demo", "storage.set", { key: "y", value: 3 }),
+    ]);
+  } finally {
+    fs.rmSync(kvFile(dir), { recursive: true });
+    fs.writeFileSync(kvFile(dir), saved);
+  }
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ["rejected", "rejected"],
+  );
+  // The copy follows the file again: what failed is not served.
+  assert.deepEqual(await api.handle("demo", "storage.get", { key: "x" }), { value: 1 });
+  assert.deepEqual(await api.handle("demo", "storage.get", { key: "y" }), {
+    value: null,
+  });
+  await api.handle("demo", "storage.set", { key: "z", value: 4 });
+  assert.deepEqual(onDisk(dir), { x: 1, z: 4 });
+});
+
+test("storage: a write queued before a failure never lands after a later write", async () => {
+  const { services, store, dir } = setup();
+  let writes = 0;
+  const writeText = async (file, text) => {
+    const n = ++writes;
+    if (n === 1) throw new Error("disk error");
+    if (n === 2) await new Promise((resolve) => setTimeout(resolve, 50));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  const api = createModHostApi(services, { store, writeText });
+  const first = api.handle("demo", "storage.set", { key: "a", value: 1 });
+  const second = api.handle("demo", "storage.set", { key: "b", value: 2 });
+  await assert.rejects(first, /disk error/);
+  // The failure is known while the second write still runs.
+  await api.handle("demo", "storage.set", { key: "c", value: 3 });
+  await second;
+  await api.flushStorage();
+  assert.deepEqual(onDisk(dir), { a: 1, b: 2, c: 3 });
+  assert.deepEqual((await api.handle("demo", "storage.list", {})).keys.sort(), [
+    "a",
+    "b",
+    "c",
+  ]);
+});
