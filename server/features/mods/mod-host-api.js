@@ -77,13 +77,29 @@ function parseParams(method, params) {
   return result.data;
 }
 
+// A whole file renamed into place, written without blocking the event loop.
+async function writeAtomic(file, text) {
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    const handle = await fsp.open(tmp, "wx", 0o600);
+    try {
+      await handle.writeFile(text);
+    } finally {
+      await handle.close();
+    }
+    await fsp.rename(tmp, file);
+  } finally {
+    await fsp.rm(tmp, { force: true });
+  }
+}
+
 /** A session's project for mods: the first project of its AgentPier grant, else null. */
 export const modSessionProjectId = (services, sessionId) =>
   services.sessionMcp?.grantFor(sessionId)?.projectIds?.[0] ?? null;
 
 export function createModHostApi(
   services,
-  { store, now = Date.now, pollMs = RESUME_POLL_MS } = {},
+  { store, now = Date.now, pollMs = RESUME_POLL_MS, writeText = writeAtomic } = {},
 ) {
   // Sliding one-hour windows, in memory: a restart of AgentPier resets them.
   const windows = new Map();
@@ -288,23 +304,24 @@ export function createModHostApi(
   }
   async function writeFile(modId, text) {
     privateDirectory(store.storageDir(modId));
-    const file = kvFile(modId);
-    const tmp = `${file}.${randomUUID()}.tmp`;
-    try {
-      const handle = await fsp.open(tmp, "wx", 0o600);
-      try {
-        await handle.writeFile(text);
-      } finally {
-        await handle.close();
-      }
-      await fsp.rename(tmp, file);
-    } finally {
-      await fsp.rm(tmp, { force: true });
+    await writeText(kvFile(modId), text);
+  }
+  // After a failed write the copy may differ from the file: once every write queued
+  // so far has settled, the file is read again, still on the mod's one queue.
+  async function kvReady(modId) {
+    const entry = kvOf(modId);
+    while (entry.stale) {
+      const written = entry.written;
+      await written;
+      if (entry.written !== written || !entry.stale) continue;
+      entry.data = Object.assign(Object.create(null), readJSON(kvFile(modId), {}));
+      entry.stale = false;
     }
+    return entry;
   }
   // Applies `change` to the copy, unless the whole would exceed the limit, and persists.
-  function kvChange(modId, change, undo) {
-    const entry = kvOf(modId);
+  async function kvChange(modId, change, undo) {
+    const entry = await kvReady(modId);
     change(entry.data);
     const serialized = JSON.stringify(entry.data);
     if (Buffer.byteLength(serialized) > FILE_MAX_BYTES) {
@@ -313,8 +330,7 @@ export function createModHostApi(
     }
     const write = entry.written.then(() => writeFile(modId, serialized));
     entry.written = write.catch(() => {
-      // The copy may now differ from the file: read the file again next time.
-      if (kvs.get(modId) === entry) kvs.delete(modId);
+      entry.stale = true;
     });
     return write;
   }
@@ -353,7 +369,7 @@ export function createModHostApi(
     },
     "sessions.start": startSession,
     async "storage.get"(modId, _record, { key }) {
-      const { data } = kvOf(modId);
+      const { data } = await kvReady(modId);
       // A copy, so the caller never holds the stored object.
       return { value: key in data ? structuredClone(data[key]) : null };
     },
@@ -361,28 +377,33 @@ export function createModHostApi(
       const serialized = JSON.stringify(value);
       if (serialized === undefined || Buffer.byteLength(serialized) > VALUE_MAX_BYTES)
         throw fail("MOD_STORAGE_LIMIT", 413, "A value may be at most 256 KiB.");
-      const had = key in kvOf(modId).data;
-      const before = had ? kvOf(modId).data[key] : undefined;
+      let had, before;
       await kvChange(
         modId,
-        (data) => (data[key] = JSON.parse(serialized)),
+        (data) => {
+          had = key in data;
+          before = data[key];
+          data[key] = JSON.parse(serialized);
+        },
         (data) => (had ? (data[key] = before) : delete data[key]),
       );
       return { ok: true };
     },
     async "storage.delete"(modId, _record, { key }) {
-      const { data } = kvOf(modId);
-      if (!(key in data)) return { deleted: false };
-      const before = data[key];
+      if (!(key in (await kvReady(modId)).data)) return { deleted: false };
+      let before;
       await kvChange(
         modId,
-        (copy) => delete copy[key],
+        (copy) => {
+          before = copy[key];
+          delete copy[key];
+        },
         (copy) => (copy[key] = before),
       );
       return { deleted: true };
     },
     async "storage.list"(modId) {
-      return { keys: Object.keys(kvOf(modId).data) };
+      return { keys: Object.keys((await kvReady(modId)).data) };
     },
   };
 
