@@ -7,6 +7,7 @@ import {
   expiringSoonMs,
   gateItem,
   itemsSignature,
+  modItem,
   requestItem,
   sortItems,
   teamItem,
@@ -445,4 +446,30 @@ test("an agent's question waits under Questions; one whose id is no address is l
     agentQuestionItem({ ...question, id: "a/b c" }, agents, conversations),
     null,
   );
+});
+
+test("modItem is one approval item per pending revision", () => {
+  const mod = {
+    id: "echo-mod",
+    revision: null,
+    pending: {
+      revision: "0123456789abcdef",
+      manifest: { name: "Echo" },
+      createdAt: at(-1000),
+    },
+  };
+  assert.deepEqual(modItem(mod), {
+    type: "mod",
+    tab: "approvals",
+    id: "mod:echo-mod:0123456789abcdef",
+    kind: "mod-new",
+    status: "pending",
+    revision: null,
+    source: { kind: "mod", id: "echo-mod", name: "Echo" },
+    title: "Mod „Echo“ wartet auf Bestätigung",
+    createdAt: at(-1000),
+    expiresAt: null,
+    link: "/mods/echo-mod",
+  });
+  assert.equal(modItem({ ...mod, revision: "fedcba9876543210" }).kind, "mod-change");
 });

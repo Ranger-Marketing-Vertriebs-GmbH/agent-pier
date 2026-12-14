@@ -2,6 +2,7 @@ import { hiddenCharacterSource } from "../assistants/agent-ssh-text.js";
 import { mailHtmlState } from "../assistants/mail/agent-mail-send-input.js";
 import { cliName, codingCliIds } from "../clis/catalog.js";
 import { ownerQuestions, questionKey } from "../craft/rebuild-questions.js";
+import { serverMessages } from "../../lib/i18n/de.js";
 
 // What waits for the owner, as uniform inbox items. Each item names where it comes
 // from and links back there; answering always goes through that source's own
@@ -11,6 +12,7 @@ export const inboxTypes = [
   "approval",
   "gate",
   "craft",
+  "mod",
   "action",
   "team",
   "memory-review",
@@ -24,6 +26,8 @@ const tabOf = {
   gate: "gates",
   // A rebuild's question or approval: answered on the rebuild, like a question.
   craft: "questions",
+  // A mod's request to be installed or changed: the owner approves it on the Mods page.
+  mod: "approvals",
   action: "agents",
   team: "agents",
   "memory-review": "agents",
@@ -217,6 +221,26 @@ export function craftItems(rebuild) {
       link: `/craft/${segment(rebuild.id)}`,
     }),
   );
+}
+
+/**
+ * A mod waiting for the owner's approval (mod-service.js ModView with `pending`), at
+ * `mod:<id>:<revision>`: a newer request for the same mod is a new item.
+ */
+export function modItem(mod) {
+  const { pending } = mod;
+  const name = text(pending.manifest?.name) || mod.id;
+  return item("mod", {
+    id: `mod:${mod.id}:${pending.revision}`,
+    kind: mod.revision ? "mod-change" : "mod-new",
+    status: "pending",
+    revision: null,
+    source: { kind: "mod", id: mod.id, name },
+    title: serverMessages.mods.inboxTitle(name),
+    createdAt: pending.createdAt,
+    expiresAt: null,
+    link: `/mods/${segment(mod.id)}`,
+  });
 }
 
 /** The chat an agent action is decided in: its own, or the agent's open one. */

@@ -9,5 +9,6 @@ export const mods = Object.freeze({
   updateInvalid: "The mod settings are invalid.",
   pendingNewTitle: (name) => `New mod waiting for approval: ${name}`,
   pendingChangeTitle: (name) => `Mod change waiting for approval: ${name}`,
+  inboxTitle: (name) => `Mod “${name}” is waiting for approval`,
   pendingPreview: "Open AgentPier to review and approve the mod.",
 });

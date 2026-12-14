@@ -29,8 +29,11 @@ const addresses = [
   "/control-room",
   "/control-room/new",
   "/control-room/order-1",
-  ...inboxTypes.filter((type) => type !== "craft").map((type) => `/inbox/${type}/item-1`),
+  ...inboxTypes
+    .filter((type) => !["craft", "mod"].includes(type))
+    .map((type) => `/inbox/${type}/item-1`),
   `/inbox/craft/${uuid}%3Aq-1`,
+  "/inbox/mod/mod%3Aecho%3A0123456789abcdef",
   "/repositories",
   "/files",
   "/projects",

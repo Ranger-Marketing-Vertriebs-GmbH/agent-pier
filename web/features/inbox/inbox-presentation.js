@@ -8,6 +8,7 @@ const icons = {
   approval: "shield",
   gate: "check",
   craft: "help",
+  mod: "grid",
   action: "terminal",
   team: "users",
   "memory-review": "book",
@@ -39,8 +40,12 @@ export function kindLabel(item) {
  * The row's first line: the item's own title, or what kind of decision it is; a wait
  * in a CLI's terminal says so ("Waiting in the terminal").
  */
-export const itemTitle = (item) =>
-  item.type === "terminal" ? copy.types.terminal : item.title || kindLabel(item);
+export function itemTitle(item) {
+  if (item.type === "terminal") return copy.types.terminal;
+  // The server's title is German; the mod's name is all it adds.
+  if (item.type === "mod" && item.source?.name) return copy.modTitle(item.source.name);
+  return item.title || kindLabel(item);
+}
 
 /** Kind and source, e.g. "Shell command · Helper". */
 export function itemContext(item) {

@@ -24,6 +24,7 @@ export const inboxCopy = {
     approval: "Approval",
     gate: "Pipeline gate",
     craft: "Question from a rebuild",
+    mod: "Mod",
     action: "Agent request",
     team: "Team proposal",
     "memory-review": "Memory review",
@@ -46,6 +47,8 @@ export const inboxCopy = {
     decision: "Stage decision",
     "craft-question": "Question from a rebuild",
     "craft-approval": "Approval for a rebuild",
+    "mod-new": "New mod",
+    "mod-change": "Mod change",
     claudeFolderTrust: "Trust workspace",
     codexHookTrust: "Review Codex hooks",
     claudeStartupPrompt: "Question from Claude",
@@ -62,6 +65,12 @@ export const inboxCopy = {
     stalled_action:
       "This agent action has not moved for more than a day. Open the chat to check it.",
     blocks: "Until it is resolved, it blocks OpenClaw updates.",
+  },
+  modTitle: (name) => `Mod “${name}” is waiting for approval`,
+  mod: {
+    new: "A mod written by a session is waiting for your approval. Review its code and permissions on the Mods page, then approve or reject it there.",
+    change:
+      "A change to a mod is waiting for your approval. Review it on the Mods page, then approve or reject it there.",
   },
   terminal: {
     text: "The session is waiting for your answer in its own terminal dialog, for example after an approval was handed off to the terminal. Answer it there; the inbox cannot answer this dialog.",

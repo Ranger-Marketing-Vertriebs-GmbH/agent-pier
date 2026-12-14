@@ -5,6 +5,7 @@ import {
   craftItems,
   gateItem,
   memoryReviewItem,
+  modItem,
   requestItem,
   teamItem,
   terminalWaitItem,
@@ -233,6 +234,9 @@ export async function collectItems(
   );
   await read("rebuilds", () =>
     (services.craftRebuilds?.list() || []).flatMap(craftItems),
+  );
+  await read("mods", () =>
+    (services.mods?.list() || []).filter((mod) => mod.pending).map(modItem),
   );
   const assistants = services.assistants;
   if (!assistants || assistants.closed) {

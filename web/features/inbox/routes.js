@@ -5,6 +5,7 @@ export const inboxTypes = [
   "approval",
   "gate",
   "craft",
+  "mod",
   "action",
   "team",
   "unresolved",
@@ -16,11 +17,16 @@ const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
 const craftPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
 
+// A mod's request is `mod:<id>:<revision>`.
+const modPattern = /^mod:[a-z][a-z0-9-]{1,30}:[0-9a-f]{16}$/;
+const compoundPatterns = { craft: craftPattern, mod: modPattern };
+
 function itemId(type, raw) {
-  if (type !== "craft") return idPattern.test(raw) ? raw : null;
+  const compound = compoundPatterns[type];
+  if (!compound) return idPattern.test(raw) ? raw : null;
   try {
     const id = decodeURIComponent(raw);
-    return craftPattern.test(id) ? id : null;
+    return compound.test(id) ? id : null;
   } catch {
     return null;
   }

@@ -1,73 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { applicationFixture } from "../helpers/application.js";
+import { approveShown, running, setup, writeDraft } from "../helpers/mods.js";
 import { openLive } from "../helpers/live-socket.js";
 import { createModService } from "../../server/features/mods/mod-service.js";
-
-const FIXTURES = new URL("../fixtures/mods/", import.meta.url).pathname;
-const TOOL = {
-  name: "say",
-  description: "Says something",
-  inputSchema: { type: "object" },
-};
-
-async function temp(t, prefix) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-/** Copies a fixture mod into `<cwd>/<name>`, with a tool, and marks its answers. */
-async function writeDraft(
-  cwd,
-  fixture,
-  { name = fixture, version = "A", manifest = {} } = {},
-) {
-  const dir = path.join(cwd, name);
-  await fs.cp(path.join(FIXTURES, fixture), dir, { recursive: true });
-  const file = path.join(dir, "mod.json");
-  const current = JSON.parse(await fs.readFile(file, "utf8"));
-  await fs.writeFile(
-    file,
-    JSON.stringify({ ...current, permissions: ["tools"], tools: [TOOL], ...manifest }),
-  );
-  const server = path.join(dir, "server.js");
-  const code = await fs.readFile(server, "utf8");
-  await fs.writeFile(
-    server,
-    code.replace("result: { echo", `result: { v: "${version}", echo`),
-  );
-  return name;
-}
-
-// Approves what the owner's page shows: the pending revision at the time of reading.
-const approveShown = (mods, id) =>
-  mods.approve(id, { revision: mods.get(id).pending.revision });
-
-const until = async (check, ms = 10000) => {
-  const end = Date.now() + ms;
-  for (;;) {
-    const value = await check();
-    if (value) return value;
-    if (Date.now() > end) throw new Error("condition not reached");
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-};
-const running = (mods, id) => until(() => mods.get(id).status === "running");
-
-/** The service of a fixture application, with one fake owner session at `cwd`. */
-async function setup(t, overrides) {
-  const f = await applicationFixture(t, overrides);
-  const cwd = await temp(t, "agentpier-mods-cwd-");
-  const sessions = f.application.sessions;
-  sessions.get = async (id) =>
-    id === "s1" ? { id: "s1", tool: "claude", cwd, status: "running" } : null;
-  const { mods } = f.application;
-  return { f, cwd, mods };
-}
 
 test("mods: submit, approve, enable, list the tool and call it", async (t) => {
   const { cwd, mods, f } = await setup(t);
@@ -363,21 +300,21 @@ test("mods: the live topic announces changes and shutdown stops the processes", 
   await live.next((frame) => frame.type === "hello");
   live.send({ op: "sub", topic: "mods" });
   const first = await live.next((frame) => frame.topic === "mods", 5000);
-  assert.deepEqual(first.data, []);
+  assert.deepEqual(first.data, { enabledGlobally: true, mods: [] });
   const pushed = live.next(
-    (frame) => frame.topic === "mods" && frame.data?.[0]?.pending,
+    (frame) => frame.topic === "mods" && frame.data?.mods?.[0]?.pending,
     5000,
   );
   await mods.submit({ sessionId: "s1", path: "echo" });
-  assert.equal((await pushed).data[0].id, "echo");
+  assert.equal((await pushed).data.mods[0].id, "echo");
   const approved = live.next(
-    (frame) => frame.topic === "mods" && frame.data?.[0]?.revision,
+    (frame) => frame.topic === "mods" && frame.data?.mods?.[0]?.revision,
     5000,
   );
   await approveShown(mods, "echo");
-  assert.equal((await approved).data[0].status, "stopped");
+  assert.equal((await approved).data.mods[0].status, "stopped");
   const up = live.next(
-    (frame) => frame.topic === "mods" && frame.data?.[0]?.status === "running",
+    (frame) => frame.topic === "mods" && frame.data?.mods?.[0]?.status === "running",
     10000,
   );
   await mods.setEnabled("echo", true);

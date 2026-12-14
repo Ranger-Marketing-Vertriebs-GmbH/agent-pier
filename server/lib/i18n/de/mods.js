@@ -5,9 +5,10 @@ export const mods = Object.freeze({
   noPending: "Für diesen Mod wartet keine Anfrage auf Genehmigung.",
   pendingChanged:
     "Die Anfrage dieses Mods hat sich geändert. Prüfe sie erneut, bevor du genehmigst.",
-  toolUnknown: "Dieses Mod-Werkzeug gibt es nicht oder es ist hier nicht verfügbar.",
+  toolUnknown: "Dieses Mod-Tool gibt es nicht oder es ist hier nicht verfügbar.",
   updateInvalid: "Die Einstellungen des Mods sind ungültig.",
   pendingNewTitle: (name) => `Neuer Mod wartet auf Genehmigung: ${name}`,
   pendingChangeTitle: (name) => `Mod-Änderung wartet auf Genehmigung: ${name}`,
+  inboxTitle: (name) => `Mod „${name}“ wartet auf Bestätigung`,
   pendingPreview: "Öffne AgentPier, um den Mod zu prüfen und zu genehmigen.",
 });

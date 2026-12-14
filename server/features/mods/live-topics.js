@@ -10,7 +10,11 @@ export function modsTopic(services) {
     mode: "state",
     authorize: owner,
     scopeKey: () => "owner",
-    read: () => services.mods?.list() ?? [],
+    // The same object as GET /api/mods, the topic's fallback path.
+    read: () => ({
+      enabledGlobally: services.mods?.enabledGlobally ?? false,
+      mods: services.mods?.list() ?? [],
+    }),
   };
 }
 
