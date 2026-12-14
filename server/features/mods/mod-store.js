@@ -157,14 +157,23 @@ export class ModStore {
   }
 
   #read() {
+    const unreadable = () =>
+      fail("MOD_INDEX_UNREADABLE", 500, "The mod index is unreadable");
     let saved;
     try {
       saved = readJSON(this.indexFile, undefined);
     } catch {
-      saved = undefined;
+      throw unreadable();
     }
-    const mods = saved && typeof saved.mods === "object" && saved.mods ? saved.mods : {};
-    return { version: 1, mods };
+    if (saved === undefined) return { version: 1, mods: {} };
+    if (
+      !saved ||
+      typeof saved.mods !== "object" ||
+      !saved.mods ||
+      Array.isArray(saved.mods)
+    )
+      throw unreadable();
+    return { version: 1, mods: saved.mods };
   }
   #write(index) {
     writePrivate(this.indexFile, index);
