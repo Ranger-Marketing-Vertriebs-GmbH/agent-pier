@@ -8,6 +8,7 @@ import { normalizeProjectPath } from "../projects/project-groups.js";
 import { projectScope } from "../memory/project-scope.js";
 import { atomic, readJson } from "./files.js";
 import { problem } from "../../lib/storage.js";
+import { parseManifest } from "../mods/mod-manifest.js";
 
 export function database(file, fn, expectedVersion) {
   const db = new DatabaseSync(file);
@@ -282,16 +283,25 @@ export function historicalOnly(directory) {
 
 const MOD_ID = /^[a-z][a-z0-9-]{1,30}$/;
 const MOD_REVISION = /^[0-9a-f]{16}$/;
+const isStringList = (v) =>
+  Array.isArray(v) && v.every((x) => typeof x === "string" && x);
 /**
  * Mods come back switched off: restored code starts only after the owner enables it,
- * and no open request or session publish right from another time survives. A
- * revision is kept only when its folder is in the backup; a mod left without an
- * active revision is dropped with its folders.
+ * and no open request or session publish right from another time survives. The
+ * archive's record is not trusted: the manifest is read again from the restored
+ * revision's `mod.json`, and only known fields are kept, each checked or reset. A
+ * mod without a valid active revision folder is dropped with its folders; a previous
+ * revision stays only when its folder is in the backup.
  */
 export function restoreMods(directory) {
   const root = path.join(directory, "mods"),
-    indexFile = path.join(root, "index.json"),
+    indexFile = path.join(root, "index.json");
+  let index = null;
+  try {
     index = readJson(indexFile, null);
+  } catch {
+    index = null;
+  }
   if (!index) {
     fs.rmSync(root, { recursive: true, force: true });
     return;
@@ -299,23 +309,60 @@ export function restoreMods(directory) {
   const present = (id, revision) =>
     typeof revision === "string" &&
     MOD_REVISION.test(revision) &&
-    fs.existsSync(path.join(root, "installed", id, revision));
+    fs.existsSync(path.join(root, "installed", id, revision, "mod.json"));
+  const now = new Date().toISOString();
   const mods = {};
-  for (const [id, record] of Object.entries(
-    index.mods && typeof index.mods === "object" ? index.mods : {},
-  )) {
+  const source =
+    index.mods && typeof index.mods === "object" && !Array.isArray(index.mods)
+      ? index.mods
+      : {};
+  for (const [id, record] of Object.entries(source)) {
     if (!MOD_ID.test(id) || !record || typeof record !== "object" || record.id !== id)
       continue;
     if (!present(id, record.revision)) continue;
+    let manifest;
+    try {
+      manifest = parseManifest(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(root, "installed", id, record.revision, "mod.json"),
+            "utf8",
+          ),
+        ),
+      );
+    } catch {
+      continue;
+    }
+    if (manifest.id !== id) continue;
     mods[id] = {
-      ...record,
-      enabled: false,
-      developmentMode: false,
-      pending: null,
-      submittedBy: null,
+      id,
+      manifest,
+      revision: record.revision,
       previousRevision: present(id, record.previousRevision)
         ? record.previousRevision
         : null,
+      enabled: false,
+      developmentMode: false,
+      order: Number.isSafeInteger(record.order) && record.order >= 0 ? record.order : 0,
+      appliesTo:
+        record.appliesTo === "all" ||
+        (isStringList(record.appliesTo) && record.appliesTo.length)
+          ? record.appliesTo
+          : null,
+      projectIds:
+        record.projectIds === "all" || isStringList(record.projectIds)
+          ? record.projectIds
+          : "all",
+      startLimitPerHour:
+        Number.isSafeInteger(record.startLimitPerHour) &&
+        record.startLimitPerHour >= 0 &&
+        record.startLimitPerHour <= 10000
+          ? record.startLimitPerHour
+          : 6,
+      pending: null,
+      submittedBy: null,
+      installedAt: typeof record.installedAt === "string" ? record.installedAt : now,
+      updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : now,
     };
   }
   // Folders of dropped mods, pending revisions and older revisions do not stay.
@@ -323,24 +370,13 @@ export function restoreMods(directory) {
     const base = path.join(root, area);
     if (!fs.existsSync(base)) continue;
     for (const id of fs.readdirSync(base)) {
-      const keep = mods[id]
-        ? area === "storage"
-          ? null
-          : [mods[id].revision, mods[id].previousRevision]
-        : [];
-      if (!keep) continue;
       const modDir = path.join(base, id);
-      if (!keep.length) fs.rmSync(modDir, { recursive: true, force: true });
-      else
+      if (!mods[id]) fs.rmSync(modDir, { recursive: true, force: true });
+      else if (area === "installed")
         for (const name of fs.readdirSync(modDir))
-          if (!keep.includes(name))
+          if (![mods[id].revision, mods[id].previousRevision].includes(name))
             fs.rmSync(path.join(modDir, name), { recursive: true, force: true });
     }
   }
-  for (const id of fs.existsSync(path.join(root, "storage"))
-    ? fs.readdirSync(path.join(root, "storage"))
-    : [])
-    if (!mods[id])
-      fs.rmSync(path.join(root, "storage", id), { recursive: true, force: true });
   atomic(indexFile, { version: 1, mods });
 }

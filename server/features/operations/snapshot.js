@@ -44,6 +44,23 @@ export const omissions = [
   "Global atomicity across independent native writers",
   "Mod logs (mods/logs)",
 ];
+const modIdPattern = /^[a-z][a-z0-9-]{1,30}$/;
+const modRevisionPattern = /^[0-9a-f]{16}$/;
+const modStorageTemp = /^kv\.json\.[0-9a-f-]{36}\.tmp$/;
+/** Whether `relative` below mods/<area> is outside the store's layout or not a plain file or folder. */
+function modExcluded(base, area, relative) {
+  const parts = relative.split(path.sep);
+  if (!modIdPattern.test(parts[0])) return true;
+  if (area === "installed" && parts.length > 1 && !modRevisionPattern.test(parts[1]))
+    return true;
+  if (area === "storage" && parts.length === 2 && modStorageTemp.test(parts[1]))
+    return true;
+  const stat = fs.lstatSync(path.join(base, relative), { throwIfNoEntry: false });
+  if (!stat) return true;
+  if (stat.isDirectory()) return false;
+  // A file above the revision's contents or directly in storage/ is stray.
+  return !stat.isFile() || parts.length < (area === "installed" ? 3 : 2);
+}
 export function fileMember(name, value) {
   const content = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
   return {
@@ -204,21 +221,22 @@ export function capture({
     addJson("views.json");
     // Mods: their index, installed revisions and storage; the logs are left out.
     // A mod writes its storage outside the mutation barrier, but every write is a
-    // rename of a finished file, so a member is always whole. Half-written drafts and
-    // temporary files are skipped.
-    addJson("mods/index.json");
-    const modTemporary = (relative) =>
-      relative.split(path.sep).some((part) => part.startsWith(".incoming-")) ||
-      relative.endsWith(".tmp");
-    for (const area of ["installed", "storage"])
+    // rename of a finished file, so a member is always whole. Only the store's own
+    // layout is captured: installed/<id>/<revision>/ (revision contents unfiltered),
+    // storage/<id>/ (without the atomic writer's temporary files), no links.
+    try {
+      addJson("mods/index.json");
+    } catch {
+      // An unreadable index must not stop the backup; a restore then holds no mods.
+    }
+    for (const area of ["installed", "storage"]) {
+      const base = path.join(dataDir, "mods", area);
       files.push(
-        ...plan.tree(
-          path.join(dataDir, "mods", area),
-          `mods/${area}`,
-          areaComponent("applicationData"),
-          modTemporary,
+        ...plan.tree(base, `mods/${area}`, areaComponent("applicationData"), (rel) =>
+          modExcluded(base, area, rel),
         ),
       );
+    }
     addJson("pipelines/definitions.json");
     addJson("config.json", (value) => captureConfig(value, hostId));
     // Users without their password hashes; those go only into the capsule.
