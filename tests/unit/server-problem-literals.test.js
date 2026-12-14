@@ -138,6 +138,41 @@ const untranslated = new Map(
     "server/features/memory/memory-capability.js": [
       "Memory access was revoked or is unavailable.",
     ],
+    // Mod host API: answers the mod process over JSON-RPC, never the browser.
+    "server/features/mods/mod-host-api.js": [
+      "Invalid parameters for ${method}: ${result.error.issues .map((issue) => ",
+      ') .join("; ")}',
+      "The session did not accept the text.",
+      "The mod storage is full (16 MiB).",
+      "At most 30 notifications per hour.",
+      "Unknown session.",
+      "The session is not running.",
+      "A value may be at most 256 KiB.",
+      "Unknown method ${String(method)}.",
+      "The mod lacks the ${permission} permission.",
+    ],
+    // Mod authoring and mod tools: answer the coding session (MCP) only, in English.
+    "server/features/mods/mod-session-tools.js": [
+      "AgentPier access revoked or session unavailable.",
+      "dir must stay inside this session's working folder.",
+      "mod.json is unreadable.",
+      "${relative} exists and is not empty.",
+      "The mod ${id} is not installed. Submit it with mod_install first.",
+      "This session can only disable mods it submitted; ask the owner to disable it in AgentPier.",
+      "Invalid ${name} arguments: ${parsed.error.issues .map((issue) => ",
+      ') .join("; ")}',
+      "This mod tool is not available.",
+      "Invalid arguments for ${name}. Check the tool input schema.",
+      "The mod tool failed.",
+    ],
+    // Mod process calls: reach the calling session's tool result or the mod log.
+    "server/features/mods/mod-supervisor.js": [
+      "The mod ${modId} is not running",
+      "The mod input is closed",
+      "The mod does not read its input",
+      "Too many concurrent requests from the mod",
+      "The mod speaks another API version",
+    ],
     // Constructor invariant for the configured data directory.
     "server/features/sessions/session-manager.js": ["Invalid data directory"],
     // Internal invariant, never raised by a request.

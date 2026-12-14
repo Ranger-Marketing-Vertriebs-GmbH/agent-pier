@@ -11,4 +11,13 @@ export const mods = Object.freeze({
   pendingChangeTitle: (name) => `Mod change waiting for approval: ${name}`,
   inboxTitle: (name) => `Mod “${name}” is waiting for approval`,
   pendingPreview: "Open AgentPier to review and approve the mod.",
+  // Mod store and manifest (mod-store.js, mod-manifest.js).
+  draftRefused: (reason) => `Mod draft refused: ${reason}`,
+  modUnknown: (id) => `Unknown mod: ${id}`,
+  revisionUnknown: "Unknown mod revision.",
+  indexUnreadable: "The mod index is unreadable.",
+  noPrevious: "The mod has no previous revision.",
+  settingsInvalid: "Invalid mod settings.",
+  settingInvalid: (key) => `Invalid mod setting: ${key}`,
+  manifestInvalid: (issue) => `Invalid mod manifest: ${issue}`,
 });

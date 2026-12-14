@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 
 export const MOD_API_VERSION = 1;
@@ -91,7 +92,7 @@ export function parseManifest(raw) {
     const path = issue.path.join(".");
     return path ? `${path}: ${issue.message}` : issue.message;
   });
-  throw Object.assign(problem(`Invalid mod manifest: ${issues[0]}`, 400), {
+  throw Object.assign(problem(serverMessages.mods.manifestInvalid(issues[0]), 400), {
     code: "MOD_MANIFEST_INVALID",
     issues,
   });
