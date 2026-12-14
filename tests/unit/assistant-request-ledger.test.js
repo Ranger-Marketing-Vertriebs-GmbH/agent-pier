@@ -104,6 +104,52 @@ test("latest request per conversation carries its latest attempt and review", (t
   assert.ok(byId[done.id].reviewedAt);
 });
 
+test("the latest request per conversation is found through the index, once per conversation", (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-latest-plan-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const store = new AssistantStore({ dataDir });
+  t.after(() => store.close());
+  const a = store.createAssistant({
+    name: "Home",
+    model: { connectionId: "c", modelId: "m" },
+  });
+  const ledger = new RequestLedger(store.db);
+  const latest = {};
+  for (const key of ["one", "two", "three"]) {
+    const conversation = store.saveConversation({
+      assistantId: a.id,
+      runtimeSessionKey: key,
+    });
+    for (let i = 0; i < 40; i++) {
+      const request = ledger.accept(conversation.id, {
+        clientRequestId: `${key}-${i}`,
+        text: "Hi",
+      });
+      ledger.transition(ledger.recordAttempt(request.id).id, "completed");
+      latest[conversation.id] = request.id;
+    }
+  }
+  assert.deepEqual(
+    Object.fromEntries(
+      ledger.latestByConversation().map((row) => [row.conversationId, row.requestId]),
+    ),
+    latest,
+  );
+  // A subquery per stored request made this read cost 97 ms on a ledger of 3000.
+  let sql;
+  const db = ledger.db;
+  ledger.db = { prepare: (text) => db.prepare((sql = text)) };
+  ledger.latestByConversation();
+  ledger.db = db;
+  const plan = db
+    .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+    .all()
+    .map((row) => row.detail)
+    .join("\n");
+  assert.match(plan, /requests_conversation_created/);
+  assert.doesNotMatch(plan, /SCAN r\b/);
+});
+
 test("a request without an attempt reports null attempt fields", (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-latest-none-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
