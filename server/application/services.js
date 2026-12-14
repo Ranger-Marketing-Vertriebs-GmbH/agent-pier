@@ -60,6 +60,7 @@ import { McpPackages } from "../features/mcp-packages/mcp-packages.js";
 import { createManagedTools, managedBindingsChanged } from "./craft-wiring.js";
 import { wireRuntimes } from "../features/assistants/runtimes/runtime-wiring.js";
 import { createPreviewService } from "./preview-wiring.js";
+import { createMods } from "./mods-wiring.js";
 import { CliMcpBindings } from "../features/mcp-servers/cli-bindings.js";
 import { CliOAuthStatus } from "../features/mcp-servers/cli-oauth-status.js";
 import { ToolInstaller } from "../features/tools/tool-installer.js";
@@ -583,12 +584,11 @@ export async function createServices(config) {
   // Host and key writes, also a session MCP server's, change every session's host list.
   watchSshCatalog(sshManagement.catalog, () => services.live);
   sshAgentRegistry.listen("session", (id) => sshToolsChanged(services.live, id));
-  // Browsers for coding sessions (browser-wiring.js), with or without agents; the
-  // managed browser stays while agents or session browsers use it (browser-host.js).
+  // Browsers for coding sessions (browser-wiring.js); the managed one stays in use.
   connectBrowsers(services);
   installer.chromiumInUse = () => managedBrowserInUse(services);
   services.previews = previews = createPreviewService(services);
-  Object.assign(services, createTicketServices(services));
+  Object.assign(services, createTicketServices(services), createMods(services, config));
   // The first secrets rewrite lists sessions, whose onStopped needs every service above.
   refreshSessionSecrets();
   // Running sessions' agents listen again at their paths after a restart.

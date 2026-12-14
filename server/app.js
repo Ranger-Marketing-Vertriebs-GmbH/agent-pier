@@ -341,8 +341,8 @@ export async function createApplication(config) {
     services.ticketRuleMonitor.start();
     if (config.updateCheck !== false) services.updateChecker.start();
     services.systemStatus.start();
-    // Finishes node_modules deletions a restart interrupted (cleanup-dependencies.js).
-    services.storageCleanup.start();
+    services.mods?.start(); // every enabled mod, unless AGENTPIER_MODS=off
+    services.storageCleanup.start(); // finishes interrupted node_modules deletions
     // Binds the preview slots once AgentPier's own port and host checks are known.
     services.previews
       .start()

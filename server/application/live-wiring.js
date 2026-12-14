@@ -78,6 +78,7 @@ import {
   sessionReviewTopic,
 } from "../features/changes/live-topics.js";
 import { viewsTopic } from "../features/views/live-topics.js";
+import { modsTopic } from "../features/mods/live-topics.js";
 import {
   ticketConnectionsTopic,
   ticketRulesTopic,
@@ -168,6 +169,7 @@ export function createLiveHub(services, options = {}) {
   watchMemoryWrites(services, hub);
   hub.define(projectGroupsChangedTopic());
   hub.define(viewsTopic(services));
+  hub.define(modsTopic(services));
   hub.define(sessionReviewTopic(services));
   hub.define(pipelineReviewTopic(services));
   hub.define(sessionChangesTopic(services));

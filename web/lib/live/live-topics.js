@@ -76,6 +76,8 @@ export const liveTopics = Object.freeze({
   }),
   // The owner's split views (server/features/views/live-topics.js), pushed per write.
   views: Object.freeze({ mode: "state", path: () => "/views", interval: 30000 }),
+  // The mods and their status (server/features/mods/live-topics.js), owner only.
+  mods: Object.freeze({ mode: "state", path: () => "/mods", interval: 30000 }),
   // The owner's ticket sources (server/features/tickets/live-topics.js): the Plane
   // connections, and one project's source links and start records. The remote ticket
   // list is no topic; the Tickets tab reads it on open and on Refresh.

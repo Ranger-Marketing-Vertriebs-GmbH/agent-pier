@@ -219,6 +219,10 @@ test("the operations and artifact topics name their routes at their former polls
   assert.equal(views.path(), "/views");
   assert.deepEqual([views.mode, views.interval], ["state", 30000]);
   assert.equal(topicInfo("views:x"), null);
+  const mods = topicInfo("mods");
+  assert.equal(mods.path(), "/mods");
+  assert.deepEqual([mods.mode, mods.interval], ["state", 30000]);
+  assert.equal(topicInfo("mods:x"), null);
   const projects = topicInfo("projects.changed");
   assert.deepEqual(
     [projects.mode, projects.path, projects.interval],
