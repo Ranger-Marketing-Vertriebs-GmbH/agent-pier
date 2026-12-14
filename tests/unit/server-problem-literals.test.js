@@ -150,6 +150,7 @@ const untranslated = new Map(
       "A value may be at most 256 KiB.",
       "Unknown method ${String(method)}.",
       "The mod lacks the ${permission} permission.",
+      '${tool} has no launch mode ${mode}; valid modes: ${valid.join(", ")}.',
     ],
     // Mod authoring and mod tools: answer the coding session (MCP) only, in English.
     "server/features/mods/mod-session-tools.js": [
