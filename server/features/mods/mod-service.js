@@ -101,10 +101,12 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       if (!goal) {
         started.delete(id);
         if (state !== "stopped") await supervisor.stop(id);
+        await hostApi.releaseStorage(id);
         return;
       }
       if (started.get(id) === goal.revision && RUNNING_OR_COMING.includes(state)) return;
       await supervisor.stop(id);
+      await hostApi.releaseStorage(id);
       started.set(id, goal.revision);
       supervisor.start(id, goal.spec);
     });
@@ -195,8 +197,12 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       closed = true;
       await Promise.allSettled([...chains.values()]);
       await supervisor.stopAll();
+      await hostApi.flushStorage();
       store.flushLogs();
     },
+
+    /** Waits until every mod storage write is on disk (before a backup reads it). */
+    flushStorage: () => hostApi.flushStorage(),
 
     list: () => store.list().map(view),
     get: (id) => view(store.get(id)),
@@ -299,6 +305,8 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       const step = (chains.get(id) ?? Promise.resolve()).then(async () => {
         started.delete(id);
         await supervisor.stop(id);
+        // No write still in flight may land after the data is deleted.
+        await hostApi.releaseStorage(id);
         store.remove(id, { deleteData });
       });
       chains.set(

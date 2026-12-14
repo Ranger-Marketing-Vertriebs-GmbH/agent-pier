@@ -131,7 +131,10 @@ Everything is under `<data dir>/mods/`:
 - `index.json`: each mod's record (enabled, settings, pending request).
 - `installed/<id>/<revision>/`: the approved version and the one before it, for
   rollback.
-- `storage/<id>/`: what the mod stored. Disabling and rolling back keep it.
+- `storage/<id>/`: what the mod stored. Disabling and rolling back keep it. While a
+  mod runs, AgentPier keeps its `kv.json` in memory and writes every change back to
+  the file; editing the file by hand while the mod runs is not supported (the change
+  is not seen and the next write replaces it). Stop the mod first.
 - `logs/<id>.log`: the mod's log.
 
 AgentPier keeps at most 50 mods, installed or waiting for approval. A session that
