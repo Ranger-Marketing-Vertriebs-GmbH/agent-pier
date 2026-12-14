@@ -50,3 +50,73 @@ test("older pages cannot hide a new legacy handoff notice after reload", async (
   assert.equal(deliveryNotices(reloaded.getSnapshot(), oldPage).length, 1);
   assert.equal(deliveryNotices(reloaded.getSnapshot(), currentWindow).length, 1);
 });
+
+function memoryStorage() {
+  const data = new Map();
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+    removeItem: (key) => data.delete(key),
+    key: (index) => [...data.keys()][index],
+    get length() {
+      return data.size;
+    },
+  };
+}
+
+async function accepted(draft, sends) {
+  for (const send of sends) {
+    await draft.change({ text: send.text });
+    await draft.enqueue(send.id, []);
+    await draft.receipt({
+      deliveryId: send.id,
+      status: "accepted",
+      confirmation: "events",
+      acceptedAt: send.row,
+      observation: { generation: 1, hash: send.id, startedAt: send.sent, baseline: [] },
+    });
+  }
+}
+const userRow = (send) => ({
+  id: `row-${send.id}`,
+  role: "user",
+  text: send.text,
+  timestamp: send.row,
+});
+
+test("an accepted message whose row lies further back is not pinned below the newest turn", async () => {
+  const scope = deliveryScope({ id: "long-session", accountId: "local", tool: "codex" });
+  const draft = new ChatDraft(memoryStorage(), scope, async (_name, fn) => fn());
+  // Sent a day apart; this browser saw neither of the first two rows while they
+  // were on the newest page (it was away, or the chat could not be read then).
+  const sends = [
+    { id: "steer", text: "How is it going?", sent: 1_000_000, row: 1_006_000 },
+    { id: "older", text: "That got worse", sent: 95_000_000, row: 95_001_000 },
+    { id: "newest", text: "Better now", sent: 97_000_000, row: 97_000_500 },
+  ];
+  await accepted(draft, sends);
+  const newestPage = [
+    { id: "answer-before", role: "assistant", text: "My favourite is B" },
+    userRow(sends[2]),
+    { id: "answer", role: "assistant", text: "Very good" },
+  ];
+  await draft.observeMessages(newestPage);
+  assert.deepEqual(deliveryNotices(draft.getSnapshot(), newestPage), []);
+});
+
+test("an accepted message with no later user row stays visible until its row arrives", async () => {
+  const scope = deliveryScope({ id: "fresh-session", accountId: "local", tool: "codex" });
+  const draft = new ChatDraft(memoryStorage(), scope, async (_name, fn) => fn());
+  const send = { id: "only", text: "Continue", sent: 5_000_000, row: 5_000_400 };
+  await accepted(draft, [send]);
+  // The CLI has not written the row yet; an older user row proves nothing.
+  const page = [
+    { id: "earlier", role: "user", text: "Start", timestamp: 4_000_000 },
+    { id: "answer", role: "assistant", text: "Done" },
+  ];
+  assert.deepEqual(
+    deliveryNotices(draft.getSnapshot(), page).map((item) => item.id),
+    ["only"],
+  );
+  assert.deepEqual(deliveryNotices(draft.getSnapshot(), [...page, userRow(send)]), []);
+});

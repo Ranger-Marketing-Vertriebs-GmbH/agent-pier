@@ -10,6 +10,7 @@ import {
   dismissed,
   receiptAdvances,
   retainRecent,
+  supersededByHistory,
 } from "./delivery-confirmation.js";
 
 export const deliveryScope = (session) =>
@@ -88,7 +89,8 @@ export function deliveryNotices(delivery, messages, position = "current") {
   return items.filter((item) => {
     if (item.resetContext && delivered(item.status)) return false;
     const current = item.id === delivery.outbox?.id;
-    if (!visible.has(item.id) && !current && delivered(item.status)) return false;
+    const shown = visible.has(item.id) && !supersededByHistory(item, messages);
+    if (!shown && !current && delivered(item.status)) return false;
     const saved =
       !current && delivered(item.status) && item.clientCreatedAt === undefined;
     return position === "earlier" ? saved : !saved;
@@ -491,8 +493,7 @@ export class ChatDraft {
         };
       }
       if (pending && receipt.status === "rejected") {
-        // Nothing reached the terminal: release the composer with the message
-        // text instead of locking it behind the notice.
+        // Nothing reached the terminal: the composer gets the text back, unlocked.
         this.write({
           ...saved,
           outbox: null,
