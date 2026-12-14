@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import { MOD_API_VERSION } from "./mod-manifest.js";
 
-const CLIENT = new URL("./client/agentpier-mod.js", import.meta.url);
+const CLIENT = new URL("./client/agentpier-mod.mjs", import.meta.url);
 
-const SERVER = `import { connect } from "./agentpier-mod.js";
+const SERVER = `import { connect } from "./agentpier-mod.mjs";
 
 // stdout is AgentPier's protocol channel: never write to it. console.log goes to the
 // mod log (mod_logs).
@@ -29,8 +29,8 @@ const readme = (id, name) => `# ${name}
 An AgentPier mod (id \`${id}\`). Read the mod guide (MCP tool \`mod_guide\`) first.
 
 - \`mod.json\`: the manifest: permissions and tools.
-- \`server.js\`: the mod's process; one handler per tool.
-- \`agentpier-mod.js\`: the AgentPier client library. Do not edit it.
+- \`server.mjs\`: the mod's process; one handler per tool.
+- \`agentpier-mod.mjs\`: the AgentPier client library. Do not edit it.
 
 Check with \`mod_check\`, submit with \`mod_install\` (the owner approves it in
 AgentPier), resubmit changes with \`mod_reload\`, debug with \`mod_logs\`.
@@ -46,7 +46,7 @@ export function scaffoldFiles({ id, name }) {
     apiVersion: MOD_API_VERSION,
     appliesTo: "all",
     permissions: ["tools"],
-    server: "server.js",
+    server: "server.mjs",
     tools: [
       {
         name: "hello",
@@ -62,8 +62,8 @@ export function scaffoldFiles({ id, name }) {
   };
   return new Map([
     ["mod.json", `${JSON.stringify(manifest, null, 2)}\n`],
-    ["server.js", SERVER],
-    ["agentpier-mod.js", fs.readFileSync(CLIENT, "utf8")],
+    ["server.mjs", SERVER],
+    ["agentpier-mod.mjs", fs.readFileSync(CLIENT, "utf8")],
     ["README.md", readme(id, name)],
   ]);
 }

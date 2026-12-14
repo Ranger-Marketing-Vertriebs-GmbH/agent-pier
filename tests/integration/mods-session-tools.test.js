@@ -118,15 +118,15 @@ test(
     );
     assert.deepEqual(created.files.sort(), [
       "README.md",
-      "agentpier-mod.js",
+      "agentpier-mod.mjs",
       "mod.json",
-      "server.js",
+      "server.mjs",
     ]);
     const folder = path.join(f.project, "mods/hello");
     assert.equal(
-      await fs.readFile(path.join(folder, "agentpier-mod.js"), "utf8"),
+      await fs.readFile(path.join(folder, "agentpier-mod.mjs"), "utf8"),
       await fs.readFile(
-        new URL("../../server/features/mods/client/agentpier-mod.js", import.meta.url),
+        new URL("../../server/features/mods/client/agentpier-mod.mjs", import.meta.url),
         "utf8",
       ),
     );
@@ -214,7 +214,7 @@ test("mods: check reports syntax errors and a missing server entry", async (t) =
   const call = (name, input) =>
     callModTool(f.application, name, input, contextOf(issued));
   await call("mod_create", { id: "syn", name: "Syn", dir: "syn" });
-  const server = path.join(f.project, "syn", "server.js");
+  const server = path.join(f.project, "syn", "server.mjs");
   await fs.writeFile(server, "export const = ;\n");
   const result = await call("mod_check", { dir: "syn" });
   assert.equal(result.ok, false);
@@ -222,8 +222,22 @@ test("mods: check reports syntax errors and a missing server entry", async (t) =
   await fs.rm(server);
   assert.deepEqual(await call("mod_check", { dir: "syn" }), {
     ok: false,
-    issues: ["server: server.js does not exist"],
+    issues: ["server: server.mjs does not exist"],
   });
+});
+
+test("mods: the template checks clean inside a commonjs project", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f, author());
+  const call = (name, input) =>
+    callModTool(f.application, name, input, contextOf(issued));
+  await fs.mkdir(path.join(f.project, "cjs"));
+  await fs.writeFile(
+    path.join(f.project, "cjs", "package.json"),
+    JSON.stringify({ type: "commonjs" }),
+  );
+  await call("mod_create", { id: "cjs-mod", name: "Cjs", dir: "cjs/mod" });
+  assert.deepEqual(await call("mod_check", { dir: "cjs/mod" }), { ok: true, issues: [] });
 });
 
 test("mods: a session disables only the mods it submitted", async (t) => {
