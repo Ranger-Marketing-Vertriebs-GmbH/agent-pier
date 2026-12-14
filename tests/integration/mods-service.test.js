@@ -435,3 +435,28 @@ test("mods: a development-mode publish that clears a pending request signals the
   assert.equal(mods.get("echo").pending, null);
   assert.ok(signals >= 1, "the inbox drops the cleared request");
 });
+
+test(
+  "mods: a failed removal reaches the caller and does not recreate the log",
+  { skip: process.getuid?.() === 0 },
+  async (t) => {
+    const { f, cwd, mods } = await setup(t);
+    await writeDraft(cwd, "echo");
+    await mods.submit({ sessionId: "s1", path: "echo" });
+    await approveShown(mods, "echo");
+    mods.log("echo", "a line");
+    mods.logs("echo");
+    const dir = path.join(f.dataDir, "mods");
+    const storage = path.join(dir, "storage", "echo");
+    await fs.mkdir(storage, { recursive: true });
+    await fs.writeFile(path.join(storage, "kv.json"), "{}");
+    await fs.chmod(storage, 0o500);
+    try {
+      await assert.rejects(mods.remove("echo", { deleteData: true }));
+    } finally {
+      await fs.chmod(storage, 0o700);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await assert.rejects(fs.stat(path.join(dir, "logs", "echo.log")), { code: "ENOENT" });
+  },
+);

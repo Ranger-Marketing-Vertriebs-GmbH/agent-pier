@@ -294,12 +294,22 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
 
     async remove(id, { deleteData = false } = {}) {
       store.get(id);
-      await lifecycle(id, async () => {
+      // In the mod's chain, but a failure reaches the caller and writes no log line:
+      // the log of a mod being removed must not be recreated.
+      const step = (chains.get(id) ?? Promise.resolve()).then(async () => {
         started.delete(id);
         await supervisor.stop(id);
         store.remove(id, { deleteData });
       });
-      services.inbox?.changed();
+      chains.set(
+        id,
+        step.catch(() => {}),
+      );
+      try {
+        await step;
+      } finally {
+        services.inbox?.changed();
+      }
     },
 
     /** A line in the mod's log, for problems AgentPier finds with it. */
