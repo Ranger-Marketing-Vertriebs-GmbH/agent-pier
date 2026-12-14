@@ -4,9 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Backup } from "../../server/features/operations/backup.js";
+import { serverMessages } from "../../server/lib/i18n/de.js";
 import { Restore } from "../../server/features/operations/restore.js";
 import { ModStore } from "../../server/features/mods/mod-store.js";
-import { loadArchive } from "../helpers/backup-archive.js";
+import { encodeArchiveV2, loadArchive } from "../helpers/backup-archive.js";
 
 async function setup(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-bm-")));
@@ -50,11 +51,15 @@ test("a restore brings mods back switched off with their data", async (t) => {
   const revision = await install("demo", {
     "index.mjs": "export default 1;",
     "node_modules/dep/index.js": "module.exports = 1;",
+    "node_modules/dep/cache.tmp": "vendored",
   });
   store.patch("demo", { enabled: true, developmentMode: true });
   const storage = path.join(dataDir, "mods/storage/demo");
   fs.mkdirSync(storage, { recursive: true });
   fs.writeFileSync(path.join(storage, "kv.json"), JSON.stringify({ a: 1 }));
+  fs.mkdirSync(path.join(storage, "files"));
+  fs.writeFileSync(path.join(storage, "files/extra.txt"), "extra");
+  fs.symlinkSync("/etc/hosts", path.join(storage, "link"));
   fs.mkdirSync(path.join(dataDir, "mods/logs"), { recursive: true });
   fs.writeFileSync(path.join(dataDir, "mods/logs/demo.log"), "secret log\n");
 
@@ -64,6 +69,9 @@ test("a restore brings mods back switched off with their data", async (t) => {
   assert.ok(names.includes(`mods/installed/demo/${revision}/index.mjs`));
   assert.ok(names.includes(`mods/installed/demo/${revision}/node_modules/dep/index.js`));
   assert.ok(names.includes("mods/storage/demo/kv.json"));
+  assert.ok(names.includes("mods/storage/demo/files/extra.txt"));
+  assert.ok(names.includes(`mods/installed/demo/${revision}/node_modules/dep/cache.tmp`));
+  assert.equal(names.includes("mods/storage/demo/link"), false);
   assert.equal(
     names.some((name) => name.startsWith("mods/logs")),
     false,
@@ -89,6 +97,10 @@ test("a restore brings mods back switched off with their data", async (t) => {
     { a: 1 },
   );
   assert.equal(fs.existsSync(path.join(target, "mods/logs")), false);
+  assert.equal(
+    fs.readFileSync(path.join(target, "mods/storage/demo/files/extra.txt"), "utf8"),
+    "extra",
+  );
 });
 
 test("a restore drops a pending-only mod and an open request", async (t) => {
@@ -116,13 +128,12 @@ test("a restore drops a pending-only mod and an open request", async (t) => {
 });
 
 test("a restore forgets a revision whose folder is not in the backup", async (t) => {
-  const { root, dataDir, store, install } = await setup(t);
+  const { root, dataDir, install } = await setup(t);
   const first = await install("demo", { "a.mjs": "1" });
   const index = path.join(dataDir, "mods/index.json");
   const value = JSON.parse(fs.readFileSync(index, "utf8"));
   value.mods.demo.previousRevision = "0".repeat(16);
   fs.writeFileSync(index, JSON.stringify(value));
-  void store;
   const { target } = await backupAndRestore(root, dataDir);
   const [back] = new ModStore({ dataDir: target }).list();
   assert.equal(back.revision, first);
@@ -138,12 +149,98 @@ test("a backup skips the temporary files of a mod write in progress", async (t) 
   const storage = path.join(dataDir, "mods/storage/demo");
   fs.mkdirSync(storage, { recursive: true });
   fs.writeFileSync(path.join(storage, "kv.json"), "{}");
-  fs.writeFileSync(path.join(storage, "kv.json.abc.tmp"), "{");
+  fs.writeFileSync(
+    path.join(storage, "kv.json.0b1c2d3e-0000-4000-8000-000000000000.tmp"),
+    "{",
+  );
   const { made, target } = await backupAndRestore(root, dataDir);
   const names = loadArchive(made.file).files.map((f) => f.path);
   assert.equal(
-    names.some((name) => name.includes(".incoming-") || name.endsWith(".tmp")),
+    names.some((name) => name.includes(".incoming-") || name.endsWith("0000.tmp")),
     false,
   );
   assert.equal(new ModStore({ dataDir: target }).list().length, 1);
+});
+
+test("a restore rebuilds the manifest from the revision and drops what it cannot", async (t) => {
+  const { root, dataDir, install } = await setup(t);
+  const good = await install("good", { "a.mjs": "1" });
+  const bare = await install("bare", { "a.mjs": "1" });
+  const index = path.join(dataDir, "mods/index.json");
+  const value = JSON.parse(fs.readFileSync(index, "utf8"));
+  value.mods.good.manifest.permissions = ["sessions.start", "tools"];
+  value.mods.good.extra = "unknown";
+  value.mods.good.startLimitPerHour = "many";
+  fs.writeFileSync(index, JSON.stringify(value));
+  fs.rmSync(path.join(dataDir, "mods/installed/bare", bare, "mod.json"));
+  const { target } = await backupAndRestore(root, dataDir);
+  const restored = new ModStore({ dataDir: target }).list();
+  assert.deepEqual(
+    restored.map((mod) => mod.id),
+    ["good"],
+  );
+  assert.equal(restored[0].revision, good);
+  assert.deepEqual(restored[0].manifest.permissions ?? [], []);
+  assert.equal(restored[0].extra, undefined);
+  assert.equal(restored[0].startLimitPerHour, 6);
+  assert.equal(fs.existsSync(path.join(target, "mods/installed/bare")), false);
+});
+
+test("a malformed mod index restores to an empty readable store", async (t) => {
+  const { root, dataDir } = await setup(t);
+  fs.mkdirSync(path.join(dataDir, "mods"), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, "mods/index.json"), "{ not json");
+  const { target } = await backupAndRestore(root, dataDir);
+  assert.deepEqual(new ModStore({ dataDir: target }).list(), []);
+});
+
+test("a backup never holds mod paths the restore refuses", async (t) => {
+  const { root, dataDir, install } = await setup(t);
+  await install("demo", { "a.mjs": "1" });
+  const installed = path.join(dataDir, "mods/installed");
+  fs.mkdirSync(path.join(installed, "demo/not-a-revision"));
+  fs.writeFileSync(path.join(installed, "demo/not-a-revision/x"), "1");
+  fs.writeFileSync(path.join(installed, "demo/stray.txt"), "1");
+  fs.mkdirSync(path.join(installed, "Bad_Id/0123456789abcdef"), { recursive: true });
+  fs.writeFileSync(path.join(installed, "Bad_Id/0123456789abcdef/x"), "1");
+  fs.mkdirSync(path.join(dataDir, "mods/storage/Bad_Id"), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, "mods/storage/Bad_Id/kv.json"), "{}");
+  fs.writeFileSync(path.join(dataDir, "mods/storage/stray"), "1");
+  const { made, target } = await backupAndRestore(root, dataDir);
+  const names = loadArchive(made.file).files.map((f) => f.path);
+  assert.equal(
+    names.some((name) => /Bad_Id|not-a-revision|stray/.test(name)),
+    false,
+  );
+  assert.equal(new ModStore({ dataDir: target }).list().length, 1);
+});
+
+test("a restore refuses mod members with a bad id or revision", async (t) => {
+  const { root, dataDir, install } = await setup(t);
+  const revision = await install("demo", { "a.mjs": "1" });
+  const made = await new Backup({ dataDir }).create({
+    includeHistory: false,
+    withCredentials: false,
+  });
+  const archive = loadArchive(made.file);
+  const member = archive.files.find((file) => file.path.endsWith("/a.mjs"));
+  for (const bad of [
+    `mods/installed/Bad_Id/${revision}/a.mjs`,
+    "mods/installed/demo/not-a-revision/a.mjs",
+    "mods/storage/Bad_Id/kv.json",
+    "mods/logs/demo.log",
+  ]) {
+    const copy = structuredClone(archive);
+    copy.files.push({ ...member, path: bad });
+    const file = path.join(root, "bad.apbackup");
+    fs.writeFileSync(file, encodeArchiveV2(copy));
+    await assert.rejects(
+      new Restore({ dataDir }).apply({
+        archive: file,
+        targetDataDir: path.join(root, "bad-target"),
+      }),
+      { message: serverMessages.backups.unexpectedComponent },
+      bad,
+    );
+  }
 });
