@@ -37,6 +37,10 @@ that observe or change AgentPier events.
    tools it gets).
 2. Ask for what you want. The session reads the mod guide (`mod_guide`), creates a
    folder in its working directory, checks it and submits it (`mod_install`).
+   That folder is only a draft: AgentPier copies it on submission and runs its own
+   copy, so a later edit takes effect only after the session submits it again
+   (`mod_reload`). The session leaves the draft uncommitted unless you want the
+   mod's source in that project.
 3. Open **Menu › Set up › Mods** (or `/mods`). The mod shows **Waiting for approval**;
    choose **Review request**, read the dialog and choose **Approve** or **Reject**.
 4. Switch on **Enabled**. The mod's process starts, and **new** sessions with the

@@ -41,7 +41,7 @@ export const modAuthorTools = {
   },
   mod_create: {
     description:
-      "Create a new AgentPier mod folder from the template (not a CLI plugin): mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md. `dir` is relative to this session's working folder and must not exist or be empty. Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
+      "Create a new AgentPier mod folder from the template (not a CLI plugin): mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md. `dir` is relative to this session's working folder and must not exist or be empty. The folder is only the draft mod_install copies into AgentPier: do not commit it to the project unless the owner wants the mod's source there (ask when unsure). Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
     schema: z.strictObject({ id: modId, name: z.string().min(1).max(60), dir }),
     readOnly: false,
     destructive: false,

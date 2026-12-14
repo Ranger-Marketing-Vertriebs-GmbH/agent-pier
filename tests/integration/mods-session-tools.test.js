@@ -133,6 +133,10 @@ test(
     for (const word of [...MOD_PERMISSIONS, ...HOST_METHODS, "AGENTPIER_MODS=off"])
       assert.ok(guide.includes(word), `the guide names ${word}`);
 
+    // Where the draft goes: AgentPier runs its own copy; the draft stays out of commits.
+    for (const text of [guide, listedCreate])
+      assert.match(text, /not commit/i, "the draft folder is left uncommitted");
+    assert.match(guide, /own copy/);
     const created = resultOf(
       await call("mod_create", { id: "hello-mod", name: "Hello", dir: "mods/hello" }),
     );

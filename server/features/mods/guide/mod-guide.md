@@ -34,6 +34,13 @@ Say so plainly to the user instead of trying:
    your working folder; the folder must not exist or be empty): `mod.json`,
    `server.mjs` with one example tool, `agentpier-mod.mjs` (the client library; never
    edit it) and `README.md`.
+   **Where to put it.** `dir` must lie inside your working folder, which is often
+   the owner's repository. The folder is only the draft: `mod_install` copies it into
+   AgentPier's data directory, and AgentPier runs its own copy. Pick a folder whose
+   name says what it is (for example `agentpier-mods/<id>`), do not commit it and do
+   not offer to, unless the owner wants the mod's source versioned in this project;
+   ask the owner when unsure. Because AgentPier runs its own copy, a later edit of the
+   draft takes effect only after `mod_reload`.
 3. Edit `mod.json` and `server.mjs`.
 4. `mod_check { dir }` – parses `mod.json` and syntax-checks the server entry with
    `node --check`. It never runs your code. Fix every issue it reports.
