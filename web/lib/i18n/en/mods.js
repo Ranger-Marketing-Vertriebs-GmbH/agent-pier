@@ -25,7 +25,7 @@ export const modsCopy = {
     notify: "Send you notifications",
     "sessions.read": "List your sessions",
     "sessions.send": "Send a prompt to running sessions",
-    "sessions.start": "Resume or start sessions",
+    "sessions.start": "Resume or start sessions and choose how freely they act",
     storage: "Store its own data",
     tools: "Offer its own tools to sessions",
   },

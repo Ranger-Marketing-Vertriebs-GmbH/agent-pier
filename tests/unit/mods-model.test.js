@@ -32,7 +32,7 @@ test("permissionItems returns one entry per permission in plain words, de and en
   );
   assert.equal(
     permissionItems({ permissions: ["sessions.start"] }, de)[0].label,
-    "Sessions fortsetzen oder neu starten",
+    "Sessions fortsetzen oder neu starten und bestimmen, wie frei sie handeln",
   );
   // The new ones of a pending request are marked.
   const marked = permissionItems({ permissions: ["notify", "storage"] }, en, [
@@ -74,7 +74,7 @@ test("wideningItems and changedFileItems put a pending request in words", () => 
   };
   assert.deepEqual(wideningItems(pending, en), [
     "New mod",
-    "New permission: Resume or start sessions",
+    "New permission: Resume or start sessions and choose how freely they act",
     "New tool: echo_back",
   ]);
   assert.deepEqual(

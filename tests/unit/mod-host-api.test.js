@@ -577,3 +577,82 @@ test("Autopilot and automatic ticket-sequence sessions are out of a mod's reach"
   await api.handle("demo", "sessions.send", { sessionId: "byhand", text: "x" });
   assert.equal(calls.send.length, 1);
 });
+
+test("sessions.start passes an explicit launch mode to a new and a replacement launch", async () => {
+  const { api, calls, services, sessions } = setup();
+  await api.handle("demo", "sessions.start", {
+    projectId: "p9",
+    cli: "claude",
+    launchMode: "bypass",
+    text: "x",
+  });
+  assert.equal(calls.launch.at(-1).launchMode, "bypass");
+  services.reload.request = async () => {
+    throw new Error("not eligible");
+  };
+  sessions.get("stop").launchMode = "default";
+  await api.handle("demo", "sessions.start", {
+    sessionId: "stop",
+    launchMode: "yolo",
+    text: "x",
+  });
+  assert.equal(calls.launch.at(-1).launchMode, "yolo");
+});
+
+test("sessions.start never changes a running or resumed session's launch mode", async () => {
+  const { api, calls } = setup();
+  const running = await api.handle("demo", "sessions.start", {
+    sessionId: "run",
+    launchMode: "bypass",
+    text: "x",
+  });
+  assert.equal(running.started, "delivered");
+  const resumed = await api.handle("demo", "sessions.start", {
+    sessionId: "stop",
+    launchMode: "yolo",
+    text: "x",
+  });
+  assert.equal(resumed.started, "resumed");
+  assert.equal(calls.launch.length, 0);
+});
+
+test("sessions.start refuses a launch mode the CLI does not offer and names the valid ones", async () => {
+  const { api, calls } = setup();
+  for (const params of [
+    { projectId: "p", cli: "claude", launchMode: "yolo", text: "x" },
+    { projectId: "p", cli: "codex", launchMode: "plan", text: "x" },
+    { sessionId: "stop", launchMode: "bypass", text: "x" },
+  ])
+    await assert.rejects(
+      api.handle("demo", "sessions.start", params),
+      (error) =>
+        error.code === "MOD_LAUNCH_MODE_INVALID" &&
+        error.status === 400 &&
+        /default/.test(error.message),
+    );
+  await assert.rejects(
+    api.handle("demo", "sessions.start", {
+      projectId: "p",
+      cli: "claude",
+      launchMode: "yolo",
+      text: "x",
+    }),
+    /default, auto, bypass/,
+  );
+  assert.equal(calls.launch.length, 0);
+  assert.equal(calls.notify.length, 0);
+});
+
+test("a start by project uses the launch mode the owner last selected for the CLI", async () => {
+  const { api, calls, services } = setup();
+  const remembered = { codex: "default" };
+  services.preferences = { lastLaunchMode: (tool) => remembered[tool] ?? null };
+  await api.handle("demo", "sessions.start", { projectId: "p", cli: "codex", text: "x" });
+  assert.equal(calls.launch.at(-1).launchMode, "default");
+  await api.handle("demo", "sessions.start", {
+    projectId: "p",
+    cli: "claude",
+    text: "x",
+  });
+  assert.equal(calls.launch.at(-1).launchMode, launchDefaults.launchMode.claude);
+});

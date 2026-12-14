@@ -4,7 +4,10 @@ import { z } from "zod";
 import { codingCliIds, isCodingCli } from "../clis/catalog.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { sessionScope } from "../chat/chat-delivery.js";
-import { launchDefaults } from "../assistants/coding-sessions/session-options.js";
+import {
+  launchDefaults,
+  launchModes,
+} from "../assistants/coding-sessions/session-options.js";
 import { privateDirectory, readJSON, writePrivateText } from "../../lib/storage.js";
 
 /*
@@ -40,6 +43,7 @@ const schemas = {
       sessionId: text(200).optional(),
       projectId: text(200).optional(),
       cli: z.string().refine(isCodingCli, "must be the id of a coding CLI").optional(),
+      launchMode: text(40).optional(),
       text: text(32000),
     })
     .refine((p) => p.sessionId !== undefined || p.projectId !== undefined, {
@@ -162,9 +166,25 @@ export function createModHostApi(
     return { ...tools.selection, scopes };
   }
 
+  // The mod's own launch mode must be one the CLI offers (its definition).
+  function checkLaunchMode(tool, mode) {
+    const valid = launchModes[tool] ?? [];
+    if (mode !== undefined && !valid.includes(mode))
+      throw fail(
+        "MOD_LAUNCH_MODE_INVALID",
+        400,
+        `${tool} has no launch mode ${mode}; valid modes: ${valid.join(", ")}.`,
+      );
+  }
+
+  // The mode the owner last launched this CLI with, else the CLI's default.
+  const ownerLaunchMode = (tool) =>
+    services.preferences?.lastLaunchMode?.(tool) ?? launchDefaults.launchMode[tool];
+
   function launchBody(modName, session, params) {
     // A replacement carries the original's sandbox, launch mode, AgentBus and tools:
-    // it is never less sandboxed than the session it replaces.
+    // it is never less sandboxed than the session it replaces. A launch mode the mod
+    // names wins over the carried-over one.
     if (session)
       return {
         cwd: session.cwd,
@@ -172,18 +192,21 @@ export function createModHostApi(
         tool: session.tool,
         name: session.name,
         ...(session.sandbox?.profile ? { nonoProfile: session.sandbox.profile } : {}),
-        ...(session.launchMode ? { launchMode: session.launchMode } : {}),
+        ...(params.launchMode || session.launchMode
+          ? { launchMode: params.launchMode ?? session.launchMode }
+          : {}),
         agentbus: session.agentbus?.enabled !== false,
         agentpierTools: toolsSelection(session),
       };
-    // A new session: what a launch with untouched options gets (as an agent's start).
+    // A new session: what a launch with untouched options gets (as an agent's start),
+    // with the mod's launch mode or the one the owner last selected for the CLI.
     const project = services.memory.project(params.projectId);
     const tool = params.cli ?? defaultCli();
     return {
       cwd: project.cwd,
       tool,
       name: project.name || modName,
-      launchMode: launchDefaults.launchMode[tool],
+      launchMode: params.launchMode ?? ownerLaunchMode(tool),
       agentbus: launchDefaults.agentbus,
       agentpierTools: launchDefaults.agentpierTools,
     };
@@ -216,6 +239,8 @@ export function createModHostApi(
     let started = null;
     try {
       const session = params.sessionId ? await sessionOrNull(params.sessionId) : null;
+      if (session || params.projectId)
+        checkLaunchMode(session?.tool ?? params.cli ?? defaultCli(), params.launchMode);
       if (session?.status === "running") {
         await deliver(session, params.text);
         return { sessionId: session.id, started: "delivered", delivered: true };
@@ -233,7 +258,8 @@ export function createModHostApi(
       }
       await deliver(target, params.text);
       return { sessionId: target.id, started, delivered: true };
-    } catch {
+    } catch (error) {
+      if (error?.code === "MOD_LAUNCH_MODE_INVALID") throw error;
       const sent = await notifyOwner(modId, manifest, params.text);
       // A session that exists is reported, so the mod does not start another one.
       const result = target

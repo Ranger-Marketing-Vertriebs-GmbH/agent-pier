@@ -703,7 +703,9 @@ and preferably together with a nono sandbox profile: the sandbox
 still limits which files and paths the CLI can reach, even when nothing asks first. The
 dialog remembers the last launch mode per CLI in the browser and preselects it next
 time; a remembered mode the CLI no longer offers falls back to the default (Codex YOLO,
-Claude Code and OpenCode Auto). It also remembers the CLI of the last plain launch and
+Claude Code and OpenCode Auto). The server also keeps the mode of your last launch
+per CLI (in `preferences.json`); a session a mod starts in a project without naming a
+mode uses it (see [Mods](mods.md)). It also remembers the CLI of the last plain launch and
 the account or provider connection per CLI: **New session** without a chosen CLI (for
 example from a project) starts on that CLI, and each CLI starts on its last access
 ahead of the configured default account. Without a configured default, the dialog
