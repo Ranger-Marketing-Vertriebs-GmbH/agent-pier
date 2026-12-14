@@ -291,3 +291,19 @@ test("a write that throws rejects the request and does not leak a pending entry"
   assert.doesNotThrow(() => peer.notify("n", {}));
   peer.close();
 });
+
+test("many one-byte chunks into a near-full buffer stay linear", async () => {
+  const seen = [];
+  const { peer, garbage } = lone({ onRequest: async (method) => seen.push(method) });
+  // Leaves room for 50k more characters, so no chunk overflows the line limit.
+  peer.feed("z".repeat(1024 * 1024 - 60_000));
+  const started = performance.now();
+  for (let i = 0; i < 50_000; i += 1) peer.feed("z");
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 1000, `framing took ${elapsed} ms`);
+  assert.deepEqual(garbage, []);
+  peer.feed('\n{"jsonrpc":"2.0","id":2,"method":"after"}\n');
+  await tick();
+  assert.equal(garbage.length, 1); // the long line is not JSON
+  assert.deepEqual(seen, ["after"]);
+});

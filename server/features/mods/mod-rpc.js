@@ -48,7 +48,8 @@ export function createRpcPeer({
 }) {
   const decoder = new StringDecoder("utf8");
   const pending = new Map();
-  let buffer = "";
+  let parts = [];
+  let partsLength = 0;
   let discarding = false;
   let nextId = 1;
   let closed = false;
@@ -59,6 +60,11 @@ export function createRpcPeer({
     } catch {
       // A failing observer must not break framing.
     }
+  };
+
+  const resetBuffer = () => {
+    parts = [];
+    partsLength = 0;
   };
 
   const send = (message) => write(`${JSON.stringify(message)}\n`);
@@ -127,25 +133,31 @@ export function createRpcPeer({
 
   function feed(chunk) {
     if (closed) return;
-    buffer += typeof chunk === "string" ? chunk : decoder.write(chunk);
-    let newline;
-    while ((newline = buffer.indexOf("\n")) !== -1) {
-      const line = buffer.slice(0, newline).replace(/\r$/, "");
-      buffer = buffer.slice(newline + 1);
+    // Search only the newly arrived text and join the parts when a line ends, so the
+    // cost stays linear in the bytes received even for many tiny chunks.
+    let rest = typeof chunk === "string" ? chunk : decoder.write(chunk);
+    for (;;) {
+      const newline = rest.indexOf("\n");
+      if (newline === -1) break;
+      const head = rest.slice(0, newline);
+      rest = rest.slice(newline + 1);
       if (discarding) {
         discarding = false; // the oversized line is finished and was reported
-      } else if (line.length > MAX_LINE_LENGTH) {
-        garbage(line.slice(0, GARBAGE_PREVIEW));
-      } else if (line.trim()) {
-        handle(line);
+        resetBuffer();
+      } else {
+        const line = (parts.length ? parts.join("") + head : head).replace(/\r$/, "");
+        resetBuffer();
+        if (line.length > MAX_LINE_LENGTH) garbage(line.slice(0, GARBAGE_PREVIEW));
+        else if (line.trim()) handle(line);
       }
       if (closed) return;
     }
-    if (discarding) {
-      buffer = "";
-    } else if (buffer.length > MAX_LINE_LENGTH) {
-      garbage(buffer.slice(0, GARBAGE_PREVIEW));
-      buffer = "";
+    if (discarding || !rest) return;
+    parts.push(rest);
+    partsLength += rest.length;
+    if (partsLength > MAX_LINE_LENGTH) {
+      garbage(parts.join("").slice(0, GARBAGE_PREVIEW));
+      resetBuffer();
       discarding = true;
     }
   }
@@ -185,7 +197,7 @@ export function createRpcPeer({
   function close(reason) {
     if (closed) return;
     closed = true;
-    buffer = "";
+    resetBuffer();
     for (const id of [...pending.keys()]) settle(id)?.reject(stopped(reason));
   }
 
