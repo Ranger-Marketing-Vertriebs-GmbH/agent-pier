@@ -31,7 +31,7 @@ export const modAuthorTools = {
   },
   mod_create: {
     description:
-      "Create a new mod folder from the template: mod.json with one example tool, server.js, the client library agentpier-mod.js and README.md. `dir` is relative to this session's working folder and must not exist or be empty. Nothing is installed yet. Next: edit mod.json and server.js, then call mod_check.",
+      "Create a new mod folder from the template: mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md. `dir` is relative to this session's working folder and must not exist or be empty. Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
     schema: z.strictObject({ id: modId, name: z.string().min(1).max(60), dir }),
     readOnly: false,
     destructive: false,
@@ -261,7 +261,7 @@ function createMod(session, { id, name, dir: relative }) {
   return {
     dir: relative,
     files: [...files.keys()],
-    next: "Read mod_guide, edit mod.json and server.js, then call mod_check and mod_install.",
+    next: "Read mod_guide, edit mod.json and server.mjs, then call mod_check and mod_install.",
   };
 }
 
