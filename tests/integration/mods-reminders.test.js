@@ -25,6 +25,13 @@ async function installReminders(t) {
   await fs.cp(EXAMPLE, path.join(cwd, "reminders"), { recursive: true });
   const answer = await mods.submit({ sessionId: "s1", path: "reminders" });
   assert.equal(answer.outcome, "pending");
+  // Only what the mod uses: sessions.start also reaches a running session.
+  assert.deepEqual(mods.get("reminders").pending.manifest.permissions, [
+    "tools",
+    "storage",
+    "notify",
+    "sessions.start",
+  ]);
   await approveShown(mods, "reminders");
   await mods.setEnabled("reminders", true);
   await running(mods, "reminders");
