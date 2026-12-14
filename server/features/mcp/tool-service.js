@@ -29,6 +29,7 @@ import {
   callBrowserTool,
 } from "../browsers/browser-mcp.js";
 import { callNotifyTool, notifyToolEntries, notifyTools } from "./notify-tool.js";
+import { callModTool, isModTool, modToolEntries } from "../mods/mod-session-tools.js";
 import { SessionMessages } from "../notifications/session-messages.js";
 import { StartRequests, orderGrantPrefix } from "./start-requests.js";
 import { queueTools } from "./queue-tools.js";
@@ -98,6 +99,7 @@ export class McpTools {
       ...notifyToolEntries(grant, context),
       ...deviceToolEntries(grant, context, this.services),
       ...browserToolEntries(grant, context, this.services),
+      ...modToolEntries(grant, context, this.services),
     ];
   }
   async call(name, input, grant, resolveGrant, context) {
@@ -139,6 +141,8 @@ export class McpTools {
     // are in no backup.
     if (Object.hasOwn(browserTools, name))
       return callBrowserTool(this.services, name, input, context);
+    // Outside the mutation barrier too: a mod tool may take up to 60 s.
+    if (isModTool(name)) return callModTool(this.services, name, input, context);
     const descriptor = toolSchemas[name];
     if (!descriptor || !Object.hasOwn(toolSchemas, name))
       throw problem("Unknown MCP tool.", 404);

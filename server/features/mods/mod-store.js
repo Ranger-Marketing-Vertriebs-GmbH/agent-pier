@@ -321,7 +321,8 @@ export class ModStore {
     return record;
   }
 
-  activate(id, revision) {
+  /** `submittedBy`: the session that submitted the revision, when known. */
+  activate(id, revision, { submittedBy = null } = {}) {
     checkId(id);
     checkRevision(revision);
     const index = this.#read();
@@ -331,6 +332,7 @@ export class ModStore {
     if (record.revision !== revision) {
       record.previousRevision = record.revision;
       record.revision = revision;
+      record.submittedBy = submittedBy;
     }
     record.manifest = manifest;
     record.pending = null;
@@ -353,6 +355,8 @@ export class ModStore {
       record.revision,
     ];
     record.manifest = manifest;
+    // Who submitted the revision rolled back to is not kept.
+    record.submittedBy = null;
     record.updatedAt = new Date().toISOString();
     this.#write(index);
     return record;

@@ -188,7 +188,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       if (record?.pending?.revision === revision)
         return { id, outcome: "pending", widening, changedFiles };
       if (record?.revision && !widening.length && record.developmentMode) {
-        store.activate(id, revision);
+        store.activate(id, revision, { submittedBy: sessionId });
         await reconcile(id);
         return { ...published, changedFiles };
       }
@@ -213,7 +213,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       if (!pending) throw fail("MOD_NO_PENDING", 409, "noPending");
       if (pending.revision !== revision)
         throw fail("MOD_PENDING_CHANGED", 409, "pendingChanged");
-      store.activate(id, revision);
+      store.activate(id, revision, { submittedBy: pending.sessionId ?? null });
       services.inbox?.changed();
       await reconcile(id);
       return api.get(id);
@@ -267,6 +267,9 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       });
       services.inbox?.changed();
     },
+
+    /** A line in the mod's log, for problems AgentPier finds with it. */
+    log: (id, line) => log(id, line),
 
     logs: (id, { tail = 200 } = {}) => {
       store.get(id);

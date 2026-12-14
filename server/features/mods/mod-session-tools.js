@@ -1,0 +1,407 @@
+// The session tools of mods (agentpier_session): the authoring tools through which a
+// session with the mods:author scope writes, checks, submits and debugs a mod, and the
+// tools that enabled mods offer (`mod__<id>__<tool>`) to the owner's interactive
+// sessions. Texts are English: AI sessions read them. With AGENTPIER_MODS=off none of
+// them is offered.
+import fs from "node:fs";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { z } from "zod";
+import { readJSON } from "../../lib/storage.js";
+import { exposedToolName, parseManifest } from "./mod-manifest.js";
+import { isModReachableSession, modSessionProjectId } from "./mod-host-api.js";
+import { scaffoldFiles } from "./mod-scaffold.js";
+
+const GUIDE = new URL("./guide/mod-guide.md", import.meta.url);
+const SCOPE = "mods:author";
+const CHECK_TIMEOUT_MS = 10_000;
+const PREFIX = "mod__";
+
+const dir = z.string().min(1).max(500);
+const modId = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/);
+const APPROVAL =
+  "The owner approves a new mod, and every new permission or tool, in AgentPier (Mods page); while the mod's development mode is on, code-only changes publish without approval.";
+
+export const modAuthorTools = {
+  mod_guide: {
+    description:
+      "Read this before writing a mod. Returns the AgentPier mod guide: the manifest, permissions, host API with examples, tool handler contract, limits, the workflow from mod_create to approval, and what mods cannot do yet.",
+    schema: z.strictObject({}),
+    readOnly: true,
+  },
+  mod_create: {
+    description:
+      "Create a new mod folder from the template: mod.json with one example tool, server.js, the client library agentpier-mod.js and README.md. `dir` is relative to this session's working folder and must not exist or be empty. Nothing is installed yet. Next: edit mod.json and server.js, then call mod_check.",
+    schema: z.strictObject({ id: modId, name: z.string().min(1).max(60), dir }),
+    readOnly: false,
+    destructive: false,
+  },
+  mod_check: {
+    description:
+      "Check a mod folder without running it: parses mod.json and lets Node check the syntax of the server entry. Returns { ok, issues }. Next: fix the issues, then submit with mod_install (new mod) or mod_reload (installed mod).",
+    schema: z.strictObject({ dir }),
+    readOnly: true,
+  },
+  mod_install: {
+    description: `Submit a new mod folder (relative to this session's working folder) to AgentPier. ${APPROVAL} The answer says whether the request waits for the owner. After approval the owner enables the mod; its tools then appear in new sessions as mod__<id>__<tool>.`,
+    schema: z.strictObject({ dir }),
+    readOnly: false,
+    destructive: false,
+  },
+  mod_reload: {
+    description: `Submit the changed folder of an installed mod again. ${APPROVAL} A running mod restarts on the new code once it is published. Check the result with mod_logs.`,
+    schema: z.strictObject({ dir }),
+    readOnly: false,
+    destructive: false,
+  },
+  mods_list: {
+    description:
+      "List the mods in AgentPier: id, name, version, process status, enabled, whether a request waits for the owner, and the tool names they expose.",
+    schema: z.strictObject({}),
+    readOnly: true,
+  },
+  mod_logs: {
+    description:
+      "Read the last lines of a mod's log: its stderr and console output and the problems AgentPier found (crashes, failed starts). `tail` 1-500, default 100. Use it to debug a mod that is not running or whose tool fails.",
+    schema: z.strictObject({
+      id: modId,
+      tail: z.number().int().min(1).max(500).optional(),
+    }),
+    readOnly: true,
+  },
+  mod_disable: {
+    description:
+      "Stop and disable a mod that this session submitted, for example when it misbehaves. Only the owner can enable it again in AgentPier.",
+    schema: z.strictObject({ id: modId }),
+    readOnly: false,
+    destructive: false,
+  },
+};
+
+const fail = (code, status, message) =>
+  Object.assign(new Error(message), { code, status });
+const unavailable = () =>
+  fail("MOD_UNAVAILABLE", 403, "AgentPier access revoked or session unavailable.");
+
+const modsOn = (services) => Boolean(services.mods?.enabledGlobally);
+
+// The stored record of a session, read synchronously (the tool list is synchronous).
+function storedSession(services, id) {
+  try {
+    return readJSON(services.sessions.file(id), null);
+  } catch {
+    return null;
+  }
+}
+
+// Converted input schemas by tool and schema; a schema zod cannot read is logged once.
+const schemas = new Map();
+function toolSchema(services, { exposedName, modId: id, tool }) {
+  const key = `${exposedName}\n${JSON.stringify(tool.inputSchema)}`;
+  if (schemas.has(key)) return schemas.get(key);
+  let schema = null;
+  try {
+    schema = z.fromJSONSchema(tool.inputSchema);
+  } catch (error) {
+    try {
+      services.mods.log(
+        id,
+        `Tool ${tool.name} is not offered: its inputSchema is not supported (${error.message}).`,
+      );
+    } catch {
+      // The mod may be gone.
+    }
+  }
+  if (schemas.size > 500) schemas.clear();
+  schemas.set(key, schema);
+  return schema;
+}
+
+function modTools(services, sessionId) {
+  const session = storedSession(services, sessionId);
+  if (!isModReachableSession(session, services)) return [];
+  const projectId = modSessionProjectId(services, sessionId);
+  return services.mods.toolsFor({ cli: session.tool, projectId });
+}
+
+export function modToolEntries(grant, context, services) {
+  if (!context?.sessionId || !modsOn(services)) return [];
+  const entries = grant.scopes.includes(SCOPE) ? Object.entries(modAuthorTools) : [];
+  for (const item of modTools(services, context.sessionId)) {
+    const schema = toolSchema(services, item);
+    if (!schema) continue;
+    entries.push([
+      item.exposedName,
+      {
+        description:
+          item.tool.description || `Tool ${item.tool.name} of mod ${item.modId}.`,
+        schema,
+        readOnly: item.tool.readOnly,
+        destructive: false,
+      },
+    ]);
+  }
+  return entries;
+}
+
+export const isModTool = (name) =>
+  Object.hasOwn(modAuthorTools, name) || String(name).startsWith(PREFIX);
+
+async function callerSession(services, context, { author }) {
+  const grant = context?.sessionId && services.sessionMcp?.grantFor(context.sessionId);
+  if (!grant || !modsOn(services)) throw unavailable();
+  if (author && !grant.scopes?.includes(SCOPE)) throw unavailable();
+  try {
+    (context.revalidateSession ?? context.revalidate)?.();
+  } catch {
+    throw unavailable();
+  }
+  let session = null;
+  try {
+    session = (await services.sessions.get(context.sessionId)) ?? null;
+  } catch (error) {
+    if (error?.status !== 404) throw error;
+  }
+  if (!isModReachableSession(session, services)) throw unavailable();
+  return session;
+}
+
+const inside = (root, target) => {
+  const relative = path.relative(root, target);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+};
+
+// `dir` inside the session's working folder, symbolic links resolved.
+function folderOf(session, relative) {
+  const outside = () =>
+    fail("MOD_DIR_OUTSIDE", 400, "dir must stay inside this session's working folder.");
+  let root;
+  try {
+    root = fs.realpathSync(session.cwd);
+  } catch {
+    throw outside();
+  }
+  const target = path.resolve(root, relative);
+  let existing = target;
+  while (!fs.existsSync(existing)) existing = path.dirname(existing);
+  const real = path.join(fs.realpathSync(existing), path.relative(existing, target));
+  if (!inside(root, real)) throw outside();
+  return real;
+}
+
+function readManifest(folder) {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(path.join(folder, "mod.json"), "utf8"));
+  } catch (error) {
+    throw Object.assign(fail("MOD_MANIFEST_INVALID", 400, "mod.json is unreadable."), {
+      issues: [
+        error.code === "ENOENT" ? "mod.json is missing" : "mod.json is not valid JSON",
+      ],
+    });
+  }
+  return parseManifest(raw);
+}
+
+function syntaxCheck(file) {
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      ["--check", file],
+      { timeout: CHECK_TIMEOUT_MS, shell: false, maxBuffer: 256 * 1024 },
+      (error, _stdout, stderr) =>
+        resolve(
+          error
+            ? error.killed
+              ? "the syntax check timed out"
+              : String(stderr || error.message)
+                  .trim()
+                  .slice(0, 2000)
+            : null,
+        ),
+    );
+  });
+}
+
+async function checkFolder(folder) {
+  let manifest;
+  try {
+    manifest = readManifest(folder);
+  } catch (error) {
+    if (error.code === "MOD_MANIFEST_INVALID") return { ok: false, issues: error.issues };
+    throw error;
+  }
+  const issues = [];
+  if (manifest.server) {
+    const entry = path.join(folder, ...manifest.server.split("/"));
+    let real = null;
+    try {
+      real = fs.realpathSync(entry);
+    } catch {
+      issues.push(`server: ${manifest.server} does not exist`);
+    }
+    if (real && !inside(fs.realpathSync(folder), real))
+      issues.push(`server: ${manifest.server} is outside the mod folder`);
+    else if (real) {
+      const problem = await syntaxCheck(real);
+      if (problem) issues.push(`server: ${problem}`);
+    }
+  }
+  return { id: manifest.id, ok: !issues.length, issues };
+}
+
+function createMod(session, { id, name, dir: relative }) {
+  const folder = folderOf(session, relative);
+  if (fs.existsSync(folder) && fs.readdirSync(folder).length)
+    throw fail("MOD_DIR_NOT_EMPTY", 409, `${relative} exists and is not empty.`);
+  fs.mkdirSync(folder, { recursive: true });
+  const files = scaffoldFiles({ id, name });
+  for (const [file, content] of files)
+    fs.writeFileSync(path.join(folder, file), content, { flag: "wx" });
+  return {
+    dir: relative,
+    files: [...files.keys()],
+    next: "Read mod_guide, edit mod.json and server.js, then call mod_check and mod_install.",
+  };
+}
+
+async function submit(services, session, input, { reload }) {
+  const folder = folderOf(session, input.dir);
+  if (reload) {
+    const { id } = readManifest(folder);
+    try {
+      services.mods.get(id);
+    } catch (error) {
+      if (error?.code !== "MOD_UNKNOWN") throw error;
+      throw fail(
+        "MOD_NOT_INSTALLED",
+        404,
+        `The mod ${id} is not installed. Submit it with mod_install first.`,
+      );
+    }
+  }
+  const answer = await services.mods.submit({
+    sessionId: session.id,
+    path: path.relative(fs.realpathSync(session.cwd), folder) || ".",
+  });
+  return {
+    ...answer,
+    next:
+      answer.outcome === "pending"
+        ? "The owner must approve this request in AgentPier (Mods page) before it takes effect; tell the user."
+        : "Published without approval; a running mod restarts on the new code. Check it with mod_logs.",
+  };
+}
+
+function listMods(services) {
+  return services.mods.list().map((record) => ({
+    id: record.id,
+    name: record.manifest?.name ?? record.id,
+    version: record.manifest?.version ?? null,
+    status: record.status,
+    enabled: record.enabled,
+    pending: Boolean(record.pending),
+    tools: record.revision
+      ? (record.manifest?.tools ?? []).map((tool) =>
+          exposedToolName(record.id, tool.name),
+        )
+      : [],
+  }));
+}
+
+async function disableMod(services, session, { id }) {
+  const record = services.mods.get(id);
+  if (record.pending?.sessionId !== session.id && record.submittedBy !== session.id)
+    throw fail(
+      "MOD_NOT_YOURS",
+      403,
+      "This session can only disable mods it submitted; ask the owner to disable it in AgentPier.",
+    );
+  const after = await services.mods.setEnabled(id, false);
+  return { id, enabled: after.enabled, status: after.status };
+}
+
+async function authorCall(services, name, input, context) {
+  const parsed = modAuthorTools[name].schema.safeParse(input ?? {});
+  if (!parsed.success)
+    throw fail(
+      "MOD_INVALID",
+      400,
+      `Invalid ${name} arguments: ${parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`)
+        .join("; ")}`,
+    );
+  const args = parsed.data;
+  const session = await callerSession(services, context, { author: true });
+  switch (name) {
+    case "mod_guide":
+      return { guide: fs.readFileSync(GUIDE, "utf8") };
+    case "mod_create":
+      return createMod(session, args);
+    case "mod_check": {
+      const { ok, issues } = await checkFolder(folderOf(session, args.dir));
+      return { ok, issues };
+    }
+    case "mod_install":
+      return submit(services, session, args, { reload: false });
+    case "mod_reload":
+      return submit(services, session, args, { reload: true });
+    case "mods_list":
+      return { mods: listMods(services) };
+    case "mod_logs":
+      return {
+        id: args.id,
+        lines: services.mods.logs(args.id, { tail: args.tail ?? 100 }),
+      };
+    default:
+      return disableMod(services, session, args);
+  }
+}
+
+async function modCall(services, name, input, context) {
+  const session = await callerSession(services, context, { author: false });
+  const cli = session.tool;
+  const projectId = modSessionProjectId(services, session.id);
+  const item = services.mods
+    .toolsFor({ cli, projectId })
+    .find((entry) => entry.exposedName === name);
+  const schema = item && toolSchema(services, item);
+  if (!schema) throw fail("MOD_TOOL_UNKNOWN", 404, "This mod tool is not available.");
+  const parsed = schema.safeParse(input ?? {});
+  if (!parsed.success)
+    throw fail(
+      "MOD_INVALID",
+      400,
+      `Invalid arguments for ${name}. Check the tool input schema.`,
+    );
+  try {
+    return await services.mods.callTool(name, parsed.data, {
+      sessionId: session.id,
+      cli,
+      projectId,
+    });
+  } catch (error) {
+    // A failure inside the mod: its message, under a code the session can read.
+    if (typeof error?.code === "string" && error.code.startsWith("MOD_")) throw error;
+    throw fail("MOD_TOOL_FAILED", 502, error?.message || "The mod tool failed.");
+  }
+}
+
+// Every refusal carries a status, so the session sees its code and message.
+function toolError(error) {
+  if (Array.isArray(error?.issues) && error.code === "MOD_MANIFEST_INVALID")
+    error.message = `Invalid mod manifest: ${error.issues.join("; ")}`;
+  if (typeof error?.code !== "string" || !error.code.startsWith("MOD_")) return error;
+  if (!error.status) error.status = error.code === "MOD_TIMEOUT" ? 504 : 502;
+  return error;
+}
+
+export async function callModTool(services, name, input, context) {
+  try {
+    return Object.hasOwn(modAuthorTools, name)
+      ? await authorCall(services, name, input, context)
+      : await modCall(services, name, input, context);
+  } catch (error) {
+    throw toolError(error);
+  }
+}

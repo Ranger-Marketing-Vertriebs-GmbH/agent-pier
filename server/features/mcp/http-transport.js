@@ -188,10 +188,10 @@ export function mcpHttpRouter({ mcpAccess, mcpTools }) {
                     error: error.status
                       ? agentText(error.message)
                       : "MCP operation failed.",
-                    // Only preview, rebuild, rebuild picture, agent talk, notify, device
-                    // and browser errors carry their stable code; others stay as before.
+                    // Only preview, rebuild, rebuild picture, agent talk, notify, device,
+                    // browser and mod errors carry their stable code; others stay as before.
                     ...(error.status &&
-                    /^(PREVIEW|CRAFT_REBUILD|CRAFT_PICTURE|AGENT_TALK|NOTIFY|DEVICES?|BROWSERS?)_[A-Z_]+$/.test(
+                    /^(PREVIEW|CRAFT_REBUILD|CRAFT_PICTURE|AGENT_TALK|NOTIFY|DEVICES?|BROWSERS?|MOD)_[A-Z_]+$/.test(
                       error.code,
                     )
                       ? { code: error.code }
