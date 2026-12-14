@@ -109,8 +109,22 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       supervisor.start(id, goal.spec);
     });
 
+  // The owner's page shows a tool's name and description; schemas stay on the server.
+  const shownTools = (manifest) =>
+    manifest && {
+      ...manifest,
+      tools: (manifest.tools ?? []).map(({ name, description }) => ({
+        name,
+        description,
+      })),
+    };
   const view = (record) => ({
     ...record,
+    manifest: shownTools(record.manifest),
+    pending: record.pending && {
+      ...record.pending,
+      manifest: shownTools(record.pending.manifest),
+    },
     status: supervisor.status(record.id).state,
     effectiveAppliesTo: record.appliesTo ?? record.manifest?.appliesTo ?? "all",
   });

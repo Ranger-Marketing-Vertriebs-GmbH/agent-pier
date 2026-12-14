@@ -204,3 +204,25 @@ test("the live topic reads what GET /api/mods answers", { timeout }, async (t) =
   const read = modsTopic(f.application).read();
   assert.deepEqual(JSON.parse(JSON.stringify(read)), (await call("/mods")).body);
 });
+
+test(
+  "the list route and the topic carry tools as name and description only",
+  { timeout },
+  async (t) => {
+    const { f, call, mods } = await pending(t);
+    const listed = (await call("/mods")).body.mods[0];
+    assert.deepEqual(listed.pending.manifest.tools, [
+      { name: "say", description: "Says something" },
+    ]);
+    assert.deepEqual(listed.manifest.tools, [
+      { name: "say", description: "Says something" },
+    ]);
+    const topic = modsTopic(f.application).read();
+    assert.ok(!JSON.stringify(topic).includes("inputSchema"));
+    await mods.approve("echo", { revision: mods.get("echo").pending.revision });
+    const active = (await call("/mods")).body.mods[0];
+    assert.deepEqual(active.manifest.tools, [
+      { name: "say", description: "Says something" },
+    ]);
+  },
+);
