@@ -43,6 +43,10 @@ const addresses = [
   // A device's live view, also as the take-over link of a chat opens it.
   "/devices",
   "/devices/d-0123456789ab",
+  // The Browsers area: the list, a browser beside it and its live view.
+  "/browsers",
+  "/browsers/b-0123456789ab",
+  "/browsers/b-0123456789ab/live",
   "/mods",
   "/mods/echo-mod",
   "/pipelines",
@@ -103,6 +107,7 @@ test("API, asset and unknown paths are not app documents", () => {
     "/views",
     "/views/a/b",
     "/mods/echo-mod/x",
+    "/browsers/b-0123456789ab/x",
     "/mods/Echo",
     "/pipelines/queue/a/b",
     "/agents/a-1/pinboard/x",
