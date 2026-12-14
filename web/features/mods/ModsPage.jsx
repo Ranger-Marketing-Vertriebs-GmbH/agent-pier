@@ -32,7 +32,8 @@ export default function ModsPage({
   const topic = useLiveTopic("mods", "/mods");
   const { written, refresh } = topic;
   const view = validView(topic.data) ? topic.data : null;
-  const [reviewing, setReviewing] = useState("");
+  // The request the owner opened: `{ modId, revision }`, set only by Review request.
+  const [reviewing, setReviewing] = useState(null);
   const locks = useRef(new Set());
   const act = useCallback(
     async (key, request) => {
@@ -55,7 +56,6 @@ export default function ModsPage({
   const list = view?.mods ?? [];
   const selectedId = route.modId || "";
   const selected = list.find((mod) => mod.id === selectedId) ?? null;
-  const reviewed = list.find((mod) => mod.id === reviewing && mod.pending) ?? null;
   const select = (id) => navigate(modsRoute(id));
   return (
     <SettingsShell
@@ -108,7 +108,12 @@ export default function ModsPage({
                   mod={selected}
                   mods={mods}
                   clis={clis}
-                  review={() => setReviewing(selected.id)}
+                  review={() =>
+                    setReviewing({
+                      modId: selected.id,
+                      revision: selected.pending?.revision ?? "",
+                    })
+                  }
                   removed={() => select("")}
                 />
               ) : selectedId ? (
@@ -122,8 +127,14 @@ export default function ModsPage({
           />
         )}
       </div>
-      {reviewed && (
-        <ModApprovalDialog mod={reviewed} mods={mods} close={() => setReviewing("")} />
+      {reviewing && (
+        // Stays open when the request goes or changes; never opens by itself.
+        <ModApprovalDialog
+          mod={list.find((mod) => mod.id === reviewing.modId) ?? null}
+          opened={reviewing.revision}
+          mods={mods}
+          close={() => setReviewing(null)}
+        />
       )}
     </SettingsShell>
   );

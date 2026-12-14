@@ -102,6 +102,12 @@ export const modsCopy = {
     statementCost:
       "This mod may start sessions, and sessions cost money. You set the limit per hour.",
     approve: "Approve",
+    newVersion:
+      "The session has submitted a new version meanwhile. Review the request again.",
+    reviewNew: "Review new version",
+    goneTitle: "Request closed",
+    gone: "This request is no longer open.",
+    close: "Close",
     reject: "Reject",
     changed:
       "The request changed while you were reading it. Review the new request before you approve it.",

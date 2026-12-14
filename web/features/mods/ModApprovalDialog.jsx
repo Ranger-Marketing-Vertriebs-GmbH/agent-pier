@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import Modal from "../../components/Modal.jsx";
 import PermissionList from "../../components/PermissionList.jsx";
@@ -22,13 +22,37 @@ const one = (id) => `/mods/${encodeURIComponent(id)}`;
  * request, which `mod` (from the live list) already holds once the list is read again.
  * Everything the mod names is plain text.
  */
-export default function ModApprovalDialog({ mod, mods, close }) {
+export default function ModApprovalDialog({ mod, opened, mods, close }) {
   const copy = modsCopy.approval;
   const id = useId();
-  const [busy, setBusy] = useState(""),
+  const top = useRef(null);
+  // The revision the owner is reading: captured when the dialog opened, and again
+  // only when the owner chooses Review new version. Approve sends this one.
+  const [captured, setCaptured] = useState(opened),
+    [busy, setBusy] = useState(""),
     [error, setError] = useState("");
-  const pending = mod.pending;
-  if (!pending) return null;
+  const pending = mod?.pending ?? null;
+  if (!pending)
+    return (
+      <Modal
+        title={copy.goneTitle}
+        close={close}
+        className="mods-approval"
+        footer={
+          <button type="button" className="button primary" onClick={close}>
+            {copy.close}
+          </button>
+        }
+      >
+        <p role="status">{copy.gone}</p>
+      </Modal>
+    );
+  const stale = pending.revision !== captured;
+  const reviewAgain = () => {
+    setError("");
+    setCaptured(pending.revision);
+    top.current?.closest(".dialog-body")?.scrollTo?.({ top: 0 });
+  };
   const manifest = pending.manifest ?? {};
   const name = modName({ ...mod, manifest });
   const widening = wideningItems(pending, modsCopy);
@@ -48,14 +72,17 @@ export default function ModApprovalDialog({ mod, mods, close }) {
         api(
           `${one(mod.id)}/${verb}`,
           "POST",
-          verb === "approve" ? { revision: pending.revision } : undefined,
+          verb === "approve" ? { revision: captured } : undefined,
         ),
       );
       close();
     } catch (failure) {
       if (failure.code === "MOD_PENDING_CHANGED") {
-        setError(copy.changed);
-        await mods.refresh();
+        // The newer request shows with the notice once the list is read again; the
+        // message stays only if the list still shows the revision that was refused.
+        const fresh = await mods.refresh();
+        const now = fresh?.mods?.find?.((one) => one.id === mod.id)?.pending?.revision;
+        if (!now || now === captured) setError(copy.changed);
       } else setError(failure.message);
     } finally {
       setBusy("");
@@ -77,17 +104,34 @@ export default function ModApprovalDialog({ mod, mods, close }) {
           >
             {copy.reject}
           </button>
-          <button
-            type="button"
-            className="button primary"
-            disabled={Boolean(busy)}
-            onClick={() => decide("approve")}
-          >
-            {copy.approve}
-          </button>
+          {stale ? (
+            <button
+              type="button"
+              className="button primary"
+              disabled={Boolean(busy)}
+              onClick={reviewAgain}
+            >
+              {copy.reviewNew}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button primary"
+              disabled={Boolean(busy)}
+              onClick={() => decide("approve")}
+            >
+              {copy.approve}
+            </button>
+          )}
         </>
       }
     >
+      <div ref={top} />
+      {stale && (
+        <p className="mods-approval-notice" role="alert">
+          {copy.newVersion}
+        </p>
+      )}
       <div className="mods-approval-statements">
         <p>{copy.statementProcess}</p>
         <p>{copy.statementLimits}</p>
