@@ -324,6 +324,29 @@ test("mods:author is granted only when selected, and never to agent, Autopilot, 
     await assert.rejects(prepare({ selection: named, ...extra }), { status: 403 });
   for (const extra of [{ pipeline: { headless: true } }, { purpose: "login" }])
     await assert.rejects(prepare({ selection: named, ...extra }), { status: 400 });
+  // A session an Autopilot order or a ticket sequence holds, also on a reload.
+  const held = randomUUID();
+  const sessionOrder = a.autopilot.sessionOrder;
+  a.autopilot.sessionOrder = (id) => (id === held ? { id: "order" } : sessionOrder(id));
+  await assert.rejects(prepare({ id: held, selection: named, replace: true }), {
+    status: 403,
+  });
+  a.autopilot.sessionOrder = sessionOrder;
+  const { items } = a.ticketSequenceStore.append("p-seq", f.project, [
+    {
+      source: "github",
+      key: "o/r#1",
+      title: "T",
+      url: "",
+      kind: "session",
+      options: { session: { tool: "codex" }, allowMerge: false },
+    },
+  ]);
+  a.ticketSequenceStore.patch("p-seq", items[0].id, {
+    state: "running",
+    sessionId: held,
+  });
+  await assert.rejects(prepare({ id: held, selection: named }), { status: 403 });
   // "All" for an agent's start still works and still lacks the scope.
   const agent = await prepare({
     selection: true,

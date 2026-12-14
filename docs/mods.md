@@ -21,8 +21,8 @@ This first version has **server mods only**:
 - **No hooks yet.** A mod cannot intercept or change sessions, messages or other
   AgentPier events; it acts only when one of its tools is called or on its own timers.
 - **Your interactive coding sessions only.** Mods are written from, and their tools are
-  offered to, the owner's interactive coding sessions. Pipeline stage sessions, agent
-  sessions, shells and restricted users' sessions get no mod tools.
+  offered to, owner interactive sessions only, and mods can list, prompt or start only
+  these. An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one.
 - **No package installation.** AgentPier runs no `npm install` and no install scripts
   for a mod; a mod uses Node.js built-ins or ships the files it needs.
 

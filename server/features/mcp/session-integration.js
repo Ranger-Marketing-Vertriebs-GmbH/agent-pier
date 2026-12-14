@@ -30,6 +30,7 @@ import { addGrant } from "../nono/sandbox-grants.js";
 import { reboundProjectIds } from "../memory/project-rebind.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { isOwnerInteractiveSession } from "../mods/owner-sessions.js";
 
 const fields = {
   projectIds: "projects",
@@ -180,9 +181,15 @@ export class SessionMcp {
     if (!choices) return launch;
     if (purpose === "login" || pipeline || !isCodingCli(account.tool))
       throw problem(serverMessages.sessions.toolsStandaloneOnly);
-    // Only the owner, in a session they start themselves, may write mods: not an
-    // agent or Autopilot start (which also covers a restricted user's agent).
-    if (choices.scopes.includes("mods:author") && (startedBy || autopilot))
+    // Only the owner's interactive sessions may write mods (owner-sessions.js): not an
+    // agent, Autopilot or ticket-sequence start, nor a session an order holds.
+    if (
+      choices.scopes.includes("mods:author") &&
+      !isOwnerInteractiveSession(
+        { id, tool: account.tool, pipeline, purpose, startedBy, autopilot },
+        this.services,
+      )
+    )
       throw problem(serverMessages.mcp.modsAuthorOwnerOnly, 403);
     await this.ready;
     const projectIds = [...choices.projectIds];

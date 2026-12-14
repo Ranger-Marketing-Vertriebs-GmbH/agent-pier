@@ -336,3 +336,58 @@ test("mods: an unreadable mod index leaves a session's other tools in place", as
   assert.equal((await response.json()).code, "MOD_INDEX_UNREADABLE");
   assert.ok(a.mods);
 });
+
+test("mods: a session an Autopilot order or a ticket sequence holds gets no mod tools", async (t) => {
+  const f = await applicationFixture(t);
+  const a = f.application;
+  await writeDraft(f.project, "echo");
+  const owner = await issue(f, author());
+  await callModTool(a, "mod_install", { dir: "echo" }, contextOf(owner));
+  await approveShown(a.mods, "echo");
+  await a.mods.setEnabled("echo", true);
+  await running(a.mods, "echo");
+  const ticket = { source: "github", key: "o/r#1", title: "T", url: "" };
+  const attached = await issue(f, author());
+  const sequence = await issue(f, author());
+  const byHand = await issue(f, { ...author(), session: { ticket } });
+  const grants = new Map(
+    [attached, sequence, byHand].map((issued) => [
+      issued,
+      a.sessionMcp.grantFor(issued.session.id),
+    ]),
+  );
+  const sessionOrder = a.autopilot.sessionOrder;
+  a.autopilot.sessionOrder = (id) =>
+    id === attached.session.id ? { id: "order" } : sessionOrder(id);
+  t.after(() => (a.autopilot.sessionOrder = sessionOrder));
+  const { items } = a.ticketSequenceStore.append("p-seq", f.project, [
+    {
+      ...ticket,
+      kind: "session",
+      options: { session: { tool: "claude" }, allowMerge: false },
+    },
+  ]);
+  a.ticketSequenceStore.patch("p-seq", items[0].id, {
+    state: "running",
+    sessionId: sequence.session.id,
+  });
+  const listed = (issued) =>
+    a.mcpTools
+      .list(grants.get(issued), contextOf(issued))
+      .map(([name]) => name)
+      .filter((name) => isMod(name));
+  for (const held of [attached, sequence]) {
+    assert.deepEqual(listed(held), []);
+    await assert.rejects(callModTool(a, "mods_list", {}, contextOf(held)), {
+      code: "MOD_UNAVAILABLE",
+    });
+    await assert.rejects(callModTool(a, "mod__echo__say", {}, contextOf(held)), {
+      code: "MOD_UNAVAILABLE",
+    });
+  }
+  // A session the owner started from a ticket by hand keeps them.
+  assert.deepEqual(listed(byHand), [...AUTHOR, "mod__echo__say"]);
+  assert.ok(
+    Array.isArray((await callModTool(a, "mods_list", {}, contextOf(byHand))).mods),
+  );
+});

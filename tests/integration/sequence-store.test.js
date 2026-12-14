@@ -320,3 +320,15 @@ test("the store reports every run an item names, in any state", () => {
   store.remove("p1", a.id);
   assert.equal(store.watchingRun("run-1"), false);
 });
+
+test("holdsSession names the work and repair sessions of a sequence", () => {
+  const store = new TicketSequenceStore({ dataDir: dataDir() });
+  const { items } = store.append("p1", "/repo", [entry(1), entry(2)]);
+  assert.equal(store.holdsSession("s1"), false);
+  store.patch("p1", items[0].id, { state: "running", sessionId: "s1" });
+  store.patch("p1", items[1].id, { repair: { sessionId: "r2", cwd: "/x", sha: "a" } });
+  assert.equal(store.holdsSession("s1"), true);
+  assert.equal(store.holdsSession("r2"), true);
+  assert.equal(store.holdsSession("other"), false);
+  assert.equal(store.holdsSession(""), false);
+});

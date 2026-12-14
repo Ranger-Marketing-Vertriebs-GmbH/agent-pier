@@ -2,6 +2,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { codingCliIds, isCodingCli } from "../clis/catalog.js";
+import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { sessionScope } from "../chat/chat-delivery.js";
 import { launchDefaults } from "../assistants/coding-sessions/session-options.js";
 import { privateDirectory, readJSON, writePrivateText } from "../../lib/storage.js";
@@ -71,23 +72,6 @@ function parseParams(method, params) {
   return result.data;
 }
 
-/**
- * Whether a mod may see and use a session: an owner's interactive coding session. Not a
- * shell, a pipeline stage, a sign-in (login) session or a session an agent started.
- * (Restricted users have no sessions in the owner's session store, and a record that
- * names a user is refused anyway.) Treated like a missing session everywhere.
- */
-export function isModReachableSession(session, _services) {
-  return Boolean(
-    session &&
-    isCodingCli(session.tool) &&
-    !session.pipeline &&
-    session.purpose !== "login" &&
-    !session.startedBy &&
-    !session.userId,
-  );
-}
-
 /** A session's project for mods: the first project of its AgentPier grant, else null. */
 export const modSessionProjectId = (services, sessionId) =>
   services.sessionMcp?.grantFor(sessionId)?.projectIds?.[0] ?? null;
@@ -115,7 +99,7 @@ export function createModHostApi(
   async function sessionOrNull(id) {
     try {
       const session = (await services.sessions.get(id)) ?? null;
-      return isModReachableSession(session, services) ? session : null;
+      return isOwnerInteractiveSession(session, services) ? session : null;
     } catch (error) {
       if (error?.status === 404) return null;
       throw error;
@@ -289,7 +273,7 @@ export function createModHostApi(
     },
     async "sessions.list"() {
       const sessions = (await services.sessions.list()).filter((s) =>
-        isModReachableSession(s, services),
+        isOwnerInteractiveSession(s, services),
       );
       return sessions.map((s) => ({
         id: s.id,

@@ -3,7 +3,8 @@ import { isCodingCli } from "../clis/catalog.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { modsChanged } from "./live-topics.js";
 import { exposedToolName } from "./mod-manifest.js";
-import { createModHostApi, isModReachableSession } from "./mod-host-api.js";
+import { createModHostApi } from "./mod-host-api.js";
+import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { ModStore } from "./mod-store.js";
 import { ModSupervisor } from "./mod-supervisor.js";
 
@@ -121,7 +122,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
     } catch (error) {
       if (error?.status !== 404) throw error;
     }
-    if (!isModReachableSession(session, services))
+    if (!isOwnerInteractiveSession(session, services))
       throw fail("MOD_SESSION_UNKNOWN", 404, "sessionUnknown");
     return session;
   }

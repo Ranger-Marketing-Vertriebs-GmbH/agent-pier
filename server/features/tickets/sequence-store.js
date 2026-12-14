@@ -244,6 +244,15 @@ export class TicketSequenceStore {
   queues() {
     return structuredClone([...this.byProject.values()]);
   }
+  /** Whether an item of a sequence holds the session as its work or repair session. */
+  holdsSession(sessionId) {
+    if (typeof sessionId !== "string" || !sessionId) return false;
+    for (const queue of this.byProject.values())
+      for (const entry of queue.items)
+        if (entry.sessionId === sessionId || entry.repair?.sessionId === sessionId)
+          return true;
+    return false;
+  }
   /** Appends new items (waiting) behind the existing ones; all or nothing. */
   append(projectId, repoPath, items) {
     if (typeof projectId !== "string" || !projectId || typeof repoPath !== "string")
