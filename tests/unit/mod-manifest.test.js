@@ -156,3 +156,35 @@ test("ids with -- and tool names with __ are refused, so exposed names stay uniq
     "bar_baz",
   );
 });
+
+test("a tool schema with top-level composition keywords is refused", () => {
+  for (const keyword of [
+    "anyOf",
+    "oneOf",
+    "allOf",
+    "patternProperties",
+    "propertyNames",
+  ]) {
+    const inputSchema = {
+      type: "object",
+      [keyword]: keyword === "propertyNames" ? {} : [],
+    };
+    try {
+      parseManifest({ ...valid, tools: [{ ...valid.tools[0], inputSchema }] });
+      assert.fail(`${keyword} was accepted`);
+    } catch (error) {
+      assert.equal(error.code, "MOD_MANIFEST_INVALID");
+      assert.ok(
+        error.issues.some((issue) => issue.includes(keyword)),
+        error.issues[0],
+      );
+    }
+  }
+  const nested = {
+    type: "object",
+    properties: { when: { anyOf: [{ type: "string" }, { type: "number" }] } },
+  };
+  assert.ok(
+    parseManifest({ ...valid, tools: [{ ...valid.tools[0], inputSchema: nested }] }),
+  );
+});

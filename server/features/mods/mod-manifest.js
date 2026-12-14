@@ -33,9 +33,27 @@ function serverPath(value) {
   return value.split("/").every((part) => part && part !== "." && part !== "..");
 }
 
+// Sessions receive a tool's input as an object schema with top-level properties;
+// these keywords at the top level would reach them as an empty object schema.
+const TOP_LEVEL_REFUSED = [
+  "anyOf",
+  "oneOf",
+  "allOf",
+  "patternProperties",
+  "propertyNames",
+];
+
 const inputSchema = z
   .record(z.string(), z.unknown())
   .refine((schema) => schema.type === "object", "must have type object")
+  .superRefine((schema, ctx) => {
+    for (const keyword of TOP_LEVEL_REFUSED)
+      if (Object.hasOwn(schema, keyword))
+        ctx.addIssue({
+          code: "custom",
+          message: `${keyword} is not supported at the top level: use type object with top-level properties`,
+        });
+  })
   .refine(
     (schema) => Buffer.byteLength(JSON.stringify(schema)) <= MAX_SCHEMA_BYTES,
     "must be at most 16 KiB",

@@ -101,7 +101,10 @@ characters; sessions read it, so say what the tool does and returns), `inputSche
 `maxLength`, `minimum`, `maximum`, `pattern`, `items`, `additionalProperties` work;
 `$ref` to definitions you do not include, `if`/`then`/`else` and
 `unevaluatedProperties` are not supported, and a tool with such a schema is not
-offered (a line in `mod_logs` says why). AgentPier checks every call's input against
+offered (a line in `mod_logs` says why). The input must be `"type": "object"` with its fields
+in top-level `properties`: `anyOf`, `oneOf`, `allOf`, `patternProperties` and
+`propertyNames` at the top level are refused by `mod_check` and on submit (inside a
+property they are fine). AgentPier checks every call's input against
 the schema before your handler runs.
 
 Write the mod as ES modules (`import`/`export`) in `.mjs` files, as the template does:
