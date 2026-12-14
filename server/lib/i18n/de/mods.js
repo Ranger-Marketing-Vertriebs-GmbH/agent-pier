@@ -14,6 +14,8 @@ export const mods = Object.freeze({
   // Mod-Speicher und Manifest (mod-store.js, mod-manifest.js).
   draftRefused: (reason) => `Mod-Entwurf abgelehnt: ${reason}`,
   modUnknown: (id) => `Unbekannter Mod: ${id}`,
+  modLimit: (max) =>
+    `Es gibt schon ${max} Mods. Lösche einen, bevor du einen weiteren hinzufügst.`,
   revisionUnknown: "Unbekannte Mod-Revision.",
   indexUnreadable: "Der Mod-Index ist nicht lesbar.",
   noPrevious: "Der Mod hat keine vorherige Revision.",

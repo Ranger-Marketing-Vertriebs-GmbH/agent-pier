@@ -134,6 +134,10 @@ Everything is under `<data dir>/mods/`:
 - `storage/<id>/`: what the mod stored. Disabling and rolling back keep it.
 - `logs/<id>.log`: the mod's log.
 
+AgentPier keeps at most 50 mods, installed or waiting for approval. A session that
+submits a new mod beyond them gets `MOD_LIMIT`; a mod that exists can still be
+submitted again, and deleting a mod frees its place.
+
 [Backups](backups.md) include mods without their logs; restored mods come back
 disabled.
 
