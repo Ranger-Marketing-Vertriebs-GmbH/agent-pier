@@ -37,6 +37,10 @@ test(
     assert.equal(first.body.mods.length, 1);
     assert.equal(first.body.mods[0].id, "echo");
     assert.equal(first.body.mods[0].pending.revision, revision());
+    // Never approved: no installed manifest on the wire, the request carries its own.
+    assert.equal(first.body.mods[0].revision, null);
+    assert.equal(first.body.mods[0].manifest, null);
+    assert.equal(first.body.mods[0].pending.manifest.id, "echo");
 
     const seen = revision();
     const approved = await call("/mods/echo/approve", {
@@ -46,6 +50,7 @@ test(
     assert.equal(approved.status, 200);
     assert.equal(approved.body.pending, null);
     assert.equal(approved.body.revision, seen);
+    assert.equal(approved.body.manifest.id, "echo");
     assert.equal(approved.body.enabled, false);
 
     const enabled = await call("/mods/echo/enable", { method: "POST" });
@@ -214,9 +219,7 @@ test(
     assert.deepEqual(listed.pending.manifest.tools, [
       { name: "say", description: "Says something" },
     ]);
-    assert.deepEqual(listed.manifest.tools, [
-      { name: "say", description: "Says something" },
-    ]);
+    assert.equal(listed.manifest, null);
     const topic = modsTopic(f.application).read();
     assert.ok(!JSON.stringify(topic).includes("inputSchema"));
     await mods.approve("echo", { revision: mods.get("echo").pending.revision });

@@ -120,15 +120,19 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
         description,
       })),
     };
+  // `manifest` is the installed one only: a mod never approved has none (the store
+  // keeps its first request's), so a request is never read as the installed version;
+  // a request's manifest is under `pending`.
   const view = (record) => ({
     ...record,
-    manifest: shownTools(record.manifest),
+    manifest: record.revision ? shownTools(record.manifest) : null,
     pending: record.pending && {
       ...record.pending,
       manifest: shownTools(record.pending.manifest),
     },
     status: supervisor.status(record.id).state,
-    effectiveAppliesTo: record.appliesTo ?? record.manifest?.appliesTo ?? "all",
+    effectiveAppliesTo:
+      record.appliesTo ?? (record.revision && record.manifest?.appliesTo) ?? "all",
   });
 
   async function reachableSession(sessionId) {

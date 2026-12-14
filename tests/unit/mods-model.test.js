@@ -94,6 +94,10 @@ test("a mod not installed yet is shown by its pending request, an installed one 
   const pending = { revision: "b", manifest: { name: "Second try", version: "0.2.0" } };
   const fresh = { id: "echo", revision: null, manifest: { name: "First try" }, pending };
   assert.equal(modName(fresh), "Second try");
+  // As the server sends it now: no installed manifest before the first approval.
+  assert.equal(modName({ ...fresh, manifest: null }), "Second try");
+  // A stray top-level manifest without a revision is never shown.
+  assert.equal(modName({ ...fresh, pending: null }), "echo");
   assert.equal(modName({ ...fresh, revision: "a", manifest: { name: "Echo" } }), "Echo");
   assert.equal(
     modName({ id: "echo", revision: null, manifest: null, pending: null }),

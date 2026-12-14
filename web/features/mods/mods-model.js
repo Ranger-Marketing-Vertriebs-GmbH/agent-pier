@@ -80,10 +80,10 @@ export function changedFileItems(pending, copy) {
 
 /**
  * The manifest a mod is shown by: the installed one, or for a mod not installed yet
- * its pending request's (the store keeps the first request's as `manifest`).
+ * its pending request's (`manifest` is null until a revision is active).
  */
 export const shownManifest = (mod) =>
-  (mod?.revision ? mod.manifest : (mod?.pending?.manifest ?? mod?.manifest)) ?? {};
+  (mod?.revision ? mod.manifest : mod?.pending?.manifest) ?? {};
 
 /** The name a mod shows: its shown manifest's name, else its id. */
 export const modName = (mod) => text(shownManifest(mod).name || mod?.id);
