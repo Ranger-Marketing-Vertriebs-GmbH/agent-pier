@@ -81,3 +81,55 @@ test("the owner's last launch mode per CLI is remembered and used by mods", asyn
   const saved = JSON.parse(fs.readFileSync(app.preferences.file, "utf8"));
   assert.deepEqual(saved.lastLaunchModes, { claude: "bypass" });
 });
+
+test("a ticket start from the dialog remembers its launch mode; a failed write is only logged", async (t) => {
+  const { root, application: app, url } = await applicationFixture(t);
+  const work = path.join(root, "work");
+  fs.mkdirSync(work);
+  const started = [];
+  app.tickets.start = async (projectId, body) => {
+    started.push(body);
+    return body.kind === "session"
+      ? { session: { id: "t1", tool: "codex", cwd: work, status: "running" } }
+      : { run: { id: "r1" } };
+  };
+  const ticketStart = async (body) =>
+    (
+      await fetch(url + "/api/tickets/projects/p1/start", {
+        method: "POST",
+        headers: { origin: url, "content-type": "application/json" },
+        body: JSON.stringify({ source: "s", key: "K-1", ...body }),
+      })
+    ).status;
+  assert.equal(
+    await ticketStart({ kind: "session", session: { launchMode: "yolo" } }),
+    201,
+  );
+  assert.equal(app.preferences.lastLaunchMode("codex"), "yolo");
+  // Without a session (a run) or without a mode nothing changes.
+  await ticketStart({ kind: "run", session: { launchMode: "default" } });
+  await ticketStart({ kind: "session", session: {} });
+  assert.equal(app.preferences.lastLaunchMode("codex"), "yolo");
+
+  // The remembered mode is advisory: a failed write never fails the launch.
+  const errors = [];
+  t.mock.method(console, "error", (line) => errors.push(String(line)));
+  app.preferences.rememberLaunchMode = () => {
+    throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+  };
+  assert.equal(
+    await ticketStart({ kind: "session", session: { launchMode: "default" } }),
+    201,
+  );
+  app.sessions.list = async () => [];
+  app.sessions.create = async (options) => ({ id: "s9", ...options, status: "running" });
+  app.accounts.command = () => ({ command: process.execPath, args: [], env: {} });
+  app.agentbus.prepare = async ({ launch }) => launch;
+  const launched = await fetch(url + "/api/sessions", {
+    method: "POST",
+    headers: { origin: url, "content-type": "application/json" },
+    body: JSON.stringify({ accountId: "local-codex", cwd: work, launchMode: "default" }),
+  });
+  assert.equal(launched.status, 201);
+  assert.equal(errors.filter((line) => /ENOSPC/.test(line)).length, 2);
+});

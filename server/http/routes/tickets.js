@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { publicSession } from "../../features/sessions/session-public.js";
+import { rememberOwnerLaunchMode } from "../owner-launch-mode.js";
 
 // Owner-only like every /api route outside /api/me (route-access.js). Responses carry
 // connection metadata and failure codes, never a token.
@@ -45,6 +46,8 @@ export function ticketRoutes(services) {
   );
   router.post("/tickets/projects/:projectId/start", async (req, res) => {
     const result = await tickets.start(req.params.projectId, req.body);
+    // The launch dialog's ticket path remembers its mode too (LaunchDialog.jsx).
+    rememberOwnerLaunchMode(services, req, result.session, req.body?.session?.launchMode);
     res
       .status(201)
       .json(

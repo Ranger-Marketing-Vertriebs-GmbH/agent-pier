@@ -7,6 +7,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { Router } from "express";
 import { problem, nameValue } from "../../lib/storage.js";
 import { publicSession } from "../../features/sessions/session-public.js";
+import { rememberOwnerLaunchMode } from "../owner-launch-mode.js";
 export function sessionsRoutes(services) {
   const { sessions, launch, models, requests, chatDelivery } = services;
   const router = Router();
@@ -20,10 +21,7 @@ export function sessionsRoutes(services) {
   });
   router.post("/sessions", async (req, res) => {
     const session = await launch(req.body);
-    // The owner's explicit choice, as the launch dialog remembers it: a mod's session
-    // start uses it (mod-host-api.js). Agents, pipelines and mods do not launch here.
-    if (req.principal?.role !== "user" && typeof req.body?.launchMode === "string")
-      services.preferences?.rememberLaunchMode(session.tool, req.body.launchMode);
+    rememberOwnerLaunchMode(services, req, session, req.body?.launchMode);
     res.status(201).json(publicSession(session));
   });
   router.get("/sessions/:id/reload", async (req, res) =>
