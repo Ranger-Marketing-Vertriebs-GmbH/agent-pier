@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { fileURLToPath } from "node:url";
 import { spawn as spawnProcess } from "node:child_process";
 import { createRpcPeer } from "./mod-rpc.js";
 import { MOD_API_VERSION } from "./mod-manifest.js";
@@ -7,6 +8,7 @@ const MAX_HOST_REQUESTS = 16;
 const MAX_LOG_LINE = 4000;
 const MAX_STDIN_BACKLOG = 8 * 1024 * 1024;
 const GROUPS = process.platform !== "win32";
+const LAUNCHER = fileURLToPath(new URL("./mod-launcher.js", import.meta.url));
 
 const failure = (code, message, status) =>
   Object.assign(new Error(message), status ? { code, status } : { code });
@@ -20,7 +22,8 @@ const failure = (code, message, status) =>
  * broken stdin all count as failures: the process group is killed and the mod waits
  * in `backoff`. After `maxFailures` failures in a row it stays `failed` until the
  * next `start`; the counter resets once a run lasted `stableMs`. Each child leads its
- * own process group, so a stop or crash also ends the mod's own children.
+ * own process group, led by mod-launcher.js, so a stop, a crash or the death of the
+ * server (even SIGKILL) also ends the mod's own children.
  *
  * Requests the mod sends are host API calls and go to `onRequest(modId, method,
  * params)`; one mod may have 16 of them in flight, more get `MOD_BUSY` (429).
@@ -166,10 +169,11 @@ export class ModSupervisor extends EventEmitter {
     const { cwd, entry: file, storageDir } = entry.spec;
     let child;
     try {
-      child = this.spawn(process.execPath, [file], {
+      child = this.spawn(process.execPath, GROUPS ? [LAUNCHER, file] : [file], {
         cwd,
         env: this.childEnv(modId, storageDir),
-        stdio: ["pipe", "pipe", "pipe"],
+        // The launcher's IPC channel is its guard: when the server dies it ends the group.
+        stdio: GROUPS ? ["pipe", "pipe", "pipe", "ipc"] : ["pipe", "pipe", "pipe"],
         detached: GROUPS,
         windowsHide: true,
       });

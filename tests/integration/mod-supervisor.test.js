@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import path from "node:path";
 import test from "node:test";
 import { ModSupervisor } from "../../server/features/mods/mod-supervisor.js";
@@ -296,3 +298,67 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   }
   release();
 });
+
+test(
+  "a mod and its children are gone when the server is killed",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const mod = tempMod(
+      t,
+      `${PROTOCOL}
+import { spawn } from "node:child_process";
+const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+setInterval(() => {}, 1000); // ignores stdin EOF and SIGHUP-free shutdown hints
+process.on("SIGHUP", () => {});
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.method === "mod.hello") send({ id: m.id, result: { apiVersion: 1 } });
+  else send({ id: m.id, result: { mod: process.pid, child: child.pid } });
+});`,
+    );
+    const parentFile = path.join(mod.cwd, "parent.mjs");
+    const supervisorUrl = pathToFileURL(
+      path.join(import.meta.dirname, "../../server/features/mods/mod-supervisor.js"),
+    ).href;
+    fs.writeFileSync(
+      parentFile,
+      `import { ModSupervisor } from "${supervisorUrl}";
+const supervisor = new ModSupervisor({ onRequest: async () => null, log: () => {} });
+supervisor.on("status", async (id, status) => {
+  if (status.state !== "running") return;
+  const pids = await supervisor.call(id, "tool.call", {});
+  console.log(JSON.stringify({ ...pids, launcher: status.pid }));
+});
+supervisor.start("orphan", ${JSON.stringify(mod)});
+setInterval(() => {}, 1000);`,
+    );
+    const parent = spawn(process.execPath, [parentFile], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const pids = [];
+    t.after(() => {
+      parent.kill("SIGKILL");
+      for (const pid of pids) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    });
+    const reported = await new Promise((resolve, reject) => {
+      let text = "";
+      const timer = setTimeout(() => reject(new Error("no pids reported")), 10000);
+      parent.stdout.on("data", (chunk) => {
+        text += chunk;
+        if (!text.includes("\n")) return;
+        clearTimeout(timer);
+        resolve(JSON.parse(text.split("\n")[0]));
+      });
+    });
+    pids.push(reported.mod, reported.child, reported.launcher);
+    assert.ok(pids.every((pid) => !gone(pid)));
+    parent.kill("SIGKILL");
+    await until(() => pids.every(gone), 8000);
+  },
+);
