@@ -144,7 +144,14 @@ export class AutopilotOrders {
       !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(input.requestId)
     )
       throw orderError("invalidOrder", 400);
-    const { ref } = await this.store.create(input.projectId, initialOrder(input), {
+    const initial = initialOrder(input);
+    // A retry of a stored request returns its order whatever the accounts do now.
+    if (
+      initial.implementationAuthorized &&
+      !this.store.requested(input.projectId, input.requestId)
+    )
+      await this.resources.assertAccounts();
+    const { ref } = await this.store.create(input.projectId, initial, {
       selection: checkSelection(input.session),
       baseBranch: input.baseBranch === undefined ? null : gitRef(input.baseBranch),
     });
@@ -193,6 +200,10 @@ export class AutopilotOrders {
     if (!Object.keys(patch).length) throw orderError("invalidOrder", 400);
     return this.write(id, async (record) => {
       writable(record);
+      // Before the first stage fails on it: the plan is approved only for accounts
+      // that can run it.
+      if (patch.implementationAuthorized && !record.document.implementationAuthorized)
+        await this.resources.assertAccounts();
       await this.store.update(id, (doc) => ({ ...doc, ...patch }));
       return this.get(id);
     });

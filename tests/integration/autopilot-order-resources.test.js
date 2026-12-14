@@ -362,6 +362,110 @@ test("an explicitly retried rejected kickoff delivers the same order to its exis
   assert.notEqual(attempts[0].deliveryId, attempts[1].deliveryId);
 });
 
+test("a reload that is still binding its CLI is awaited before the order message is sent", async (t) => {
+  const { ctx, services, delivered } = fixture(t);
+  const api = new OrderResources(services, { reloadWaitMs: 2000, reloadPollMs: 5 });
+  const started = await api.start(ctx);
+  await services.sessions.stop(started.sessionId);
+  let polls = 0,
+    reloaded = false;
+  const send = services.chatDelivery.send;
+  services.chatDelivery.send = async (...args) => {
+    // What the chat does to a message for a session that is still reloading.
+    assert.equal(polls >= 3, true, "sent while the reload was still running");
+    return send(...args);
+  };
+  services.reload = {
+    status: async () =>
+      !reloaded
+        ? { eligible: true, state: "idle" }
+        : { state: ++polls < 3 ? "reloading" : "completed" },
+    request: async (id) => {
+      reloaded = true;
+      await services.sessions.updateReload(id, { state: "reloading", nativeId: "x" });
+      await services.sessions.replace(id, async () => ({
+        command: "/bin/cat",
+        args: [],
+        env: {},
+      }));
+      return { state: "reloading" };
+    },
+  };
+  assert.deepEqual(await api.start(ctx), started);
+  assert.equal(delivered.size, 2);
+});
+
+test("a reload that never finishes fails the resume instead of sending into it", async (t) => {
+  const { ctx, services, delivered } = fixture(t);
+  const api = new OrderResources(services, { reloadWaitMs: 30, reloadPollMs: 5 });
+  const started = await api.start(ctx);
+  await services.sessions.stop(started.sessionId);
+  let reloaded = false;
+  services.reload = {
+    status: async () => (reloaded ? { state: "reloading" } : { eligible: true }),
+    request: async (id) => {
+      reloaded = true;
+      await services.sessions.updateReload(id, { state: "reloading", nativeId: "x" });
+      await services.sessions.replace(id, async () => ({
+        command: "/bin/cat",
+        args: [],
+        env: {},
+      }));
+      return { state: "reloading" };
+    },
+  };
+  await assert.rejects(api.start(ctx), { code: "AUTOPILOT_SESSION_UNAVAILABLE" });
+  assert.equal(delivered.size, 1);
+});
+
+test("a message pasted but not submitted fails the delivery and can be retried", async (t) => {
+  const { api, ctx, services } = fixture(t);
+  const attempts = [];
+  services.chatDelivery.send = async (id, { deliveryId }) => {
+    attempts.push(deliveryId);
+    return attempts.length === 1
+      ? { status: "uncertain", reason: "CHAT_SUBMIT_UNCONFIRMED" }
+      : { status: "accepted" };
+  };
+  await assert.rejects(api.start(ctx), { code: "AUTOPILOT_DELIVERY_FAILED" });
+  assert.equal(ctx.resources.delivered, false);
+  assert.equal(ctx.resources.deliveryRetry.rejected, true);
+  // Not sent again on its own: the text may still sit in the prompt box.
+  await assert.rejects(api.start(ctx), { code: "AUTOPILOT_DELIVERY_FAILED" });
+  assert.equal(attempts.length, 1);
+  await api.start(ctx, { recover: true });
+  assert.equal(attempts.length, 2);
+  assert.notEqual(attempts[0], attempts[1]);
+  assert.equal(ctx.resources.delivered, true);
+});
+
+test("a failure of an earlier request ends once a later message gets through", async (t) => {
+  const { api, ctx, services } = fixture(t);
+  let fail = true;
+  services.chatDelivery.send = async () =>
+    fail
+      ? { status: "uncertain", reason: "CHAT_SUBMIT_UNCONFIRMED" }
+      : { status: "accepted" };
+  await assert.rejects(api.start(ctx), { code: "AUTOPILOT_DELIVERY_FAILED" });
+  // The owner pressed Enter in the terminal, then paused and resumed the order.
+  fail = false;
+  ctx.resumeId = "resume-1";
+  await api.start(ctx, { notify: true });
+  assert.equal(ctx.resources.delivered, true);
+  assert.equal(ctx.resources.deliveryRetry, null);
+});
+
+test("another ambiguous receipt keeps its delivery and counts as sent", async (t) => {
+  const { api, ctx, services } = fixture(t);
+  services.chatDelivery.send = async () => ({
+    status: "uncertain",
+    reason: "CHAT_PROMPT_CHANGED",
+  });
+  await api.start(ctx);
+  assert.equal(ctx.resources.delivered, true);
+  assert.equal(ctx.resources.deliveryRetry, undefined);
+});
+
 test("cleanup refreshes a remote base and requires the Composer head on that branch", async (t) => {
   const { api, ctx, services, git } = fixture(t);
   const origin = path.join(path.dirname(ctx.projectRoot), "origin.git");

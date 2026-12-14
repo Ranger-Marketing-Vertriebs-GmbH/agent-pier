@@ -101,3 +101,47 @@ test("a session revoked again after Grant again can be granted again; without a 
   const restored = await f.application.sessionMcp.restore(id);
   assert.equal(restored.agentpierTools.regranted, true);
 });
+
+test("an order's own session gains the pipeline profiles' accounts at a reload", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f);
+  const id = issued.session.id;
+  const mcp = f.application.sessionMcp;
+  assert.deepEqual(issued.launch.agentpierTools.selection.accountIds, ["local-codex"]);
+  // The owner moved the pipeline's profile to another account after the launch.
+  const definitions = mcp.services.pipelineDefinitions;
+  t.mock.method(definitions, "listProfiles", () => [
+    { id: "build", config: { accountId: "local-claude" } },
+  ]);
+  const order = { managed: true, resources: { sessionId: id } };
+  let bound = order;
+  t.mock.method(mcp.services.autopilot, "sessionOrder", (session) =>
+    session === id ? bound : null,
+  );
+  const reload = async (selection = issued.launch.agentpierTools.selection) =>
+    (
+      await mcp.prepare({
+        id,
+        account: f.application.accounts.get("local-codex"),
+        cwd: f.project,
+        launch: { args: [], env: {} },
+        selection,
+        replace: true,
+      })
+    ).agentpierTools.selection.accountIds;
+  // The account of its earlier runs stays, so those runs remain readable.
+  assert.deepEqual(await reload(), ["local-codex", "local-claude"]);
+  // An account that no longer exists drops out instead of failing the reload.
+  assert.deepEqual(
+    await reload({
+      ...issued.launch.agentpierTools.selection,
+      accountIds: ["local-codex", "deleted-account"],
+    }),
+    ["local-codex", "local-claude"],
+  );
+  // A session the order was only attached to, or one it retired, keeps its own choice.
+  bound = { ...order, attachedCwd: f.project };
+  assert.deepEqual(await reload(), ["local-codex"]);
+  bound = { managed: true, resources: { sessionId: "other", retiredSessionIds: [id] } };
+  assert.deepEqual(await reload(), ["local-codex"]);
+});

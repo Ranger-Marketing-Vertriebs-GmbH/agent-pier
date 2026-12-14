@@ -49,6 +49,9 @@ export async function orderView(
 ) {
   const doc = record(document) ? document : {};
   const limits = new Set(limitations);
+  // The order message did not reach the session; "Recover session" sends it again.
+  if (ref.managed === true && ref.resources?.deliveryRetry?.rejected === true)
+    limits.add("deliveryFailed");
   const sources = orderSources(ref, services, { remote });
   // A CLI can disappear after AgentPier accepts a start and before it checkpoints
   // the returned run ID. Only this order's private MCP receipts fill that gap.

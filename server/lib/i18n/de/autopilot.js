@@ -32,5 +32,7 @@ export const autopilot = Object.freeze({
   unmanaged: "Für diesen Auftrag ist keine von AgentPier verwaltete Session registriert.",
   executionUnavailable:
     "Setze diesen Auftrag fort und gib die Umsetzung frei, bevor du eine weitere Pipeline startest.",
+  accountsSignedOut: (names) =>
+    `Die Umsetzung lässt sich nicht freigeben, weil keine Pipeline laufen kann: Jede Pipeline hat ein Aufgabenprofil auf einem nicht angemeldeten Account (${names}). Melde dich unter CLIs & Erweiterungen › Accounts an oder wähle in den Aufgabenprofilen andere Accounts.`,
   inactive: "Dieser Auftrag ist abgeschlossen oder wird gerade entfernt.",
 });

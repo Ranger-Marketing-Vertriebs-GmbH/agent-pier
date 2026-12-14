@@ -550,6 +550,7 @@
   "audit.invalidOutcome": "de:0239252f6485 en:c2870939c484",
   "audit.invalidPage": "de:a0aa56dd0cd1 en:0d59eb8eb25b",
   "audit.restoreRequiresEmptyTarget": "de:36beb7f6759d en:fb4c447f3aee",
+  "autopilot.accountsSignedOut": "de:96b21a3a2a68 en:2a0f3a1b8705",
   "autopilot.cleanupUnavailable": "de:67720aed2eed en:d9780c8afba8",
   "autopilot.composerSkillUnavailable": "de:31c51ba03f89 en:36e95a3e0686",
   "autopilot.deliveryFailed": "de:24031b2a35f4 en:5fb2bc767d43",

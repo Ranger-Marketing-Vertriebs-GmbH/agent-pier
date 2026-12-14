@@ -327,3 +327,15 @@ test("a closed superseded PR remains visible on a completed order without blocki
   assert.equal(view.state, "completed");
   assert.equal(view.hasOpenWork, false);
 });
+
+test("an order whose message was not submitted says so until it is retried", async () => {
+  const doc = { title: "Rollout", status: "draft", batches: [] };
+  const services = { pipelines: { store: { get: () => null } } };
+  const show = (deliveryRetry) =>
+    orderView({ ref: { ...ref, resources: { deliveryRetry } }, document: doc }, services);
+  const failed = await show({ requestId: "r", deliveryId: "d", rejected: true });
+  assert.equal(failed.deliveryRejected, true);
+  assert.ok(failed.limitations.includes("deliveryFailed"));
+  const retried = await show({ requestId: "r", deliveryId: "e", rejected: false });
+  assert.ok(!retried.limitations.includes("deliveryFailed"));
+});

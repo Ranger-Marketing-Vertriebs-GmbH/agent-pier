@@ -36,6 +36,18 @@ const fields = {
   accountIds: "accounts",
   connectionIds: "connections",
 };
+// The accounts and connections the enabled pipeline profiles name right now.
+export function profileAccess(services, resources) {
+  const profiles = services.pipelineDefinitions.listProfiles({ enabledOnly: true });
+  const ids = (group, key) =>
+    resources[group]
+      .map((entry) => entry.id)
+      .filter((id) => profiles.some((profile) => profile.config[key] === id));
+  return {
+    accountIds: ids("accounts", "accountId"),
+    connectionIds: ids("connections", "providerConnectionId"),
+  };
+}
 export class SessionMcp {
   constructor(services) {
     this.services = services;
@@ -59,6 +71,36 @@ export class SessionMcp {
       connections: this.services.providerConnections
         .list()
         .map(({ id, name }) => ({ id, name })),
+    };
+  }
+  /**
+   * The selection a reload or a new grant uses. An Autopilot order's own session
+   * also gets what the pipeline profiles name now, not only what they named at its
+   * launch: the owner may have moved a profile to another account since.
+   */
+  following(id, selection) {
+    const order = this.services.autopilot?.sessionOrder(id);
+    if (
+      !selection ||
+      typeof selection !== "object" ||
+      selection.allResources ||
+      !order ||
+      order.attachedCwd ||
+      order.resources?.sessionId !== id
+    )
+      return selection;
+    // Added to its own, never taken away: the runs it started on an account a profile
+    // has left since must stay readable. What no longer exists drops out.
+    const resources = this.resources(),
+      now = profileAccess(this.services, resources);
+    const merged = (field, group) =>
+      [...new Set([...(selection[field] || []), ...now[field]])].filter((id) =>
+        resources[group].some((resource) => resource.id === id),
+      );
+    return {
+      ...selection,
+      accountIds: merged("accountIds", "accounts"),
+      connectionIds: merged("connectionIds", "connections"),
     };
   }
   validate(selection) {
@@ -128,7 +170,7 @@ export class SessionMcp {
         agentpierTools: { enabled: false, selection },
       };
     }
-    const choices = this.validate(selection);
+    const choices = this.validate(this.following(id, selection));
     if (!choices) return launch;
     if (purpose === "login" || pipeline || !isCodingCli(account.tool))
       throw problem(serverMessages.sessions.toolsStandaloneOnly);
@@ -313,7 +355,7 @@ export class SessionMcp {
       const marker = path.join(grantDirectory(this.dataDir, id), "revoked.json");
       if (!tools?.selection || tools.enabled || tools.regranted)
         throw problem(serverMessages.mcp.sessionToolsNotRevoked, 409);
-      this.validate(tools.selection);
+      this.validate(this.following(id, tools.selection));
       fs.rmSync(marker, { force: true });
       session.agentpierTools = { ...tools, enabled: false, regranted: true };
       await this.services.sessions.save(session);

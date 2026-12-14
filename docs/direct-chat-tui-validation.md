@@ -128,6 +128,12 @@ terminal state only changes how:
   answered in the terminal sends no event, so before each retry the queue compares
   an open startup dialog with the screen (`RequestBroker#stillPending`); the message
   follows even when no chat is open to read the request list.
+- **A CLI that is still starting:** while Claude Code's process is younger than two
+  minutes, has not reported its session yet and shows no prompt box, nothing is written: the message stays
+  `pending` with `waiting: "starting"` (`CHAT_CLI_STARTING`, as for Codex and OpenCode)
+  and follows once the prompt box is there. A paste and an Enter written earlier reach
+  the CLI as one burst, and the Enter is swallowed as pasted text. After two minutes an
+  unreadable layout gets the paste with `CHAT_PROMPT_UNREADABLE` as before.
 - **Menus without a question:** only the rewind selector and the `/model` picker,
   recognized by their title directly below the `▔` panel border, are closed with
   single Escape presses, at most three and at least 1.2 s apart so they never form

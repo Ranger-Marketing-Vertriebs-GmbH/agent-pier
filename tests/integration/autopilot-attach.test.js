@@ -13,6 +13,10 @@ const attach = (client, input = brief) =>
 
 test("a session attaches once, follows owner policy across restart and survives removal", async (t) => {
   const f = await applicationFixture(t);
+  // Allowing implementation asks the pipeline accounts' sign-in; no real CLI answers here.
+  t.mock.method(f.application.accountAuthStatus, "get", async () => ({
+    state: "authenticated",
+  }));
   execFileSync("git", ["init", "-q", "-b", "topic", f.project]);
   const { session, token, ...issued } = await issue(f, { choices: true });
   const client = await connect(t, f, issued);
