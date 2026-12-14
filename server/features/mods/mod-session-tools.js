@@ -75,7 +75,7 @@ export const modAuthorTools = {
   },
   mod_disable: {
     description:
-      "Stop and disable a mod that this session submitted, for example when it misbehaves. Only the owner can enable it again in AgentPier.",
+      "Stop and disable a mod whose active version this session submitted, for example when it misbehaves. Only the owner can enable it again in AgentPier.",
     schema: z.strictObject({ id: modId }),
     readOnly: false,
     destructive: false,
@@ -339,12 +339,14 @@ function listMods(services) {
 }
 
 async function disableMod(services, session, { id }) {
+  // Only the session that submitted the ACTIVE revision: a pending request proves
+  // nothing, since any authoring session may submit one under any mod's id.
   const record = services.mods.get(id);
-  if (record.pending?.sessionId !== session.id && record.submittedBy !== session.id)
+  if (!record.revision || record.submittedBy !== session.id)
     throw fail(
       "MOD_NOT_YOURS",
       403,
-      "This session can only disable mods it submitted; ask the owner to disable it in AgentPier.",
+      "This session can only disable a mod whose active version it submitted; ask the owner to disable it in AgentPier.",
     );
   const after = await services.mods.setEnabled(id, false);
   return { id, enabled: after.enabled, status: after.status };
