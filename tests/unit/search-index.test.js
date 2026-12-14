@@ -1335,3 +1335,22 @@ test("New browser is an action that opens the dialog on the Browsers page", () =
     assert.equal(action.target.pending, "browser-create", query);
   }
 });
+
+test("the Mods page is indexed in both languages beside CLIs and extensions", () => {
+  const page = index.find((entry) => entry.id === "page:mods");
+  assert.ok(page);
+  assert.deepEqual(page.label, { de: "Mods", en: "Mods" });
+  assert.equal(page.path.en, "Menu › Set up › Mods");
+  assert.equal(pathOf(page), "/mods");
+  for (const query of [
+    "mods",
+    "Plugins",
+    "Erweiterungen für AgentPier",
+    "AgentPier mods",
+  ])
+    assert.ok(
+      results(query).some((item) => item.id === "page:mods"),
+      query,
+    );
+  assert.equal(first("mods").id, "page:mods");
+});

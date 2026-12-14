@@ -892,3 +892,17 @@ test("a session's Browsers request waits for that session alone", () => {
   assert.equal(takePageAction("session-browsers:b", 5000), true);
   assert.equal(takePageAction("session-browsers:b", 5001), false);
 });
+
+test("Mods are the owner's: the page opens /mods, a user's search has none", () => {
+  const owners = buildSearchIndex({ agentsEnabled: false });
+  for (const query of ["Mods", "AgentPier mods", "Erweiterungen für AgentPier"]) {
+    const hit = find(query, owners).find((item) => item.group === "pages");
+    assert.equal(hit.id, "page:mods", query);
+    assert.equal(routePath(hit.target.route), "/mods", query);
+  }
+  const users = buildUserSearchIndex({ agents: [] });
+  assert.equal(
+    users.some((entry) => entry.id.includes("mods")),
+    false,
+  );
+});

@@ -31,6 +31,8 @@ export const menuGroups = [
       // Shown while agents are off too: it leads to the page that turns them on.
       { id: "agents", icon: "users" },
       { id: "clis", icon: "terminal" },
+      // Server mods sessions write; the owner approves and runs them (/mods).
+      { id: "mods", icon: "diff" },
       { id: "connections", icon: "link" },
       { id: "settings", icon: "settings" },
     ],
@@ -46,6 +48,7 @@ const areaViews = {
   devices: "devices",
   browsers: "browsers",
   coding: "clis",
+  mods: "mods",
   connections: "connections",
   settings: "settings",
 };

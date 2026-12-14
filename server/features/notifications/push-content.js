@@ -137,7 +137,8 @@ export function pushLink(event) {
   if (event.kind === "ticket-needs-owner" || event.kind === "ticket-rule-failed")
     return `/projects/${segment(event.projectId)}?tab=tickets`;
   if (event.kind === "test") return "/settings/notifications";
-  if (event.kind === "mod") return "/";
+  // A mod names no mod id: its notice opens the Mods page.
+  if (event.kind === "mod") return "/mods";
   if (event.kind === "agent-memory-review-failed")
     return `/agents/${segment(event.assistantId)}/settings?tab=capabilities&page=memory`;
   if (event.kind === "telegram-revocation")

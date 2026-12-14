@@ -1,0 +1,252 @@
+import fs from "node:fs";
+import path from "node:path";
+import { test, expect } from "../helpers/browser-test.js";
+import { baseURL } from "../helpers/browser.js";
+import { openNewSession } from "../helpers/navigation.js";
+
+// The Mods page (/mods) on stubbed routes: GET /api/mods (the live topic `mods` is
+// answered by the live stub from it), the decisions on a mod and its log. English UI.
+// Set AGENTPIER_SCREENSHOT_DIR to keep screenshots; AGENTPIER_MODS_SCREENSHOT=1
+// rewrites docs/screenshots/mods-page.png.
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
+});
+
+const revision = "0123456789abcdef";
+const manifest = (fields = {}) => ({
+  id: "echo",
+  name: "Echo",
+  version: "1.0.0",
+  description: "Repeats what a session says.",
+  author: "Homelab session",
+  permissions: ["notify", "sessions.start", "tools"],
+  tools: [{ name: "echo_back", description: "Says it back." }],
+  appliesTo: "all",
+  server: "server.js",
+  ...fields,
+});
+const record = (fields = {}) => ({
+  id: "echo",
+  manifest: manifest(),
+  revision,
+  previousRevision: null,
+  enabled: false,
+  developmentMode: false,
+  order: 0,
+  appliesTo: null,
+  projectIds: "all",
+  startLimitPerHour: 6,
+  pending: null,
+  status: "stopped",
+  effectiveAppliesTo: "all",
+  ...fields,
+});
+const pendingMod = () =>
+  record({
+    revision: null,
+    pending: {
+      revision,
+      manifest: manifest(),
+      widening: ["new"],
+      changedFiles: ["added: mod.json", "added: server.js"],
+      sessionId: "s-1",
+      createdAt: new Date().toISOString(),
+    },
+  });
+
+/** The mod routes over `state.mods`; `state.calls` lists every write. */
+async function setup(page, { mods = [], enabledGlobally = true, logs = {} } = {}) {
+  const state = { mods, enabledGlobally, calls: [] };
+  await page.route(/\/api\/mods(?:\/[^?]*)?(?:\?.*)?$/, (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const [, , , id, action] = url.pathname.split("/");
+    const method = request.method();
+    const mod = state.mods.find((one) => one.id === id);
+    if (method === "GET" && !id)
+      return route.fulfill({
+        json: { enabledGlobally: state.enabledGlobally, mods: state.mods },
+      });
+    if (method === "GET" && action === "logs")
+      return route.fulfill({ json: { lines: logs[id] ?? [] } });
+    state.calls.push({
+      method,
+      path: `${url.pathname}${url.search}`,
+      body: request.postDataJSON?.() ?? null,
+    });
+    if (action === "approve") {
+      Object.assign(mod, {
+        manifest: mod.pending.manifest,
+        revision: mod.pending.revision,
+        pending: null,
+      });
+    } else if (action === "enable")
+      Object.assign(mod, { enabled: true, status: "running" });
+    else if (action === "disable")
+      Object.assign(mod, { enabled: false, status: "stopped" });
+    else if (method === "DELETE") state.mods = state.mods.filter((one) => one.id !== id);
+    return route.fulfill({ json: method === "DELETE" ? { ok: true } : mod });
+  });
+  return state;
+}
+
+test("a pending mod is approved in its dialog, then enabled and running", async ({
+  page,
+}) => {
+  const state = await setup(page, { mods: [pendingMod()] });
+  await page.goto(`${baseURL}/mods/echo`);
+  const detail = page.locator(".mods-detail");
+  await expect(detail.getByRole("heading", { name: "Echo" })).toBeVisible();
+  await expect(detail.getByText("Waiting for approval").first()).toBeVisible();
+  await expect(detail.getByRole("switch", { name: "Enabled" })).toBeDisabled();
+  await detail.getByRole("button", { name: /Review request/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "The server part of a mod runs as a program under your user account. It can read files and use the network like any program you start.",
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "The permissions below only limit what the mod may ask AgentPier to do.",
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "This mod may start sessions, and sessions cost money. You set the limit per hour.",
+    ),
+  ).toBeVisible();
+  const permissions = dialog.getByRole("list", { name: "Permissions" });
+  await expect(permissions.getByRole("listitem")).toHaveCount(3);
+  for (const label of [
+    "Send you notifications",
+    "Resume or start sessions",
+    "Offer its own tools to sessions",
+  ])
+    await expect(permissions.getByText(label)).toBeVisible();
+  await expect(dialog.getByText("New mod")).toBeVisible();
+  await expect(dialog.getByText("server.js", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("echo_back")).toBeVisible();
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.calls[0]).toEqual({
+    method: "POST",
+    path: "/api/mods/echo/approve",
+    body: { revision },
+  });
+  const enabled = detail.getByRole("switch", { name: "Enabled" });
+  await expect(enabled).toBeEnabled();
+  await enabled.check();
+  await expect(detail.getByRole("status").getByText("Running")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Mods" })).toContainText("Running");
+  expect(state.calls[1].path).toBe("/api/mods/echo/enable");
+});
+
+test("a changed request is shown again instead of being approved", async ({ page }) => {
+  const state = await setup(page, { mods: [pendingMod()] });
+  await page.route(/\/api\/mods\/echo\/approve$/, (route) => {
+    const mod = state.mods[0];
+    mod.pending = {
+      ...mod.pending,
+      revision: "fedcba9876543210",
+      manifest: manifest({ permissions: ["notify", "storage"], tools: [] }),
+      widening: ["new"],
+    };
+    return route.fulfill({
+      status: 409,
+      json: { code: "MOD_PENDING_CHANGED", error: "Changed." },
+    });
+  });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page.getByRole("button", { name: /Review request/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("The request changed");
+  await expect(dialog.getByText("Store its own data")).toBeVisible();
+  await expect(dialog.getByText(/sessions cost money/)).toHaveCount(0);
+});
+
+test("a failed mod shows failed and its log; Delete asks about its data", async ({
+  page,
+}) => {
+  const state = await setup(page, {
+    mods: [record({ enabled: true, status: "failed" })],
+    logs: { echo: ["starting", "Error: <b>boom</b>"] },
+  });
+  await page.goto(`${baseURL}/mods`);
+  const list = page.getByRole("navigation", { name: "Mods" });
+  await expect(list).toContainText("Failed");
+  await list.getByRole("button", { name: /Echo/ }).click();
+  await expect(page).toHaveURL(`${baseURL}/mods/echo`);
+  const detail = page.locator(".mods-detail");
+  await expect(detail.getByRole("status").getByText("Failed")).toBeVisible();
+  // Log lines are plain text, never markup.
+  await expect(detail.locator(".mods-log")).toHaveText("starting\nError: <b>boom</b>");
+  await detail.getByRole("button", { name: /^Delete/ }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete mod “Echo”?" });
+  const data = confirm.getByRole("checkbox", { name: "Also delete this mod’s data" });
+  await expect(data).toBeChecked();
+  await data.uncheck();
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(state.calls).toEqual([
+    { method: "DELETE", path: "/api/mods/echo?deleteData=false", body: null },
+  ]);
+  await expect(page).toHaveURL(`${baseURL}/mods`);
+});
+
+test("mods switched off and no mods: the banner and the empty state", async ({
+  page,
+}) => {
+  await setup(page, { enabledGlobally: false });
+  await page.goto(`${baseURL}/mods`);
+  await expect(page.getByText(/AGENTPIER_MODS=off/)).toBeVisible();
+  await expect(page.getByText(/Write and submit AgentPier mods/)).toBeVisible();
+});
+
+test("the page screenshot: one running mod and one pending request", async ({ page }) => {
+  await setup(page, {
+    mods: [
+      record({ enabled: true, status: "running", order: 0 }),
+      {
+        ...pendingMod(),
+        id: "backup-watch",
+        order: 1,
+        pending: {
+          ...pendingMod().pending,
+          manifest: manifest({ id: "backup-watch", name: "Backup watch" }),
+        },
+      },
+    ],
+    logs: { echo: ["echo ready"] },
+  });
+  await page.goto(`${baseURL}/mods/echo`);
+  const list = page.getByRole("navigation", { name: "Mods" });
+  await expect(list).toContainText("Running");
+  await expect(list).toContainText("Waiting for approval");
+  await expect(list).toContainText("Backup watch");
+  if (process.env.AGENTPIER_MODS_SCREENSHOT === "1")
+    await page.screenshot({ path: "docs/screenshots/mods-page.png" });
+  const shots = process.env.AGENTPIER_SCREENSHOT_DIR;
+  if (shots) {
+    fs.mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: path.join(shots, "mods-page.png") });
+  }
+});
+
+test("the launch dialog offers writing mods, off by default", async ({ page }) => {
+  await page.goto(baseURL);
+  await openNewSession(page);
+  const dialog = page.getByRole("dialog");
+  await dialog.locator(".launch-extensions > summary").click();
+  const author = dialog.getByRole("switch", { name: "Write and submit AgentPier mods" });
+  await expect(author).toBeVisible();
+  await expect(author).not.toBeChecked();
+  await expect(
+    dialog.getByText(
+      "The session may write and submit mods for AgentPier. A mod is code that you approve before it is installed.",
+    ),
+  ).toBeVisible();
+});

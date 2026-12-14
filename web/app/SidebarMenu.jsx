@@ -15,6 +15,7 @@ import { craftCopy } from "../lib/i18n/messages/craft.js";
 import { devicesCopy } from "../lib/i18n/messages/devices.js";
 import { browsersCopy } from "../lib/i18n/messages/browsers.js";
 import { filesCopy } from "../lib/i18n/messages/files.js";
+import { modsCopy } from "../lib/i18n/messages/mods.js";
 import { pipelineCopy } from "../lib/i18n/messages/pipelines.js";
 import { sidebarCopy as copy } from "../lib/i18n/messages/app.js";
 import useMobileLayout from "../lib/useMobileLayout.js";
@@ -36,6 +37,7 @@ const labels = {
   browsers: () => browsersCopy.area,
   agents: () => assistantCopy.title,
   clis: () => codingPageCopy.title,
+  mods: () => modsCopy.title,
   connections: () => connectionsAreaCopy.title,
   settings: () => commonCopy.settings,
 };
@@ -106,6 +108,7 @@ export default function SidebarMenu({
     browsers: () => page("browsers"),
     agents: () => page("agents"),
     clis: () => navigate(codingRoute()),
+    mods: () => page("mods"),
     connections: () => navigate(connectionsRoute()),
     settings: () => page("settings"),
   };

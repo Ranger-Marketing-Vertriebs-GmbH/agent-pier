@@ -229,6 +229,14 @@ export function readRoute(location) {
       extensionTab:
         profile[1] === "plugins" ? "plugins" : readExtensionTab(location.search),
     });
+  // The Mods page and one mod beside the list (web/features/mods/ModsPage.jsx).
+  const mods = /^\/mods(?:\/([^/]+))?$/.exec(pathname);
+  if (mods)
+    return !mods[1]
+      ? { view: "mods" }
+      : /^[a-z][a-z0-9-]{1,30}$/.test(mods[1])
+        ? { view: "mods", modId: mods[1] }
+        : { view: "missing" };
   const split = /^\/views\/([^/]+)$/.exec(pathname);
   if (split)
     return idPattern.test(split[1])
@@ -479,6 +487,8 @@ function basePath(route) {
   if (route.view === "craft") return craftRoutePath(route);
   if (route.view === "devices") return devicesRoutePath(route);
   if (route.view === "browsers") return browsersRoutePath(route);
+  if (route.view === "mods")
+    return route.modId ? `/mods/${encodeURIComponent(route.modId)}` : "/mods";
   return `/${route.view}`;
 }
 export function defaultSessionMode(session, mobile) {
