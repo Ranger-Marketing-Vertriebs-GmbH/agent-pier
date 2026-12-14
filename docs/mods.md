@@ -89,7 +89,10 @@ a sandbox against code that means harm.
 | `sessions.start` | Resume or start sessions          | Deliver a prompt, resuming or starting a session if needed |
 | `storage`        | Store its own data                | A private key-value store and folder                       |
 
-**Session starts per hour** limits `sessions.start` (default 6, from 1 to 60). When a
+**Session starts per hour** limits `sessions.start` (default 6, from 1 to 60). A
+session a mod starts in place of one that cannot be resumed keeps that session’s
+sandbox profile, launch mode, AgentBus setting and AgentPier tools, without the right
+to write mods; a new session in a project gets the launch dialog’s defaults. When a
 start is refused or fails, AgentPier sends you the prompt as a notification instead;
 these count against the mod's 30 notifications per hour, and beyond them none is sent.
 Under **Settings** you can also narrow a mod to some CLIs (**Applies to**) and some

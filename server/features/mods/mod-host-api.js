@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { codingCliIds, isCodingCli } from "../clis/catalog.js";
 import { sessionScope } from "../chat/chat-delivery.js";
+import { launchDefaults } from "../assistants/coding-sessions/session-options.js";
 import { privateDirectory, readJSON, writePrivateText } from "../../lib/storage.js";
 
 /*
@@ -167,19 +168,40 @@ export function createModHostApi(
     return codingCliIds().find((id) => defaults[id]) ?? codingCliIds()[0];
   }
 
+  // The replaced session's AgentPier tools, as a reload would grant them again, but
+  // never the scope to write mods: a mod never starts a mod-writing session.
+  function toolsSelection(session) {
+    const tools = session.agentpierTools;
+    if (!(tools?.enabled || tools?.regranted) || !tools.selection) return false;
+    const scopes = (tools.selection.scopes ?? []).filter((s) => s !== "mods:author");
+    if (!scopes.length && !tools.selection.allResources) return false;
+    return { ...tools.selection, scopes };
+  }
+
   function launchBody(modName, session, params) {
+    // A replacement carries the original's sandbox, launch mode, AgentBus and tools:
+    // it is never less sandboxed than the session it replaces.
     if (session)
       return {
         cwd: session.cwd,
         accountId: session.accountId,
         tool: session.tool,
         name: session.name,
+        ...(session.sandbox?.profile ? { nonoProfile: session.sandbox.profile } : {}),
+        ...(session.launchMode ? { launchMode: session.launchMode } : {}),
+        agentbus: session.agentbus?.enabled !== false,
+        agentpierTools: toolsSelection(session),
       };
+    // A new session: what a launch with untouched options gets (as an agent's start).
     const project = services.memory.project(params.projectId);
+    const tool = params.cli ?? defaultCli();
     return {
       cwd: project.cwd,
-      tool: params.cli ?? defaultCli(),
+      tool,
       name: project.name || modName,
+      launchMode: launchDefaults.launchMode[tool],
+      agentbus: launchDefaults.agentbus,
+      agentpierTools: launchDefaults.agentpierTools,
     };
   }
 
