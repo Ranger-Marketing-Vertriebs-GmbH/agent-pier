@@ -1,5 +1,8 @@
 # AgentPier mod guide (API version 1)
 
+This is a mod for AgentPier, not a plugin or mod for the coding CLI itself: use no
+plugin-authoring skill and write no `.claude-plugin/`; start with `mod_create`.
+
 A mod is a small Node.js program that AgentPier runs as its own process. In this
 version a mod can do two things:
 
