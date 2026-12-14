@@ -23,6 +23,12 @@ const modId = z
   .string()
   .regex(/^[a-z][a-z0-9-]{1,30}$/)
   .refine((id) => !id.includes("--"), "must not contain --");
+// How a session gets a mod tool list that changed: the tool list of a running session
+// is fixed when it starts; the owner's Reload & resume restarts the CLI with this
+// conversation and the current tools. AgentPier offers sessions no tool to reload
+// themselves.
+const RELOAD =
+  "Mod tools appear in new sessions, and in a running session (this one too) after the owner reloads it with Reload & resume in AgentPier; the conversation continues. Once the owner has approved and enabled the mod, ask the owner to reload this session instead of falling back to another scheduler or tool.";
 const APPROVAL =
   "The owner approves a new mod, and every new permission or tool, in AgentPier (Mods page); while the mod's development mode is on, a change that adds no permission or tool (code, descriptions, schemas, appliesTo) publishes without approval.";
 
@@ -47,13 +53,13 @@ export const modAuthorTools = {
     readOnly: true,
   },
   mod_install: {
-    description: `Submit a new mod folder (relative to this session's working folder) to AgentPier. ${APPROVAL} The answer says whether the request waits for the owner. After approval the owner enables the mod; its tools then appear in new sessions as mod__<id>__<tool>.`,
+    description: `Submit a new mod folder (relative to this session's working folder) to AgentPier. ${APPROVAL} The answer says whether the request waits for the owner. After approval the owner enables the mod; its tools are named mod__<id>__<tool>. ${RELOAD}`,
     schema: z.strictObject({ dir }),
     readOnly: false,
     destructive: false,
   },
   mod_reload: {
-    description: `Submit the changed folder of an installed mod again. ${APPROVAL} A running mod restarts on the new code once it is published. Check the result with mod_logs.`,
+    description: `Submit the changed folder of an installed mod again. ${APPROVAL} A running mod restarts on the new code once it is published. Check the result with mod_logs. Changed tools (names, descriptions, schemas) reach a running session only after its Reload & resume.`,
     schema: z.strictObject({ dir }),
     readOnly: false,
     destructive: false,
@@ -317,8 +323,8 @@ async function submit(services, session, input, { reload }) {
     ...answer,
     next:
       answer.outcome === "pending"
-        ? "The owner must approve this request in AgentPier (Mods page) before it takes effect; tell the user."
-        : "Published without approval; a running mod restarts on the new code. Check it with mod_logs.",
+        ? `The owner must approve this request in AgentPier (Mods page) before it takes effect; tell the user. ${RELOAD}`
+        : `Published without approval; a running mod restarts on the new code. Check it with mod_logs. ${RELOAD}`,
   };
 }
 

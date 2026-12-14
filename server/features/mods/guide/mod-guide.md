@@ -37,8 +37,12 @@ Say so plainly to the user instead of trying:
 5. `mod_install { dir }` – submits the folder. A new mod always waits for the
    **owner's approval in AgentPier** (Mods page); tell the user to approve it. After
    approval the owner **enables** it, and the process starts.
-6. The mod's tools appear in **new** sessions (a running session keeps the tool list
-   it started with) as `mod__<id>__<tool>`.
+6. The mod's tools appear as `mod__<id>__<tool>` in **new** sessions, and in a
+   running session (this one too) after the owner reloads it with **Reload & resume**
+   in AgentPier; the conversation continues. A running session does not see a changed
+   tool list on its own. Once the owner has approved and enabled the mod, ask the owner
+   to reload this session; do not fall back to another scheduler or tool instead.
+   AgentPier offers sessions no tool to reload themselves.
 7. After changes: `mod_check`, then `mod_reload { dir }`. A change that adds a
    permission or a tool needs the owner's approval again. Any other change (code, tool
    descriptions and schemas, `appliesTo`, removed permissions or tools) also waits for

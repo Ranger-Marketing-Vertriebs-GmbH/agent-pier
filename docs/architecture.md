@@ -531,6 +531,12 @@ sessions write ([mods](mods.md), [ADR 0019](adr/0019-agentpier-mods.md)).
   the authoring tools and the host's session calls reach only owner interactive
   sessions (one predicate, `server/features/mods/owner-sessions.js`). An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one. `AGENTPIER_MODS=off` starts no mod and offers no mod
   tool.
+- **Tool lists are fixed per session start.** The session MCP endpoint
+  (`server/features/mcp/http-transport.js`) is stateless: every request builds its own
+  server, answers as JSON and keeps no stream open, so it cannot send
+  `notifications/tools/list_changed`. A running session gets a mod's new or changed
+  tools after **Reload & resume**; the guide and the authoring tools tell sessions to
+  ask the owner for it.
 
 The live topic `mods` is described under [Live channel](#live-channel).
 
