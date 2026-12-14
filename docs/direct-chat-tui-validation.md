@@ -129,7 +129,8 @@ terminal state only changes how:
   an open startup dialog with the screen (`RequestBroker#stillPending`); the message
   follows even when no chat is open to read the request list.
 - **A CLI that is still starting:** while Claude Code's process is younger than two
-  minutes, has not reported its session yet and shows no prompt box, nothing is written: the message stays
+  minutes and shows no prompt box, nothing is written, whether or not it has reported its
+  native session yet: the message stays
   `pending` with `waiting: "starting"` (`CHAT_CLI_STARTING`, as for Codex and OpenCode)
   and follows once the prompt box is there. A paste and an Enter written earlier reach
   the CLI as one burst, and the Enter is swallowed as pasted text. After two minutes an
