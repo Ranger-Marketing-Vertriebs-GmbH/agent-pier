@@ -43,6 +43,10 @@ async function writeDraft(
   return name;
 }
 
+// Approves what the owner's page shows: the pending revision at the time of reading.
+const approveShown = (mods, id) =>
+  mods.approve(id, { revision: mods.get(id).pending.revision });
+
 const until = async (check, ms = 10000) => {
   const end = Date.now() + ms;
   for (;;) {
@@ -75,11 +79,14 @@ test("mods: submit, approve, enable, list the tool and call it", async (t) => {
   assert.equal(mods.get("echo").pending.revision.length, 16);
   assert.equal(mods.get("echo").status, "stopped");
 
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   assert.equal(mods.get("echo").enabled, false);
   assert.equal(mods.get("echo").pending, null);
   assert.equal(mods.get("echo").status, "stopped");
-  await assert.rejects(mods.approve("echo"), { code: "MOD_NO_PENDING", status: 409 });
+  await assert.rejects(mods.approve("echo", { revision: "0123456789abcdef" }), {
+    code: "MOD_NO_PENDING",
+    status: 409,
+  });
 
   await mods.setEnabled("echo", true);
   await running(mods, "echo");
@@ -127,7 +134,7 @@ test("mods: submit needs a reachable session and the same code is a no-op", asyn
     status: 404,
   });
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   assert.deepEqual(await mods.submit({ sessionId: "s1", path: "echo" }), {
     id: "echo",
     outcome: "published",
@@ -141,7 +148,7 @@ test("mods: changed code waits for approval unless development mode is on", asyn
   const { cwd, mods } = await setup(t);
   await writeDraft(cwd, "echo");
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   await mods.setEnabled("echo", true);
   await running(mods, "echo");
   const first = mods.get("echo").revision;
@@ -170,7 +177,7 @@ test("mods: an added permission needs approval even in development mode", async 
   const { cwd, mods } = await setup(t);
   await writeDraft(cwd, "echo");
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   mods.update("echo", { developmentMode: true });
   await writeDraft(cwd, "echo", {
     name: "echo",
@@ -188,7 +195,7 @@ test("mods: appliesTo and projectIds filter the tools", async (t) => {
   const { cwd, mods } = await setup(t);
   await writeDraft(cwd, "echo");
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   await mods.setEnabled("echo", true);
   await running(mods, "echo");
   const names = (query) => mods.toolsFor(query).map((item) => item.exposedName);
@@ -240,7 +247,7 @@ test("mods: disabling a mod rejects its running calls quickly", async (t) => {
   const { cwd, mods } = await setup(t);
   await writeDraft(cwd, "slow");
   await mods.submit({ sessionId: "s1", path: "slow" });
-  await mods.approve("slow");
+  await approveShown(mods, "slow");
   await mods.setEnabled("slow", true);
   await running(mods, "slow");
   const pending = mods.callTool("mod__slow__say", {}, { sessionId: "s1", cli: "claude" });
@@ -258,12 +265,12 @@ test("mods: remove ends the process and rollback restarts the previous revision"
   const { cwd, mods } = await setup(t);
   await writeDraft(cwd, "echo", { version: "A" });
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   await mods.setEnabled("echo", true);
   await running(mods, "echo");
   await writeDraft(cwd, "echo", { name: "echo", version: "B" });
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   await running(mods, "echo");
   const call = () =>
     mods.callTool("mod__echo__say", {}, { sessionId: "s1", cli: "claude" });
@@ -284,7 +291,7 @@ test("mods: AGENTPIER_MODS=off starts nothing and offers no tool", async (t) => 
   const { f, cwd, mods } = await setup(t);
   await writeDraft(cwd, "echo");
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   await mods.setEnabled("echo", true);
   await running(mods, "echo");
   await mods.close();
@@ -302,7 +309,7 @@ test("mods: AGENTPIER_MODS=off starts nothing and offers no tool", async (t) => 
   );
   off.start();
   await off.setEnabled("echo", true);
-  await off.approve("echo").catch(() => {});
+  await off.approve("echo", { revision: "0123456789abcdef" }).catch(() => {});
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(off.get("echo").status, "stopped");
   assert.deepEqual(off.toolsFor({ cli: "claude" }), []);
@@ -336,7 +343,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 `,
   );
   await mods.submit({ sessionId: "s1", path: "echo" });
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   await mods.setEnabled("echo", true);
   await running(mods, "echo");
   const answer = await mods.callTool(
@@ -367,7 +374,7 @@ test("mods: the live topic announces changes and shutdown stops the processes", 
     (frame) => frame.topic === "mods" && frame.data?.[0]?.revision,
     5000,
   );
-  await mods.approve("echo");
+  await approveShown(mods, "echo");
   assert.equal((await approved).data[0].status, "stopped");
   const up = live.next(
     (frame) => frame.topic === "mods" && frame.data?.[0]?.status === "running",
@@ -384,4 +391,46 @@ test("mods: the live topic announces changes and shutdown stops the processes", 
     closed = true;
   };
   t.after(() => assert.ok(closed, "the shutdown closed the mod service"));
+});
+
+test("mods: approve takes only the revision the owner reviewed", async (t) => {
+  const { cwd, mods } = await setup(t);
+  await writeDraft(cwd, "echo", { version: "A" });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  const reviewed = mods.get("echo").pending.revision;
+  await writeDraft(cwd, "echo", { name: "echo", version: "B" });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  const newer = mods.get("echo").pending.revision;
+  assert.notEqual(newer, reviewed);
+  await assert.rejects(mods.approve("echo", { revision: reviewed }), {
+    code: "MOD_PENDING_CHANGED",
+    status: 409,
+  });
+  await assert.rejects(mods.approve("echo", {}), {
+    code: "MOD_UPDATE_INVALID",
+    status: 400,
+  });
+  await assert.rejects(mods.approve("echo"), { code: "MOD_UPDATE_INVALID" });
+  assert.equal(mods.get("echo").revision, null);
+  assert.equal(mods.get("echo").pending.revision, newer);
+  await mods.approve("echo", { revision: newer });
+  assert.equal(mods.get("echo").revision, newer);
+});
+
+test("mods: submitting the active code leaves a pending request alone", async (t) => {
+  const { cwd, mods } = await setup(t);
+  await writeDraft(cwd, "echo", { version: "A" });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  await approveShown(mods, "echo");
+  await writeDraft(cwd, "echo", { name: "echo", version: "B" });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  const pending = mods.get("echo").pending;
+  await writeDraft(cwd, "echo", { name: "echo", version: "A" });
+  assert.deepEqual(await mods.submit({ sessionId: "s1", path: "echo" }), {
+    id: "echo",
+    outcome: "published",
+    widening: [],
+    changedFiles: [],
+  });
+  assert.deepEqual(mods.get("echo").pending, pending);
 });
