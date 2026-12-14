@@ -44,7 +44,9 @@ const record = (fields = {}) => ({
 });
 const pendingMod = () =>
   record({
+    // As GET /api/mods sends it: no installed manifest before the first approval.
     revision: null,
+    manifest: null,
     pending: {
       revision,
       manifest: manifest(),
@@ -99,6 +101,8 @@ test("a pending mod is approved in its dialog, then enabled and running", async 
   const detail = page.locator(".mods-detail");
   await expect(detail.getByRole("heading", { name: "Echo" })).toBeVisible();
   await expect(detail.getByText("Waiting for approval").first()).toBeVisible();
+  // Named by its request in the list too, though it has no installed manifest.
+  await expect(page.getByRole("navigation", { name: "Mods" })).toContainText("Echo");
   await expect(detail.getByRole("switch", { name: "Enabled" })).toBeDisabled();
   await detail.getByRole("button", { name: /Review request/ }).click();
   const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });

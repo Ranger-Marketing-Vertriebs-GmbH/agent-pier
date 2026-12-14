@@ -329,19 +329,23 @@ async function submit(services, session, input, { reload }) {
 }
 
 function listMods(services) {
-  return services.mods.list().map((record) => ({
-    id: record.id,
-    name: record.manifest?.name ?? record.id,
-    version: record.manifest?.version ?? null,
-    status: record.status,
-    enabled: record.enabled,
-    pending: Boolean(record.pending),
-    tools: record.revision
-      ? (record.manifest?.tools ?? []).map((tool) =>
-          exposedToolName(record.id, tool.name),
-        )
-      : [],
-  }));
+  return services.mods.list().map((record) => {
+    // A mod never approved has only its request's manifest.
+    const manifest = record.manifest ?? record.pending?.manifest;
+    return {
+      id: record.id,
+      name: manifest?.name ?? record.id,
+      version: manifest?.version ?? null,
+      status: record.status,
+      enabled: record.enabled,
+      pending: Boolean(record.pending),
+      tools: record.revision
+        ? (record.manifest?.tools ?? []).map((tool) =>
+            exposedToolName(record.id, tool.name),
+          )
+        : [],
+    };
+  });
 }
 
 async function disableMod(services, session, { id }) {
