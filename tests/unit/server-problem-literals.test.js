@@ -158,7 +158,7 @@ const untranslated = new Map(
       "mod.json is unreadable.",
       "${relative} exists and is not empty.",
       "The mod ${id} is not installed. Submit it with mod_install first.",
-      "This session can only disable mods it submitted; ask the owner to disable it in AgentPier.",
+      "This session can only disable a mod whose active version it submitted; ask the owner to disable it in AgentPier.",
       "Invalid ${name} arguments: ${parsed.error.issues .map((issue) => ",
       ') .join("; ")}',
       "This mod tool is not available.",
