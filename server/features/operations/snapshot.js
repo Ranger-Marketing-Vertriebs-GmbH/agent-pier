@@ -224,12 +224,11 @@ export function capture({
     // rename of a finished file, so a member is always whole. Only the store's own
     // layout is captured: installed/<id>/<revision>/ (revision contents unfiltered),
     // storage/<id>/ (without the atomic writer's temporary files), no links.
-    try {
-      addJson("mods/index.json");
-    } catch {
-      // An unreadable index must not stop the backup; a restore then holds no mods.
-    }
-    for (const area of ["installed", "storage"]) {
+    addJson("mods/index.json");
+    // Without an index the folders are leftovers: a restore could not use them.
+    for (const area of fs.existsSync(path.join(dataDir, "mods", "index.json"))
+      ? ["installed", "storage"]
+      : []) {
       const base = path.join(dataDir, "mods", area);
       files.push(
         ...plan.tree(base, `mods/${area}`, areaComponent("applicationData"), (rel) =>

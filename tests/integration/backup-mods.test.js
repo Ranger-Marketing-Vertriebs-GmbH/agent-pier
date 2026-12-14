@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -186,12 +187,58 @@ test("a restore rebuilds the manifest from the revision and drops what it cannot
   assert.equal(fs.existsSync(path.join(target, "mods/installed/bare")), false);
 });
 
-test("a malformed mod index restores to an empty readable store", async (t) => {
-  const { root, dataDir } = await setup(t);
-  fs.mkdirSync(path.join(dataDir, "mods"), { recursive: true });
-  fs.writeFileSync(path.join(dataDir, "mods/index.json"), "{ not json");
-  const { target } = await backupAndRestore(root, dataDir);
+test("a malformed mod index in an archive restores to an empty readable store", async (t) => {
+  const { root, dataDir, install } = await setup(t);
+  await install("demo", { "a.mjs": "1" });
+  const made = await new Backup({ dataDir }).create({
+    includeHistory: false,
+    withCredentials: false,
+  });
+  const archive = loadArchive(made.file);
+  const index = archive.files.find((file) => file.path === "mods/index.json");
+  index.content = Buffer.from("{ not json").toString("base64");
+  index.sha256 = createHash("sha256").update("{ not json").digest("hex");
+  const file = path.join(root, "damaged.apbackup");
+  fs.writeFileSync(file, encodeArchiveV2(archive));
+  const target = path.join(root, "damaged-target");
+  await new Restore({ dataDir }).apply({ archive: file, targetDataDir: target });
   assert.deepEqual(new ModStore({ dataDir: target }).list(), []);
+});
+
+test("a corrupt mod index fails the backup like any other data file", async (t) => {
+  const { dataDir, install } = await setup(t);
+  await install("demo", { "a.mjs": "1" });
+  fs.writeFileSync(path.join(dataDir, "mods/index.json"), "{ not json");
+  fs.writeFileSync(path.join(dataDir, "views.json"), "{ not json");
+  const message = async () =>
+    new Backup({ dataDir })
+      .create({ includeHistory: false, withCredentials: false })
+      .then(
+        () => null,
+        (error) => error.constructor.name,
+      );
+  // The neighbouring file alone fails the same way.
+  fs.writeFileSync(path.join(dataDir, "mods/index.json"), "{}");
+  const neighbour = await message();
+  fs.writeFileSync(path.join(dataDir, "views.json"), "{}");
+  fs.writeFileSync(path.join(dataDir, "mods/index.json"), "{ not json");
+  assert.equal(neighbour, "SyntaxError");
+  assert.equal(await message(), neighbour);
+});
+
+test("a missing mod index captures no mod members", async (t) => {
+  const { dataDir, install } = await setup(t);
+  await install("demo", { "a.mjs": "1" });
+  fs.rmSync(path.join(dataDir, "mods/index.json"));
+  const made = await new Backup({ dataDir }).create({
+    includeHistory: false,
+    withCredentials: false,
+  });
+  const names = loadArchive(made.file).files.map((f) => f.path);
+  assert.equal(
+    names.some((name) => name.startsWith("mods/")),
+    false,
+  );
 });
 
 test("a backup never holds mod paths the restore refuses", async (t) => {
