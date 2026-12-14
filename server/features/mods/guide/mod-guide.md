@@ -273,7 +273,9 @@ const { keys } = await host.storage.list();
   pause; after 5 failures in a row it stays `failed` until the owner enables it again),
   on every publish and on every AgentPier restart. Keep nothing important only in
   memory: persist schedules and state with `host.storage` and restore them in
-  `onStart`. Timers do not survive a restart.
+  `onStart`. Timers do not survive a restart. A mod that cannot load its state at
+  start should exit (`process.exit(1)`) rather than run with empty state, which it
+  would save over the stored one; AgentPier restarts it after a pause.
 - The process starts with the mod folder as its working directory and a minimal
   environment (`PATH`, `HOME`, `LANG`, `TZ`, `AGENTPIER_MOD_ID`,
   `AGENTPIER_MOD_STORAGE`, `AGENTPIER_MOD_API`). It must answer AgentPier's greeting
