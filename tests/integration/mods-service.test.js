@@ -410,3 +410,28 @@ test("mods: a duplicate exposed tool name from a damaged index is dropped, first
     .filter((line) => line.includes("mod__foo__bar__say"));
   assert.equal(lines.length, 1);
 });
+
+test("mods: a development-mode publish that clears a pending request signals the inbox", async (t) => {
+  const { f, cwd, mods } = await setup(t);
+  await writeDraft(cwd, "echo");
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  await approveShown(mods, "echo");
+  await writeDraft(cwd, "echo", { version: "B" });
+  assert.equal((await mods.submit({ sessionId: "s1", path: "echo" })).outcome, "pending");
+  mods.update("echo", { developmentMode: true });
+  const { inbox } = f.application;
+  let signals = 0;
+  const changed = inbox.changed;
+  inbox.changed = (...args) => {
+    signals += 1;
+    return changed.apply(inbox, args);
+  };
+  t.after(() => (inbox.changed = changed));
+  await writeDraft(cwd, "echo", { version: "C" });
+  assert.equal(
+    (await mods.submit({ sessionId: "s1", path: "echo" })).outcome,
+    "published",
+  );
+  assert.equal(mods.get("echo").pending, null);
+  assert.ok(signals >= 1, "the inbox drops the cleared request");
+});

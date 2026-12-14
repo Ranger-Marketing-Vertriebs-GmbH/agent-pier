@@ -207,6 +207,8 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
         return { id, outcome: "pending", widening, changedFiles };
       if (record?.revision && !widening.length && record.developmentMode) {
         store.activate(id, revision, { submittedBy: sessionId });
+        // The publish also clears an older request that waited for the owner.
+        if (record.pending) services.inbox?.changed();
         await reconcile(id);
         return { ...published, changedFiles };
       }
