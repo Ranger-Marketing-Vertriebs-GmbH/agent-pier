@@ -1,0 +1,52 @@
+import { Router } from "express";
+import { serverMessages } from "../../lib/i18n/de.js";
+
+const MAX_TAIL = 2000;
+const flag = (value) => {
+  if (value === undefined || value === "false") return false;
+  if (value === "true") return true;
+  throw Object.assign(new Error(serverMessages.mods.updateInvalid), {
+    status: 400,
+    code: "MOD_UPDATE_INVALID",
+  });
+};
+
+/** The owner's mods: the list with each mod's state, and every decision about one. */
+export function modsRoutes({ mods }) {
+  const router = Router();
+  router.use("/mods", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  router.get("/mods", (_req, res) =>
+    res.json({ enabledGlobally: mods.enabledGlobally, mods: mods.list() }),
+  );
+  router.get("/mods/:id/logs", (req, res) => {
+    const tail = Number(req.query.tail);
+    res.json({
+      lines: mods.logs(req.params.id, {
+        tail: Number.isInteger(tail) && tail > 0 ? Math.min(tail, MAX_TAIL) : undefined,
+      }),
+    });
+  });
+  router.post("/mods/:id/approve", async (req, res) =>
+    res.json(await mods.approve(req.params.id, { revision: req.body?.revision })),
+  );
+  router.post("/mods/:id/reject", (req, res) => res.json(mods.reject(req.params.id)));
+  router.post("/mods/:id/enable", async (req, res) =>
+    res.json(await mods.setEnabled(req.params.id, true)),
+  );
+  router.post("/mods/:id/disable", async (req, res) =>
+    res.json(await mods.setEnabled(req.params.id, false)),
+  );
+  router.post("/mods/:id/rollback", async (req, res) =>
+    res.json(await mods.rollback(req.params.id)),
+  );
+  router.patch("/mods/:id", (req, res) => res.json(mods.update(req.params.id, req.body)));
+  router.delete("/mods/:id", async (req, res) => {
+    const deleteData = flag(req.query.deleteData);
+    await mods.remove(req.params.id, { deleteData });
+    res.json({ ok: true });
+  });
+  return router;
+}

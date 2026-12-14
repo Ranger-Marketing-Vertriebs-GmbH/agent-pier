@@ -294,6 +294,15 @@ export function InboxUnresolvedDetail({ item }) {
   );
 }
 
+/** A mod waiting for approval: decided on the Mods page, which "Open in context" shows. */
+export function InboxModDetail({ item }) {
+  return (
+    <section className="inbox-card">
+      <p>{item.kind === "mod-change" ? copy.mod.change : copy.mod.new}</p>
+    </section>
+  );
+}
+
 /**
  * A session waiting in its own terminal dialog (inbox-sources.js terminal waits), for
  * example an approval handed off to the terminal. It has no answer here: Open shows

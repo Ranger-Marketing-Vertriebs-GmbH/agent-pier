@@ -24,6 +24,7 @@ export const inboxCopy = {
     approval: "Freigabe",
     gate: "Pipeline-Gate",
     craft: "Rückfrage eines Nachbaus",
+    mod: "Mod",
     action: "Agenten-Anfrage",
     team: "Team-Vorschlag",
     "memory-review": "Gedächtnisprüfung",
@@ -46,6 +47,8 @@ export const inboxCopy = {
     decision: "Entscheidung zu einer Stufe",
     "craft-question": "Rückfrage eines Nachbaus",
     "craft-approval": "Freigabe für einen Nachbau",
+    "mod-new": "Neuer Mod",
+    "mod-change": "Mod-Änderung",
     claudeFolderTrust: "Arbeitsordner vertrauen",
     codexHookTrust: "Codex-Hooks prüfen",
     claudeStartupPrompt: "Rückfrage von Claude",
@@ -62,6 +65,12 @@ export const inboxCopy = {
     stalled_action:
       "Diese Agentenaktion hat sich seit mehr als einem Tag nicht bewegt. Öffne den Chat, um sie zu prüfen.",
     blocks: "Solange sie ungeklärt ist, verhindert sie OpenClaw-Updates.",
+  },
+  modTitle: (name) => `Mod „${name}“ wartet auf Bestätigung`,
+  mod: {
+    new: "Ein Mod, den eine Session geschrieben hat, wartet auf deine Genehmigung. Prüfe Code und Berechtigungen auf der Mods-Seite und genehmige oder lehne ihn dort ab.",
+    change:
+      "Eine Änderung an einem Mod wartet auf deine Genehmigung. Prüfe sie auf der Mods-Seite und genehmige oder lehne sie dort ab.",
   },
   terminal: {
     text: "Die Session wartet in ihrem eigenen Terminal-Dialog auf deine Antwort, zum Beispiel nachdem eine Freigabe ans Terminal übergeben wurde. Antworte dort; der Eingang kann diesen Dialog nicht beantworten.",
