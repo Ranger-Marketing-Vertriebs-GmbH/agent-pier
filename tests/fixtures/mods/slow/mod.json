@@ -1,0 +1,7 @@
+{
+  "id": "slow",
+  "name": "Fixture slow",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "server": "server.js"
+}
