@@ -3,6 +3,8 @@ export const mods = Object.freeze({
   sessionUnknown: "This session does not exist or mods may not use it.",
   notInstalled: "This mod is not installed yet. Approve it first.",
   noPending: "No request of this mod is waiting for approval.",
+  pendingChanged:
+    "The request of this mod has changed. Review it again before approving.",
   toolUnknown: "This mod tool does not exist or is not available here.",
   updateInvalid: "The mod settings are invalid.",
   pendingNewTitle: (name) => `New mod waiting for approval: ${name}`,

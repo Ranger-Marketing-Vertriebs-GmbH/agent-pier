@@ -183,10 +183,8 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
         if (error?.code !== "MOD_UNKNOWN") throw error;
       }
       const published = { id, outcome: "published", widening: [], changedFiles: [] };
-      if (record?.revision === revision) {
-        if (record.pending) store.setPending(id, null);
-        return published;
-      }
+      // The active code again: whatever waits for the owner stays untouched.
+      if (record?.revision === revision) return published;
       if (record?.pending?.revision === revision)
         return { id, outcome: "pending", widening, changedFiles };
       if (record?.revision && !widening.length && record.developmentMode) {
@@ -206,10 +204,16 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       return { id, outcome: "pending", widening, changedFiles };
     },
 
-    async approve(id) {
+    // Only the revision the owner reviewed: a newer request must be looked at first.
+    // No await between the check and the activation, so no submit can slip in.
+    async approve(id, { revision } = {}) {
+      if (typeof revision !== "string" || !revision)
+        throw fail("MOD_UPDATE_INVALID", 400, "updateInvalid");
       const { pending } = store.get(id);
       if (!pending) throw fail("MOD_NO_PENDING", 409, "noPending");
-      store.activate(id, pending.revision);
+      if (pending.revision !== revision)
+        throw fail("MOD_PENDING_CHANGED", 409, "pendingChanged");
+      store.activate(id, revision);
       services.inbox?.changed();
       await reconcile(id);
       return api.get(id);
