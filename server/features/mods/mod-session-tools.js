@@ -35,31 +35,31 @@ const APPROVAL =
 export const modAuthorTools = {
   mod_guide: {
     description:
-      "Read this before writing a mod. Returns the AgentPier mod guide: the manifest, permissions, host API with examples, tool handler contract, limits, the workflow from mod_create to approval, and what mods cannot do yet.",
+      "Read this before writing an AgentPier mod (a program AgentPier runs, not a plugin or mod for the coding CLI itself). Returns the AgentPier mod guide: the manifest, permissions, host API with examples, tool handler contract, limits, the workflow from mod_create to approval, and what mods cannot do yet.",
     schema: z.strictObject({}),
     readOnly: true,
   },
   mod_create: {
     description:
-      "Create a new mod folder from the template: mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md. `dir` is relative to this session's working folder and must not exist or be empty. Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
+      "Create a new AgentPier mod folder from the template (not a CLI plugin): mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md. `dir` is relative to this session's working folder and must not exist or be empty. Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
     schema: z.strictObject({ id: modId, name: z.string().min(1).max(60), dir }),
     readOnly: false,
     destructive: false,
   },
   mod_check: {
     description:
-      "Check a mod folder without running it: parses mod.json and lets Node check the syntax of the server entry. Returns { ok, issues }. Next: fix the issues, then submit with mod_install (new mod) or mod_reload (installed mod).",
+      "Check an AgentPier mod folder without running it: parses mod.json and lets Node check the syntax of the server entry. Returns { ok, issues }. Next: fix the issues, then submit with mod_install (new mod) or mod_reload (installed mod).",
     schema: z.strictObject({ dir }),
     readOnly: true,
   },
   mod_install: {
-    description: `Submit a new mod folder (relative to this session's working folder) to AgentPier. ${APPROVAL} The answer says whether the request waits for the owner. After approval the owner enables the mod; its tools are named mod__<id>__<tool>. ${RELOAD}`,
+    description: `Submit a new AgentPier mod folder (relative to this session's working folder) to AgentPier. ${APPROVAL} The answer says whether the request waits for the owner. After approval the owner enables the mod; its tools are named mod__<id>__<tool>. ${RELOAD}`,
     schema: z.strictObject({ dir }),
     readOnly: false,
     destructive: false,
   },
   mod_reload: {
-    description: `Submit the changed folder of an installed mod again. ${APPROVAL} A running mod restarts on the new code once it is published. Check the result with mod_logs. Changed tools (names, descriptions, schemas) reach a running session only after its Reload & resume.`,
+    description: `Submit the changed folder of an installed AgentPier mod again. ${APPROVAL} A running mod restarts on the new code once it is published. Check the result with mod_logs. Changed tools (names, descriptions, schemas) reach a running session only after its Reload & resume.`,
     schema: z.strictObject({ dir }),
     readOnly: false,
     destructive: false,

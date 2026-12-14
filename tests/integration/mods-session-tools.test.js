@@ -78,8 +78,21 @@ test(
     );
     assert.match(
       listed.find((tool) => tool.name === "mod_guide").description,
-      /read this before writing a mod/i,
+      /read this before writing an AgentPier mod/i,
     );
+    // "Mod" alone collides with the CLIs' own plugin authoring (Claude Code's "Make a mod").
+    for (const name of [
+      "mod_guide",
+      "mod_create",
+      "mod_check",
+      "mod_install",
+      "mod_reload",
+    ])
+      assert.match(
+        listed.find((tool) => tool.name === name).description,
+        /AgentPier mod/,
+        name,
+      );
     assert.deepEqual(Object.keys(modAuthorTools), AUTHOR);
     assert.ok(AUTHOR.every(isModTool) && isModTool("mod__x__y") && !isModTool("notify"));
 
@@ -113,6 +126,10 @@ test(
     const listed = (name) => listedTools.find((tool) => tool.name === name).description;
     const listedCreate = listed("mod_create");
     const guide = resultOf(await call("mod_guide", {})).guide;
+    assert.match(
+      guide.split("\n").slice(0, 5).join(" "),
+      /not a plugin.*\.claude-plugin.*mod_create/,
+    );
     for (const word of [...MOD_PERMISSIONS, ...HOST_METHODS, "AGENTPIER_MODS=off"])
       assert.ok(guide.includes(word), `the guide names ${word}`);
 
