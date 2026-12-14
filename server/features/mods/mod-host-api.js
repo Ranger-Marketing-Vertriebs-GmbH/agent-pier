@@ -1,6 +1,7 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { codingCliIds, isCodingCli } from "../clis/catalog.js";
 import { sessionScope } from "../chat/chat-delivery.js";
 import { privateDirectory, readJSON, writePrivateText } from "../../lib/storage.js";
 
@@ -17,6 +18,8 @@ const VALUE_MAX_BYTES = 256 * 1024;
 const FILE_MAX_BYTES = 16 * 1024 * 1024;
 const RESUME_POLL_MS = 500;
 const RESUME_TIMEOUT_MS = 60_000;
+const RESUME_MAX_POLLS = RESUME_TIMEOUT_MS / RESUME_POLL_MS;
+const DEFAULT_START_LIMIT = 6;
 const RELOAD_ACTIVE = ["waiting", "reloading"];
 
 const fail = (code, status, message) =>
@@ -34,7 +37,7 @@ const schemas = {
     .strictObject({
       sessionId: text(200).optional(),
       projectId: text(200).optional(),
-      cli: text(40).optional(),
+      cli: z.string().refine(isCodingCli, "must be the id of a coding CLI").optional(),
       text: text(32000),
     })
     .refine((p) => p.sessionId !== undefined || p.projectId !== undefined, {
@@ -67,7 +70,27 @@ function parseParams(method, params) {
   return result.data;
 }
 
-export function createModHostApi(services, { store, now = Date.now } = {}) {
+/**
+ * Whether a mod may see and use a session: an owner's interactive coding session. Not a
+ * shell, a pipeline stage, a sign-in (login) session or a session an agent started.
+ * (Restricted users have no sessions in the owner's session store, and a record that
+ * names a user is refused anyway.) Treated like a missing session everywhere.
+ */
+export function isModReachableSession(session, _services) {
+  return Boolean(
+    session &&
+    isCodingCli(session.tool) &&
+    !session.pipeline &&
+    session.purpose !== "login" &&
+    !session.startedBy &&
+    !session.userId,
+  );
+}
+
+export function createModHostApi(
+  services,
+  { store, now = Date.now, pollMs = RESUME_POLL_MS } = {},
+) {
   // Sliding one-hour windows, in memory: a restart of AgentPier resets them.
   const windows = new Map();
   const slot = (key, limit) => {
@@ -87,7 +110,8 @@ export function createModHostApi(services, { store, now = Date.now } = {}) {
 
   async function sessionOrNull(id) {
     try {
-      return (await services.sessions.get(id)) ?? null;
+      const session = (await services.sessions.get(id)) ?? null;
+      return isModReachableSession(session, services) ? session : null;
     } catch (error) {
       if (error?.status === 404) return null;
       throw error;
@@ -118,14 +142,26 @@ export function createModHostApi(services, { store, now = Date.now } = {}) {
       mode: "now",
     });
     const deadline = now() + RESUME_TIMEOUT_MS;
-    while (RELOAD_ACTIVE.includes(result?.state) && now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+    for (
+      let polls = 0;
+      RELOAD_ACTIVE.includes(result?.state) &&
+      now() < deadline &&
+      polls < RESUME_MAX_POLLS;
+      polls++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
       result = await services.reload.status(session.id);
     }
     if (result?.state === "failed") throw new Error("reload failed");
     const current = await services.sessions.get(session.id);
     if (current?.status !== "running") throw new Error("session did not resume");
     return current;
+  }
+
+  // The CLI whose default account the owner set, else the first of the registry.
+  function defaultCli() {
+    const defaults = services.preferences?.get?.().defaultAccountIds ?? {};
+    return codingCliIds().find((id) => defaults[id]) ?? codingCliIds()[0];
   }
 
   function launchBody(modName, session, params) {
@@ -139,7 +175,7 @@ export function createModHostApi(services, { store, now = Date.now } = {}) {
     const project = services.memory.project(params.projectId);
     return {
       cwd: project.cwd,
-      tool: params.cli ?? "claude",
+      tool: params.cli ?? defaultCli(),
       name: project.name || modName,
     };
   }
@@ -159,30 +195,36 @@ export function createModHostApi(services, { store, now = Date.now } = {}) {
 
   async function startSession(modId, record, params) {
     const { manifest } = record;
-    const notified = { sessionId: null, started: "notified" };
+    const notified = { sessionId: null, started: "notified", delivered: false };
+    const limit =
+      Number.isSafeInteger(record.startLimitPerHour) && record.startLimitPerHour > 0
+        ? record.startLimitPerHour
+        : DEFAULT_START_LIMIT;
+    let target = null;
+    let started = null;
     try {
       const session = params.sessionId ? await sessionOrNull(params.sessionId) : null;
       if (session?.status === "running") {
         await deliver(session, params.text);
-        return { sessionId: session.id, started: "delivered" };
+        return { sessionId: session.id, started: "delivered", delivered: true };
       }
       if (!session && !params.projectId) throw new Error("unknown session");
-      if (!slot(`start:${modId}`, record.startLimitPerHour)) throw new Error("limit");
-      let target = null;
-      let started = "resumed";
+      if (!slot(`start:${modId}`, limit)) throw new Error("limit");
       if (session) {
         // A session that cannot be resumed continues as a new one in the same place.
         target = await resume(session).catch(() => null);
+        if (target) started = "resumed";
       }
       if (!target) {
         target = await services.launch(launchBody(manifest.name, session, params));
         started = "new";
       }
       await deliver(target, params.text);
-      return { sessionId: target.id, started };
-    } catch (error) {
+      return { sessionId: target.id, started, delivered: true };
+    } catch {
       await notifyOwner(manifest, params.text);
-      return notified;
+      // A session that exists is reported, so the mod does not start another one.
+      return target ? { sessionId: target.id, started, delivered: false } : notified;
     }
   }
 
@@ -214,7 +256,9 @@ export function createModHostApi(services, { store, now = Date.now } = {}) {
       return { sent: Boolean(outcome?.sent) };
     },
     async "sessions.list"() {
-      const sessions = await services.sessions.list();
+      const sessions = (await services.sessions.list()).filter((s) =>
+        isModReachableSession(s, services),
+      );
       return sessions.map((s) => ({
         id: s.id,
         name: s.name,

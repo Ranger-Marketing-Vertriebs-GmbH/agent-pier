@@ -84,7 +84,7 @@ function setup({ permissions = ALL, revision = "rev1", startLimitPerHour = 6 } =
       return session;
     },
   };
-  const api = createModHostApi(services, { store, now: () => clock.at });
+  const api = createModHostApi(services, { store, now: () => clock.at, pollMs: 0 });
   return { api, services, calls, clock, dir, sessions, record, store };
 }
 const rejects = (promise, code, status) =>
@@ -203,6 +203,7 @@ test("sessions.start delivers, resumes, launches new and falls back to a notific
     {
       sessionId: "run",
       started: "delivered",
+      delivered: true,
     },
   );
   assert.equal(calls.reload.length, 0);
@@ -212,6 +213,7 @@ test("sessions.start delivers, resumes, launches new and falls back to a notific
     {
       sessionId: "stop",
       started: "resumed",
+      delivered: true,
     },
   );
   assert.equal(calls.reload[0].mode, "now");
@@ -223,7 +225,7 @@ test("sessions.start delivers, resumes, launches new and falls back to a notific
       cli: "codex",
       text: "c",
     }),
-    { sessionId: "new1", started: "new" },
+    { sessionId: "new1", started: "new", delivered: true },
   );
   assert.equal(calls.launch[0].cwd, "/projects/p9");
   assert.equal(calls.launch[0].tool, "codex");
@@ -251,7 +253,7 @@ test("sessions.start delivers, resumes, launches new and falls back to a notific
   };
   assert.deepEqual(
     await api.handle("demo", "sessions.start", { projectId: "p9", text: "e" }),
-    { sessionId: null, started: "notified" },
+    { sessionId: null, started: "notified", delivered: false },
   );
   assert.equal(calls.notify.at(-1).preview, "e");
   assert.equal(calls.notify.at(-1).kind, "mod");
@@ -272,6 +274,7 @@ test("sessions.start notifies at the 7th start in an hour; deliveries do not cou
     {
       sessionId: null,
       started: "notified",
+      delivered: false,
     },
   );
   assert.equal(calls.launch.length, 6);
@@ -344,4 +347,104 @@ test("storage limits: key, value and file size", async () => {
       );
   assert.equal(error?.code, "MOD_STORAGE_LIMIT");
   assert.equal(error.status, 413);
+});
+
+test("cli must be a registered coding CLI: shell and unknown ids are refused before any launch", async () => {
+  const { api, calls } = setup();
+  for (const cli of ["shell", "bash", ""])
+    await rejects(
+      api.handle("demo", "sessions.start", { projectId: "p", cli, text: "rm -rf" }),
+      "MOD_PARAMS_INVALID",
+      400,
+    );
+  assert.equal(calls.launch.length, 0);
+  assert.equal(calls.send.length, 0);
+});
+
+test("without cli the launch uses a registered coding CLI", async () => {
+  const { api, calls } = setup();
+  await api.handle("demo", "sessions.start", { projectId: "p", text: "go" });
+  assert.ok(["claude", "codex", "opencode"].includes(calls.launch[0].tool));
+});
+
+test("only the owner's interactive coding sessions are visible to a mod", async () => {
+  const { api, calls, sessions } = setup();
+  const base = { tool: "claude", accountId: "a", cwd: "/w", status: "running" };
+  sessions.set("pipe", { ...base, id: "pipe", name: "P", pipeline: { runId: "r" } });
+  sessions.set("login", { ...base, id: "login", name: "L", purpose: "login" });
+  sessions.set("agent", {
+    ...base,
+    id: "agent",
+    name: "A",
+    startedBy: { kind: "agent", assistantId: "a1", name: "Bot" },
+  });
+  sessions.set("shell", { ...base, id: "shell", name: "S", tool: "shell" });
+  sessions.set("user", { ...base, id: "user", name: "U", userId: "u1" });
+  const ids = (await api.handle("demo", "sessions.list", {})).map((s) => s.id);
+  assert.deepEqual(ids.sort(), ["run", "stop"]);
+  for (const id of ["pipe", "login", "agent", "shell", "user"]) {
+    await rejects(
+      api.handle("demo", "sessions.send", { sessionId: id, text: "x" }),
+      "MOD_SESSION_UNKNOWN",
+      404,
+    );
+    // Like a missing session: with no project there is nothing to start.
+    assert.deepEqual(
+      await api.handle("demo", "sessions.start", { sessionId: id, text: "x" }),
+      { sessionId: null, started: "notified", delivered: false },
+    );
+  }
+  assert.equal(calls.send.length, 0);
+  assert.equal(calls.reload.length, 0);
+  assert.equal(calls.launch.length, 0);
+  // With a project it starts a new session in that project, never in the hidden one.
+  await api.handle("demo", "sessions.start", {
+    sessionId: "pipe",
+    projectId: "p",
+    text: "x",
+  });
+  assert.equal(calls.launch[0].cwd, "/projects/p");
+  assert.equal(calls.launch[0].accountId, undefined);
+});
+
+test("a failed delivery after a launch reports the real session and uses one slot", async () => {
+  const { api, calls, services } = setup({ startLimitPerHour: 2 });
+  services.chatDelivery.send = async () => {
+    throw new Error("down");
+  };
+  const result = await api.handle("demo", "sessions.start", {
+    projectId: "p",
+    text: "t",
+  });
+  assert.deepEqual(result, { sessionId: "new1", started: "new", delivered: false });
+  assert.equal(calls.notify.at(-1).preview, "t");
+  assert.equal(calls.launch.length, 1);
+  await api.handle("demo", "sessions.start", { projectId: "p", text: "t" });
+  assert.equal(calls.launch.length, 2);
+  assert.equal(
+    (await api.handle("demo", "sessions.start", { projectId: "p", text: "t" })).started,
+    "notified",
+  );
+});
+
+test("a missing or invalid startLimitPerHour limits at 6", async () => {
+  for (const value of [undefined, 0, -1, 1.5, "9"]) {
+    const { api, calls, record } = setup();
+    record.startLimitPerHour = value;
+    for (let i = 0; i < 8; i++)
+      await api.handle("demo", "sessions.start", { projectId: "p", text: "t" });
+    assert.equal(calls.launch.length, 6, String(value));
+  }
+});
+
+test("resume does not hang on a frozen clock while the reload stays active", async () => {
+  const { api, services, calls } = setup();
+  services.reload.request = async () => ({ state: "reloading" });
+  services.reload.status = async () => ({ state: "reloading" });
+  const started = await api.handle("demo", "sessions.start", {
+    sessionId: "stop",
+    text: "t",
+  });
+  assert.equal(started.started, "new");
+  assert.equal(calls.launch.length, 1);
 });
