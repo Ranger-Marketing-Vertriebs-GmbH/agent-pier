@@ -183,7 +183,9 @@ export function createModHostApi(
     };
   }
 
-  async function notifyOwner(manifest, body) {
+  // A fallback notice counts against the mod's notify window; beyond it none is sent.
+  async function notifyOwner(modId, manifest, body) {
+    if (!slot(`notify:${modId}`, NOTIFY_PER_HOUR)) return false;
     try {
       await services.notifications?.notify({
         kind: "mod",
@@ -194,6 +196,7 @@ export function createModHostApi(
     } catch {
       /* A notice is advisory; the caller already has its answer. */
     }
+    return true;
   }
 
   async function startSession(modId, record, params) {
@@ -225,9 +228,13 @@ export function createModHostApi(
       await deliver(target, params.text);
       return { sessionId: target.id, started, delivered: true };
     } catch {
-      await notifyOwner(manifest, params.text);
+      const sent = await notifyOwner(modId, manifest, params.text);
       // A session that exists is reported, so the mod does not start another one.
-      return target ? { sessionId: target.id, started, delivered: false } : notified;
+      const result = target
+        ? { sessionId: target.id, started, delivered: false }
+        : { ...notified };
+      if (!sent) result.notified = false;
+      return result;
     }
   }
 

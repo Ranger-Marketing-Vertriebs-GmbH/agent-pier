@@ -278,8 +278,9 @@ test("sessions.start notifies at the 7th start in an hour; deliveries do not cou
     },
   );
   assert.equal(calls.launch.length, 6);
-  // The notification does not use the notify.send budget.
-  for (let i = 0; i < 30; i++) await api.handle("demo", "notify.send", { title: "t" });
+  // The fallback notice counts against the notify window of 30 per hour.
+  for (let i = 0; i < 29; i++) await api.handle("demo", "notify.send", { title: "t" });
+  await rejects(api.handle("demo", "notify.send", { title: "t" }), "MOD_RATE_LIMIT", 429);
   clock.at += 3_600_001;
   assert.equal(
     (await api.handle("demo", "sessions.start", { projectId: "p", text: "n" })).started,
@@ -447,4 +448,28 @@ test("resume does not hang on a frozen clock while the reload stays active", asy
   });
   assert.equal(started.started, "new");
   assert.equal(calls.launch.length, 1);
+});
+
+test("sessions.start fallback notices share the notify window of 30 per hour", async () => {
+  const { api, calls, clock } = setup({ permissions: ["sessions.start"] });
+  const results = [];
+  for (let i = 0; i < 500; i++)
+    results.push(
+      await api.handle("demo", "sessions.start", { sessionId: "nope", text: "x" }),
+    );
+  assert.equal(calls.notify.length, 30);
+  assert.deepEqual(results[0], {
+    sessionId: null,
+    started: "notified",
+    delivered: false,
+  });
+  assert.deepEqual(results[30], {
+    sessionId: null,
+    started: "notified",
+    delivered: false,
+    notified: false,
+  });
+  clock.at += 3_600_001;
+  await api.handle("demo", "sessions.start", { sessionId: "nope", text: "x" });
+  assert.equal(calls.notify.length, 31);
 });
