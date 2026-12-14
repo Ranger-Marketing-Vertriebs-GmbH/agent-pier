@@ -11,7 +11,13 @@ import {
   readArchive,
   readArchiveHeader,
 } from "./archive-v2.js";
-import { backupProjects, mapProjects, historicalOnly, database } from "./restore-data.js";
+import {
+  backupProjects,
+  mapProjects,
+  historicalOnly,
+  database,
+  restoreMods,
+} from "./restore-data.js";
 import { problem } from "../../lib/storage.js";
 import { mcpStoreMember, restoreMcpServers } from "./mcp-server-backup.js";
 import { AuditStore } from "../audit/audit-store.js";
@@ -49,7 +55,7 @@ const lineBased = /\.(?:jsonl|screen)$/;
 
 // Older backups archived AgentPier's own histories as public members.
 const publicPath =
-  /^(artifacts\/(?:index\.json|generations\/[a-f0-9-]{36}\/\d{1,3})|accounts\.json|provider-connections\.json|repositories\.json|ticket-sources\.json|ticket-rules\.json|preferences\.json|project-groups\.json|views\.json|config\.json|pipelines\/definitions\.json|memory\/memory\.sqlite|mcp-servers\/servers\.sqlite|pipeline-runs\/runs\.sqlite|audit\/events\.json|users\/users\.json|sessions\/[A-Za-z0-9_-]+\.(json|screen|events\.jsonl|outcome\.json)|chat\/[A-Za-z0-9_.-]+\.json|imported-history\/agentbus\/[a-f0-9]{64}\/inbox\/.+)$/;
+  /^(artifacts\/(?:index\.json|generations\/[a-f0-9-]{36}\/\d{1,3})|accounts\.json|provider-connections\.json|repositories\.json|ticket-sources\.json|ticket-rules\.json|preferences\.json|project-groups\.json|views\.json|mods\/index\.json|mods\/installed\/[a-z][a-z0-9-]{1,30}\/[0-9a-f]{16}\/.+|mods\/storage\/[a-z][a-z0-9-]{1,30}\/kv\.json|config\.json|pipelines\/definitions\.json|memory\/memory\.sqlite|mcp-servers\/servers\.sqlite|pipeline-runs\/runs\.sqlite|audit\/events\.json|users\/users\.json|sessions\/[A-Za-z0-9_-]+\.(json|screen|events\.jsonl|outcome\.json)|chat\/[A-Za-z0-9_.-]+\.json|imported-history\/agentbus\/[a-f0-9]{64}\/inbox\/.+)$/;
 const secretPath =
   /^((?:repository-secrets|provider-connection-secrets|ticket-source-secrets)\/[A-Za-z0-9_-]+\.json|mcp-server-secrets\/servers\.json|users\/credentials\.json|ssh\/sftp-hosts\.json|secrets\/secrets\.json|mail\/accounts\.json)$/;
 // Version 1 capsules carried whole profile folders.
@@ -393,6 +399,7 @@ export class Restore {
       const sftpHosts = restoreSftpHosts(stage, projectMappings);
       const restoredSecrets = restoreSecrets(stage, projectMappings);
       const mailAccounts = restoreMailAccounts(stage);
+      restoreMods(stage);
       const settings = restoreConfig(stage, {
         liveDataDir: this.dataDir,
         hostId: this.hostId,

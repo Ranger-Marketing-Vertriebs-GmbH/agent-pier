@@ -463,6 +463,7 @@ export const backupCopy = {
       "File trash, file journals and transfer bytes",
     "Global atomicity across independent native writers":
       "Global atomicity across independent native writers",
+    "Mod logs (mods/logs)": "Mod logs (mods/logs)",
     // Older backups declared the MCP server store as left out.
     "MCP servers for agents (definitions, values and bindings)":
       "MCP servers for agents (definitions, values and bindings)",

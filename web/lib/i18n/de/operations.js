@@ -474,6 +474,7 @@ export const backupCopy = {
       "Dateipapierkorb, Dateijournale und Übertragungsdaten",
     "Global atomicity across independent native writers":
       "Ein gemeinsamer Aufnahmezeitpunkt für alle unabhängig schreibenden nativen Prozesse",
+    "Mod logs (mods/logs)": "Modprotokolle (mods/logs)",
     // Older backups declared the MCP server store as left out.
     "MCP servers for agents (definitions, values and bindings)":
       "MCP-Server für Agenten (Definitionen, Werte und Zuweisungen)",

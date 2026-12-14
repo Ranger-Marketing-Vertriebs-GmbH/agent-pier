@@ -279,3 +279,68 @@ export function historicalOnly(directory) {
     });
   return { importedSessions, importedRuns };
 }
+
+const MOD_ID = /^[a-z][a-z0-9-]{1,30}$/;
+const MOD_REVISION = /^[0-9a-f]{16}$/;
+/**
+ * Mods come back switched off: restored code starts only after the owner enables it,
+ * and no open request or session publish right from another time survives. A
+ * revision is kept only when its folder is in the backup; a mod left without an
+ * active revision is dropped with its folders.
+ */
+export function restoreMods(directory) {
+  const root = path.join(directory, "mods"),
+    indexFile = path.join(root, "index.json"),
+    index = readJson(indexFile, null);
+  if (!index) {
+    fs.rmSync(root, { recursive: true, force: true });
+    return;
+  }
+  const present = (id, revision) =>
+    typeof revision === "string" &&
+    MOD_REVISION.test(revision) &&
+    fs.existsSync(path.join(root, "installed", id, revision));
+  const mods = {};
+  for (const [id, record] of Object.entries(
+    index.mods && typeof index.mods === "object" ? index.mods : {},
+  )) {
+    if (!MOD_ID.test(id) || !record || typeof record !== "object" || record.id !== id)
+      continue;
+    if (!present(id, record.revision)) continue;
+    mods[id] = {
+      ...record,
+      enabled: false,
+      developmentMode: false,
+      pending: null,
+      submittedBy: null,
+      previousRevision: present(id, record.previousRevision)
+        ? record.previousRevision
+        : null,
+    };
+  }
+  // Folders of dropped mods, pending revisions and older revisions do not stay.
+  for (const area of ["installed", "storage"]) {
+    const base = path.join(root, area);
+    if (!fs.existsSync(base)) continue;
+    for (const id of fs.readdirSync(base)) {
+      const keep = mods[id]
+        ? area === "storage"
+          ? null
+          : [mods[id].revision, mods[id].previousRevision]
+        : [];
+      if (!keep) continue;
+      const modDir = path.join(base, id);
+      if (!keep.length) fs.rmSync(modDir, { recursive: true, force: true });
+      else
+        for (const name of fs.readdirSync(modDir))
+          if (!keep.includes(name))
+            fs.rmSync(path.join(modDir, name), { recursive: true, force: true });
+    }
+  }
+  for (const id of fs.existsSync(path.join(root, "storage"))
+    ? fs.readdirSync(path.join(root, "storage"))
+    : [])
+    if (!mods[id])
+      fs.rmSync(path.join(root, "storage", id), { recursive: true, force: true });
+  atomic(indexFile, { version: 1, mods });
+}
