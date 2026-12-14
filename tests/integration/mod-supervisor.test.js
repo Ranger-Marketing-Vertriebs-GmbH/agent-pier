@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 import test from "node:test";
 import { ModSupervisor } from "../../server/features/mods/mod-supervisor.js";
+import { ModStore, MAX_LOG_BYTES } from "../../server/features/mods/mod-store.js";
 
 const FIXTURES = new URL("../fixtures/mods/", import.meta.url).pathname;
 const FAST = { initialMs: 10, maxMs: 40 };
@@ -132,6 +133,55 @@ test("a noisy mod stays running and its lines are logged", async (t) => {
   await until(() => logs.length >= 2);
   assert.ok(logs.some((entry) => entry.line === "plain text from the mod"));
   assert.ok(logs.every((entry) => entry.modId === "noisy" && entry.line.length <= 4000));
+});
+
+test("a flooding mod is rate limited and does not block the event loop", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-mod-flood-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const store = new ModStore({ dataDir });
+  const { supervisor } = setup(t, {
+    log: (modId, line) => store.appendLog(modId, line),
+    flushLog: (modId) => store.flushLog(modId),
+  });
+  const mod = tempMod(
+    t,
+    `${PROTOCOL}
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.method === "mod.hello") send({ id: m.id, result: { apiVersion: 1 } });
+});
+const flood = () => {
+  for (let i = 0; i < 200; i++) {
+    process.stdout.write("garbage line " + i + " " + "y".repeat(400) + "\\n");
+    process.stderr.write("error line " + i + " " + "z".repeat(400) + "\\n");
+  }
+  setImmediate(flood);
+};
+flood();`,
+  );
+  let maxGap = 0;
+  let last = Date.now();
+  const ticker = setInterval(() => {
+    const at = Date.now();
+    maxGap = Math.max(maxGap, at - last);
+    last = at;
+  }, 10);
+  t.after(() => clearInterval(ticker));
+  supervisor.start("flood", mod);
+  await waitFor(supervisor, "flood", running);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  clearInterval(ticker);
+  await supervisor.stop("flood");
+  const lines = store.readLog("flood", { tail: 100000 });
+  const file = path.join(dataDir, "mods", "logs", "flood.log");
+  assert.ok(fs.statSync(file).size <= MAX_LOG_BYTES);
+  // About 200 lines per second, plus the burst and the dropped notices.
+  assert.ok(lines.length <= 1200, `${lines.length} lines`);
+  assert.ok(
+    lines.some((line) => /^\d+ lines dropped$/.test(line)),
+    "a dropped notice",
+  );
+  assert.ok(maxGap < 250, `event loop blocked for ${maxGap} ms`);
 });
 
 test("stop during a call rejects it with MOD_STOPPED and ends the process", async (t) => {
@@ -308,7 +358,7 @@ test(
       `${PROTOCOL}
 import { spawn } from "node:child_process";
 const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-setInterval(() => {}, 1000); // ignores stdin EOF and SIGHUP-free shutdown hints
+setInterval(() => {}, 1000); // stays alive after stdin closes; SIGHUP is ignored below
 process.on("SIGHUP", () => {});
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);

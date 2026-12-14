@@ -297,3 +297,5 @@ const { keys } = await host.storage.list();
 - Storage: keys up to 200 characters, values up to 256 KiB, 16 MiB in all.
 - Notifications: 30 per hour. Session starts: 6 per hour by default (owner-set).
 - Texts sent to sessions: up to 32000 characters.
+- Log: 200 lines per second (a burst of 200); further lines are dropped, and the log
+  says how many (`<n> lines dropped`). It keeps about the last 1 MiB.
