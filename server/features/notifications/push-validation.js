@@ -96,6 +96,8 @@ export const pushKinds = [
   "craft-question",
   // A coding session sent its owner a message with the notify tool (session-messages.js).
   "session-message",
+  // A mod's message to its owner (mod-host-api.js).
+  "mod",
   "test",
 ];
 export const inboxItemTypes = ["question", "approval", "gate", "craft", "action", "team"];
@@ -144,6 +146,7 @@ const idlessKinds = [
   "disk-space",
   "update-available",
   "update-failed",
+  "mod",
 ];
 
 /** The identifiers of an event; any other field of the input is dropped. */

@@ -108,6 +108,12 @@ const rows = [
     { sessionId: "s1", mode: "reader" },
   ],
   [
+    "mod",
+    { kind: "mod", eventId: "e1", title: "Backup done", preview: "Finished." },
+    "/",
+    { view: "workspace", sessionId: "" },
+  ],
+  [
     "pipeline-gate",
     runNotice(run, true),
     "/pipelines/runs/run1",

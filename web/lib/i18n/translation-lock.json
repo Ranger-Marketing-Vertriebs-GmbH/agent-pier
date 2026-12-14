@@ -7136,6 +7136,7 @@
   "notifications:notificationCopy.events.agent-reminder": "de:c6a94807d43a en:af8788179d54",
   "notifications:notificationCopy.events.agent-routine": "de:1bf1603506b3 en:66976c1c8f94",
   "notifications:notificationCopy.events.craft-question": "de:a3f69d89ee7b en:59f106fc9d44",
+  "notifications:notificationCopy.events.mod": "de:a575804f4bb6 en:fd9d1634e9c9",
   "notifications:notificationCopy.events.permission": "de:169da0928061 en:764b72c1b201",
   "notifications:notificationCopy.events.pipeline-completed": "de:af17f6331298 en:bcdd05b1717f",
   "notifications:notificationCopy.events.pipeline-failed": "de:049a44b36f34 en:1dc50fbeab72",

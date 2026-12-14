@@ -60,7 +60,10 @@
     const preview = text(payload.preview, 160);
     // A session message's own title, marked as a message so it never reads as
     // another notice ("Message: Approval required").
-    const heading = payload.kind === "session-message" ? text(payload.title, 80) : "";
+    const heading =
+      payload.kind === "session-message" || payload.kind === "mod"
+        ? text(payload.title, 80)
+        : "";
     // A CLI approval names the tool that asks, never what it would run.
     const toolName =
       payload.kind === "permission" &&

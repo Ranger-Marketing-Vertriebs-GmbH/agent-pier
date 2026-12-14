@@ -97,6 +97,7 @@ export const notificationCopy = {
     "ticket-rule-failed": "A label rule needs attention",
     "craft-question": "A Craft Anything rebuild waits for you",
     "session-message": "Message from a session",
+    mod: "Message from a mod",
     "update-available": "Update available",
     "update-failed": "Update failed",
     telegram: "Also what Telegram delivered",

@@ -22,13 +22,15 @@ const previewKinds = new Set([
   "session-limited",
   // A session's message to its owner (session-messages.js).
   "session-message",
+  // A mod's message to its owner (mod-host-api.js).
+  "mod",
 ]);
 const previewAllowed = (event) =>
   previewKinds.has(event.kind) ||
   (event.kind === "agent-approval" && ["team", "question"].includes(event.subject));
 
 // Kinds that never group, though they have a source (pushSource, which presence uses).
-const ungroupedKinds = new Set(["session-message"]);
+const ungroupedKinds = new Set(["session-message", "mod"]);
 
 const sensitivePatterns = [
   // URLs and mail addresses.
@@ -135,6 +137,7 @@ export function pushLink(event) {
   if (event.kind === "ticket-needs-owner" || event.kind === "ticket-rule-failed")
     return `/projects/${segment(event.projectId)}?tab=tickets`;
   if (event.kind === "test") return "/settings/notifications";
+  if (event.kind === "mod") return "/";
   if (event.kind === "agent-memory-review-failed")
     return `/agents/${segment(event.assistantId)}/settings?tab=capabilities&page=memory`;
   if (event.kind === "telegram-revocation")
@@ -216,7 +219,9 @@ export function buildPayload(event, preferences, { count } = {}) {
     const toolName = event.kind === "permission" && safeToolName(event.toolName);
     if (toolName) payload.toolName = toolName;
     // A session message's title stands beside the session's name.
-    const title = event.kind === "session-message" && safeLabel(event.title, 80);
+    const title =
+      (event.kind === "session-message" || event.kind === "mod") &&
+      safeLabel(event.title, 80);
     if (title) payload.title = title;
   }
   if (preferences.level === "preview" && previewAllowed(event)) {
