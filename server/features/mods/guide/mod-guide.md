@@ -82,7 +82,7 @@ is offered.
 
 | Field         | Required | Meaning                                                                                                                |
 | ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$`; stays the same across versions.                                                              |
+| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`; stays the same across versions.                                                 |
 | `name`        | yes      | 1–60 characters, shown to the owner.                                                                                   |
 | `version`     | yes      | `major.minor.patch`, for example `1.0.0`.                                                                              |
 | `apiVersion`  | yes      | Must be `1`.                                                                                                           |
@@ -93,7 +93,7 @@ is offered.
 | `server`      | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`. |
 | `tools`       | no       | Up to 50 tools; requires the `tools` permission and `server`.                                                          |
 
-Each tool: `name` (`^[a-z][a-z0-9_]{0,40}$`, unique), `description` (up to 500
+Each tool: `name` (`^[a-z][a-z0-9_]{0,40}$` without `__`, unique), `description` (up to 500
 characters; sessions read it, so say what the tool does and returns), `inputSchema`
 (a JSON Schema with `"type": "object"`, at most 16 KiB) and `readOnly` (default
 `false`). Keep schemas simple: `type`, `properties`, `required`, `enum`, `minLength`,

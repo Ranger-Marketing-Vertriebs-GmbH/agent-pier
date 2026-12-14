@@ -138,3 +138,21 @@ test("widening lists only what was added", () => {
 
 test("exposed tool names", () =>
   assert.equal(exposedToolName("web-watch", "add_page"), "mod__web_watch__add_page"));
+
+test("ids with -- and tool names with __ are refused, so exposed names stay unique", () => {
+  const tool = (name) => ({ name, description: "d", inputSchema: { type: "object" } });
+  for (const bad of [
+    { id: "foo--bar" },
+    { id: "a---b" },
+    { tools: [tool("bar__baz")] },
+    { tools: [tool("a___b")] },
+  ])
+    assert.throws(() => parseManifest({ ...valid, ...bad }), {
+      code: "MOD_MANIFEST_INVALID",
+    });
+  assert.equal(parseManifest({ ...valid, id: "foo-bar" }).id, "foo-bar");
+  assert.equal(
+    parseManifest({ ...valid, tools: [tool("bar_baz")] }).tools[0].name,
+    "bar_baz",
+  );
+});

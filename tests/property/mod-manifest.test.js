@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import {
   MOD_PERMISSIONS,
+  exposedToolName,
   manifestWidening,
   parseManifest,
 } from "../../server/features/mods/mod-manifest.js";
@@ -14,13 +15,15 @@ const modId = fc
     fc.constantFrom(...lower),
     fc.array(fc.constantFrom(...idChars), { minLength: 1, maxLength: 30 }),
   )
-  .map(([first, rest]) => first + rest.join(""));
+  .map(([first, rest]) => first + rest.join(""))
+  .filter((id) => !id.includes("--"));
 const toolName = fc
   .tuple(
     fc.constantFrom(...lower),
     fc.array(fc.constantFrom(...lower, "_", "0"), { maxLength: 40 }),
   )
-  .map(([first, rest]) => first + rest.join(""));
+  .map(([first, rest]) => first + rest.join(""))
+  .filter((name) => !name.includes("__"));
 const tool = fc.record({
   name: toolName,
   description: fc.string({ maxLength: 100 }),
@@ -70,3 +73,45 @@ test("a manifest never widens itself", () => {
     }),
   );
 });
+
+test("two different (mod id, tool name) pairs never share an exposed name", () => {
+  fc.assert(
+    fc.property(modId, toolName, modId, toolName, (idA, toolA, idB, toolB) => {
+      fc.pre(idA !== idB || toolA !== toolB);
+      assert.notEqual(exposedToolName(idA, toolA), exposedToolName(idB, toolB));
+    }),
+  );
+});
+
+test("an id with -- or a tool name with __ is refused", () => {
+  fc.assert(
+    fc.property(modId, modId, (left, right) => {
+      assert.throws(() => parseManifest({ ...base, id: `${left}--${right}` }), {
+        code: "MOD_MANIFEST_INVALID",
+      });
+    }),
+  );
+  fc.assert(
+    fc.property(toolName, toolName, (left, right) => {
+      const name = `${left}__${right}`;
+      fc.pre(name.length <= 41);
+      assert.throws(
+        () =>
+          parseManifest({
+            ...base,
+            permissions: ["tools"],
+            tools: [{ name, description: "", inputSchema: { type: "object" } }],
+          }),
+        { code: "MOD_MANIFEST_INVALID" },
+      );
+    }),
+  );
+});
+
+const base = {
+  id: "demo",
+  name: "Demo",
+  version: "1.0.0",
+  apiVersion: 1,
+  server: "server.js",
+};

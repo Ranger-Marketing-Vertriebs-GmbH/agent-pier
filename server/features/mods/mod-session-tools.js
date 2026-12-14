@@ -18,7 +18,10 @@ const CHECK_TIMEOUT_MS = 10_000;
 const PREFIX = "mod__";
 
 const dir = z.string().min(1).max(500);
-const modId = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/);
+const modId = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{1,30}$/)
+  .refine((id) => !id.includes("--"), "must not contain --");
 const APPROVAL =
   "The owner approves a new mod, and every new permission or tool, in AgentPier (Mods page); while the mod's development mode is on, code-only changes publish without approval.";
 

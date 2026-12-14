@@ -141,6 +141,21 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
     }
   }
 
+  const clashes = new Set();
+  const reportClash = (id, exposedName, owner) => {
+    const key = `${id}\n${exposedName}`;
+    if (clashes.has(key)) return;
+    clashes.add(key);
+    try {
+      log(
+        id,
+        `Tool ${exposedName} is not offered: the mod ${owner} offers the same name.`,
+      );
+    } catch {
+      // The mod may be gone.
+    }
+  };
+
   const matches = (record, cli, projectId) => {
     const applies = record.appliesTo ?? record.manifest.appliesTo;
     if (applies !== "all" && !applies.includes(cli)) return false;
@@ -278,19 +293,25 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       return store.readLog(id, { tail });
     },
 
+    // In the order of the list (order, then id): a clashing name, possible only in a
+    // damaged or hand-edited index, keeps the first mod's tool and drops the later one.
     toolsFor({ cli, projectId }) {
       if (!enabledGlobally) return [];
       const tools = [];
+      const owners = new Map();
       for (const record of store.list()) {
         if (!record.enabled || !record.revision || !record.manifest) continue;
         if (supervisor.status(record.id).state !== "running") continue;
         if (!matches(record, cli, projectId)) continue;
-        for (const tool of record.manifest.tools)
-          tools.push({
-            exposedName: exposedToolName(record.id, tool.name),
-            modId: record.id,
-            tool,
-          });
+        for (const tool of record.manifest.tools) {
+          const exposedName = exposedToolName(record.id, tool.name);
+          if (owners.has(exposedName)) {
+            reportClash(record.id, exposedName, owners.get(exposedName));
+            continue;
+          }
+          owners.set(exposedName, record.id);
+          tools.push({ exposedName, modId: record.id, tool });
+        }
       }
       return tools;
     },

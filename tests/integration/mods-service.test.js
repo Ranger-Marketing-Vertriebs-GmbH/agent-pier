@@ -371,3 +371,42 @@ test("mods: submitting the active code leaves a pending request alone", async (t
   });
   assert.deepEqual(mods.get("echo").pending, pending);
 });
+
+test("mods: a duplicate exposed tool name from a damaged index is dropped, first wins", async (t) => {
+  const { f, cwd, mods } = await setup(t);
+  await writeDraft(cwd, "echo", { name: "foo", manifest: { id: "foo" } });
+  await mods.submit({ sessionId: "s1", path: "foo" });
+  await approveShown(mods, "foo");
+  await mods.setEnabled("foo", true);
+  await running(mods, "foo");
+  // A restored or hand-edited index: "foo" + "bar__say" and "foo--bar" + "say" clash.
+  const dir = path.join(f.dataDir, "mods");
+  const indexFile = path.join(dir, "index.json");
+  const index = JSON.parse(await fs.readFile(indexFile, "utf8"));
+  const foo = index.mods.foo;
+  foo.manifest.tools[0].name = "bar__say";
+  index.mods["foo--bar"] = {
+    ...structuredClone(foo),
+    id: "foo--bar",
+    manifest: { ...structuredClone(foo.manifest), id: "foo--bar" },
+  };
+  index.mods["foo--bar"].manifest.tools[0].name = "say";
+  await fs.cp(
+    path.join(dir, "installed", "foo"),
+    path.join(dir, "installed", "foo--bar"),
+    { recursive: true },
+  );
+  await fs.writeFile(indexFile, JSON.stringify(index));
+  mods.start();
+  await running(mods, "foo--bar");
+  const tools = mods.toolsFor({ cli: "claude", projectId: "p1" });
+  assert.deepEqual(
+    tools.map((item) => [item.exposedName, item.modId]),
+    [["mod__foo__bar__say", "foo"]],
+  );
+  mods.toolsFor({ cli: "claude", projectId: "p1" });
+  const lines = mods
+    .logs("foo--bar")
+    .filter((line) => line.includes("mod__foo__bar__say"));
+  assert.equal(lines.length, 1);
+});
