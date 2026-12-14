@@ -391,3 +391,24 @@ test("mods: a session an Autopilot order or a ticket sequence holds gets no mod 
     Array.isArray((await callModTool(a, "mods_list", {}, contextOf(byHand))).mods),
   );
 });
+
+test("mods: a pending request under another mod's id does not let a session disable it", async (t) => {
+  const f = await applicationFixture(t);
+  const a = f.application;
+  const owner = await issue(f, author());
+  const intruder = await issue(f, author());
+  const call = (issued, name, input) => callModTool(a, name, input, contextOf(issued));
+  await writeDraft(f.project, "echo");
+  await call(owner, "mod_install", { dir: "echo" });
+  await approveShown(a.mods, "echo");
+  await a.mods.setEnabled("echo", true);
+  // The intruder submits a draft under the same id: it waits for the owner.
+  await writeDraft(f.project, "echo", { name: "copy", version: "X" });
+  assert.equal((await call(intruder, "mod_reload", { dir: "copy" })).outcome, "pending");
+  assert.equal(a.mods.get("echo").pending.sessionId, intruder.session.id);
+  await assert.rejects(call(intruder, "mod_disable", { id: "echo" }), {
+    code: "MOD_NOT_YOURS",
+    status: 403,
+  });
+  assert.equal(a.mods.get("echo").enabled, true);
+});

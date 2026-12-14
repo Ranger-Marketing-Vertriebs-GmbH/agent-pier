@@ -46,7 +46,8 @@ Say so plainly to the user instead of trying:
 8. `mod_logs { id, tail? }` shows the mod's stderr, its `console` output and what
    AgentPier noticed (crashes, a failed start, unsupported schemas). Use it whenever a
    tool fails or the mod does not reach `running` (see `mods_list`).
-9. `mod_disable { id }` stops a mod you submitted; only the owner enables it again.
+9. `mod_disable { id }` stops a mod whose active version you submitted; only the owner
+   enables it again.
 
 The owner can start AgentPier without any mod with the environment setting
 `AGENTPIER_MODS=off`: then no mod process runs and no mod tool (and no `mod_*` tool)
