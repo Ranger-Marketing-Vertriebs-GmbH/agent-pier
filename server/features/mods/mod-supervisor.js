@@ -179,9 +179,10 @@ export class ModSupervisor extends EventEmitter {
     };
   }
 
-  safeLog(modId, line) {
+  // A line in the mod's log: AgentPier's own unless `source` is "mod" (modOutput).
+  safeLog(modId, line, source = "agentpier") {
     try {
-      this.log?.(modId, String(line).slice(0, MAX_LOG_LINE));
+      this.log?.(modId, String(line).slice(0, MAX_LOG_LINE), source);
     } catch {
       // A failing log sink must not break supervision.
     }
@@ -203,7 +204,7 @@ export class ModSupervisor extends EventEmitter {
     if (bucket.tokens >= 1) {
       this.reportDropped(modId);
       bucket.tokens -= 1;
-      this.safeLog(modId, line);
+      this.safeLog(modId, line, "mod");
       return;
     }
     bucket.dropped += 1;
@@ -383,7 +384,7 @@ export class ModSupervisor extends EventEmitter {
     if (entry.failures >= this.maxFailures) {
       this.safeLog(
         modId,
-        `AgentPier: the process exited with ${exit}; failed ${entry.failures} times in a row, it stays stopped until the owner enables it again.`,
+        `The process exited with ${exit}; failed ${entry.failures} times in a row, it stays stopped until the owner enables it again.`,
       );
       entry.wanted = false;
       this.transition(modId, entry, "failed");
@@ -395,7 +396,7 @@ export class ModSupervisor extends EventEmitter {
     );
     this.safeLog(
       modId,
-      `AgentPier: the process exited with ${exit}; restart ${entry.failures} of ${this.maxFailures - 1} in ${delay} ms.`,
+      `The process exited with ${exit}; restart ${entry.failures} of ${this.maxFailures - 1} in ${delay} ms.`,
     );
     this.transition(modId, entry, "backoff");
     const generation = entry.generation;

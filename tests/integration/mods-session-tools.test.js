@@ -191,6 +191,12 @@ test(
     ])
       assert.match(text, /Reload & resume/);
     assert.match(installed.next, /instead of falling back to another scheduler/);
+    // mod_reload republishes files; it is not the session's Reload & resume.
+    for (const text of [listed("mod_reload"), guide])
+      assert.match(
+        text,
+        /republishes the mod's files; it does not reload this session|republishes the mod's files and does not reload this session/,
+      );
     assert.deepEqual(resultOf(await call("mods_list", {})).mods, [
       {
         id: "hello-mod",
@@ -303,7 +309,11 @@ test("mods: a session disables only the mods it submitted", async (t) => {
   });
   const logs = await call(mine, "mod_logs", { id: "echo", tail: 5 });
   assert.equal(logs.id, "echo");
-  assert.ok(Array.isArray(logs.lines));
+  // Text lines with who wrote them in a fixed field: "<time> agentpier: …" or "… mod: …".
+  assert.ok(logs.lines.length > 0);
+  for (const line of logs.lines)
+    assert.match(line, /^(\d{4}-\d\d-\d\dT[\d:.]+Z|-) (agentpier|mod): /);
+  assert.ok(logs.lines.some((line) => / agentpier: Started revision /.test(line)));
   await assert.rejects(call(mine, "mod_logs", { id: "echo", tail: 501 }), {
     code: "MOD_INVALID",
     status: 400,
@@ -334,7 +344,14 @@ test("mods: a tool whose schema zod cannot read is skipped and logged", async (t
   const names = a.mcpTools.list(grant, contextOf(issued)).map(([name]) => name);
   assert.ok(names.includes("mod__echo__good"));
   assert.ok(!names.includes("mod__echo__bad"));
-  assert.ok(a.mods.logs("echo").some((line) => line.includes("Tool bad is not offered")));
+  assert.ok(
+    a.mods
+      .logs("echo")
+      .some(
+        (line) =>
+          line.source === "agentpier" && line.text.includes("Tool bad is not offered"),
+      ),
+  );
   await assert.rejects(callModTool(a, "mod__echo__bad", {}, contextOf(issued)), {
     code: "MOD_TOOL_UNKNOWN",
     status: 404,

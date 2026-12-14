@@ -59,10 +59,13 @@ Say so plainly to the user instead of trying:
    approval, unless the owner turned on the mod's **development mode**; then it is
    published at once and the running process restarts on the new code. Any session
    that may write mods can submit a new version, not only the one that wrote it.
+   `mod_reload` republishes the mod's files; it does not reload this session. **Reload
+   & resume** is the owner's action on a session in AgentPier.
 8. `mod_logs { id, tail? }` shows the mod's stderr, its `console` output and what
    AgentPier noticed (crashes, a failed start, unsupported schemas, and each start
-   and stop with its reason, in lines starting with `AgentPier:`). Every line starts
-   with its time in UTC. Use it whenever a tool fails or the mod does not reach
+   and stop with its reason). Each line reads `<UTC time> agentpier: <text>` or
+   `<UTC time> mod: <text>`; the field before the colon says who wrote it, whatever the
+   text says. Use it whenever a tool fails or the mod does not reach
    `running` (see `mods_list`).
 9. `mod_disable { id }` stops a mod whose active version you submitted; only the owner
    enables it again.

@@ -225,7 +225,12 @@ test(
     await fs.writeFile(kvFile(f), unreadable);
     await mods.setEnabled("reminders", true);
     await until(() =>
-      mods.logs("reminders").some((line) => line.includes("Cannot load the reminders")),
+      mods
+        .logs("reminders")
+        .some(
+          (line) =>
+            line.source === "mod" && line.text.includes("Cannot load the reminders"),
+        ),
     );
     await mods.setEnabled("reminders", false);
     assert.equal(await fs.readFile(kvFile(f), "utf8"), unreadable);

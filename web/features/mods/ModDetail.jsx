@@ -20,7 +20,10 @@ import {
 const LOG_LINES = 200;
 const one = (id) => `/mods/${encodeURIComponent(id)}`;
 
-/** The last 200 log lines of mod `id`, read on open and on Refresh, with local times. */
+/**
+ * The last 200 log lines of mod `id`, read on open and on Refresh, with local times;
+ * AgentPier's own lines carry a muted AgentPier label the mod's lines cannot have.
+ */
 function ModLog({ id }) {
   const copy = modsCopy.detail;
   const headingId = useId();
@@ -62,7 +65,18 @@ function ModLog({ id }) {
       ) : lines.length ? (
         // Written by the mod: plain text only.
         <pre className="mods-log" tabIndex={0} aria-labelledby={headingId}>
-          {lines.join("\n")}
+          {lines.map((line, index) => (
+            <React.Fragment key={index}>
+              {index ? "\n" : ""}
+              {line.time ? `${line.time} ` : ""}
+              {/* Set by the server, never by the mod's text. */}
+              {line.agentpier && (
+                <span className="mods-log-source">{copy.logSource}</span>
+              )}
+              {line.agentpier ? " " : ""}
+              {line.text}
+            </React.Fragment>
+          ))}
         </pre>
       ) : (
         <p className="mods-muted">{copy.logEmpty}</p>

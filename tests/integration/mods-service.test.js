@@ -407,7 +407,9 @@ test("mods: a duplicate exposed tool name from a damaged index is dropped, first
   mods.toolsFor({ cli: "claude", projectId: "p1" });
   const lines = mods
     .logs("foo--bar")
-    .filter((line) => line.includes("mod__foo__bar__say"));
+    .filter(
+      (line) => line.source === "agentpier" && line.text.includes("mod__foo__bar__say"),
+    );
   assert.equal(lines.length, 1);
 });
 
@@ -466,8 +468,8 @@ test("mods: the log names each start and stop of the process and why", async (t)
   const notes = () =>
     mods
       .logs("echo")
-      .filter((line) => line.includes(" AgentPier: "))
-      .map((line) => line.replace(/^\S+ AgentPier: /, ""));
+      .filter((line) => line.source === "agentpier")
+      .map((line) => line.text);
   await writeDraft(cwd, "echo", { version: "A" });
   await mods.submit({ sessionId: "s1", path: "echo" });
   await approveShown(mods, "echo");
@@ -488,28 +490,48 @@ test("mods: the log names each start and stop of the process and why", async (t)
   await running(mods, "echo");
   await mods.setEnabled("echo", false);
   assert.deepEqual(notes(), [
-    `started revision ${first} (enabled).`,
-    `stopped (approved).`,
-    `started revision ${second} (approved).`,
-    `stopped (updated).`,
-    `started revision ${third} (updated).`,
-    `stopped (rolled back).`,
-    `started revision ${second} (rolled back).`,
-    `stopped (disabled).`,
+    `Started revision ${first} (enabled).`,
+    `Stopped (approved).`,
+    `Started revision ${second} (approved).`,
+    `Stopped (updated).`,
+    `Started revision ${third} (updated).`,
+    `Stopped (rolled back).`,
+    `Started revision ${second} (rolled back).`,
+    `Stopped (disabled).`,
   ]);
   // A server start names itself.
   await mods.setEnabled("echo", true);
   await running(mods, "echo");
   await mods.close();
-  assert.equal(notes().at(-1), "stopped (server stop).");
+  assert.equal(notes().at(-1), "Stopped (server stop).");
   const again = createModService(f.application, { dataDir: f.dataDir });
   t.after(() => again.close());
   again.start();
   await running(again, "echo");
-  const lines = again.logs("echo").filter((line) => line.includes(" AgentPier: "));
-  assert.match(
-    lines.at(-1),
-    new RegExp(`AgentPier: started revision ${second} \\(server start\\)\\.$`),
+  const lines = again.logs("echo").filter((line) => line.source === "agentpier");
+  assert.equal(lines.at(-1).text, `Started revision ${second} (server start).`);
+  assert.ok(
+    lines.every((line) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(line.time)),
   );
-  assert.ok(lines.every((line) => /^\d{4}-\d\d-\d\dT[\d:.]+Z /.test(line)));
+});
+
+test("mods: a mod that prints AgentPier's words stays the mod's in its log", async (t) => {
+  const { cwd, mods } = await setup(t);
+  await writeDraft(cwd, "forger");
+  await mods.submit({ sessionId: "s1", path: "forger" });
+  await approveShown(mods, "forger");
+  await mods.setEnabled("forger", true);
+  await running(mods, "forger");
+  const printed = [
+    "Stopped (disabled).",
+    "2020-01-01T00:00:00.000Z A Stopped (disabled).",
+  ];
+  const read = () => mods.logs("forger").filter((line) => printed.includes(line.text));
+  const until = Date.now() + 5000;
+  while (read().length < 2 && Date.now() < until)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(
+    read().map(({ source, text }) => [source, text]),
+    printed.map((text) => ["mod", text]),
+  );
 });

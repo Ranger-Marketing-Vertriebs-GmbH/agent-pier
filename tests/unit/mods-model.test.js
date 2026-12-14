@@ -106,18 +106,29 @@ test("a mod not installed yet is shown by its pending request, an installed one 
   );
 });
 
-test("logLine shows a stored ISO time in local time and leaves the rest as written", () => {
+test("logLine shows the time in local time, marks only AgentPier's lines, keeps the text", () => {
   const at = new Date(2026, 11, 14, 9, 5, 7); // local time
-  const line = `${at.toISOString()} AgentPier: started revision 01234567 (enabled).`;
-  assert.equal(
-    logLine(line),
-    "2026-12-14 09:05:07 AgentPier: started revision 01234567 (enabled).",
-  );
-  assert.equal(
-    logLine(`${at.toISOString()}   <b>x</b> `),
-    "2026-12-14 09:05:07   <b>x</b> ",
-  );
-  // Lines written before times were stored stay as they are.
-  assert.equal(logLine("echo ready"), "echo ready");
-  assert.equal(logLine(42), "42");
+  const time = at.toISOString();
+  assert.deepEqual(logLine({ time, source: "agentpier", text: "Stopped (disabled)." }), {
+    time: "2026-12-14 09:05:07",
+    agentpier: true,
+    text: "Stopped (disabled).",
+  });
+  assert.deepEqual(logLine({ time, source: "mod", text: "AgentPier: <b>x</b> " }), {
+    time: "2026-12-14 09:05:07",
+    agentpier: false,
+    text: "AgentPier: <b>x</b> ",
+  });
+  // A line without a time, an unknown source or an older plain string is the mod's.
+  assert.deepEqual(logLine({ time: null, source: "mod", text: "echo ready" }), {
+    time: "",
+    agentpier: false,
+    text: "echo ready",
+  });
+  assert.equal(logLine({ time, source: "AgentPier", text: "x" }).agentpier, false);
+  assert.deepEqual(logLine("2026-12-14T20:12:09.119Z A x"), {
+    time: "",
+    agentpier: false,
+    text: "2026-12-14T20:12:09.119Z A x",
+  });
 });

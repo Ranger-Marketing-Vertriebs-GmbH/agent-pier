@@ -3,7 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { MAX_MODS, ModStore } from "../../server/features/mods/mod-store.js";
+import {
+  MAX_MODS,
+  ModStore,
+  parseLogLine,
+} from "../../server/features/mods/mod-store.js";
 
 let tmp, dataDir, root, store, changes;
 
@@ -241,32 +245,67 @@ test("remove keeps storage unless deleteData", async () => {
   assert.ok(!fs.existsSync(store.storageDir("demo")));
 });
 
-// Every stored line starts with the time it was written, in ISO form.
-const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /;
-const unstamped = (lines) => lines.map((line) => line.replace(STAMP, ""));
+const texts = (lines) => lines.map((line) => line.text);
 
-test("log is capped at 1 MiB and read by tail", () => {
-  for (let i = 0; i < 3; i++) store.appendLog("demo", `line ${i}`);
-  const two = store.readLog("demo", { tail: 2 });
+test("log lines carry their time and who wrote them; capped at 1 MiB, read by tail", () => {
+  for (let i = 0; i < 3; i++) store.appendLog("demo", `line ${i}`, "mod");
+  store.appendLog("demo", "Stopped (disabled).", "agentpier");
+  const lines = store.readLog("demo", { tail: 3 });
   assert.ok(
-    two.every((line) => STAMP.test(line)),
-    two.join("\n"),
+    lines.every((line) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(line.time)),
   );
-  assert.deepEqual(unstamped(two), ["line 1", "line 2"]);
-  // The mod's own text stays verbatim after the time, a time-like text included.
-  store.appendLog("demo", "2020-01-01T00:00:00.000Z  spaced  ");
-  assert.deepEqual(unstamped(store.readLog("demo", { tail: 1 })), [
-    "2020-01-01T00:00:00.000Z  spaced  ",
-  ]);
+  assert.deepEqual(
+    lines.map(({ source, text }) => [source, text]),
+    [
+      ["mod", "line 1"],
+      ["mod", "line 2"],
+      ["agentpier", "Stopped (disabled)."],
+    ],
+  );
+  // The source is the caller's, never read from the text: a mod line that imitates
+  // AgentPier's text or the stored format stays the mod's, verbatim.
+  for (const forged of [
+    "AgentPier: stopped (disabled).",
+    "2020-01-01T00:00:00.000Z A Stopped (disabled).",
+    "  spaced  ",
+  ]) {
+    store.appendLog("demo", forged, "mod");
+    assert.deepEqual(store.readLog("demo", { tail: 1 })[0].source, "mod");
+    assert.equal(store.readLog("demo", { tail: 1 })[0].text, forged);
+  }
+  assert.throws(() => store.appendLog("demo", "x"), /source/);
+  assert.throws(() => store.appendLog("demo", "x", "A"), /source/);
   assert.deepEqual(store.readLog("other"), []);
   const big = "x".repeat(1000);
-  for (let i = 0; i < 1300; i++) store.appendLog("demo", `${i} ${big}`);
+  for (let i = 0; i < 1300; i++) store.appendLog("demo", `${i} ${big}`, "mod");
   const file = path.join(dataDir, "mods", "logs", "demo.log");
   assert.ok(fs.statSync(file).size <= 1024 * 1024);
-  const tail = unstamped(store.readLog("demo", { tail: 1 }));
+  const tail = texts(store.readLog("demo", { tail: 1 }));
   assert.ok(tail[0].startsWith("1299 "));
   assert.ok(
-    unstamped(store.readLog("demo", { tail: 5000 })).every((l) => /^\d+ x+$/.test(l)),
+    texts(store.readLog("demo", { tail: 5000 })).every((l) => /^\d+ x+$/.test(l)),
+  );
+});
+
+test("parseLogLine: lines of older files are the mod's and have no time", () => {
+  assert.deepEqual(parseLogLine("AgentPier: stopped (disabled)."), {
+    time: null,
+    source: "mod",
+    text: "AgentPier: stopped (disabled).",
+  });
+  // A time without a source letter (stage 1 before this change) is not AgentPier's.
+  assert.deepEqual(parseLogLine("2026-12-14T20:12:09.119Z Reminder started"), {
+    time: null,
+    source: "mod",
+    text: "2026-12-14T20:12:09.119Z Reminder started",
+  });
+  assert.deepEqual(
+    parseLogLine("2026-12-14T20:12:09.119Z M 2026-12-14T20:12:09.119Z A x"),
+    {
+      time: "2026-12-14T20:12:09.119Z",
+      source: "mod",
+      text: "2026-12-14T20:12:09.119Z A x",
+    },
   );
 });
 

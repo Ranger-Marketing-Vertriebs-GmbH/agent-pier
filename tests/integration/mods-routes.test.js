@@ -68,7 +68,13 @@ test(
 
     const logs = await call("/mods/echo/logs?tail=5");
     assert.equal(logs.status, 200);
-    assert.ok(Array.isArray(logs.body.lines));
+    assert.ok(logs.body.lines.length > 0);
+    // Each line says when and who: AgentPier or the mod, never read from the text.
+    for (const line of logs.body.lines) {
+      assert.deepEqual(Object.keys(line).sort(), ["source", "text", "time"]);
+      assert.ok(["agentpier", "mod"].includes(line.source));
+    }
+    assert.ok(logs.body.lines.some((line) => line.source === "agentpier"));
 
     const disabled = await call("/mods/echo/disable", { method: "POST" });
     assert.equal(disabled.body.enabled, false);
@@ -97,6 +103,7 @@ test("approve refuses a revision the owner did not see", { timeout }, async (t) 
   const { call, mods } = await pending(t);
   const missing = await call("/mods/echo/approve", { method: "POST", body: {} });
   assert.equal(missing.status, 400);
+  assert.equal(missing.body.code, "MOD_UPDATE_INVALID");
   const stale = await call("/mods/echo/approve", {
     method: "POST",
     body: { revision: "0000000000000000" },
@@ -203,7 +210,8 @@ test("approving removes the inbox item", { timeout }, async (t) => {
   assert.equal((await inbox()).length, 1);
   // Nothing approves without naming the shown revision; the item stays.
   const blind = await call("/mods/echo/approve", { method: "POST", body: {} });
-  assert.ok(blind.status >= 400, String(blind.status));
+  assert.equal(blind.status, 400);
+  assert.equal(blind.body.code, "MOD_UPDATE_INVALID");
   assert.equal((await inbox()).length, 1);
   await call("/mods/echo/approve", { method: "POST", body: { revision: revision() } });
   assert.deepEqual(await inbox(), []);

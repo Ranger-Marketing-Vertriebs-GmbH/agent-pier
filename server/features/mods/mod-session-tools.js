@@ -59,7 +59,7 @@ export const modAuthorTools = {
     destructive: false,
   },
   mod_reload: {
-    description: `Submit the changed folder of an installed AgentPier mod again. ${APPROVAL} A running mod restarts on the new code once it is published. Check the result with mod_logs. Changed tools (names, descriptions, schemas) reach a running session only after its Reload & resume.`,
+    description: `Submit the changed folder of an installed AgentPier mod again. It republishes the mod's files and does not reload this session; Reload & resume is the owner's action on a session in AgentPier. ${APPROVAL} A running mod restarts on the new code once it is published. Check the result with mod_logs. Changed tools (names, descriptions, schemas) reach a running session only after its Reload & resume.`,
     schema: z.strictObject({ dir }),
     readOnly: false,
     destructive: false,
@@ -392,7 +392,11 @@ async function authorCall(services, name, input, context) {
     case "mod_logs":
       return {
         id: args.id,
-        lines: services.mods.logs(args.id, { tail: args.tail ?? 100 }),
+        // "<time> agentpier: <text>" or "<time> mod: <text>"; the field before the
+        // colon says who wrote the line, whatever its text says.
+        lines: services.mods
+          .logs(args.id, { tail: args.tail ?? 100 })
+          .map(({ time, source, text }) => `${time ?? "-"} ${source}: ${text}`),
       };
     default:
       return disableMod(services, session, args);
