@@ -150,6 +150,13 @@ export class OrderStore {
     return Object.hasOwn(refs, id) ? refs[id] : null;
   }
 
+  // Whether this request already owns an order: its retry returns that order.
+  requested(projectId, requestId) {
+    return Object.values(this.#state().refs).some(
+      (ref) => ref.projectId === projectId && ref.requestId === requestId,
+    );
+  }
+
   sessionOrder(sessionId) {
     if (typeof sessionId !== "string" || !sessionId) return null;
     return (

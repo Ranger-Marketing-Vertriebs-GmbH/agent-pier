@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { problem } from "../../lib/storage.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { nativeModelFor } from "../../application/session-selection.js";
@@ -11,11 +12,13 @@ import {
   upgradeStockComposerForOrder,
 } from "../cli-profiles/bundled-skills.js";
 import { safePath } from "../extensions/mcp-config.js";
+import { profileAccess } from "../mcp/session-integration.js";
 import { skillMetadata } from "../extensions/skill-packages.js";
 import { sessionScope } from "../chat/chat-delivery.js";
 import { confirmedDelivery } from "../chat/chat-delivery-blocked.js";
 import { MAX_SESSION_SECRETS } from "../secrets/session-secrets.js";
 import { orderError } from "./order-error.js";
+import { assertPipelineAccountsSignedIn } from "./order-accounts.js";
 import {
   orderBaseRef,
   orderWorkspace,
@@ -137,26 +140,21 @@ function composerSkill(services, account) {
 // Use the normal session MCP capability. Only the order's repository is in scope;
 // the pipeline profiles determine which configured accounts and connections it uses.
 function pipelineTools(s) {
-  const resources = s.sessionMcp.resources();
-  const profiles = s.pipelineDefinitions.listProfiles({ enabledOnly: true });
-  const ids = (group, key) =>
-    resources[group]
-      .map((entry) => entry.id)
-      .filter((id) => profiles.some((profile) => profile.config[key] === id));
   return {
     currentProject: true,
     projectIds: [],
     scopes: ["catalog:read", "runs:read", "runs:start", "runs:publish"],
-    accountIds: ids("accounts", "accountId"),
-    connectionIds: ids("connections", "providerConnectionId"),
+    ...profileAccess(s, s.sessionMcp.resources()),
   };
 }
 
 // All inputs here are private register metadata. The file Composer edits supplies none
 // of the session ID, access choices, worktree or cleanup evidence.
 export class OrderResources {
-  constructor(services) {
+  constructor(services, { reloadWaitMs = 60_000, reloadPollMs = 250 } = {}) {
     this.services = services;
+    this.reloadWaitMs = reloadWaitMs;
+    this.reloadPollMs = reloadPollMs;
   }
 
   async ownedSession(ctx, id) {
@@ -238,8 +236,21 @@ export class OrderResources {
               session.cwd === (ctx.attachedCwd ?? r.workspace.cwd),
           },
         );
+        // The reload ends only once the new CLI is bound; a message sent before
+        // that is refused as "reloading".
+        let state = loaded?.state;
+        for (
+          const end = Date.now() + this.reloadWaitMs;
+          ["waiting", "reloading"].includes(state) && Date.now() < end;
+        ) {
+          await delay(this.reloadPollMs);
+          state = (await s.reload.status(current.id)).state;
+        }
         current = await this.ownedSession(ctx, current.id);
-        if (loaded?.state === "failed" || current?.status !== "running")
+        if (
+          ["failed", "waiting", "reloading"].includes(state) ||
+          current?.status !== "running"
+        )
           throw orderError("sessionUnavailable");
       } else {
         if (ctx.attachedCwd) throw orderError("sessionUnavailable");
@@ -333,16 +344,32 @@ export class OrderResources {
           submit: true,
         }),
       );
-      if (!["accepted", "pending", "handed-off", "uncertain"].includes(receipt?.status)) {
+      // Pasted, but the CLI did not take the Enter: the text sits in its prompt box
+      // and the session does nothing. The owner sees it on the order and retries.
+      const unsent =
+        receipt?.status === "uncertain" && receipt.reason === "CHAT_SUBMIT_UNCONFIRMED";
+      if (
+        unsent ||
+        !["accepted", "pending", "handed-off", "uncertain"].includes(receipt?.status)
+      ) {
         // A definitive rejection can be retried explicitly in the same session;
-        // ambiguous receipts keep their original at-most-once delivery identity.
-        if (receipt?.status === "rejected")
+        // other ambiguous receipts keep their original at-most-once delivery identity.
+        if (unsent || receipt?.status === "rejected")
           await save({ deliveryRetry: { requestId, deliveryId, rejected: true } });
         throw orderError("deliveryFailed");
       }
-      if (!r.delivered) await save({ delivered: true });
+      // A failure recorded for an earlier request is over once a message got through.
+      if (!r.delivered || r.deliveryRetry?.rejected)
+        await save({
+          delivered: true,
+          ...(r.deliveryRetry?.rejected ? { deliveryRetry: null } : {}),
+        });
     }
     return result(current, r.workspace);
+  }
+
+  assertAccounts() {
+    return assertPipelineAccountsSignedIn(this.services);
   }
 
   cleanup(ctx, options) {

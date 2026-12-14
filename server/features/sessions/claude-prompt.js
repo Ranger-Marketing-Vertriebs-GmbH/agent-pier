@@ -139,7 +139,20 @@ export async function prepareClaudePrompt(manager, session, initial, snapshot, o
     );
     const state = stateOf(fresh);
     if (state === "empty") return { fresh, appended: false };
-    if (state === "unknown") return { fresh, appended: "unreadable" };
+    if (state === "unknown") {
+      // A CLI that has not reported its session yet and has drawn no prompt box is
+      // still starting. A paste and an Enter written now would reach it as one burst,
+      // the Enter swallowed as pasted text: nothing was written, so the delivery holds
+      // the message and retries.
+      if (
+        round === 0 &&
+        !fresh.nativeStarted &&
+        Number.isFinite(fresh.paneStartedAt) &&
+        Date.now() - fresh.paneStartedAt < (options?.startupMs ?? 120_000)
+      )
+        throw composerProblem("CHAT_CLI_STARTING");
+      return { fresh, appended: "unreadable" };
+    }
     if (state === "dialog") {
       fresh = await dismissClaudeDialog(
         manager,
@@ -289,6 +302,7 @@ export function claudeFreshInput({
       const result = await prepareClaudePrompt(manager, session, current, snapshot, {
         dialog,
         clear: timing.clear,
+        startupMs: timing.startupMs,
       });
       await append(result.appended);
       // A placeholder-shaped colorless prompt that ignored the clearing keys.

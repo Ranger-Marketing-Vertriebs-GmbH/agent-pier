@@ -18,7 +18,9 @@ export function createReloadLifecycle(services) {
   async function prepareReload(session, nativeId, targetAccountId) {
     const { accounts, history, tools, models } = services;
     if (session.agentpierTools?.enabled || session.agentpierTools?.regranted)
-      services.sessionMcp?.validate(session.agentpierTools.selection);
+      services.sessionMcp?.validate(
+        services.sessionMcp.following(session.id, session.agentpierTools.selection),
+      );
     const content = await history.readReloadContext(session, nativeId);
     const switching = targetAccountId && targetAccountId !== session.accountId;
     if (

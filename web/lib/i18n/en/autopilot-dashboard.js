@@ -71,6 +71,8 @@ export const autopilotDashboardCopy = {
     missingFile: "The order file is missing.",
     unreadableFile: "The order file could not be read.",
     sessionOwnershipMismatch: "Session ownership could not be verified.",
+    deliveryFailed:
+      'The order message did not reach the session or was not submitted there. Check the prompt in the session\'s terminal; "Recover session" then sends it again.',
     sessionUnmapped: "No Autopilot session is linked.",
     worktreeUnmapped: "No managed worktree is linked.",
     ownershipUnverified: "Resource ownership is unverified.",

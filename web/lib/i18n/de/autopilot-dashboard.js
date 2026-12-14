@@ -71,6 +71,8 @@ export const autopilotDashboardCopy = {
     missingFile: "Die Auftragsdatei fehlt.",
     unreadableFile: "Die Auftragsdatei konnte nicht gelesen werden.",
     sessionOwnershipMismatch: "Die Zugehörigkeit der Session ließ sich nicht bestätigen.",
+    deliveryFailed:
+      "Die Auftragsnachricht hat die Session nicht erreicht oder wurde dort nicht abgeschickt. Prüfe die Eingabezeile im Terminal der Session, dann sendet „Session wiederherstellen“ sie erneut.",
     sessionUnmapped: "Keine Autopilot-Session zugeordnet.",
     worktreeUnmapped: "Kein verwalteter Worktree zugeordnet.",
     ownershipUnverified: "Die Zugehörigkeit der Ressourcen ist ungeklärt.",

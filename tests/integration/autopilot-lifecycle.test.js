@@ -39,7 +39,12 @@ async function fixture(t) {
     notifications = [];
   let failCleanup = false,
     refuseCleanup = false;
+  const accounts = { refuse: false, checks: 0 };
   const resources = {
+    async assertAccounts() {
+      accounts.checks++;
+      if (accounts.refuse) throw Object.assign(new Error("signed out"), { status: 409 });
+    },
     async start(ctx, { notify }) {
       if (!ctx.resources?.sessionId) {
         starts.push(ctx.id);
@@ -80,6 +85,7 @@ async function fixture(t) {
     input,
     starts,
     notifications,
+    accounts,
     refuse: (value) => (refuseCleanup = value),
     interrupt: (value) => (failCleanup = value),
   };
@@ -151,4 +157,46 @@ test("a mismatched session is reported on its own order and cannot hide other or
   assert.equal(mismatch.session, null);
   assert.ok(mismatch.limitations.includes("sessionOwnershipMismatch"));
   assert.equal(listed.find((o) => o.id === second.id).session.id, second.session.id);
+});
+
+test("implementation is allowed only while the pipeline accounts are signed in", async (t) => {
+  const f = await fixture(t);
+  const { orders } = f.open();
+  const order = await orders.create(f.input);
+  // A plan-only order and a merge permission ask nothing of the pipeline accounts.
+  await orders.policy(order.id, { allowMerge: true });
+  assert.equal(f.accounts.checks, 0);
+  f.accounts.refuse = true;
+  await assert.rejects(orders.policy(order.id, { implementationAuthorized: true }), {
+    status: 409,
+  });
+  assert.equal((await orders.get(order.id)).implementationAuthorized, false);
+  // An order that would start authorized is refused before anything is stored.
+  await assert.rejects(
+    orders.create({
+      ...f.input,
+      requestId: "authorized",
+      implementationAuthorized: true,
+    }),
+    { status: 409 },
+  );
+  assert.equal(f.starts.length, 1);
+  f.accounts.refuse = false;
+  assert.equal(
+    (await orders.policy(order.id, { implementationAuthorized: true }))
+      .implementationAuthorized,
+    true,
+  );
+  // The retry of a stored request returns its order whatever the accounts do now.
+  const authorized = { ...f.input, requestId: "kept", implementationAuthorized: true };
+  const kept = await orders.create(authorized);
+  f.accounts.refuse = true;
+  assert.equal((await orders.create(authorized)).id, kept.id);
+  f.accounts.refuse = false;
+  // Already allowed: saying so again, or withdrawing it, is not checked.
+  const checks = f.accounts.checks;
+  f.accounts.refuse = true;
+  await orders.policy(order.id, { implementationAuthorized: true });
+  await orders.policy(order.id, { implementationAuthorized: false });
+  assert.equal(f.accounts.checks, checks);
 });

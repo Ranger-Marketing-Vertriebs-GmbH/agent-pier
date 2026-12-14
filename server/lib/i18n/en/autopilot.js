@@ -28,5 +28,7 @@ export const autopilot = Object.freeze({
   unmanaged: "This order has no session managed by AgentPier.",
   executionUnavailable:
     "Resume this order and authorize implementation before starting another pipeline.",
+  accountsSignedOut: (names) =>
+    `Implementation cannot be allowed because no pipeline can run: every pipeline has a task profile on an account that is not signed in (${names}). Sign in under CLIs and extensions › Accounts, or pick other accounts in the task profiles.`,
   inactive: "This order is complete or is being removed.",
 });

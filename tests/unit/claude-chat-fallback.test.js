@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import * as chat from "../../server/features/sessions/session-chat-input.js";
 import { claudeModelManager, claudePromptModel } from "../helpers/claude-prompt-model.js";
 
@@ -82,10 +85,40 @@ test("a key budget exhausted mid-clear falls back to appending", async () => {
   assert.ok(model.submitted[0].endsWith("chat"));
 });
 
+const unusual = () => ({
+  raw: "Synthetic output\nUnusual layout without a prompt box\n",
+  pane: { cursorX: 4, cursorY: 1, width: 80, height: 35 },
+});
+
+test("a Claude that is still starting gets nothing written; the message is held", async (t) => {
+  const model = claudePromptModel();
+  // Launched by AgentPier, its CLI has not reported its native session yet.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-starting-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "native-sessions"));
+  fs.writeFileSync(
+    path.join(root, "native-sessions", "one.launch.json"),
+    JSON.stringify({ id: "one", accountId: "fixture", tool: "claude", token: "launch" }),
+  );
+  const manager = claudeModelManager(model, { nativeBinding: { enabled: true } });
+  manager.directory = path.join(root, "sessions");
+  // The model's pane is this test process: seconds old, well inside the startup window.
+  manager.chatInputTiming = quick;
+  model.screen = unusual;
+  await assert.rejects(
+    chat.withChatInput(manager, "one", (tx) =>
+      tx.write("first line\nsecond line", { allowComposerDraft: true }),
+    ),
+    { code: "CHAT_CLI_STARTING" },
+  );
+  assert.deepEqual(manager.events, []);
+});
+
 test("an unreadable Claude screen gets paste and Enter with a notice", async () => {
   const model = claudePromptModel();
   const manager = claudeModelManager(model);
-  manager.chatInputTiming = quick;
+  // Past the startup window: the screen is unusual, not unfinished.
+  manager.chatInputTiming = { ...quick, startupMs: 0 };
   model.screen = () => ({
     raw: "Synthetic output\nUnusual layout without a prompt box\n",
     pane: { cursorX: 4, cursorY: 1, width: 80, height: 35 },
