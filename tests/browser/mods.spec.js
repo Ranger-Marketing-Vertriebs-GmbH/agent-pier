@@ -3,6 +3,7 @@ import path from "node:path";
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 import { openNewSession } from "../helpers/navigation.js";
+import { operationsFixture } from "./operations-fixture.js";
 
 // The Mods page (/mods) on stubbed routes: GET /api/mods (the live topic `mods` is
 // answered by the live stub from it), the decisions on a mod and its log. English UI.
@@ -344,6 +345,12 @@ test("the page screenshot: one running mod and one pending request", async ({ pa
 });
 
 test("the launch dialog offers writing mods, off by default", async ({ page }) => {
+  // The switch belongs to coding CLIs: a stubbed state with one installed coding CLI,
+  // so the dialog does not depend on the CLIs this machine has (none on CI).
+  await operationsFixture(page, { tool: "claude" });
+  await page.route("**/api/ssh-accesses", (route) =>
+    route.fulfill({ json: { accesses: [] } }),
+  );
   await page.goto(baseURL);
   await openNewSession(page);
   const dialog = page.getByRole("dialog");
