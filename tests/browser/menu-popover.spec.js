@@ -144,6 +144,7 @@ test("the menu lists Arbeiten and Einrichten, marks the area and closes like bef
   await expect(setup.getByRole("button")).toHaveText([
     /^Agenten/,
     /^CLIs & Erweiterungen/,
+    /^Mods/,
     /^Zugänge/,
     /^Einstellungen/,
   ]);
@@ -357,6 +358,7 @@ test.describe("English", () => {
     await expect(group(page, "Set up").getByRole("button")).toHaveText([
       /^Agents/,
       /^CLIs and extensions/,
+      /^Mods/,
       /^Connections/,
       /^Settings/,
     ]);
