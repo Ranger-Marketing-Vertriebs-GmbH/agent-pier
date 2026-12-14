@@ -1,0 +1,278 @@
+# AgentPier mod guide (API version 1)
+
+A mod is a small Node.js program that AgentPier runs as its own process. In this
+version a mod can do two things:
+
+- offer **tools** to the owner's coding sessions (they appear as
+  `mod__<id>__<tool>`, with `-` in the id written as `_`), and
+- run in the **background** (timers, schedules) and use the **host API**: notify the
+  owner, list sessions, send text to a session, start or resume a session, and keep
+  data in its own storage.
+
+## What mods cannot do in this version
+
+Say so plainly to the user instead of trying:
+
+- **No UI changes.** A mod cannot add pages, buttons, panels or styles to AgentPier.
+- **No HTTP routes.** A mod cannot serve web pages or receive webhooks through
+  AgentPier. (Do not open your own listening port as a workaround.)
+- **No hooks.** A mod cannot intercept or change sessions, tool calls, messages or
+  any AgentPier event. It only acts when one of its tools is called or on its own
+  timers.
+- No package installation: AgentPier runs no `npm install` and no lifecycle scripts.
+  Use Node.js built-ins; if you need a small library, copy (vendor) its file into the
+  mod folder.
+- No access to AgentPier's data, other mods' storage or secrets.
+
+## Workflow
+
+1. `mod_guide` – read this guide (you are here).
+2. `mod_create { id, name, dir }` – writes a working template into `dir` (relative to
+   your working folder; the folder must not exist or be empty): `mod.json`,
+   `server.js` with one example tool, `agentpier-mod.js` (the client library; never
+   edit it) and `README.md`.
+3. Edit `mod.json` and `server.js`.
+4. `mod_check { dir }` – parses `mod.json` and syntax-checks the server entry with
+   `node --check`. It never runs your code. Fix every issue it reports.
+5. `mod_install { dir }` – submits the folder. A new mod always waits for the
+   **owner's approval in AgentPier** (Mods page); tell the user to approve it. After
+   approval the owner **enables** it, and the process starts.
+6. The mod's tools appear in **new** sessions (a running session keeps the tool list
+   it started with) as `mod__<id>__<tool>`.
+7. After changes: `mod_check`, then `mod_reload { dir }`. A change that adds a
+   permission or a tool needs the owner's approval again. A change of code only also
+   waits for approval, unless the owner turned on the mod's **development mode**; then
+   it is published at once and the running process restarts on the new code.
+8. `mod_logs { id, tail? }` shows the mod's stderr, its `console` output and what
+   AgentPier noticed (crashes, a failed start, unsupported schemas). Use it whenever a
+   tool fails or the mod does not reach `running` (see `mods_list`).
+9. `mod_disable { id }` stops a mod you submitted; only the owner enables it again.
+
+The owner can start AgentPier without any mod with the environment setting
+`AGENTPIER_MODS=off`: then no mod process runs and no mod tool (and no `mod_*` tool)
+is offered.
+
+## The manifest: `mod.json`
+
+```json
+{
+  "id": "standup-reminder",
+  "name": "Standup reminder",
+  "version": "1.0.0",
+  "description": "Reminds the owner of the daily standup and summarizes sessions.",
+  "author": "Jane",
+  "apiVersion": 1,
+  "appliesTo": "all",
+  "permissions": ["tools", "notify", "sessions.read", "storage"],
+  "server": "server.js",
+  "tools": [
+    {
+      "name": "set_reminder",
+      "description": "Sets the daily reminder time (HH:MM, 24 h).",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" } },
+        "required": ["time"]
+      },
+      "readOnly": false
+    }
+  ]
+}
+```
+
+| Field         | Required | Meaning                                                                                                                |
+| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$`; stays the same across versions.                                                              |
+| `name`        | yes      | 1–60 characters, shown to the owner.                                                                                   |
+| `version`     | yes      | `major.minor.patch`, for example `1.0.0`.                                                                              |
+| `apiVersion`  | yes      | Must be `1`.                                                                                                           |
+| `description` | no       | Up to 500 characters, shown to the owner.                                                                              |
+| `author`      | no       | Up to 100 characters.                                                                                                  |
+| `appliesTo`   | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools.        |
+| `permissions` | no       | What the mod may use; see below. Default `[]`.                                                                         |
+| `server`      | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`. |
+| `tools`       | no       | Up to 50 tools; requires the `tools` permission and `server`.                                                          |
+
+Each tool: `name` (`^[a-z][a-z0-9_]{0,40}$`, unique), `description` (up to 500
+characters; sessions read it, so say what the tool does and returns), `inputSchema`
+(a JSON Schema with `"type": "object"`, at most 16 KiB) and `readOnly` (default
+`false`). Keep schemas simple: `type`, `properties`, `required`, `enum`, `minLength`,
+`maxLength`, `minimum`, `maximum`, `pattern`, `items`, `additionalProperties` work;
+`$ref` to definitions you do not include, `if`/`then`/`else` and
+`unevaluatedProperties` are not supported, and a tool with such a schema is not
+offered (a line in `mod_logs` says why). AgentPier checks every call's input against
+the schema before your handler runs.
+
+Write the mod as ES modules (`import`/`export`), as the template does: Node detects
+module syntax in `.js` files; `.mjs` works as well. Do not use `require`.
+
+## Permissions
+
+Each permission is a separate approval by the owner; ask only for what you use.
+
+| Permission       | Unlocks                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| `tools`          | Offering the tools of `mod.json` to the owner's sessions.                                        |
+| `notify`         | `notify.send`: push notifications to the owner's devices.                                        |
+| `sessions.read`  | `sessions.list`: the owner's interactive coding sessions (id, name, CLI, project, status).       |
+| `sessions.send`  | `sessions.send`: typing text into a running session and submitting it.                           |
+| `sessions.start` | `sessions.start`: delivering text to a session, resuming a stopped one or starting a new one.    |
+| `storage`        | `storage.get`, `storage.set`, `storage.delete`, `storage.list`: the mod's own key-value storage. |
+
+A call without its permission fails with `MOD_PERMISSION`.
+
+## The client library
+
+```js
+import { connect } from "./agentpier-mod.js";
+
+const host = connect({
+  tools: {
+    async set_reminder(input, session) {
+      await host.storage.set("reminder", input.time);
+      return { ok: true, time: input.time };
+    },
+  },
+  async onStart(host) {
+    // Runs after AgentPier greeted the process: restore schedules here.
+  },
+});
+```
+
+`connect({ tools, onStart })` answers AgentPier's greeting (`mod.hello`) and its tool
+calls (`tool.call`) and returns the host API object `host` with `host.modId`,
+`host.storageDir` (a private folder you may also write files to), `host.notify`,
+`host.sessions.*` and `host.storage.*`. Every host method returns a promise and
+rejects with an `Error` whose `code` is one of the codes below.
+
+### Tool handlers
+
+`async (input, session) => result`
+
+- `input`: the arguments, already checked against the tool's `inputSchema`.
+- `session`: `{ id, cli, projectId }` of the calling session (`projectId` may be
+  `null`).
+- `result`: anything JSON-serializable (object, array, string, number, `null`). It
+  is returned to the session as the tool result.
+- A handler has **60 seconds**; after that the call fails with `MOD_TIMEOUT`.
+- Throw an `Error` to fail the call; its message reaches the session.
+
+## Host API
+
+### `notify.send` – permission `notify`
+
+Params `{ title, message? }`: `title` 1–120 characters, `message` up to 1000.
+Result `{ sent }` (`true` when at least one device was reached). At most 30 per hour
+(`MOD_RATE_LIMIT`).
+
+```js
+const { sent } = await host.notify("Standup", "Starts in 5 minutes.");
+```
+
+### `sessions.list` – permission `sessions.read`
+
+Params `{}`. Result: an array of `{ id, name, cli, projectId, status }` for the
+owner's interactive coding sessions (no shells, pipeline stages, sign-in sessions or
+sessions an agent started). `status` is for example `"running"` or `"stopped"`.
+
+```js
+const sessions = await host.sessions.list();
+const running = sessions.filter((s) => s.status === "running");
+```
+
+### `sessions.send` – permission `sessions.send`
+
+Params `{ sessionId, text }`: `text` 1–32000 characters; it is typed into the session
+and submitted. Result `{ delivered: true }`. Fails with `MOD_SESSION_UNKNOWN` (no such
+reachable session), `MOD_SESSION_NOT_RUNNING` or `MOD_DELIVERY_FAILED`.
+
+```js
+await host.sessions.send(sessionId, "Please run the tests again.");
+```
+
+### `sessions.start` – permission `sessions.start`
+
+Params `{ sessionId?, projectId?, cli?, text }`, with `sessionId` or `projectId`
+required; `cli` is a coding CLI id for a new session (default: the owner's default
+CLI); `text` 1–32000 characters. Delivers `text` to the session if it is running,
+otherwise resumes it, otherwise starts a new session (in the session's folder, or in
+the project `projectId`). Result `{ sessionId, started, delivered }` with `started`
+one of `"delivered"`, `"resumed"`, `"new"` or `"notified"`. When nothing could be
+started (or the limit is reached) AgentPier notifies the owner with `text` instead and
+answers `started: "notified"`, `delivered: false`. Limit: 6 starts per hour by default;
+the owner can change it per mod (1–60). Resuming can take up to a minute.
+
+```js
+const { sessionId, started } = await host.sessions.start({
+  projectId: "my-project",
+  text: "Summarize yesterday's commits.",
+});
+```
+
+### `storage.get` – permission `storage`
+
+Params `{ key }` (1–200 characters). Result `{ value }`, `null` when the key is not
+set.
+
+```js
+const { value: time } = await host.storage.get("reminder");
+```
+
+### `storage.set` – permission `storage`
+
+Params `{ key, value }`: any JSON value up to 256 KiB; all of the mod's storage up to
+16 MiB (`MOD_STORAGE_LIMIT`). Result `{ ok }`.
+
+```js
+await host.storage.set("reminder", "09:25");
+```
+
+### `storage.delete` – permission `storage`
+
+Params `{ key }`. Result `{ deleted }` (`false` when the key was not set).
+
+```js
+const { deleted } = await host.storage.delete("reminder");
+```
+
+### `storage.list` – permission `storage`
+
+Params `{}`. Result `{ keys }`.
+
+```js
+const { keys } = await host.storage.list();
+```
+
+### Error codes
+
+`MOD_PERMISSION` (permission missing), `MOD_PARAMS_INVALID` (bad params),
+`MOD_METHOD_UNKNOWN`, `MOD_RATE_LIMIT`, `MOD_SESSION_UNKNOWN`,
+`MOD_SESSION_NOT_RUNNING`, `MOD_DELIVERY_FAILED`, `MOD_STORAGE_LIMIT`, `MOD_BUSY`
+(more than 16 host calls at once), `MOD_INTERNAL` (AgentPier failed),
+`MOD_TIMEOUT`, `MOD_STOPPED` (the connection closed).
+
+## Rules of the process
+
+- **stdout is the protocol.** Never write to it. The client library redirects
+  `console.log`, `console.info`, `console.debug` and `process.stdout.write` to stderr;
+  stderr goes to the mod log (`mod_logs`). Do not spawn children that inherit stdout.
+- **The process restarts.** AgentPier restarts the mod after a crash (with a growing
+  pause; after 5 failures in a row it stays `failed` until the owner enables it again),
+  on every publish and on every AgentPier restart. Keep nothing important only in
+  memory: persist schedules and state with `host.storage` and restore them in
+  `onStart`. Timers do not survive a restart.
+- The process starts with the mod folder as its working directory and a minimal
+  environment (`PATH`, `HOME`, `LANG`, `TZ`, `AGENTPIER_MOD_ID`,
+  `AGENTPIER_MOD_STORAGE`, `AGENTPIER_MOD_API`). It must answer AgentPier's greeting
+  within 5 seconds, so do slow setup in `onStart`, not before `connect`.
+- Uncaught exceptions and unhandled rejections end the process; catch errors in
+  timers.
+
+## Limits
+
+- 200 files and 5 MiB per mod folder; no symbolic links.
+- 50 tools; 16 KiB per input schema.
+- 60 seconds per tool call; 16 concurrent host calls (`MOD_BUSY` beyond).
+- Storage: keys up to 200 characters, values up to 256 KiB, 16 MiB in all.
+- Notifications: 30 per hour. Session starts: 6 per hour by default (owner-set).
+- Texts sent to sessions: up to 32000 characters.

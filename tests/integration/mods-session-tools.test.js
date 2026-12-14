@@ -1,0 +1,294 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { applicationFixture } from "../helpers/application.js";
+import { issue, connect, selection } from "../helpers/session-mcp.js";
+import { approveShown, running, writeDraft } from "../helpers/mods.js";
+import { MOD_PERMISSIONS } from "../../server/features/mods/mod-manifest.js";
+import {
+  callModTool,
+  isModTool,
+  modAuthorTools,
+} from "../../server/features/mods/mod-session-tools.js";
+
+const timeout = 60000;
+const isMod = (name) => /^mods?_/.test(name);
+const AUTHOR = [
+  "mod_guide",
+  "mod_create",
+  "mod_check",
+  "mod_install",
+  "mod_reload",
+  "mods_list",
+  "mod_logs",
+  "mod_disable",
+];
+const HOST_METHODS = [
+  "notify.send",
+  "sessions.list",
+  "sessions.send",
+  "sessions.start",
+  "storage.get",
+  "storage.set",
+  "storage.delete",
+  "storage.list",
+];
+const resultOf = (result) => {
+  assert.equal(result.isError, undefined, JSON.stringify(result));
+  return result.structuredContent ?? JSON.parse(result.content[0].text);
+};
+const errorOf = (result) => {
+  assert.equal(result.isError, true, JSON.stringify(result));
+  return JSON.parse(result.content[0].text);
+};
+
+const author = (tool = "claude") => ({
+  tool,
+  choices: {
+    ...selection(["catalog:read", "mods:author"]),
+    accountIds: [`local-${tool}`],
+  },
+});
+const plain = (tool = "claude") => ({
+  tool,
+  choices: { ...selection(["catalog:read"]), accountIds: [`local-${tool}`] },
+});
+// The context the MCP endpoint builds for a session's own grant.
+const contextOf = (issued) => ({ sessionId: issued.session.id });
+
+test(
+  "mods: authoring tools need the mods:author scope; none without mods",
+  { timeout },
+  async (t) => {
+    const f = await applicationFixture(t);
+    const a = f.application;
+    const without = await connect(t, f, await issue(f, plain()));
+    const names = (await without.listTools()).tools.map((tool) => tool.name);
+    assert.ok(names.includes("notify"));
+    assert.deepEqual(
+      names.filter((name) => isMod(name)),
+      [],
+    );
+    const withScope = await connect(t, f, await issue(f, author()));
+    const listed = (await withScope.listTools()).tools;
+    assert.deepEqual(
+      listed.map((tool) => tool.name).filter((name) => isMod(name)),
+      AUTHOR,
+    );
+    assert.match(
+      listed.find((tool) => tool.name === "mod_guide").description,
+      /read this before writing a mod/i,
+    );
+    assert.deepEqual(Object.keys(modAuthorTools), AUTHOR);
+    assert.ok(AUTHOR.every(isModTool) && isModTool("mod__x__y") && !isModTool("notify"));
+
+    // AGENTPIER_MODS=off: no tool at all.
+    const issued = await issue(f, author());
+    const grant = a.sessionMcp.grantFor(issued.session.id);
+    const off = { ...a, mods: { ...a.mods, enabledGlobally: false } };
+    assert.deepEqual(
+      a.mcpTools.list
+        .call({ services: off }, grant, contextOf(issued))
+        .map(([name]) => name)
+        .filter((name) => isMod(name)),
+      [],
+    );
+    await assert.rejects(callModTool(off, "mods_list", {}, contextOf(issued)), {
+      code: "MOD_UNAVAILABLE",
+    });
+  },
+);
+
+test(
+  "mods: create, check, install, approve, then a new session calls the scaffold's tool",
+  { timeout },
+  async (t) => {
+    const f = await applicationFixture(t);
+    const a = f.application;
+    const client = await connect(t, f, await issue(f, author()));
+    const call = (name, args) => client.callTool({ name, arguments: args });
+
+    const guide = resultOf(await call("mod_guide", {})).guide;
+    for (const word of [...MOD_PERMISSIONS, ...HOST_METHODS, "AGENTPIER_MODS=off"])
+      assert.ok(guide.includes(word), `the guide names ${word}`);
+
+    const created = resultOf(
+      await call("mod_create", { id: "hello-mod", name: "Hello", dir: "mods/hello" }),
+    );
+    assert.deepEqual(created.files.sort(), [
+      "README.md",
+      "agentpier-mod.js",
+      "mod.json",
+      "server.js",
+    ]);
+    const folder = path.join(f.project, "mods/hello");
+    assert.equal(
+      await fs.readFile(path.join(folder, "agentpier-mod.js"), "utf8"),
+      await fs.readFile(
+        new URL("../../server/features/mods/client/agentpier-mod.js", import.meta.url),
+        "utf8",
+      ),
+    );
+    assert.equal(
+      errorOf(
+        await call("mod_create", { id: "hello-mod", name: "Hello", dir: "mods/hello" }),
+      ).code,
+      "MOD_DIR_NOT_EMPTY",
+    );
+    assert.equal(
+      errorOf(await call("mod_create", { id: "out-mod", name: "Out", dir: "../out" }))
+        .code,
+      "MOD_DIR_OUTSIDE",
+    );
+    assert.deepEqual(resultOf(await call("mod_check", { dir: "mods/hello" })), {
+      ok: true,
+      issues: [],
+    });
+    assert.equal(
+      errorOf(await call("mod_reload", { dir: "mods/hello" })).code,
+      "MOD_NOT_INSTALLED",
+    );
+
+    const installed = resultOf(await call("mod_install", { dir: "mods/hello" }));
+    assert.equal(installed.outcome, "pending");
+    assert.match(installed.next, /owner must approve/);
+    assert.deepEqual(resultOf(await call("mods_list", {})).mods, [
+      {
+        id: "hello-mod",
+        name: "Hello",
+        version: "0.1.0",
+        status: "stopped",
+        enabled: false,
+        pending: true,
+        tools: [],
+      },
+    ]);
+    await approveShown(a.mods, "hello-mod");
+    await a.mods.setEnabled("hello-mod", true);
+    await running(a.mods, "hello-mod");
+
+    const issued = await issue(f, author("codex"));
+    const fresh = await connect(t, f, issued);
+    const tool = (await fresh.listTools()).tools.find(
+      (entry) => entry.name === "mod__hello_mod__hello",
+    );
+    assert.ok(tool, "the new session lists the mod's tool");
+    assert.deepEqual(tool.inputSchema.required, ["name"]);
+    let calls = 0;
+    const callTool = a.mods.callTool;
+    a.mods.callTool = (...args) => {
+      calls += 1;
+      return callTool(...args);
+    };
+    const answer = resultOf(
+      await fresh.callTool({ name: "mod__hello_mod__hello", arguments: { name: "Ada" } }),
+    );
+    assert.deepEqual(answer, {
+      greeting: "Hello, Ada!",
+      session: {
+        id: issued.session.id,
+        cli: "codex",
+        projectId: a.sessionMcp.grantFor(issued.session.id).projectIds[0] ?? null,
+      },
+    });
+    assert.equal(calls, 1);
+    const wrong = await fresh.callTool({
+      name: "mod__hello_mod__hello",
+      arguments: { name: 7 },
+    });
+    assert.equal(wrong.isError, true);
+    assert.equal(calls, 1, "wrong input never reaches the mod");
+
+    // A broken manifest is reported, the folder is never run.
+    await fs.writeFile(path.join(folder, "mod.json"), JSON.stringify({ id: "X" }));
+    const broken = resultOf(await call("mod_check", { dir: "mods/hello" }));
+    assert.equal(broken.ok, false);
+    assert.ok(broken.issues.some((issue) => issue.startsWith("id:")));
+  },
+);
+
+test("mods: check reports syntax errors and a missing server entry", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f, author());
+  const call = (name, input) =>
+    callModTool(f.application, name, input, contextOf(issued));
+  await call("mod_create", { id: "syn", name: "Syn", dir: "syn" });
+  const server = path.join(f.project, "syn", "server.js");
+  await fs.writeFile(server, "export const = ;\n");
+  const result = await call("mod_check", { dir: "syn" });
+  assert.equal(result.ok, false);
+  assert.match(result.issues[0], /^server: .*SyntaxError/s);
+  await fs.rm(server);
+  assert.deepEqual(await call("mod_check", { dir: "syn" }), {
+    ok: false,
+    issues: ["server: server.js does not exist"],
+  });
+});
+
+test("mods: a session disables only the mods it submitted", async (t) => {
+  const f = await applicationFixture(t);
+  const a = f.application;
+  const mine = await issue(f, author());
+  const other = await issue(f, author());
+  const call = (issued, name, input) => callModTool(a, name, input, contextOf(issued));
+  await writeDraft(f.project, "echo");
+  await call(mine, "mod_install", { dir: "echo" });
+  await assert.rejects(call(other, "mod_disable", { id: "echo" }), {
+    code: "MOD_NOT_YOURS",
+    status: 403,
+  });
+  await approveShown(a.mods, "echo");
+  await a.mods.setEnabled("echo", true);
+  // After approval the active revision still names its submitter.
+  assert.deepEqual(await call(mine, "mod_disable", { id: "echo" }), {
+    id: "echo",
+    enabled: false,
+    status: "stopped",
+  });
+  await assert.rejects(call(other, "mod_disable", { id: "echo" }), {
+    code: "MOD_NOT_YOURS",
+  });
+  const logs = await call(mine, "mod_logs", { id: "echo", tail: 5 });
+  assert.equal(logs.id, "echo");
+  assert.ok(Array.isArray(logs.lines));
+  await assert.rejects(call(mine, "mod_logs", { id: "echo", tail: 501 }), {
+    code: "MOD_INVALID",
+    status: 400,
+  });
+});
+
+test("mods: a tool whose schema zod cannot read is skipped and logged", async (t) => {
+  const f = await applicationFixture(t);
+  const a = f.application;
+  const issued = await issue(f, author());
+  await writeDraft(f.project, "echo", {
+    manifest: {
+      tools: [
+        { name: "good", description: "Good", inputSchema: { type: "object" } },
+        {
+          name: "bad",
+          description: "Bad",
+          inputSchema: { type: "object", if: {}, then: {} },
+        },
+      ],
+    },
+  });
+  await callModTool(a, "mod_install", { dir: "echo" }, contextOf(issued));
+  await approveShown(a.mods, "echo");
+  await a.mods.setEnabled("echo", true);
+  await running(a.mods, "echo");
+  const grant = a.sessionMcp.grantFor(issued.session.id);
+  const names = a.mcpTools.list(grant, contextOf(issued)).map(([name]) => name);
+  assert.ok(names.includes("mod__echo__good"));
+  assert.ok(!names.includes("mod__echo__bad"));
+  assert.ok(a.mods.logs("echo").some((line) => line.includes("Tool bad is not offered")));
+  await assert.rejects(callModTool(a, "mod__echo__bad", {}, contextOf(issued)), {
+    code: "MOD_TOOL_UNKNOWN",
+    status: 404,
+  });
+  assert.deepEqual(
+    (await callModTool(a, "mod__echo__good", { x: 1 }, contextOf(issued))).echo.input,
+    { x: 1 },
+  );
+});

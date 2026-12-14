@@ -324,6 +324,30 @@ and it sends you a push notification when they are.
 Coding sessions are yours alone, so a session's notice goes to your devices, never to a
 restricted user's, as **Approval for a CLI** does.
 
+### Writing and using mods from sessions
+
+A session with **Write and submit AgentPier mods** (`mods:author`) gets eight more
+tools in `agentpier_session`:
+
+| Tool          | What it does                                                                                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mod_guide`   | Returns the mod guide (`server/features/mods/guide/mod-guide.md`): manifest, permissions, host API, limits, workflow and what mods cannot do yet. Sessions are told to read it before writing a mod.                               |
+| `mod_create`  | `{ id, name, dir }`: writes a template (`mod.json`, `server.js` with one example tool, the client library `agentpier-mod.js`, `README.md`) into `dir`, which must stay inside the session's folder and must not exist or be empty. |
+| `mod_check`   | `{ dir }`: parses `mod.json` and runs `node --check` on the server entry (10 s limit); returns `{ ok, issues }`. It never runs mod code.                                                                                           |
+| `mod_install` | `{ dir }`: submits a mod folder. A new mod waits for your approval on the Mods page; the answer tells the session so.                                                                                                              |
+| `mod_reload`  | `{ dir }`: submits an installed mod again (`MOD_NOT_INSTALLED` otherwise). A new permission or tool waits for approval; a code change too, unless the mod's development mode is on.                                                |
+| `mods_list`   | Each mod's id, name, version, status, enabled, whether a request is pending, and its exposed tool names; no logs, no paths.                                                                                                        |
+| `mod_logs`    | `{ id, tail? }`: the last 1–500 lines (default 100) of a mod's log.                                                                                                                                                                |
+| `mod_disable` | `{ id }`: disables a mod whose pending or active revision this session submitted (`MOD_NOT_YOURS` otherwise). Only you enable it again.                                                                                            |
+
+Every owner's interactive coding session (not shells, pipeline stages, sign-in
+sessions or sessions an agent started) also lists the tools of enabled, running mods
+that apply to its CLI and project, as `mod__<id>__<tool>`, whatever its scopes. The list
+is read when a session starts, so new mod tools appear in new sessions. AgentPier checks
+each call's input against the tool's schema before the mod sees it; a tool whose
+schema it cannot read is left out and noted in the mod's log. Errors carry `MOD_*`
+codes. With `AGENTPIER_MODS=off` none of these tools is offered.
+
 ### Starting rebuilds from sessions
 
 While [Craft Anything](#managed-craft-anything) is installed, a session with full

@@ -87,6 +87,10 @@ export function isModReachableSession(session, _services) {
   );
 }
 
+/** A session's project for mods: the first project of its AgentPier grant, else null. */
+export const modSessionProjectId = (services, sessionId) =>
+  services.sessionMcp?.grantFor(sessionId)?.projectIds?.[0] ?? null;
+
 export function createModHostApi(
   services,
   { store, now = Date.now, pollMs = RESUME_POLL_MS } = {},
@@ -105,8 +109,7 @@ export function createModHostApi(
     return true;
   };
 
-  const projectIdOf = (sessionId) =>
-    services.sessionMcp?.grantFor(sessionId)?.projectIds?.[0] ?? null;
+  const projectIdOf = (sessionId) => modSessionProjectId(services, sessionId);
 
   async function sessionOrNull(id) {
     try {
