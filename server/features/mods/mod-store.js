@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { privateDirectory, problem, readJSON, writePrivate } from "../../lib/storage.js";
+import { serverMessages } from "../../lib/i18n/de.js";
 import { manifestWidening, parseManifest } from "./mod-manifest.js";
 
 export const MAX_DRAFT_FILES = 200;
@@ -12,11 +13,11 @@ const MANIFEST_FILE = "mod.json";
 const ID = /^[a-z][a-z0-9-]{1,30}$/;
 const REVISION = /^[0-9a-f]{16}$/;
 
+const text = () => serverMessages.mods;
 const fail = (code, status, message) => Object.assign(problem(message, status), { code });
-const refused = (message) =>
-  fail("MOD_DRAFT_REFUSED", 400, `Mod draft refused: ${message}`);
-const unknown = (id) => fail("MOD_UNKNOWN", 404, `Unknown mod: ${id}`);
-const unknownRevision = () => fail("MOD_REVISION_UNKNOWN", 404, "Unknown mod revision");
+const refused = (message) => fail("MOD_DRAFT_REFUSED", 400, text().draftRefused(message));
+const unknown = (id) => fail("MOD_UNKNOWN", 404, text().modUnknown(id));
+const unknownRevision = () => fail("MOD_REVISION_UNKNOWN", 404, text().revisionUnknown);
 
 function checkId(id) {
   if (typeof id !== "string" || !ID.test(id)) throw unknown(String(id));
@@ -157,8 +158,7 @@ export class ModStore {
   }
 
   #read() {
-    const unreadable = () =>
-      fail("MOD_INDEX_UNREADABLE", 500, "The mod index is unreadable");
+    const unreadable = () => fail("MOD_INDEX_UNREADABLE", 500, text().indexUnreadable);
     let saved;
     try {
       saved = readJSON(this.indexFile, undefined);
@@ -213,9 +213,11 @@ export class ModStore {
       manifest = parseManifest(JSON.parse(files.get(MANIFEST_FILE).toString("utf8")));
     } catch (error) {
       if (error.code === "MOD_MANIFEST_INVALID") throw error;
-      throw Object.assign(problem("Invalid mod manifest: not valid JSON", 400), {
+      // Issues stay English, like the schema issues of parseManifest.
+      const issue = "not valid JSON";
+      throw Object.assign(problem(text().manifestInvalid(issue), 400), {
         code: "MOD_MANIFEST_INVALID",
-        issues: ["not valid JSON"],
+        issues: [issue],
       });
     }
     const revision = revisionOf(files);
@@ -348,7 +350,7 @@ export class ModStore {
     const record = index.mods[id];
     if (!record) throw unknown(id);
     if (!record.previousRevision || !record.revision)
-      throw fail("MOD_NO_PREVIOUS", 409, "The mod has no previous revision");
+      throw fail("MOD_NO_PREVIOUS", 409, text().noPrevious);
     const manifest = this.#manifestOf(id, record.previousRevision);
     [record.revision, record.previousRevision] = [
       record.previousRevision,
@@ -368,10 +370,10 @@ export class ModStore {
     const record = index.mods[id];
     if (!record) throw unknown(id);
     if (!fields || typeof fields !== "object" || Array.isArray(fields))
-      throw fail("MOD_FIELD_INVALID", 400, "Invalid mod settings");
+      throw fail("MOD_FIELD_INVALID", 400, text().settingsInvalid);
     for (const [key, value] of Object.entries(fields))
       if (!Object.hasOwn(FIELDS, key) || !FIELDS[key](value))
-        throw fail("MOD_FIELD_INVALID", 400, `Invalid mod setting: ${key}`);
+        throw fail("MOD_FIELD_INVALID", 400, text().settingInvalid(key));
     Object.assign(record, fields, { updatedAt: new Date().toISOString() });
     this.#write(index);
     return record;
