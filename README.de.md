@@ -177,6 +177,11 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
 - **Sessions und Agenten sprechen miteinander:** eine Coding-Session kann Agenten
   fragen und ihnen etwas mitteilen, und Agenten können freigegebenen Sessions
   schreiben, mit Limits ([Anleitung](docs/session-agent-talk.md), auf Englisch).
+- **Mods:** eine Coding-Session, gestartet mit **AgentPier-Mods schreiben und
+  einreichen**, schreibt einen kleinen Server-Mod für AgentPier, etwa Erinnerungen, die
+  eine Session wecken; er läuft erst, wenn du ihn auf der Seite **Mods** freigibst, als
+  eigener Prozess mit den Berechtigungen, die du gesehen hast
+  ([Anleitung](docs/mods.md), auf Englisch).
 - **Fürs Handy gemacht:** Installation als App, Push-Benachrichtigungen sowie
   Wiederherstellung von Zustellung und Uploads
   ([Benachrichtigungen](docs/notifications.md),

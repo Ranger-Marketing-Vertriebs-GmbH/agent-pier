@@ -27,6 +27,7 @@ _(German)_ are not translated yet.
 | [Artifacts](artifacts.md)                                  | Private pages published from sessions and agents                        |
 | [Craft Anything](craft.md)                                 | Craft Anything rebuilds of apps and websites as new projects            |
 | [MCP](mcp.md)                                              | AgentPier's MCP access for CLIs and central MCP servers                 |
+| [Mods](mods.md)                                            | Server mods that sessions write and you approve; the reminder example   |
 | [SSH accesses](ssh-access.md)                              | SSH keys and hosts, the key vault, Used by, last test, bulk actions     |
 | [SFTP access](sftp-access.md)                              | SFTP hosts and file transfers for agents and coding CLIs                |
 | [Secrets](secrets.md)                                      | Tokens for agents and coding sessions, delivered as files               |
@@ -91,6 +92,7 @@ _(German)_ are not translated yet.
 | [ADR 0016](adr/0016-oauth-logins-in-the-vault.md)           | MCP OAuth logins in the vault, renewed by the vault           |
 | [ADR 0017](adr/0017-mail-passwords-in-the-vault.md)         | Email passwords in the vault, used through a mail login relay |
 | [ADR 0018](adr/0018-vault-use-protection.md)                | Sessions leave the vault; it requires the server's access key |
+| [ADR 0019](adr/0019-agentpier-mods.md)                      | AgentPier mods: owner-approved code, one process per mod      |
 | [Coding CLIs](coding-clis.md)                               | CLI definitions, drivers and how to add a CLI                 |
 | [Protocol adapter](protocol-adapter.md)                     | How custom endpoints are adapted to each CLI's protocol       |
 | [Startup loading](startup-loading.md)                       | The startup screen shown before the app loads                 |

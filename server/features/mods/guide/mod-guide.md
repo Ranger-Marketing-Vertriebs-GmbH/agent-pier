@@ -146,6 +146,12 @@ calls (`tool.call`) and returns the host API object `host` with `host.modId`,
 `host.sessions.*` and `host.storage.*`. Every host method returns a promise and
 rejects with an `Error` whose `code` is one of the codes below.
 
+The sections below are named by the protocol method; the client call is given first:
+`host.notify(title, message?)`, `host.sessions.list()`,
+`host.sessions.send(sessionId, text)`, `host.sessions.start({ sessionId?, projectId?, cli?, text })`,
+`host.storage.get(key)`, `host.storage.set(key, value)`, `host.storage.delete(key)` and
+`host.storage.list()`. Each resolves to the result shown in its section.
+
 ### Tool handlers
 
 `async (input, session) => result`
@@ -157,6 +163,9 @@ rejects with an `Error` whose `code` is one of the codes below.
   is returned to the session as the tool result.
 - A handler has **60 seconds**; after that the call fails with `MOD_TIMEOUT`.
 - Throw an `Error` to fail the call; its message reaches the session.
+- Tool calls can arrive as soon as the process answered the greeting, also while
+  `onStart` still runs. A handler that needs state `onStart` loads must wait for it
+  (for example on a promise `onStart` resolves).
 
 ## Host API
 
@@ -215,8 +224,8 @@ const { sessionId, started } = await host.sessions.start({
 
 ### `storage.get` – permission `storage`
 
-Params `{ key }` (1–200 characters). Result `{ value }`, `null` when the key is not
-set.
+Params `{ key }` (1–200 characters). Result `{ value }`; `value` is `null` when the key
+is not set.
 
 ```js
 const { value: time } = await host.storage.get("reminder");
@@ -271,6 +280,9 @@ const { keys } = await host.storage.list();
   within 5 seconds, so do slow setup in `onStart`, not before `connect`.
 - Uncaught exceptions and unhandled rejections end the process; catch errors in
   timers.
+- Node.js timers cannot wait longer than about 24.8 days (a longer `setTimeout` fires
+  at once). For far-off times, store the due time and re-check on a shorter timer, for
+  example once a minute.
 
 ## Limits
 
