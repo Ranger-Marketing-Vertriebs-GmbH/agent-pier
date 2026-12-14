@@ -6,7 +6,7 @@ import { agentText } from "./lib/i18n/agent-text.js";
 import { messageIdentity } from "./lib/i18n/message-identity.js";
 import { projectGroupsRoutes } from "./http/routes/project-groups.js";
 import { viewsRoutes } from "./http/routes/views.js";
-import { modsRoutes } from "./http/routes/mods.js";
+import { connectMods } from "./application/mods-wiring.js";
 import { artifactsRoutes } from "./http/routes/artifacts.js";
 import { previewsRoutes } from "./http/routes/previews.js";
 import { fileTextRoutes } from "./http/routes/file-text.js";
@@ -342,7 +342,6 @@ export async function createApplication(config) {
     services.ticketRuleMonitor.start();
     if (config.updateCheck !== false) services.updateChecker.start();
     services.systemStatus.start();
-    services.mods?.start(); // every enabled mod, unless AGENTPIER_MODS=off
     services.storageCleanup.start(); // finishes interrupted node_modules deletions
     // Binds the preview slots once AgentPier's own port and host checks are known.
     services.previews
@@ -502,7 +501,8 @@ export async function createApplication(config) {
   mount(mcpAccessRoutes(services));
   mount(workspaceRoutes(services));
   mount(projectGroupsRoutes(services));
-  for (const routes of [viewsRoutes, modsRoutes]) mount(routes(services));
+  mount(viewsRoutes(services));
+  connectMods(services, config, { mount, whenListening });
   mount(fileExplorerRoutes(services));
   mount(fileOperationsRoutes(services));
   mount(fileTransfersRoutes(services));
