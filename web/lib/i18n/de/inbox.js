@@ -68,7 +68,7 @@ export const inboxCopy = {
   },
   modTitle: (name) => `Mod „${name}“ wartet auf Bestätigung`,
   mod: {
-    new: "Ein Mod, den eine Session geschrieben hat, wartet auf deine Genehmigung. Prüfe Code und Berechtigungen auf der Mods-Seite und genehmige oder lehne ihn dort ab.",
+    new: "Ein Mod, den eine Session geschrieben hat, wartet auf deine Genehmigung. Prüfe Berechtigungen, Tools und geänderte Dateien auf der Mods-Seite und genehmige oder lehne ihn dort ab.",
     change:
       "Eine Änderung an einem Mod wartet auf deine Genehmigung. Prüfe sie auf der Mods-Seite und genehmige oder lehne sie dort ab.",
   },

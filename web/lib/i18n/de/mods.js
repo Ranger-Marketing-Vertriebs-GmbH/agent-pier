@@ -63,7 +63,7 @@ export const modsCopy = {
     noTools: "Keine Tools.",
     developmentMode: "Entwicklungsmodus",
     developmentHint:
-      "Solange das an ist, darf die Session den Code dieses Mods ohne neue Bestätigung ändern. Neue Rechte und neue Tools brauchen immer deine Bestätigung.",
+      "Solange das an ist, darf eine Session, die Mods schreibt, Änderungen an diesem Mod ohne neue Bestätigung veröffentlichen: seinen Code und den Rest seines Manifests, etwa Tool-Beschreibungen, Eingabeschemas und die CLIs, für die er gilt. Neue Rechte und neue Tools brauchen immer deine Bestätigung.",
     startLimit: "Session-Starts pro Stunde",
     startLimitSub: "Von 1 bis 60.",
     order: "Reihenfolge",
