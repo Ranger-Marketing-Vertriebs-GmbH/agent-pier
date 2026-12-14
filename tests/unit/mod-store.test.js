@@ -241,17 +241,33 @@ test("remove keeps storage unless deleteData", async () => {
   assert.ok(!fs.existsSync(store.storageDir("demo")));
 });
 
+// Every stored line starts with the time it was written, in ISO form.
+const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /;
+const unstamped = (lines) => lines.map((line) => line.replace(STAMP, ""));
+
 test("log is capped at 1 MiB and read by tail", () => {
   for (let i = 0; i < 3; i++) store.appendLog("demo", `line ${i}`);
-  assert.deepEqual(store.readLog("demo", { tail: 2 }), ["line 1", "line 2"]);
+  const two = store.readLog("demo", { tail: 2 });
+  assert.ok(
+    two.every((line) => STAMP.test(line)),
+    two.join("\n"),
+  );
+  assert.deepEqual(unstamped(two), ["line 1", "line 2"]);
+  // The mod's own text stays verbatim after the time, a time-like text included.
+  store.appendLog("demo", "2020-01-01T00:00:00.000Z  spaced  ");
+  assert.deepEqual(unstamped(store.readLog("demo", { tail: 1 })), [
+    "2020-01-01T00:00:00.000Z  spaced  ",
+  ]);
   assert.deepEqual(store.readLog("other"), []);
   const big = "x".repeat(1000);
   for (let i = 0; i < 1300; i++) store.appendLog("demo", `${i} ${big}`);
   const file = path.join(dataDir, "mods", "logs", "demo.log");
   assert.ok(fs.statSync(file).size <= 1024 * 1024);
-  const tail = store.readLog("demo", { tail: 1 });
+  const tail = unstamped(store.readLog("demo", { tail: 1 }));
   assert.ok(tail[0].startsWith("1299 "));
-  assert.ok(store.readLog("demo", { tail: 5000 }).every((l) => /^\d+ x+$/.test(l)));
+  assert.ok(
+    unstamped(store.readLog("demo", { tail: 5000 })).every((l) => /^\d+ x+$/.test(l)),
+  );
 });
 
 test("an unreadable index is reported and never overwritten", async () => {

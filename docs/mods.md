@@ -119,7 +119,11 @@ mod reaches through `sessions.*`.
 
 - **Disable it:** switch off **Enabled** on its page. The process stops at once and its
   tools disappear from new sessions. **Log** shows the last 200 lines it wrote and what
-  AgentPier noticed (crashes, a failed start).
+  AgentPier noticed, each with the time it was written (the file stores it in ISO form;
+  the page shows your local time). Lines from AgentPier start with `AgentPier:` and
+  name every start and stop of the process and why: enabled, disabled, approved,
+  updated, rolled back, server start and server stop, and each crash with its exit code
+  and when the next try follows. The mod's own lines follow the time as written.
 - **Roll back:** **Roll back** returns to the previous version: the one you approved
   before, or one a session published in development mode.
 - **Delete:** **Delete** removes the mod and stops it; **Also delete this mod’s data**
@@ -143,7 +147,8 @@ Everything is under `<data dir>/mods/`:
   mod runs, AgentPier keeps its `kv.json` in memory and writes every change back to
   the file; editing the file by hand while the mod runs is not supported (the change
   is not seen and the next write replaces it). Stop the mod first.
-- `logs/<id>.log`: the mod's log.
+- `logs/<id>.log`: the mod's log, one line per entry, each starting with its time in
+  ISO form (UTC).
 
 AgentPier keeps at most 50 mods, installed or waiting for approval. A session that
 submits a new mod beyond them gets `MOD_LIMIT`; a mod that exists can still be

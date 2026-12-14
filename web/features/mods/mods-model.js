@@ -87,3 +87,21 @@ export const shownManifest = (mod) =>
 
 /** The name a mod shows: its shown manifest's name, else its id. */
 export const modName = (mod) => text(shownManifest(mod).name || mod?.id);
+
+const STAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) /;
+const two = (n) => String(n).padStart(2, "0");
+
+/**
+ * A mod log line as the page shows it: the ISO time the server stored in front of it
+ * (mod-store.js appendLog) in local time, `YYYY-MM-DD HH:MM:SS`; the rest exactly as
+ * written. A line without a stored time (written before times were stored) is kept.
+ */
+export function logLine(line) {
+  const value = text(line);
+  const match = STAMP.exec(value);
+  const at = match && new Date(match[1]);
+  if (!at || Number.isNaN(at.getTime())) return value;
+  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  const time = `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`;
+  return `${day} ${time} ${value.slice(match[0].length)}`;
+}

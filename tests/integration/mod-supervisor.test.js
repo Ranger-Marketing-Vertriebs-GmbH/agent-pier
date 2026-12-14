@@ -106,7 +106,7 @@ test("call rejects with MOD_NOT_RUNNING when there is no process", async (t) => 
 });
 
 test("a crashing mod backs off, fails after five failures and does not hurt a sibling", async (t) => {
-  const { supervisor } = setup(t);
+  const { supervisor, logs } = setup(t);
   const states = [];
   supervisor.on("status", (id, status) => id === "crash" && states.push(status.state));
   supervisor.start("echo", fixture("echo"));
@@ -117,6 +117,18 @@ test("a crashing mod backs off, fails after five failures and does not hurt a si
   assert.equal(states.filter((state) => state === "starting").length, 5);
   assert.equal((await waitFor(supervisor, "echo", running)).state, "running");
   assert.deepEqual(await supervisor.call("echo", "tool.call", 7), { echo: 7 });
+  // Each crash is logged with its exit code and what follows.
+  const notes = logs.filter((entry) => entry.modId === "crash").map((e) => e.line);
+  assert.ok(
+    notes.includes("AgentPier: the process exited with code 1; restart 1 of 4 in 10 ms."),
+    notes.join("\n"),
+  );
+  assert.ok(
+    notes.includes(
+      "AgentPier: the process exited with code 1; failed 5 times in a row, it stays stopped until the owner enables it again.",
+    ),
+    notes.join("\n"),
+  );
   // Failed stays down until start is called again.
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(supervisor.status("crash").state, "failed");
@@ -178,7 +190,7 @@ flood();`,
   // About 200 lines per second, plus the burst and the dropped notices.
   assert.ok(lines.length <= 1200, `${lines.length} lines`);
   assert.ok(
-    lines.some((line) => /^\d+ lines dropped$/.test(line)),
+    lines.some((line) => /^\S+ \d+ lines dropped$/.test(line)),
     "a dropped notice",
   );
   assert.ok(maxGap < 250, `event loop blocked for ${maxGap} ms`);

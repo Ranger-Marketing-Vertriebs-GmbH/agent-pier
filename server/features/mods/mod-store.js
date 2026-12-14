@@ -403,7 +403,8 @@ export class ModStore {
   }
 
   /**
-   * Buffers a log line; the buffer is written at most every 250 ms (or once it holds
+   * Buffers a log line, stamped with the time it is written in ISO form (the rest of
+   * the line stays as given); the buffer is written at most every 250 ms (or once it holds
    * 64 KiB), so a chatty mod costs one write per batch instead of one per line.
    */
   appendLog(id, line) {
@@ -413,7 +414,7 @@ export class ModStore {
       buffer = { lines: [], bytes: 0, timer: null };
       this.#logBuffers.set(id, buffer);
     }
-    const text = `${String(line).replace(/[\r\n]+/g, " ")}\n`;
+    const text = `${new Date().toISOString()} ${String(line).replace(/[\r\n]+/g, " ")}\n`;
     buffer.lines.push(text);
     buffer.bytes += Buffer.byteLength(text);
     if (buffer.bytes >= LOG_BUFFER_BYTES) return this.flushLog(id);

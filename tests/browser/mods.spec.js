@@ -258,33 +258,45 @@ test.describe("pushed changes while the dialog is open", () => {
   });
 });
 
-test("a failed mod shows failed and its log; Delete asks about its data", async ({
-  page,
-}) => {
-  const state = await setup(page, {
-    mods: [record({ enabled: true, status: "failed" })],
-    logs: { echo: ["starting", "Error: <b>boom</b>"] },
+test.describe("in UTC", () => {
+  test.use({ timezoneId: "UTC" });
+  test("a failed mod shows failed and its log; Delete asks about its data", async ({
+    page,
+  }) => {
+    const state = await setup(page, {
+      mods: [record({ enabled: true, status: "failed" })],
+      logs: {
+        echo: [
+          "starting",
+          "2026-12-14T20:12:09.119Z AgentPier: started revision 01234567 (enabled).",
+          "Error: <b>boom</b>",
+        ],
+      },
+    });
+    await page.goto(`${baseURL}/mods`);
+    const list = page.getByRole("navigation", { name: "Mods" });
+    await expect(list).toContainText("Failed");
+    await list.getByRole("button", { name: /Echo/ }).click();
+    await expect(page).toHaveURL(`${baseURL}/mods/echo`);
+    const detail = page.locator(".mods-detail");
+    await expect(detail.getByRole("status").getByText("Failed")).toBeVisible();
+    // Log lines are plain text, never markup.
+    // A stored time shows in local time (here UTC); an older line without one as is.
+    await expect(detail.locator(".mods-log")).toHaveText(
+      "starting\n2026-12-14 20:12:09 AgentPier: started revision 01234567 (enabled).\nError: <b>boom</b>",
+    );
+    await detail.getByRole("button", { name: /^Delete/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Delete mod “Echo”?" });
+    const data = confirm.getByRole("checkbox", { name: "Also delete this mod’s data" });
+    await expect(data).toBeChecked();
+    await data.uncheck();
+    await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(state.calls).toEqual([
+      { method: "DELETE", path: "/api/mods/echo?deleteData=false", body: null },
+    ]);
+    await expect(page).toHaveURL(`${baseURL}/mods`);
   });
-  await page.goto(`${baseURL}/mods`);
-  const list = page.getByRole("navigation", { name: "Mods" });
-  await expect(list).toContainText("Failed");
-  await list.getByRole("button", { name: /Echo/ }).click();
-  await expect(page).toHaveURL(`${baseURL}/mods/echo`);
-  const detail = page.locator(".mods-detail");
-  await expect(detail.getByRole("status").getByText("Failed")).toBeVisible();
-  // Log lines are plain text, never markup.
-  await expect(detail.locator(".mods-log")).toHaveText("starting\nError: <b>boom</b>");
-  await detail.getByRole("button", { name: /^Delete/ }).click();
-  const confirm = page.getByRole("dialog", { name: "Delete mod “Echo”?" });
-  const data = confirm.getByRole("checkbox", { name: "Also delete this mod’s data" });
-  await expect(data).toBeChecked();
-  await data.uncheck();
-  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(confirm).toHaveCount(0);
-  expect(state.calls).toEqual([
-    { method: "DELETE", path: "/api/mods/echo?deleteData=false", body: null },
-  ]);
-  await expect(page).toHaveURL(`${baseURL}/mods`);
 });
 
 test("mods switched off and no mods: the banner and the empty state", async ({
@@ -310,7 +322,12 @@ test("the page screenshot: one running mod and one pending request", async ({ pa
         },
       },
     ],
-    logs: { echo: ["echo ready"] },
+    logs: {
+      echo: [
+        "2026-12-14T08:59:58.204Z AgentPier: started revision 01234567 (enabled).",
+        "2026-12-14T08:59:58.391Z echo ready",
+      ],
+    },
   });
   await page.goto(`${baseURL}/mods/echo`);
   const list = page.getByRole("navigation", { name: "Mods" });
