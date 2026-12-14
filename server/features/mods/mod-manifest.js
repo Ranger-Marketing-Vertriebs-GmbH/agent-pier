@@ -15,8 +15,16 @@ export const MOD_PERMISSIONS = [
 const MAX_TOOLS = 50;
 const MAX_SCHEMA_BYTES = 16 * 1024;
 
-const modId = z.string().regex(/^[a-z][a-z0-9-]{1,30}$/);
-const toolName = z.string().regex(/^[a-z][a-z0-9_]{0,40}$/);
+// "--" in an id and "__" in a tool name are refused: both become "__" in the exposed
+// name, so "foo--bar" + "baz" and "foo" + "bar__baz" would clash.
+const modId = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{1,30}$/)
+  .refine((id) => !id.includes("--"), "must not contain --");
+const toolName = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,40}$/)
+  .refine((name) => !name.includes("__"), "must not contain __");
 const version = z.string().regex(/^\d+\.\d+\.\d+$/);
 
 function serverPath(value) {
