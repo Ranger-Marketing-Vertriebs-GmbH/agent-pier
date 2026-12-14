@@ -225,6 +225,7 @@ export function createReloadLifecycle(services) {
           if (services.sessionMcp)
             launch = await services.sessionMcp.prepare({
               ...input(),
+              startedBy: session.startedBy,
               // Tools granted again after a revocation come back here.
               selection:
                 session.agentpierTools?.enabled || session.agentpierTools?.regranted

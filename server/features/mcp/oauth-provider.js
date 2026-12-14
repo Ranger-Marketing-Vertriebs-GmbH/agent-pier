@@ -14,7 +14,15 @@ export const MCP_SCOPES = [
   "runs:start",
   "runs:cancel",
   "runs:publish",
+  "mods:author",
 ];
+// Granted only by an explicit choice in a session launch, never through OAuth.
+export const SESSION_ONLY_SCOPES = ["mods:author"];
+export const OAUTH_SCOPES = MCP_SCOPES.filter(
+  (scope) => !SESSION_ONLY_SCOPES.includes(scope),
+);
+// What "all" means for a session: every scope but the ones named explicitly.
+export const ALL_SESSION_SCOPES = OAUTH_SCOPES;
 export const randomToken = () => crypto.randomBytes(32).toString("base64url");
 const hash = (token) => crypto.createHash("sha256").update(token).digest("hex");
 const validOpaque = (value) =>
@@ -162,8 +170,8 @@ export function createOAuthProvider({
         throw new InvalidRequestError("Invalid authorization parameters.");
       const scopes = params.scopes?.length
         ? [...new Set(params.scopes)]
-        : MCP_SCOPES.filter((scope) => scope !== "runs:publish");
-      if (scopes.some((scope) => !MCP_SCOPES.includes(scope)))
+        : OAUTH_SCOPES.filter((scope) => scope !== "runs:publish");
+      if (scopes.some((scope) => !OAUTH_SCOPES.includes(scope)))
         throw new InvalidScopeError("Unsupported scope.");
       const id = randomToken();
       store.put("pending", id, {

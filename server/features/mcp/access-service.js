@@ -2,7 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { createAccessStore } from "./access-store.js";
-import { createOAuthProvider, MCP_SCOPES } from "./oauth-provider.js";
+import { createOAuthProvider, OAUTH_SCOPES } from "./oauth-provider.js";
 import { createOAuthRouter } from "./oauth-router.js";
 import { problem } from "../../lib/storage.js";
 
@@ -91,7 +91,7 @@ export function createMcpAccess({
     status: () => ({
       available: Boolean(origin),
       mcpUrl: resource,
-      scopes: MCP_SCOPES,
+      scopes: OAUTH_SCOPES,
       resources: resources(),
     }),
     listGrants({ offset = 0, limit = 20 } = {}) {
@@ -125,7 +125,7 @@ export function createMcpAccess({
       if (
         !Array.isArray(scopes) ||
         !scopes.length ||
-        scopes.length > MCP_SCOPES.length ||
+        scopes.length > OAUTH_SCOPES.length ||
         scopes.some((scope) => !record.scopes.includes(scope))
       )
         throw problem(serverMessages.mcp.onlyRequestedScopes, 400);

@@ -84,6 +84,8 @@ export const mcpCopy = {
   expiredRequest: "This request has expired. Start sign-in again in the CLI.",
   invalidRedirect:
     "Could not safely open the return link to the CLI. Start sign-in again.",
+  modsAuthorHint:
+    "The session may write and submit mods for AgentPier. A mod is code that you approve before it is installed.",
   publishingHelp:
     "Allows publishing steps in pipelines, such as push or pull requests. Enable only if this client should make these changes.",
   scopeLabels: {
@@ -93,5 +95,6 @@ export const mcpCopy = {
     "runs:start": "Start runs",
     "runs:cancel": "Cancel own runs",
     "runs:publish": "Publish",
+    "mods:author": "Write and submit AgentPier mods",
   },
 };

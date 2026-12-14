@@ -87,17 +87,19 @@ async function fixture(t, overrides = {}) {
   const authorize = async (client, changes = {}) =>
     request(
       "/authorize?" +
-        new URLSearchParams({
-          client_id: client.client_id,
-          redirect_uri: redirect,
-          response_type: "code",
-          code_challenge: challenge,
-          code_challenge_method: "S256",
-          scope: "catalog:read runs:read",
-          resource,
-          state: "cli-state",
-          ...changes,
-        }),
+        new URLSearchParams(
+          Object.entries({
+            client_id: client.client_id,
+            redirect_uri: redirect,
+            response_type: "code",
+            code_challenge: challenge,
+            code_challenge_method: "S256",
+            scope: "catalog:read runs:read",
+            resource,
+            state: "cli-state",
+            ...changes,
+          }).filter(([, value]) => value !== undefined),
+        ),
     );
   const code = async (client) => {
     const response = await authorize(client);
@@ -576,4 +578,27 @@ test("OAuth exchange fails closed on SQLite errors without consuming the authori
   const retried = await f.exchange(client, code);
   assert.equal(retried.status, 200);
   await f.access().verifyAccessToken((await retried.json()).access_token);
+});
+
+test("OAuth never offers or grants mods:author", async (t) => {
+  const f = await fixture(t);
+  const client = await f.register();
+  assert.ok(!f.access().status().scopes.includes("mods:author"));
+  const refused = await f.authorize(client, { scope: "catalog:read mods:author" });
+  const location = refused.headers.get("location") ?? "";
+  assert.ok(!location.includes("/settings/mcp"), location);
+  assert.match(location, /error=invalid_scope/);
+  // Without a scope the default offer carries every scope but publishing and mods.
+  const response = await f.authorize(client, { scope: undefined });
+  const id = new URL(
+    response.headers.get("location"),
+    "https://agent.example",
+  ).searchParams.get("authorization");
+  assert.ok(id, response.headers.get("location"));
+  const consent = await (
+    await f.request(`/api/mcp-access/authorizations/${id}`, undefined, true)
+  ).json();
+  assert.ok(!consent.requestedScopes.includes("mods:author"));
+  assert.ok(!consent.requestedScopes.includes("runs:publish"));
+  assert.ok(consent.requestedScopes.includes("catalog:read"));
 });

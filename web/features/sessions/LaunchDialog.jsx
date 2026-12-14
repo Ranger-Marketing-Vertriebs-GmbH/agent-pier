@@ -38,6 +38,7 @@ import {
 } from "./launch-preferences.js";
 import { launchModeCopy, profileModeName } from "./launch-mode-copy.js";
 import { ticketStartCopy } from "../../lib/i18n/messages/tickets.js";
+import { launchToolsSelection } from "../mcp/launch-tools-selection.js";
 import { startRefusal, ticketStartPath } from "../projects/ticket-list.js";
 import { isCodingCli } from "../../../server/features/clis/catalog.js";
 const modeCopy = launchModeCopy;
@@ -125,6 +126,7 @@ export default function LaunchDialog({
     ),
     [busEnabled, setBusEnabled] = useState(true),
     [agentpierTools, setAgentpierTools] = useState(true),
+    [modsAuthor, setModsAuthor] = useState(false),
     [sshAccessIds, setSshAccessIds] = useState([]),
     // Secrets beyond the session project's own; a task-profile launch takes none.
     [secretIds, setSecretIds] = useState([]),
@@ -215,7 +217,9 @@ export default function LaunchDialog({
                 ...(chosenBrowsers.length
                   ? { browserAccess: { browserIds: chosenBrowsers } }
                   : {}),
-                agentpierTools: coding ? agentpierTools : false,
+                agentpierTools: coding
+                  ? launchToolsSelection(agentpierTools, modsAuthor)
+                  : false,
                 ...(tools.length ? { toolAccess: tools } : {}),
                 ...(access.nonoProfile ? { nonoProfile: access.nonoProfile } : {}),
               };
@@ -518,6 +522,8 @@ export default function LaunchDialog({
                 setBusEnabled,
                 agentpierTools,
                 setAgentpierTools,
+                modsAuthor,
+                setModsAuthor,
                 sshAccessIds,
                 setSshAccessIds,
                 secretIds,

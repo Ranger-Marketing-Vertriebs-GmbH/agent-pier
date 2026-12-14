@@ -7,7 +7,7 @@ import { revocationHandler } from "@modelcontextprotocol/sdk/server/auth/handler
 import { rateLimit } from "express-rate-limit";
 import { TooManyRequestsError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { sourceKey } from "../../http/tailscale-request.js";
-import { MCP_SCOPES } from "./oauth-provider.js";
+import { OAUTH_SCOPES } from "./oauth-provider.js";
 
 // Dynamic client registration needs no credential, and on the Tailscale host every
 // tailnet device reaches it. A client registers once per login, so 20 registrations an
@@ -71,7 +71,7 @@ export function createOAuthRouter(provider, publicUrl, limits = {}) {
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],
     client_id_metadata_document_supported: false,
-    scopes_supported: MCP_SCOPES,
+    scopes_supported: OAUTH_SCOPES,
     service_documentation: serviceDocumentationUrl.href,
   };
   router.use("/.well-known/oauth-authorization-server", metadataHandler(metadata));
@@ -83,7 +83,7 @@ export function createOAuthRouter(provider, publicUrl, limits = {}) {
     metadataHandler({
       resource: resourceServerUrl.href,
       authorization_servers: [issuerUrl.href],
-      scopes_supported: MCP_SCOPES,
+      scopes_supported: OAUTH_SCOPES,
       resource_name: "AgentPier",
       resource_documentation: serviceDocumentationUrl.href,
     }),

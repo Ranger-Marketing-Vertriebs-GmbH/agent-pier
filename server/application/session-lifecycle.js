@@ -358,6 +358,8 @@ export function createSessionLifecycle(services) {
             launch: secretLaunch,
             purpose: login ? "login" : undefined,
             pipeline: trusted.pipeline,
+            startedBy: trusted.startedBy,
+            autopilot: trusted.autopilot,
             selection: body.agentpierTools,
           })
         : secretLaunch;
