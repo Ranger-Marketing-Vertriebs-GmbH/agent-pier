@@ -109,6 +109,9 @@ test(
     const client = await connect(t, f, await issue(f, author()));
     const call = (name, args) => client.callTool({ name, arguments: args });
 
+    const listedCreate = (await client.listTools()).tools.find(
+      (tool) => tool.name === "mod_create",
+    ).description;
     const guide = resultOf(await call("mod_guide", {})).guide;
     for (const word of [...MOD_PERMISSIONS, ...HOST_METHODS, "AGENTPIER_MODS=off"])
       assert.ok(guide.includes(word), `the guide names ${word}`);
@@ -122,6 +125,11 @@ test(
       "mod.json",
       "server.mjs",
     ]);
+    // The texts sessions read name the files the scaffold writes.
+    const createText = listedCreate + " " + created.next;
+    for (const file of created.files.filter((name) => name.endsWith(".mjs")))
+      assert.ok(createText.includes(file), `mod_create names ${file}`);
+    assert.ok(!/server\.js\b|agentpier-mod\.js\b/.test(createText));
     const folder = path.join(f.project, "mods/hello");
     assert.equal(
       await fs.readFile(path.join(folder, "agentpier-mod.mjs"), "utf8"),
