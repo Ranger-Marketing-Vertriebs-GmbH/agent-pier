@@ -38,6 +38,15 @@ export class AssistantActionStore {
     db.exec(
       "CREATE INDEX IF NOT EXISTS assistant_actions_run ON assistant_actions(json_extract(body,'$.runId')) WHERE json_extract(body,'$.runId') IS NOT NULL",
     );
+    // open(), awaiting() and the approval counts run every second or on every list
+    // read, and nearly every stored action is settled: without these the JSON of
+    // each one was parsed again each time.
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS assistant_actions_unsettled ON assistant_actions(id) WHERE json_extract(body,'$.settled') IS NOT 1",
+    );
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS assistant_actions_awaiting ON assistant_actions(json_extract(body,'$.expiresAt')) WHERE json_extract(body,'$.state')='awaiting_approval'",
+    );
     // The exact commands the owner always allowed, beside the exec actions.
     rememberedCommands(db);
     for (const a of this.list())
@@ -53,10 +62,11 @@ export class AssistantActionStore {
   }
   // Actions that still need work: non-terminal ones, and terminal ones whose
   // notifications or follow-up events are not settled yet.
+  // `+rowid` sorts the few matches; a plain `rowid` would walk the whole table.
   open() {
     return this.db
       .prepare(
-        "SELECT body FROM assistant_actions WHERE json_extract(body,'$.settled') IS NOT 1 ORDER BY rowid",
+        "SELECT body FROM assistant_actions WHERE json_extract(body,'$.settled') IS NOT 1 ORDER BY +rowid",
       )
       .all()
       .map((r) => JSON.parse(r.body));
@@ -88,7 +98,7 @@ export class AssistantActionStore {
   awaiting(now = Date.now()) {
     return this.db
       .prepare(
-        "SELECT body FROM assistant_actions WHERE json_extract(body,'$.state')='awaiting_approval' AND (json_extract(body,'$.expiresAt') IS NULL OR json_extract(body,'$.expiresAt')>?) ORDER BY rowid",
+        "SELECT body FROM assistant_actions WHERE json_extract(body,'$.state')='awaiting_approval' AND (json_extract(body,'$.expiresAt') IS NULL OR json_extract(body,'$.expiresAt')>?) ORDER BY +rowid",
       )
       .all(now)
       .map((r) => JSON.parse(r.body));

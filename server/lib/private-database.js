@@ -44,7 +44,12 @@ export function privateDatabase(directory, name) {
     );
   const db = new DatabaseSync(file);
   try {
-    db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
+    // SQLite's default page cache holds 2 MB. A table larger than that is read from
+    // disk again on every scan, so a periodic job re-read a whole database each second.
+    // The cache grows only as far as a database's pages need it.
+    db.exec(
+      "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-32768;",
+    );
     for (const suffix of ["-wal", "-shm"])
       if (fs.existsSync(file + suffix)) fs.chmodSync(file + suffix, 0o600);
     return db;

@@ -114,3 +114,45 @@ test("the agents of a pipeline run are found through the run index", (t) => {
     .join("\n");
   assert.match(plan, /assistant_actions_run/);
 });
+
+test("the periodic action reads use the partial indexes, not a scan of settled actions", (t) => {
+  const { assistant, actions, reserve } = setup(t);
+  const home = assistant("Home");
+  // Nearly everything stored is finished and settled, as in an installation in use.
+  for (let i = 0; i < 300; i++)
+    actions.patch(reserve(home.id, { state: "completed" }).id, { settled: true });
+  const waiting = reserve(home.id, { state: "awaiting_approval" });
+  const older = reserve(home.id, { state: "completed" });
+  assert.deepEqual(
+    actions.open().map((action) => action.id),
+    [waiting.id, older.id],
+    "unsettled actions, oldest first",
+  );
+  assert.deepEqual(
+    actions.awaiting().map((action) => action.id),
+    [waiting.id],
+  );
+  const plan = (sql, ...values) =>
+    actions.db
+      .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .all(...values)
+      .map((row) => row.detail)
+      .join("\n");
+  const unsettled = plan(
+    "SELECT body FROM assistant_actions WHERE json_extract(body,'$.settled') IS NOT 1 ORDER BY +rowid",
+  );
+  assert.match(unsettled, /assistant_actions_unsettled/);
+  for (const sql of [
+    "SELECT body FROM assistant_actions WHERE json_extract(body,'$.state')='awaiting_approval' AND (json_extract(body,'$.expiresAt') IS NULL OR json_extract(body,'$.expiresAt')>?) ORDER BY +rowid",
+    // team-scheduler.js expiredApprovals, every second
+    "SELECT COUNT(*) AS n FROM assistant_actions WHERE json_extract(body,'$.state')='awaiting_approval' AND json_extract(body,'$.expiresAt') <= ?",
+    "SELECT assistant_id FROM assistant_actions WHERE json_extract(body,'$.state')='awaiting_approval'",
+  ])
+    assert.match(
+      plan(sql, ...(sql.includes("?") ? [1] : [])),
+      /assistant_actions_awaiting/,
+      sql,
+    );
+  // The cache holds a database of this size, so a scan that remains is not re-read.
+  assert.equal(actions.db.prepare("PRAGMA cache_size").get().cache_size, -32768);
+});
