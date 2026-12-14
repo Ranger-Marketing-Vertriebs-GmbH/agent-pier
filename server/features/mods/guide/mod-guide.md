@@ -60,8 +60,10 @@ Say so plainly to the user instead of trying:
    published at once and the running process restarts on the new code. Any session
    that may write mods can submit a new version, not only the one that wrote it.
 8. `mod_logs { id, tail? }` shows the mod's stderr, its `console` output and what
-   AgentPier noticed (crashes, a failed start, unsupported schemas). Use it whenever a
-   tool fails or the mod does not reach `running` (see `mods_list`).
+   AgentPier noticed (crashes, a failed start, unsupported schemas, and each start
+   and stop with its reason, in lines starting with `AgentPier:`). Every line starts
+   with its time in UTC. Use it whenever a tool fails or the mod does not reach
+   `running` (see `mods_list`).
 9. `mod_disable { id }` stops a mod whose active version you submitted; only the owner
    enables it again.
 

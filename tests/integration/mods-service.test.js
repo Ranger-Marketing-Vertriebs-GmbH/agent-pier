@@ -460,3 +460,56 @@ test(
     await assert.rejects(fs.stat(path.join(dir, "logs", "echo.log")), { code: "ENOENT" });
   },
 );
+
+test("mods: the log names each start and stop of the process and why", async (t) => {
+  const { f, cwd, mods } = await setup(t);
+  const notes = () =>
+    mods
+      .logs("echo")
+      .filter((line) => line.includes(" AgentPier: "))
+      .map((line) => line.replace(/^\S+ AgentPier: /, ""));
+  await writeDraft(cwd, "echo", { version: "A" });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  await approveShown(mods, "echo");
+  const first = mods.get("echo").revision.slice(0, 8);
+  await mods.setEnabled("echo", true);
+  await running(mods, "echo");
+  await writeDraft(cwd, "echo", { version: "B" });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  await approveShown(mods, "echo");
+  const second = mods.get("echo").revision.slice(0, 8);
+  await running(mods, "echo");
+  mods.update("echo", { developmentMode: true });
+  await writeDraft(cwd, "echo", { version: "C" });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  const third = mods.get("echo").revision.slice(0, 8);
+  await running(mods, "echo");
+  await mods.rollback("echo");
+  await running(mods, "echo");
+  await mods.setEnabled("echo", false);
+  assert.deepEqual(notes(), [
+    `started revision ${first} (enabled).`,
+    `stopped (approved).`,
+    `started revision ${second} (approved).`,
+    `stopped (updated).`,
+    `started revision ${third} (updated).`,
+    `stopped (rolled back).`,
+    `started revision ${second} (rolled back).`,
+    `stopped (disabled).`,
+  ]);
+  // A server start names itself.
+  await mods.setEnabled("echo", true);
+  await running(mods, "echo");
+  await mods.close();
+  assert.equal(notes().at(-1), "stopped (server stop).");
+  const again = createModService(f.application, { dataDir: f.dataDir });
+  t.after(() => again.close());
+  again.start();
+  await running(again, "echo");
+  const lines = again.logs("echo").filter((line) => line.includes(" AgentPier: "));
+  assert.match(
+    lines.at(-1),
+    new RegExp(`AgentPier: started revision ${second} \\(server start\\)\\.$`),
+  );
+  assert.ok(lines.every((line) => /^\d{4}-\d\d-\d\dT[\d:.]+Z /.test(line)));
+});

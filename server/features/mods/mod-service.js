@@ -93,21 +93,31 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
     };
   }
 
-  // Brings the process of one mod in line with its record (start, restart, stop).
-  const reconcile = (id) =>
+  // Brings the process of one mod in line with its record (start, restart, stop) and
+  // logs each start and stop with `reason`: enabled, disabled, approved, updated,
+  // rolled back, server start.
+  const reconcile = (id, reason) =>
     lifecycle(id, async () => {
       const goal = wanted(id);
       const state = supervisor.status(id).state;
+      const note = (line) => log(id, `AgentPier: ${line} (${reason}).`);
       if (!goal) {
         started.delete(id);
-        if (state !== "stopped") await supervisor.stop(id);
+        if (state !== "stopped") {
+          await supervisor.stop(id);
+          note("stopped");
+        }
         await hostApi.releaseStorage(id);
         return;
       }
       if (started.get(id) === goal.revision && RUNNING_OR_COMING.includes(state)) return;
-      await supervisor.stop(id);
+      if (state !== "stopped") {
+        await supervisor.stop(id);
+        note("stopped");
+      }
       await hostApi.releaseStorage(id);
       started.set(id, goal.revision);
+      note(`started revision ${goal.revision.slice(0, 8)}`);
       supervisor.start(id, goal.spec);
     });
 
@@ -189,7 +199,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
     start() {
       if (!enabledGlobally) return;
       try {
-        for (const record of store.list()) void reconcile(record.id);
+        for (const record of store.list()) void reconcile(record.id, "server start");
       } catch (error) {
         console.error(
           `AgentPier could not start mods: ${error?.code || "unknown error"}`,
@@ -200,6 +210,13 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
     async close() {
       closed = true;
       await Promise.allSettled([...chains.values()]);
+      for (const id of started.keys())
+        if (supervisor.status(id).state !== "stopped")
+          try {
+            log(id, "AgentPier: stopped (server stop).");
+          } catch {
+            // The mod may be gone.
+          }
       await supervisor.stopAll();
       await hostApi.flushStorage();
       store.flushLogs();
@@ -233,7 +250,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
         store.activate(id, revision, { submittedBy: sessionId });
         // The publish also clears an older request that waited for the owner.
         if (record.pending) services.inbox?.changed();
-        await reconcile(id);
+        await reconcile(id, "updated");
         return { ...published, changedFiles };
       }
       store.setPending(id, {
@@ -259,7 +276,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
         throw fail("MOD_PENDING_CHANGED", 409, "pendingChanged");
       store.activate(id, revision, { submittedBy: pending.sessionId ?? null });
       services.inbox?.changed();
-      await reconcile(id);
+      await reconcile(id, "approved");
       return api.get(id);
     },
 
@@ -275,7 +292,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       if (enabled && !record.revision)
         throw fail("MOD_NOT_INSTALLED", 409, "notInstalled");
       store.patch(id, { enabled: Boolean(enabled) });
-      await reconcile(id);
+      await reconcile(id, enabled ? "enabled" : "disabled");
       return api.get(id);
     },
 
@@ -298,7 +315,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
 
     async rollback(id) {
       store.rollback(id);
-      await reconcile(id);
+      await reconcile(id, "rolled back");
       return api.get(id);
     },
 

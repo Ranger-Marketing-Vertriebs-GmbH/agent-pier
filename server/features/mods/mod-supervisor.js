@@ -301,7 +301,7 @@ export class ModSupervisor extends EventEmitter {
 
   attach(modId, entry, run) {
     const { child } = run;
-    const finish = () => {
+    const finish = (code = null, signal = null) => {
       if (run.done) return;
       run.done = true;
       run.peer.close();
@@ -313,7 +313,8 @@ export class ModSupervisor extends EventEmitter {
       entry.run = null;
       this.timers.clearTimeout(entry.stableTimer);
       entry.stableTimer = null;
-      if (entry.wanted) this.noteFailure(modId, entry);
+      if (entry.wanted)
+        this.noteFailure(modId, entry, signal ? `signal ${signal}` : `code ${code}`);
     };
     child.once("exit", finish);
     child.on("error", (error) => {
@@ -376,9 +377,14 @@ export class ModSupervisor extends EventEmitter {
       });
   }
 
-  noteFailure(modId, entry) {
+  // `exit` says how the process ended ("code 1", "signal SIGKILL"), for the log.
+  noteFailure(modId, entry, exit = "an error") {
     entry.failures += 1;
     if (entry.failures >= this.maxFailures) {
+      this.safeLog(
+        modId,
+        `AgentPier: the process exited with ${exit}; failed ${entry.failures} times in a row, it stays stopped until the owner enables it again.`,
+      );
       entry.wanted = false;
       this.transition(modId, entry, "failed");
       return;
@@ -386,6 +392,10 @@ export class ModSupervisor extends EventEmitter {
     const delay = Math.min(
       this.backoff.maxMs,
       this.backoff.initialMs * 2 ** (entry.failures - 1),
+    );
+    this.safeLog(
+      modId,
+      `AgentPier: the process exited with ${exit}; restart ${entry.failures} of ${this.maxFailures - 1} in ${delay} ms.`,
     );
     this.transition(modId, entry, "backoff");
     const generation = entry.generation;

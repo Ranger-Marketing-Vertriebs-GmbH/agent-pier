@@ -6,6 +6,7 @@ import { modsCopy as de } from "../../web/lib/i18n/de/mods.js";
 import { modsCopy as en } from "../../web/lib/i18n/en/mods.js";
 import {
   changedFileItems,
+  logLine,
   modName,
   modState,
   permissionItems,
@@ -103,4 +104,20 @@ test("a mod not installed yet is shown by its pending request, an installed one 
     modName({ id: "echo", revision: null, manifest: null, pending: null }),
     "echo",
   );
+});
+
+test("logLine shows a stored ISO time in local time and leaves the rest as written", () => {
+  const at = new Date(2026, 11, 14, 9, 5, 7); // local time
+  const line = `${at.toISOString()} AgentPier: started revision 01234567 (enabled).`;
+  assert.equal(
+    logLine(line),
+    "2026-12-14 09:05:07 AgentPier: started revision 01234567 (enabled).",
+  );
+  assert.equal(
+    logLine(`${at.toISOString()}   <b>x</b> `),
+    "2026-12-14 09:05:07   <b>x</b> ",
+  );
+  // Lines written before times were stored stay as they are.
+  assert.equal(logLine("echo ready"), "echo ready");
+  assert.equal(logLine(42), "42");
 });

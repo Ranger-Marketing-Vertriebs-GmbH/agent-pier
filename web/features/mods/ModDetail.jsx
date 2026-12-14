@@ -9,6 +9,7 @@ import api from "../../lib/api.js";
 import { modsCopy } from "../../lib/i18n/messages/mods.js";
 import ModSettings from "./ModSettings.jsx";
 import {
+  logLine,
   modName,
   modState,
   permissionItems,
@@ -19,7 +20,7 @@ import {
 const LOG_LINES = 200;
 const one = (id) => `/mods/${encodeURIComponent(id)}`;
 
-/** The last 200 log lines of mod `id`, read on open and on Refresh. */
+/** The last 200 log lines of mod `id`, read on open and on Refresh, with local times. */
 function ModLog({ id }) {
   const copy = modsCopy.detail;
   const headingId = useId();
@@ -31,7 +32,7 @@ function ModLog({ id }) {
     setError("");
     try {
       const answer = await api(`${one(id)}/logs?tail=${LOG_LINES}`);
-      setLines(Array.isArray(answer?.lines) ? answer.lines.map(String) : []);
+      setLines(Array.isArray(answer?.lines) ? answer.lines.map(logLine) : []);
     } catch (failure) {
       setError(failure.message);
     } finally {
