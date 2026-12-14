@@ -59,9 +59,8 @@ approves, enables, disables, rolls back and deletes mods.
   approval. An approval names the revision the owner was shown, so a newer submission
   cannot slip through. A code-only change is published without approval only while the
   owner has switched on the mod's development mode (off by default).
-- Mods reach only the owner's interactive coding sessions: authoring needs the
-  `mods:author` scope, and neither mod tools nor host calls reach shells, pipeline
-  stages, sign-in sessions, sessions an agent started or restricted users' sessions.
+- Mods reach only owner interactive sessions, and authoring needs the `mods:author`
+  scope. An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one.
 - AgentPier runs no package manager and no lifecycle scripts for a mod; no per-mod nono
   profile. `AGENTPIER_MODS=off` starts AgentPier without any mod.
 

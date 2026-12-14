@@ -550,3 +550,30 @@ test("a start by project uses the defaults of a launch with untouched options", 
     agentpierTools: launchDefaults.agentpierTools,
   });
 });
+
+test("Autopilot and automatic ticket-sequence sessions are out of a mod's reach", async () => {
+  const { api, calls, services, sessions } = setup();
+  const base = { tool: "claude", accountId: "a", cwd: "/w", status: "running" };
+  const ticket = { source: "github", key: "o/r#1", title: "T", url: "" };
+  sessions.set("auto", { ...base, id: "auto", name: "Auto" });
+  sessions.set("seq", { ...base, id: "seq", name: "Seq", ticket });
+  sessions.set("byhand", { ...base, id: "byhand", name: "By hand", ticket });
+  services.autopilot = { sessionOrder: (id) => (id === "auto" ? { id: "o1" } : null) };
+  services.ticketSequenceStore = { holdsSession: (id) => id === "seq" };
+  const ids = (await api.handle("demo", "sessions.list", {})).map((s) => s.id);
+  assert.deepEqual(ids.sort(), ["byhand", "run", "stop"]);
+  for (const id of ["auto", "seq"]) {
+    await rejects(
+      api.handle("demo", "sessions.send", { sessionId: id, text: "x" }),
+      "MOD_SESSION_UNKNOWN",
+      404,
+    );
+    assert.equal(
+      (await api.handle("demo", "sessions.start", { sessionId: id, text: "x" })).started,
+      "notified",
+    );
+  }
+  assert.equal(calls.send.length, 0);
+  await api.handle("demo", "sessions.send", { sessionId: "byhand", text: "x" });
+  assert.equal(calls.send.length, 1);
+});

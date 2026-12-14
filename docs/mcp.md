@@ -112,7 +112,7 @@ tool for all projects, source accounts and provider connections, including resou
 added later. There are no permission submenus. Uncheck it to launch without access.
 The working directory is registered as a project when access is enabled.
 
-The separate switch **Write and submit AgentPier mods** (`mods:author`) in the same launch section lets the session write and submit AgentPier mods. A mod is code the owner approves before it is installed. The scope is never part of the single checkbox’s "all", is never offered through OAuth, and is refused for pipeline, assistant, Autopilot and login sessions and for sessions an agent starts, including those of restricted users.
+The separate switch **Write and submit AgentPier mods** (`mods:author`) in the same launch section lets the session write and submit AgentPier mods. A mod is code the owner approves before it is installed. The scope is never part of the single checkbox’s "all", is never offered through OAuth, and is granted only to owner interactive sessions ([Writing and using mods from sessions](#writing-and-using-mods-from-sessions)).
 
 [Autopilot order sessions](autopilot-orders.md) use a grant scoped to their project and configured pipeline profiles. The grant follows the profiles: **Reload & resume** and **Grant again** add the accounts and connections the enabled profiles name at that moment, so a profile moved to another account after the order started is usable after a reload. Accounts of earlier runs stay granted, so those runs remain readable. The session tool `autopilot_attach` accepts a title, brief and request ID for an explicit Composer commission. It uses the calling session and its Git project. Reading and starting runs in that project must be allowed. Identical retries return the same order, including after restart. While linked, the session uses order-scoped pipeline access within its original grant. Removing the completed order restores its ordinary session grant. The read-only `autopilot_policy` tool returns the owner’s execution, pause and merge decisions for the calling order session. The grant checks the order’s execution policy before a pipeline starts. Start receipts follow the order through explicit session recovery.
 
@@ -340,8 +340,8 @@ tools in `agentpier_session`:
 | `mod_logs`    | `{ id, tail? }`: the last 1–500 lines (default 100) of a mod's log.                                                                                                                                                                  |
 | `mod_disable` | `{ id }`: disables a mod whose pending or active revision this session submitted (`MOD_NOT_YOURS` otherwise). Only you enable it again.                                                                                              |
 
-Every owner's interactive coding session (not shells, pipeline stages, sign-in
-sessions or sessions an agent started) also lists the tools of enabled, running mods
+An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one. Only these sessions get the authoring tools and may call them, and
+mods can list, prompt or start only these. Every owner interactive session also lists the tools of enabled, running mods
 that apply to its CLI and project, as `mod__<id>__<tool>`, whatever its scopes. The list
 is read when a session starts, so new mod tools appear in new sessions. AgentPier checks
 each call's input against the tool's schema before the mod sees it; a tool whose

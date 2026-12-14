@@ -527,10 +527,9 @@ sessions write ([mods](mods.md), [ADR 0019](adr/0019-agentpier-mods.md)).
   revision (`mod-store.js`); a new mod and every widening wait for the owner, and an
   approval names the pending revision it was shown, so a newer submission cannot be
   approved unseen. Code-only changes skip the gate only in development mode.
-- **Owner sessions only.** Authoring tools need the `mods:author` scope, and mod tools
-  and the host's session calls reach only the owner's interactive coding sessions:
-  never shells, pipeline stages, sign-in sessions, sessions an agent started or
-  restricted users' sessions. `AGENTPIER_MODS=off` starts no mod and offers no mod
+- **Owner sessions only.** Authoring tools need the `mods:author` scope, and mod tools,
+  the authoring tools and the host's session calls reach only owner interactive
+  sessions (one predicate, `server/features/mods/owner-sessions.js`). An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one. `AGENTPIER_MODS=off` starts no mod and offers no mod
   tool.
 
 The live topic `mods` is described under [Live channel](#live-channel).

@@ -9,7 +9,8 @@ import { execFile } from "node:child_process";
 import { z } from "zod";
 import { readJSON } from "../../lib/storage.js";
 import { exposedToolName, parseManifest } from "./mod-manifest.js";
-import { isModReachableSession, modSessionProjectId } from "./mod-host-api.js";
+import { modSessionProjectId } from "./mod-host-api.js";
+import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { scaffoldFiles } from "./mod-scaffold.js";
 
 const GUIDE = new URL("./guide/mod-guide.md", import.meta.url);
@@ -120,20 +121,25 @@ function toolSchema(services, { exposedName, modId: id, tool }) {
   return schema;
 }
 
-function reachableModTools(services, sessionId) {
+// The session's record when it is an owner interactive session (owner-sessions.js):
+// only those get mod tools, the authoring tools included.
+function ownerSession(services, sessionId) {
   const session = storedSession(services, sessionId);
-  if (!isModReachableSession(session, services)) return [];
-  const projectId = modSessionProjectId(services, sessionId);
-  return services.mods.toolsFor({ cli: session.tool, projectId });
+  try {
+    return isOwnerInteractiveSession(session, services) ? session : null;
+  } catch {
+    return null;
+  }
 }
 
 // Every session lists its tools through here: a mods failure (an unreadable index)
 // costs only the mod tools, logged once per process; the authoring tools stay and
 // answer with the store's error when called.
 let listFailureLogged = false;
-function modTools(services, sessionId) {
+function modTools(services, session) {
   try {
-    return reachableModTools(services, sessionId);
+    const projectId = modSessionProjectId(services, session.id);
+    return services.mods.toolsFor({ cli: session.tool, projectId });
   } catch (error) {
     if (!listFailureLogged) {
       listFailureLogged = true;
@@ -147,8 +153,10 @@ function modTools(services, sessionId) {
 
 export function modToolEntries(grant, context, services) {
   if (!context?.sessionId || !modsOn(services)) return [];
+  const session = ownerSession(services, context.sessionId);
+  if (!session) return [];
   const entries = grant.scopes.includes(SCOPE) ? Object.entries(modAuthorTools) : [];
-  for (const item of modTools(services, context.sessionId)) {
+  for (const item of modTools(services, session)) {
     const schema = toolSchema(services, item);
     if (!schema) continue;
     entries.push([
@@ -183,7 +191,7 @@ async function callerSession(services, context, { author }) {
   } catch (error) {
     if (error?.status !== 404) throw error;
   }
-  if (!isModReachableSession(session, services)) throw unavailable();
+  if (!isOwnerInteractiveSession(session, services)) throw unavailable();
   return session;
 }
 

@@ -182,8 +182,7 @@ const { sent } = await host.notify("Standup", "Starts in 5 minutes.");
 ### `sessions.list` – permission `sessions.read`
 
 Params `{}`. Result: an array of `{ id, name, cli, projectId, status }` for the
-owner's interactive coding sessions (no shells, pipeline stages, sign-in sessions or
-sessions an agent started). `status` is for example `"running"` or `"stopped"`.
+owner interactive sessions. An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one. `status` is for example `"running"` or `"stopped"`.
 
 ```js
 const sessions = await host.sessions.list();
