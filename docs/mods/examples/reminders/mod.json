@@ -6,7 +6,7 @@
   "author": "AgentPier example",
   "apiVersion": 1,
   "appliesTo": "all",
-  "permissions": ["tools", "storage", "notify", "sessions.send", "sessions.start"],
+  "permissions": ["tools", "storage", "notify", "sessions.start"],
   "server": "server.mjs",
   "tools": [
     {
