@@ -154,7 +154,7 @@ rejects with an `Error` whose `code` is one of the codes below.
 
 The sections below are named by the protocol method; the client call is given first:
 `host.notify(title, message?)`, `host.sessions.list()`,
-`host.sessions.send(sessionId, text)`, `host.sessions.start({ sessionId?, projectId?, cli?, text })`,
+`host.sessions.send(sessionId, text)`, `host.sessions.start({ sessionId?, projectId?, cli?, launchMode?, text })`,
 `host.storage.get(key)`, `host.storage.set(key, value)`, `host.storage.delete(key)` and
 `host.storage.list()`. Each resolves to the result shown in its section.
 
@@ -207,9 +207,16 @@ await host.sessions.send(sessionId, "Please run the tests again.");
 
 ### `sessions.start` – permission `sessions.start`
 
-Params `{ sessionId?, projectId?, cli?, text }`, with `sessionId` or `projectId`
-required; `cli` is a coding CLI id for a new session (default: the owner's default
-CLI); `text` 1–32000 characters. Delivers `text` to the session if it is running,
+Params `{ sessionId?, projectId?, cli?, launchMode?, text }`, with `sessionId` or
+`projectId` required; `cli` is a coding CLI id for a new session (default: the
+owner's default CLI); `text` 1–32000 characters. `launchMode` is one of the launch
+modes the session's CLI offers (Claude Code: `default`, `auto`, `bypass`; Codex:
+`default`, `yolo`; OpenCode: `default`, `auto`); any other value fails with
+`MOD_LAUNCH_MODE_INVALID`, whose message names the valid modes. It applies only when a
+new session is launched (also one that replaces a session) and wins over the replaced
+session's mode; a running or resumed session keeps its own. Without it a new session
+in a project uses the launch mode the owner last selected for that CLI, or the CLI's
+default. Delivers `text` to the session if it is running,
 otherwise resumes it, otherwise starts a new session (in the session's folder, or in
 the project `projectId`). A new session that replaces one which cannot be resumed
 keeps its sandbox profile, launch mode, AgentBus setting and AgentPier tools (never
@@ -271,7 +278,8 @@ const { keys } = await host.storage.list();
 
 `MOD_PERMISSION` (permission missing), `MOD_PARAMS_INVALID` (bad params),
 `MOD_METHOD_UNKNOWN`, `MOD_RATE_LIMIT`, `MOD_SESSION_UNKNOWN`,
-`MOD_SESSION_NOT_RUNNING`, `MOD_DELIVERY_FAILED`, `MOD_STORAGE_LIMIT`, `MOD_BUSY`
+`MOD_SESSION_NOT_RUNNING`, `MOD_DELIVERY_FAILED`, `MOD_LAUNCH_MODE_INVALID`,
+`MOD_STORAGE_LIMIT`, `MOD_BUSY`
 (more than 16 host calls at once), `MOD_INTERNAL` (AgentPier failed),
 `MOD_TIMEOUT`, `MOD_STOPPED` (the connection closed).
 

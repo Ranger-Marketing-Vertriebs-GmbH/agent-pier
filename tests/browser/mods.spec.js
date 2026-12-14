@@ -122,7 +122,7 @@ test("a pending mod is approved in its dialog, then enabled and running", async 
   await expect(permissions.getByRole("listitem")).toHaveCount(3);
   for (const label of [
     "Send you notifications",
-    "Resume or start sessions",
+    "Resume or start sessions and choose how freely they act",
     "Offer its own tools to sessions",
   ])
     await expect(permissions.getByText(label)).toBeVisible();

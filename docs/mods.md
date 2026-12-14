@@ -73,7 +73,7 @@ The approval dialog says, in these words:
 - "The server part of a mod runs as a program under your user account. It can read
   files and use the network like any program you start."
 - "The permissions below only limit what the mod may ask AgentPier to do."
-- For a mod with **Resume or start sessions**: "This mod may start sessions, and
+- For a mod with **Resume or start sessions and choose how freely they act**: "This mod may start sessions, and
   sessions cost money. You set the limit per hour."
 
 Approve a mod the way you would install a program or a CLI plugin: only when you trust
@@ -82,19 +82,25 @@ a sandbox against code that means harm.
 
 ## Permissions
 
-| Permission       | On the Mods page                  | What the mod may ask AgentPier                             |
-| ---------------- | --------------------------------- | ---------------------------------------------------------- |
-| `tools`          | Offer its own tools to sessions   | Offer the tools of its manifest to your sessions           |
-| `notify`         | Send you notifications            | Push notifications to your devices (30 per hour)           |
-| `sessions.read`  | List your sessions                | Name, CLI, project and status of your coding sessions      |
-| `sessions.send`  | Send a prompt to running sessions | Type a prompt into a running session and submit it         |
-| `sessions.start` | Resume or start sessions          | Deliver a prompt, resuming or starting a session if needed |
-| `storage`        | Store its own data                | A private key-value store and folder                       |
+| Permission       | On the Mods page                                        | What the mod may ask AgentPier                                                             |
+| ---------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `tools`          | Offer its own tools to sessions                         | Offer the tools of its manifest to your sessions                                           |
+| `notify`         | Send you notifications                                  | Push notifications to your devices (30 per hour)                                           |
+| `sessions.read`  | List your sessions                                      | Name, CLI, project and status of your coding sessions                                      |
+| `sessions.send`  | Send a prompt to running sessions                       | Type a prompt into a running session and submit it                                         |
+| `sessions.start` | Resume or start sessions and choose how freely they act | Deliver a prompt, resuming or starting a session if needed, in a launch mode it may choose |
+| `storage`        | Store its own data                                      | A private key-value store and folder                                                       |
 
 **Session starts per hour** limits `sessions.start` (default 6, from 1 to 60). A
 session a mod starts in place of one that cannot be resumed keeps that session’s
 sandbox profile, launch mode, AgentBus setting and AgentPier tools, without the right
-to write mods; a new session in a project gets the launch dialog’s defaults. When a
+to write mods; a new session in a project gets the launch dialog’s defaults.
+A mod with this permission can choose the launch mode of a session it starts or
+starts in place of another, including the most permissive one the CLI offers (such as
+Claude Code’s bypass mode or Codex’s yolo mode). Without one, a new session in a
+project uses the launch mode you last selected for that CLI in the launch dialog (on
+any browser), and the CLI’s default until you have launched it once. A session that
+is running or is resumed keeps its launch mode. When a
 start is refused or fails, AgentPier sends you the prompt as a notification instead;
 these count against the mod's 30 notifications per hour, and beyond them none is sent.
 Under **Settings** you can also narrow which sessions get the mod's tools to some CLIs

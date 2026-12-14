@@ -7,7 +7,7 @@ import {
   directorySettings,
   normaliseBaseUrl,
 } from "../mcp-directory/directory-settings.js";
-import { isCodingCli } from "../clis/catalog.js";
+import { cliDefinition, isCodingCli } from "../clis/catalog.js";
 
 export class Preferences {
   constructor({ dataDir, home, accounts }) {
@@ -106,6 +106,28 @@ export class Preferences {
     writePrivate(this.file, next);
     this.value = next;
     return this.get();
+  }
+  /**
+   * The launch mode the owner last started an interactive coding session with for
+   * `tool` (sessions.js), or null; mods start sessions with it (mod-host-api.js).
+   */
+  lastLaunchMode(tool) {
+    const mode = isCodingCli(tool) ? this.value.lastLaunchModes?.[tool] : undefined;
+    return typeof mode === "string" &&
+      Object.hasOwn(cliDefinition(tool).launchModes, mode)
+      ? mode
+      : null;
+  }
+  rememberLaunchMode(tool, mode) {
+    if (!isCodingCli(tool) || !Object.hasOwn(cliDefinition(tool).launchModes, mode))
+      return;
+    if (this.lastLaunchMode(tool) === mode) return;
+    const next = {
+      ...this.value,
+      lastLaunchModes: { ...this.value.lastLaunchModes, [tool]: mode },
+    };
+    writePrivate(this.file, next);
+    this.value = next;
   }
   /** `{ enabled?, baseUrl? }` merged onto the stored setting; `baseUrl: null` resets it. */
   directoryChange(change) {
