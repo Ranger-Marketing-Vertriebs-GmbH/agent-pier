@@ -90,7 +90,8 @@ a sandbox against code that means harm.
 | `storage`        | Store its own data                | A private key-value store and folder                       |
 
 **Session starts per hour** limits `sessions.start` (default 6, from 1 to 60). When a
-start is refused or fails, AgentPier sends you the prompt as a notification instead.
+start is refused or fails, AgentPier sends you the prompt as a notification instead;
+these count against the mod's 30 notifications per hour, and beyond them none is sent.
 Under **Settings** you can also narrow a mod to some CLIs (**Applies to**) and some
 **Projects**.
 

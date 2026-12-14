@@ -212,7 +212,10 @@ started (or the limit is reached) AgentPier notifies the owner with `text` inste
 answers `{ sessionId: null, started: "notified", delivered: false }`. A result can
 also carry a real `sessionId` with `started: "new"` or `"resumed"` and
 `delivered: false`: the session was brought up but the text did not arrive, and the
-owner was notified with it; do not start another session for it. Limit: 6 starts per hour by default;
+owner was notified with it; do not start another session for it. These notices count
+against the mod's 30 notifications per hour (also without the `notify` permission);
+beyond that no notice is sent and the result also carries `notified: false`. Limit: 6
+starts per hour by default;
 the owner can change it per mod (1–60). Resuming can take up to a minute.
 
 ```js
