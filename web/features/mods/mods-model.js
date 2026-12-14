@@ -88,20 +88,22 @@ export const shownManifest = (mod) =>
 /** The name a mod shows: its shown manifest's name, else its id. */
 export const modName = (mod) => text(shownManifest(mod).name || mod?.id);
 
-const STAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) /;
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const two = (n) => String(n).padStart(2, "0");
 
 /**
- * A mod log line as the page shows it: the ISO time the server stored in front of it
- * (mod-store.js appendLog) in local time, `YYYY-MM-DD HH:MM:SS`; the rest exactly as
- * written. A line without a stored time (written before times were stored) is kept.
+ * A mod log line of GET /api/mods/:id/logs (`{ time, source, text }`) as the page shows
+ * it: `time` in local time (`YYYY-MM-DD HH:MM:SS`, "" when the line has none),
+ * `agentpier` true only when the server marked the line as AgentPier's, and the text
+ * exactly as written. Anything else (an older answer's plain string) is a mod line.
  */
 export function logLine(line) {
-  const value = text(line);
-  const match = STAMP.exec(value);
-  const at = match && new Date(match[1]);
-  if (!at || Number.isNaN(at.getTime())) return value;
-  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-  const time = `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`;
-  return `${day} ${time} ${value.slice(match[0].length)}`;
+  const entry = line && typeof line === "object" ? line : { text: line };
+  const at =
+    typeof entry.time === "string" && ISO.test(entry.time) && new Date(entry.time);
+  const time =
+    at && !Number.isNaN(at.getTime())
+      ? `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
+      : "";
+  return { time, agentpier: entry.source === "agentpier", text: text(entry.text) };
 }

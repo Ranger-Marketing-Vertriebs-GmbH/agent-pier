@@ -66,6 +66,12 @@
   color: var(--text-meta);
   font-size: var(--font-size-sm);
 }
+/* AgentPier's own lines in a mod's log. */
+.mods-log-source {
+  color: var(--muted);
+  font-weight: 600;
+}
+
 .mods-log {
   margin: 0;
   max-height: 360px;

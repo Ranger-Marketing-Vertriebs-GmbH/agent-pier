@@ -74,6 +74,7 @@ export const modsCopy = {
     log: "Log",
     logSub: "Die letzten 200 Zeilen des Serverteils.",
     logEmpty: "Noch keine Log-Zeilen.",
+    logSource: "AgentPier",
     logLoading: "Log wird geladen …",
     refresh: "Aktualisieren",
     actions: "Aktionen",

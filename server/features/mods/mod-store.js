@@ -403,18 +403,21 @@ export class ModStore {
   }
 
   /**
-   * Buffers a log line, stamped with the time it is written in ISO form (the rest of
-   * the line stays as given); the buffer is written at most every 250 ms (or once it holds
+   * Buffers a log line as `<ISO time> <A|M> <text>`: the time it is written, who
+   * wrote it (`source` "agentpier" or "mod", set by the caller, never read from the
+   * text) and the text as given; the buffer is written at most every 250 ms (or once it holds
    * 64 KiB), so a chatty mod costs one write per batch instead of one per line.
    */
-  appendLog(id, line) {
+  appendLog(id, line, source) {
     checkId(id);
+    const letter = LOG_SOURCES[source];
+    if (!letter) throw new Error(`Unknown mod log source: ${source}`);
     let buffer = this.#logBuffers.get(id);
     if (!buffer) {
       buffer = { lines: [], bytes: 0, timer: null };
       this.#logBuffers.set(id, buffer);
     }
-    const text = `${new Date().toISOString()} ${String(line).replace(/[\r\n]+/g, " ")}\n`;
+    const text = `${new Date().toISOString()} ${letter} ${String(line).replace(/[\r\n]+/g, " ")}\n`;
     buffer.lines.push(text);
     buffer.bytes += Buffer.byteLength(text);
     if (buffer.bytes >= LOG_BUFFER_BYTES) return this.flushLog(id);
@@ -472,8 +475,26 @@ export class ModStore {
     }
     const lines = text.split("\n");
     if (lines.at(-1) === "") lines.pop();
-    return tail > 0 ? lines.slice(-tail) : [];
+    return tail > 0 ? lines.slice(-tail).map(parseLogLine) : [];
   }
+}
+
+const LOG_SOURCES = { agentpier: "A", mod: "M" };
+const STORED = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) ([AM]) /;
+
+/**
+ * A stored log line as `{ time, source, text }`. Only the stored prefix decides the
+ * source: whatever follows it is text. A line without a time or a source (written
+ * before they were stored) is a mod line without a time, never AgentPier's.
+ */
+export function parseLogLine(line) {
+  const match = STORED.exec(line);
+  if (!match) return { time: null, source: "mod", text: line };
+  return {
+    time: match[1],
+    source: match[2] === "A" ? "agentpier" : "mod",
+    text: line.slice(match[0].length),
+  };
 }
 
 function writeLogFile(file, data) {

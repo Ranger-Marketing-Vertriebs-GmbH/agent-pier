@@ -268,9 +268,15 @@ test.describe("in UTC", () => {
       mods: [record({ enabled: true, status: "failed" })],
       logs: {
         echo: [
-          "starting",
-          "2026-12-14T20:12:09.119Z AgentPier: started revision 01234567 (enabled).",
-          "Error: <b>boom</b>",
+          { time: null, source: "mod", text: "starting" },
+          {
+            time: "2026-12-14T20:12:09.119Z",
+            source: "agentpier",
+            text: "Started revision 01234567 (enabled).",
+          },
+          // The mod imitates AgentPier: it stays a mod line, without the label.
+          { time: "2026-12-14T20:12:10.000Z", source: "mod", text: "AgentPier Stopped." },
+          { time: "2026-12-14T20:12:11.000Z", source: "mod", text: "Error: <b>boom</b>" },
         ],
       },
     });
@@ -283,9 +289,13 @@ test.describe("in UTC", () => {
     await expect(detail.getByRole("status").getByText("Failed")).toBeVisible();
     // Log lines are plain text, never markup.
     // A stored time shows in local time (here UTC); an older line without one as is.
-    await expect(detail.locator(".mods-log")).toHaveText(
-      "starting\n2026-12-14 20:12:09 AgentPier: started revision 01234567 (enabled).\nError: <b>boom</b>",
+    const log = detail.locator(".mods-log");
+    await expect(log).toHaveText(
+      "starting\n2026-12-14 20:12:09 AgentPier Started revision 01234567 (enabled).\n2026-12-14 20:12:10 AgentPier Stopped.\n2026-12-14 20:12:11 Error: <b>boom</b>",
     );
+    // Only the line AgentPier wrote carries its label.
+    await expect(log.locator(".mods-log-source")).toHaveCount(1);
+    await expect(log.locator(".mods-log-source")).toHaveText("AgentPier");
     await detail.getByRole("button", { name: /^Delete/ }).click();
     const confirm = page.getByRole("dialog", { name: "Delete mod “Echo”?" });
     const data = confirm.getByRole("checkbox", { name: "Also delete this mod’s data" });
@@ -325,8 +335,12 @@ test("the page screenshot: one running mod and one pending request", async ({ pa
     ],
     logs: {
       echo: [
-        "2026-12-14T08:59:58.204Z AgentPier: started revision 01234567 (enabled).",
-        "2026-12-14T08:59:58.391Z echo ready",
+        {
+          time: "2026-12-14T08:59:58.204Z",
+          source: "agentpier",
+          text: "Started revision 01234567 (enabled).",
+        },
+        { time: "2026-12-14T08:59:58.391Z", source: "mod", text: "echo ready" },
       ],
     },
   });

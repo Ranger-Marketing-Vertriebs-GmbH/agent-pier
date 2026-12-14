@@ -39,10 +39,11 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
   let closed = false;
   const announce = () => modsChanged(services.live);
   const store = new ModStore({ dataDir, onChange: announce });
-  const log = (id, line) => store.appendLog(id, line);
+  // AgentPier's own lines; the supervisor marks the mod's output as the mod's.
+  const log = (id, line) => store.appendLog(id, line, "agentpier");
   const hostApi = createModHostApi(services, { store });
   const supervisor = new ModSupervisor({
-    log,
+    log: (id, line, source) => store.appendLog(id, line, source),
     flushLog: (id) => store.flushLog(id),
     // A mod only ever sees MOD_* codes: anything else is an internal error to it.
     onRequest: async (modId, method, params) => {
@@ -100,7 +101,8 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
     lifecycle(id, async () => {
       const goal = wanted(id);
       const state = supervisor.status(id).state;
-      const note = (line) => log(id, `AgentPier: ${line} (${reason}).`);
+      const note = (line) =>
+        log(id, `${line[0].toUpperCase()}${line.slice(1)} (${reason}).`);
       if (!goal) {
         started.delete(id);
         if (state !== "stopped") {
@@ -213,7 +215,7 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       for (const id of started.keys())
         if (supervisor.status(id).state !== "stopped")
           try {
-            log(id, "AgentPier: stopped (server stop).");
+            log(id, "Stopped (server stop).");
           } catch {
             // The mod may be gone.
           }
