@@ -1,22 +1,29 @@
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRegistry } from "../../web/lib/mods/registry.js";
 import { createModApi } from "../../web/lib/mods/mod-api.js";
-import { applyTokens } from "../../web/lib/mods/tokens.js";
+import { applyTokens, checkTokens } from "../../web/lib/mods/tokens.js";
 import { applyIcons, iconPath } from "../../web/lib/mods/icons.js";
 import { applyMessages } from "../../web/lib/mods/messages.js";
 import {
   copyName,
   getMessageOverridesVersion,
+  localizedCopy,
   subscribeLanguage,
   withLanguage,
 } from "../../web/lib/i18n/index.js";
 import { modsCopy } from "../../web/lib/i18n/messages/mods.js";
 
 const root = path.resolve(import.meta.dirname, "../..");
+
+// The icon and text stores are module-wide: reset them after every test.
+afterEach(() => {
+  applyIcons([]);
+  applyMessages([]);
+});
 
 function fakeRoot() {
   const values = new Map();
@@ -45,8 +52,16 @@ function setup(...ids) {
       }),
     ]),
   );
-  return { registry, apis };
+  const failures = [];
+  const apply = () =>
+    applyMessages(registry.list("message"), (modId, message) =>
+      failures.push([modId, message]),
+    );
+  return { registry, apis, failures, apply };
 }
+
+const en = (read) => withLanguage("en", read);
+const de = (read) => withLanguage("de", read);
 
 test("a token is written and removed when its mod is cleared", () => {
   const { registry, apis } = setup("a");
@@ -75,18 +90,29 @@ test("unknown tokens, the keyboard inset and unsafe values are refused", () => {
   const { apis } = setup("a");
   const set = (values) => () => apis.a.tokens.set(values);
   assert.throws(set({ "--no-such-token": "1px" }), /api\.tokens\.set: --no-such-token/);
-  assert.throws(set({ "--keyboard-inset": "0px" }), /api\.tokens\.set: --keyboard-inset/);
+  for (const name of [
+    "--keyboard-inset",
+    "--visual-viewport-top",
+    "--visual-viewport-height",
+  ])
+    assert.throws(() => checkTokens("api.tokens.set", { [name]: "0px" }), TypeError);
   assert.throws(set({ "--orange-500": "url(x)" }), /api\.tokens\.set: --orange-500/);
+  assert.throws(set({ "--orange-500": "image-set(x 1x)" }), TypeError);
+  assert.throws(set({ "--orange-500": "\\75rl(x)" }), TypeError);
   assert.throws(set({ "--orange-500": "red; color: blue" }), TypeError);
   assert.throws(set({ "--orange-500": "x".repeat(201) }), TypeError);
 });
 
-test("an icon replacement is returned until its mod is cleared", () => {
-  const { registry, apis } = setup("a");
+test("an icon replacement is returned until its mod is cleared; the later mod wins", () => {
+  const { registry, apis } = setup("a", "b");
   apis.a.icons.replace("plus", "M1 1h22");
+  apis.b.icons.replace("plus", "M2 2h20");
+  applyIcons(registry.list("icon"));
+  assert.equal(iconPath("plus", "builtin"), "M2 2h20");
+  assert.equal(iconPath("check", "builtin"), "builtin");
+  registry.clear("b");
   applyIcons(registry.list("icon"));
   assert.equal(iconPath("plus", "builtin"), "M1 1h22");
-  assert.equal(iconPath("check", "builtin"), "builtin");
   registry.clear("a");
   applyIcons(registry.list("icon"));
   assert.equal(iconPath("plus", "builtin"), "builtin");
@@ -103,55 +129,119 @@ test("unknown icons and path data with markup are refused", () => {
 });
 
 test("an English override changes English only and notifies the language store", () => {
-  const { registry, apis } = setup("a");
-  const original = withLanguage("en", () => modsCopy.title);
+  const { apis, apply } = setup("a");
+  const original = en(() => modsCopy.title);
   let notified = 0;
   const stop = subscribeLanguage(() => notified++);
-  const before = getMessageOverridesVersion();
-  apis.a.messages.override({ en: { "modsCopy.title": "Plugins" } });
-  applyMessages(registry.list("message"));
+  try {
+    const before = getMessageOverridesVersion();
+    apis.a.messages.override({ en: { "modsCopy.title": "Plugins" } });
+    apply();
+    assert.equal(
+      en(() => modsCopy.title),
+      "Plugins",
+    );
+    assert.equal(
+      de(() => modsCopy.title),
+      "Mods",
+    );
+    assert.ok(notified > 0);
+    assert.notEqual(getMessageOverridesVersion(), before);
+  } finally {
+    stop();
+  }
+  applyMessages([]);
   assert.equal(
-    withLanguage("en", () => modsCopy.title),
-    "Plugins",
-  );
-  assert.equal(
-    withLanguage("de", () => modsCopy.title),
-    "Mods",
-  );
-  assert.ok(notified > 0);
-  assert.notEqual(getMessageOverridesVersion(), before);
-  registry.clear("a");
-  applyMessages(registry.list("message"));
-  assert.equal(
-    withLanguage("en", () => modsCopy.title),
+    en(() => modsCopy.title),
     original,
   );
-  stop();
 });
 
-test("nested messages can be overridden; the later mod wins", () => {
-  const { registry, apis } = setup("a", "b");
+test("nested messages: the later mod wins, the earlier returns when it is cleared", () => {
+  const { registry, apis, apply } = setup("a", "b");
   apis.a.messages.override({ de: { "modsCopy.page.notAvailableTitle": "A" } });
   apis.b.messages.override({ de: { "modsCopy.page.notAvailableTitle": "B" } });
-  applyMessages(registry.list("message"));
+  apply();
   assert.equal(
-    withLanguage("de", () => modsCopy.page.notAvailableTitle),
+    de(() => modsCopy.page.notAvailableTitle),
     "B",
   );
-  registry.clear("a");
   registry.clear("b");
-  applyMessages(registry.list("message"));
+  apply();
+  assert.equal(
+    de(() => modsCopy.page.notAvailableTitle),
+    "A",
+  );
 });
 
-test("unknown keys, function messages and long values are refused", () => {
+test("the call refuses bad key shapes, languages and texts", () => {
   const { apis } = setup("a");
   const override = (texts) => () => apis.a.messages.override(texts);
-  assert.throws(override({ en: { "modsCopy.nope": "x" } }), /modsCopy\.nope/);
-  assert.throws(override({ en: { "noSuchCopy.title": "x" } }), /noSuchCopy\.title/);
-  assert.throws(override({ de: { "modsCopy.version": "x" } }), /modsCopy\.version/);
-  assert.throws(override({ de: { "modsCopy.page": "x" } }), /modsCopy\.page/);
+  assert.throws(override({ en: { title: "x" } }), /api\.messages\.override: en title/);
+  assert.throws(override({ en: { "modsCopy..title": "x" } }), TypeError);
+  assert.throws(override({ fr: { "modsCopy.title": "x" } }), /fr/);
   assert.throws(override({ en: { "modsCopy.title": "x".repeat(2001) } }), TypeError);
   assert.throws(override({ en: { "modsCopy.title": 3 } }), TypeError);
+});
+
+test("an override waits for its copy and applies once the copy registers", () => {
+  const { apis, apply, failures } = setup("a");
+  apis.a.messages.override({ en: { "lateTestCopy.greeting": "Hi mod" } });
+  apply();
+  assert.deepEqual(failures, []);
+  const late = localizedCopy(
+    { greeting: "Hallo" },
+    { greeting: "Hello" },
+    "lateTestCopy",
+  );
+  assert.equal(
+    en(() => late.greeting),
+    "Hi mod",
+  );
+  assert.equal(
+    de(() => late.greeting),
+    "Hallo",
+  );
+  assert.deepEqual(failures, []);
+});
+
+test("clearing a mod drops its pending overrides too", () => {
+  const { registry, apis, apply } = setup("a");
+  apis.a.messages.override({ en: { "clearedTestCopy.greeting": "Hi mod" } });
+  apply();
+  registry.clear("a");
+  apply();
+  const late = localizedCopy(
+    { greeting: "Hallo" },
+    { greeting: "Hello" },
+    "clearedTestCopy",
+  );
+  assert.equal(
+    en(() => late.greeting),
+    "Hello",
+  );
+});
+
+test("an unknown path or a function message is skipped and reported once", () => {
+  const { apis, apply, failures } = setup("a");
+  apis.a.messages.override({
+    en: { "modsCopy.nope": "x", "modsCopy.title": "T" },
+    de: { "modsCopy.version": "x" },
+  });
+  apply();
+  apply();
+  assert.deepEqual(
+    failures.map(([modId, message]) => [modId, message.split(" ")[1]]),
+    [
+      ["a", "modsCopy.version"],
+      ["a", "modsCopy.nope"],
+    ],
+  );
+  assert.equal(
+    en(() => modsCopy.title),
+    "T",
+  );
+  assert.equal(typeof de(() => modsCopy.version), "function");
 });
 
 test("every copy of every messages module registers its own export name", async () => {

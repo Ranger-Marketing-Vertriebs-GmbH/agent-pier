@@ -105,6 +105,7 @@ export function initializeLanguage(browser = globalThis.window) {
 // text overrides (keys `<name>.<dotted.path>`, per language) win over the catalogs.
 const namedCopies = new Map();
 const copyNames = new WeakMap();
+const copyListeners = new Set();
 let overrides = { de: new Map(), en: new Map() };
 let overridesVersion = 0;
 
@@ -116,14 +117,20 @@ function copyOf(german, english, key) {
       get(target, property) {
         const current = language === "en" ? english : target;
         const value = current[property];
-        const path = key && typeof property === "string" ? `${key}.${property}` : null;
+        const named = key && typeof property === "string";
         if (value && typeof value === "object") {
-          if (!nested.has(property))
+          if (!nested.has(property)) {
+            const path = named ? `${key}.${property}` : null;
             nested.set(property, copyOf(target[property], english[property], path));
+          }
           return nested.get(property);
         }
-        if (path && typeof value === "string" && overrides[language].has(path))
-          return overrides[language].get(path);
+        // Hot path: build the key only while the current language has overrides.
+        const languageOverrides = overrides[language];
+        if (named && languageOverrides.size && typeof value === "string") {
+          const path = `${key}.${property}`;
+          if (languageOverrides.has(path)) return languageOverrides.get(path);
+        }
         return value;
       },
     },
@@ -134,12 +141,18 @@ export function localizedCopy(german, english, name) {
   if (name) {
     namedCopies.set(name, { de: german, en: english });
     copyNames.set(copy, name);
+    for (const listener of copyListeners) listener(name);
   }
   return copy;
 }
 /** The export name a copy was registered under, or undefined. */
 export function copyName(copy) {
   return copyNames.get(copy);
+}
+/** Calls `listener(name)` whenever a named copy registers (a lazy page loaded). */
+export function subscribeCopies(listener) {
+  copyListeners.add(listener);
+  return () => copyListeners.delete(listener);
 }
 /** The raw catalogs `{ de, en }` of a named copy, or undefined. */
 export function namedCatalog(name) {

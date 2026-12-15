@@ -23,7 +23,9 @@ const ui = { Button, Modal, ConfirmDialog, Switch, StatusDot, Icon };
 function applyOverrides() {
   applyTokens(modRegistry.list("token"), document.documentElement);
   applyIcons(modRegistry.list("icon"));
-  applyMessages(modRegistry.list("message"));
+  applyMessages(modRegistry.list("message"), (modId, message) =>
+    modRegistry.fail(modId, "messages.override", new Error(message)),
+  );
 }
 
 /**
