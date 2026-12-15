@@ -3,6 +3,10 @@
 // items go into `registry` (shapes in registry.js) under ids `mod:<modId>:<own id>`.
 // No JSX and no browser globals here: the host's parts come in through the arguments.
 
+import { checkIcon } from "./icons.js";
+import { checkMessages } from "./messages.js";
+import { checkTokens } from "./tokens.js";
+
 const OWN_ID = /^[a-z][a-z0-9-]{0,40}$/;
 const SEGMENT = /^[a-z0-9-]{1,40}$/;
 const TOPIC_NAME = /^[a-z][a-zA-Z0-9]{0,30}$/;
@@ -214,18 +218,14 @@ export function createModApi({
       set(values) {
         const call = "api.tokens.set";
         argumentObject(call, values);
-        for (const [name, value] of Object.entries(values))
-          if (typeof value !== "string") refuse(call, name, "must be a string");
+        checkTokens(call, values);
         return add("token", { values: { ...values } });
       },
     },
     icons: {
       replace(name, pathData) {
         const call = "api.icons.replace";
-        if (typeof name !== "string" || !name)
-          refuse(call, "name", "must be an icon name");
-        if (typeof pathData !== "string" || !pathData)
-          refuse(call, "pathData", "must be SVG path data");
+        checkIcon(call, name, pathData);
         return add("icon", { name, pathData });
       },
     },
@@ -236,6 +236,7 @@ export function createModApi({
         const catalog = (lang) => {
           const value = texts[lang] ?? {};
           if (!isObject(value)) refuse(call, lang, "must be an object of texts");
+          checkMessages(call, lang, value);
           return { ...value };
         };
         return add("message", { de: catalog("de"), en: catalog("en") });

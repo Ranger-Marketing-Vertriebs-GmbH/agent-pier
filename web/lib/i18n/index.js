@@ -101,22 +101,61 @@ export function initializeLanguage(browser = globalThis.window) {
 
 // Stable catalog references let non-React helpers resolve the current language too.
 // Components subscribe at App/LoginGate so switching preserves their local state.
-export function localizedCopy(german, english) {
+// `name` is the export name (`modsCopy`): named copies are listed for mods, whose
+// text overrides (keys `<name>.<dotted.path>`, per language) win over the catalogs.
+const namedCopies = new Map();
+const copyNames = new WeakMap();
+let overrides = { de: new Map(), en: new Map() };
+let overridesVersion = 0;
+
+function copyOf(german, english, key) {
   const nested = new Map();
   return new Proxy(
     { ...german },
     {
-      get(target, key) {
+      get(target, property) {
         const current = language === "en" ? english : target;
-        const value = current[key];
+        const value = current[property];
+        const path = key && typeof property === "string" ? `${key}.${property}` : null;
         if (value && typeof value === "object") {
-          if (!nested.has(key)) nested.set(key, localizedCopy(target[key], english[key]));
-          return nested.get(key);
+          if (!nested.has(property))
+            nested.set(property, copyOf(target[property], english[property], path));
+          return nested.get(property);
         }
+        if (path && typeof value === "string" && overrides[language].has(path))
+          return overrides[language].get(path);
         return value;
       },
     },
   );
+}
+export function localizedCopy(german, english, name) {
+  const copy = copyOf(german, english, name);
+  if (name) {
+    namedCopies.set(name, { de: german, en: english });
+    copyNames.set(copy, name);
+  }
+  return copy;
+}
+/** The export name a copy was registered under, or undefined. */
+export function copyName(copy) {
+  return copyNames.get(copy);
+}
+/** The raw catalogs `{ de, en }` of a named copy, or undefined. */
+export function namedCatalog(name) {
+  return namedCopies.get(name);
+}
+/**
+ * Replaces the text overrides (`{ de: Map, en: Map }` of key → text) and re-renders
+ * through the language subscription. web/lib/mods/messages.js is the only writer.
+ */
+export function setMessageOverrides(next) {
+  overrides = { de: new Map(next.de), en: new Map(next.en) };
+  overridesVersion += 1;
+  for (const listener of listeners) listener();
+}
+export function getMessageOverridesVersion() {
+  return overridesVersion;
 }
 export function formatTimestamp(value) {
   return new Date(value).toLocaleString(locale);

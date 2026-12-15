@@ -9,11 +9,22 @@ import api from "../api.js";
 import { getLanguage } from "../i18n/index.js";
 import useLanguage from "../i18n/useLanguage.js";
 import useLiveTopic from "../live/useLiveTopic.js";
+import { applyIcons } from "./icons.js";
+import { applyMessages } from "./messages.js";
 import { settledWithoutList, syncMods } from "./mod-loader.js";
 import { modsOff } from "./mods-off.js";
 import { modRegistry } from "./registry.js";
+import { applyTokens } from "./tokens.js";
 
 const ui = { Button, Modal, ConfirmDialog, Switch, StatusDot, Icon };
+
+// Applies the mods' tokens, icons and texts now and on every registry change, so
+// clearing a mod (disabled, updated, failed) restores the original look without a reload.
+function applyOverrides() {
+  applyTokens(modRegistry.list("token"), document.documentElement);
+  applyIcons(modRegistry.list("icon"));
+  applyMessages(modRegistry.list("message"));
+}
 
 /**
  * Loads the running mods' web parts into the owner's app (owner app only): follows the
@@ -25,6 +36,10 @@ export default function useModsRuntime(navigate) {
   const navigation = useRef(navigate);
   navigation.current = navigate;
   const { data, error } = useLiveTopic("mods", "/mods");
+  useEffect(() => {
+    applyOverrides();
+    return modRegistry.subscribe(applyOverrides);
+  }, []);
   useEffect(() => {
     if (settledWithoutList({ data, error, off: modsOff() })) modRegistry.markSynced();
     if (!data || !Array.isArray(data.mods)) return;
