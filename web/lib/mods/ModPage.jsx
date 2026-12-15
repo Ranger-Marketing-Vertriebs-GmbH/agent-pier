@@ -1,7 +1,9 @@
 import React from "react";
+import Button from "../../components/Button.jsx";
 import SettingsShell from "../../components/SettingsShell.jsx";
 import { modsCopy as copy } from "../i18n/messages/mods.js";
 import useLanguage from "../i18n/useLanguage.js";
+import { recordOnce } from "./record-once.js";
 import { modText } from "./mod-text.js";
 import { modsOff } from "./mods-off.js";
 import { modRegistry, useModItems, useModsSynced } from "./registry.js";
@@ -24,7 +26,7 @@ class PageBoundary extends React.Component {
   }
 
   componentDidCatch(error) {
-    modRegistry.fail(this.props.modId, this.props.where, error);
+    recordOnce(this, modRegistry, this.props.modId, this.props.where, error);
   }
 
   render() {
@@ -80,13 +82,7 @@ export default function ModPage({ route, navigate, openNavigation, navigationOpe
       copy.page.notAvailableTitle,
       <div className="mod-page-state" role="status">
         <p>{copy.page.notAvailable}</p>
-        <button
-          type="button"
-          className="button secondary"
-          onClick={() => navigate({ view: "mods" })}
-        >
-          {copy.page.toMods}
-        </button>
+        <Button onClick={() => navigate({ view: "mods" })}>{copy.page.toMods}</Button>
       </div>,
     );
   const Component = item.component;
