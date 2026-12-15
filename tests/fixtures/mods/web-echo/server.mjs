@@ -13,6 +13,10 @@ const host = connect({
     "GET /broken": async () => {
       throw new Error("boom");
     },
+    "POST /crash": async () => {
+      setTimeout(() => process.exit(1), 10);
+      return { crashing: true };
+    },
     "GET /hang": () => new Promise(() => {}),
     "GET /big": async () => ({ text: "x".repeat(600 * 1024) }),
     "GET /huge": async () => ({ text: "x".repeat(2 * 1024 * 1024) }),

@@ -39,7 +39,13 @@ const SETTINGS = {
  */
 export function createModService(
   services,
-  { dataDir, env = process.env, routeTimeoutMs, live = services.live } = {},
+  {
+    dataDir,
+    env = process.env,
+    routeTimeoutMs,
+    live = services.live,
+    supervisorOptions = {},
+  } = {},
 ) {
   const enabledGlobally = env.AGENTPIER_MODS !== "off";
   let closed = false;
@@ -53,6 +59,7 @@ export function createModService(
   });
   const supervisor = new ModSupervisor({
     log: (id, line, source) => store.appendLog(id, line, source),
+    ...supervisorOptions,
     flushLog: (id) => store.flushLog(id),
     // A mod only ever sees MOD_* codes: anything else is an internal error to it.
     onRequest: async (modId, method, params) => {
