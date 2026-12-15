@@ -116,3 +116,46 @@ test("live: host.live.signal invalidates the mod's topic, an undeclared name is 
   assert.equal(refused.body.code, "MOD_LIVE_UNKNOWN");
   assert.deepEqual(invalidated, ["mod.web-echo.status"]);
 });
+
+test("routes: an unknown mod id is MOD_UNKNOWN (404), for routes and live reads", async (t) => {
+  const { mods } = await install(t);
+  await assert.rejects(mods.callRoute("nope", { method: "GET", path: "/" }), {
+    code: "MOD_UNKNOWN",
+    status: 404,
+  });
+  await assert.rejects(mods.readLive("nope", "x"), { code: "MOD_UNKNOWN", status: 404 });
+  await assert.rejects(mods.readLive("Bad Id", "x"), {
+    code: "MOD_UNKNOWN",
+    status: 404,
+  });
+});
+
+test("routes: an invalid method is a 404", async (t) => {
+  const { route } = await install(t);
+  await assert.rejects(route("TRACE", "/items"), { code: "MOD_UNKNOWN", status: 404 });
+});
+
+test("live: a mod with routes but without live cannot be read (404)", async (t) => {
+  const { mods } = await install(t, { manifest: { permissions: ["routes"], live: [] } });
+  await assert.rejects(mods.readLive("web-echo", "status"), {
+    code: "MOD_UNKNOWN",
+    status: 404,
+  });
+});
+
+// The client library refuses what cannot be sent, so the call does not wait for the
+// timeout (the routes timeout of this test is 400 ms; the assertion allows less).
+for (const [what, urlPath] of [
+  ["a circular result", "/circular"],
+  ["a 2 MiB result", "/huge"],
+]) {
+  test(`routes: ${what} is MOD_ROUTE_RESULT (502) at once`, async (t) => {
+    const { mods } = await install(t);
+    const started = Date.now();
+    await assert.rejects(mods.callRoute("web-echo", { method: "GET", path: urlPath }), {
+      code: "MOD_ROUTE_RESULT",
+      status: 502,
+    });
+    assert.ok(Date.now() - started < 350);
+  });
+}

@@ -219,6 +219,24 @@ const START_TIMEOUT_MS = 180_000;
 
 const clientError = (code, message) => Object.assign(new Error(message), { code });
 
+// A route or live result must be JSON and at most 512 KiB: the host refuses more, and
+// a line over the RPC limit would never arrive, so the mod answers with an error.
+const RESULT_MAX_BYTES = 512 * 1024;
+function sendable(value) {
+  let size;
+  try {
+    size = Buffer.byteLength(JSON.stringify(value) ?? "null");
+  } catch {
+    size = Infinity;
+  }
+  if (size > RESULT_MAX_BYTES)
+    throw clientError(
+      "MOD_ROUTE_RESULT",
+      "The result is not JSON or larger than 512 KiB.",
+    );
+  return value;
+}
+
 // "GET /items/:id" -> { method, segments }; a ":name" segment captures its value.
 const compileRoutes = (routes) =>
   Object.entries(routes).map(([key, handler]) => {
@@ -307,8 +325,9 @@ export function connect({ tools = {}, routes = {}, live = {}, onStart } = {}) {
             body: params.body ?? null,
             params: found.params,
           });
-          return { status: 200, body: value === undefined ? null : value };
+          return { status: 200, body: sendable(value === undefined ? null : value) };
         } catch (error) {
+          if (error?.code === "MOD_ROUTE_RESULT") throw error;
           const status = Number.isInteger(error?.status) ? error.status : 500;
           return { status, body: { error: String(error?.message ?? error) } };
         }
@@ -321,7 +340,7 @@ export function connect({ tools = {}, routes = {}, live = {}, onStart } = {}) {
             `This mod has no live topic ${String(name)}.`,
           );
         const value = await live[name]();
-        return { value: value === undefined ? null : value };
+        return { value: sendable(value === undefined ? null : value) };
       }
       throw clientError("MOD_METHOD_UNKNOWN", `Unknown method ${String(method)}.`);
     },
