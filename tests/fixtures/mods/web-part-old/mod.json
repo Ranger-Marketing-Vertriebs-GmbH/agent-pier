@@ -1,0 +1,7 @@
+{
+  "id": "web-part-old",
+  "name": "Fixture old part version",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "web": "web/main.mjs"
+}

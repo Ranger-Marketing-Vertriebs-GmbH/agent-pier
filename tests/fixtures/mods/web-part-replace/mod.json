@@ -1,0 +1,7 @@
+{
+  "id": "web-part-replace",
+  "name": "Fixture replacing input",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "web": "web/main.mjs"
+}
