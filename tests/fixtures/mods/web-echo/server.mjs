@@ -10,6 +10,9 @@ const host = connect({
     "GET /conflict": async () => {
       throw Object.assign(new Error("Already there"), { status: 409 });
     },
+    "GET /status/:code": async ({ params }) => {
+      throw Object.assign(new Error("chosen"), { status: Number(params.code) });
+    },
     "GET /broken": async () => {
       throw new Error("boom");
     },
