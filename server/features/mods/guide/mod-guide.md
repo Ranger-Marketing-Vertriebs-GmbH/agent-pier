@@ -415,6 +415,11 @@ dialog says so, and a new web part always needs the owner's approval.
   `mod_check` reports it as "will not be served". The 200 files and 5 MiB of a mod
   folder include `web/`.
 - A web part needs no server process; `routes` and `live` do (`server` in `mod.json`).
+  A mod without `server` shows the process status `stopped` in `mods_list` while it is
+  enabled: that is its normal state, not a failure. `mod_create { web: true }` also
+  writes a server with a sample tool: when the mod has only a web part, delete
+  `server.mjs` and `agentpier-mod.mjs`, and remove `server`, `tools` and the `tools`
+  permission from `mod.json`.
 
 ### A complete example
 
@@ -834,7 +839,8 @@ button. The component gets these props (and no host internals), rebuilt on every
 - `send()`: sends the draft with its attachments; does nothing unless `canSend`. It
   returns nothing.
 - `status`: `"idle"`, `"pending"` (a request of the session is open) or `"sent"` (the
-  last message was sent).
+  last message was sent). It is for a hint beside the field (the built-in composer
+  shows one); sending is governed by `canSend` alone.
 - `attachments`: `{ items, canAdd, add(files), canRemove, remove(id), uploading, error }`.
   `items` is a list of `{ id, name, status, error }` with `status` `"ready"` (saved),
   `"uploading"` (waiting or in progress) or `"failed"`; `error` is the reason of a
@@ -849,7 +855,9 @@ button. The component gets these props (and no host internals), rebuilt on every
 A **replacement** loses everything the built-in composer has that is not in the
 contract: the slash command completion, the dictation button, the paste of files, the
 attachments control, the `composer.toolbar` area (other mods' buttons there disappear)
-and the send hint, and returning the focus to the field after a delivery. Prefer a
+and the send hint, and returning the focus to the field after a delivery. A
+replacement can bring files back itself: an attach button with a file input, or a
+`paste` handler on its field, that passes the files to `attachments.add`. Prefer a
 **wrapper** when the mod only adds something: it gets the same props plus `children`,
 the built-in composer. **A wrapper that does not render `children` hides the
 composer.** For a single button, `api.parts.add("composer.toolbar", …)` is still the
