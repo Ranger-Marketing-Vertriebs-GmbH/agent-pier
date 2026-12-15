@@ -26,6 +26,37 @@ export function permissionItems(manifest, copy, widening = []) {
   }));
 }
 
+/**
+ * The events a mod reacts to in plain words: `{ key, label, kind, isNew, note }` per
+ * hook of `manifest`, `kind` the sentence on what the mod is told or may do ("" for a
+ * point this build has no text for, which shows its raw name). `widening` marks the
+ * hooks a pending request adds; `hookNotes` (`{ point, wanted, offered }`) puts a
+ * note on a hook written for another version, which receives nothing.
+ */
+export function hookItems(manifest, copy, widening = [], hookNotes = []) {
+  const added = new Set(
+    (Array.isArray(widening) ? widening : [])
+      .filter((entry) => typeof entry === "string" && entry.startsWith("hook:"))
+      .map((entry) => entry.slice("hook:".length)),
+  );
+  const notes = new Map(
+    (Array.isArray(hookNotes) ? hookNotes : []).map((entry) => [entry?.point, entry]),
+  );
+  const hooks = Array.isArray(manifest?.hooks) ? manifest.hooks : [];
+  return hooks.map((hook) => {
+    const point = text(hook?.point);
+    const words = copy.hooks.points[point];
+    const note = notes.get(point);
+    return {
+      key: point,
+      label: words?.label ?? point,
+      kind: words?.sub ?? "",
+      isNew: added.has(point),
+      note: note ? copy.hooks.needsUpdate(text(note.wanted), text(note.offered)) : null,
+    };
+  });
+}
+
 // The supervisor's states (server/features/mods/mod-supervisor.js) and the page's own
 // "pending", each as a copy key and a StatusDot tone.
 const states = {
@@ -76,6 +107,10 @@ export function wideningItems(pending, copy) {
       return copy.widening.permission(copy.permissions[name] ?? name);
     }
     if (value.startsWith("tool:")) return copy.widening.tool(value.slice("tool:".length));
+    if (value.startsWith("hook:")) {
+      const point = value.slice("hook:".length);
+      return copy.widening.hook(copy.hooks.points[point]?.label ?? point);
+    }
     return value;
   });
 }

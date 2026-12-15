@@ -48,6 +48,27 @@ export const modsCopy = {
     permission: (label) => `Neues Recht: ${label}`,
     tool: (name) => `Neues Tool: ${name}`,
     webNew: "Neu: ein Teil, der in deinem Browser läuft",
+    hook: (label) => `Neu: „${label}“`,
+  },
+  // Worauf ein Mod reagiert: jedes Ereignis in einfachen Worten, mit dem, was der Mod erfährt oder darf.
+  hooks: {
+    title: "Reagiert auf",
+    points: {
+      "session.turnFinished": {
+        label: "Eine Session beendet einen Zug",
+        sub: "Erfährt, welche Session.",
+      },
+      "run.finished": {
+        label: "Ein Pipeline-Lauf endet",
+        sub: "Erfährt den Lauf, seine Pipeline und wie er endete.",
+      },
+      "notification.beforeSend": {
+        label: "Eine Benachrichtigung wird gleich gesendet",
+        sub: "Kann ihren Text ändern oder sie unterdrücken.",
+      },
+    },
+    needsUpdate: (written, offered) =>
+      `Für Version ${written} dieses Ereignisses geschrieben; dieses AgentPier hat Version ${offered}. Der Mod braucht ein Update.`,
   },
   // Steht auf jeder Seite der App, solange Mods in diesem Browser-Tab aus sind.
   banner: {
@@ -152,7 +173,7 @@ export const modsCopy = {
     titleNew: (name) => `Mod „${name}“ bestätigen?`,
     titleChange: (name) => `Änderung an „${name}“ bestätigen?`,
     whatIsNew: "Was neu ist",
-    nothingNew: "Kein neues Recht und kein neues Tool.",
+    nothingNew: "Keine neue Berechtigung, kein neues Tool und kein neues Ereignis.",
     files: "Geänderte Dateien",
     noFiles: "Keine Datei geändert.",
     permissions: "Rechte",

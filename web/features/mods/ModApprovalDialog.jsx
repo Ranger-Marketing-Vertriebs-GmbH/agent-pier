@@ -6,6 +6,7 @@ import api from "../../lib/api.js";
 import { modsCopy } from "../../lib/i18n/messages/mods.js";
 import {
   changedFileItems,
+  hookItems,
   modName,
   permissionItems,
   wideningItems,
@@ -58,6 +59,7 @@ export default function ModApprovalDialog({ mod, opened, mods, close }) {
   const widening = wideningItems(pending, modsCopy);
   const files = changedFileItems(pending, modsCopy);
   const permissions = permissionItems(manifest, modsCopy, pending.widening);
+  const hooks = hookItems(manifest, modsCopy, pending.widening);
   const tools = Array.isArray(manifest.tools) ? manifest.tools : [];
   const newTools = new Set(
     (pending.widening ?? [])
@@ -183,6 +185,20 @@ export default function ModApprovalDialog({ mod, opened, mods, close }) {
         </ul>
       ) : (
         <p className="mods-muted">{copy.noTools}</p>
+      )}
+      {hooks.length > 0 && (
+        <>
+          <h3 id={`${id}-hooks`}>{modsCopy.hooks.title}</h3>
+          <ul className="mods-approval-list" aria-labelledby={`${id}-hooks`}>
+            {hooks.map((item) => (
+              <li key={item.key}>
+                <span>{item.label}</span>
+                {item.kind ? <small>{item.kind}</small> : null}
+                {item.isNew && <span className="mods-new">{copy.newMark}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <h3 id={`${id}-files`}>{copy.files}</h3>
       {files.length ? (

@@ -11,6 +11,7 @@ import { useModFailures } from "../../lib/mods/registry.js";
 import ModSettings from "./ModSettings.jsx";
 import ModWebPart from "./ModWebPart.jsx";
 import {
+  hookItems,
   logLine,
   isWebOnly,
   modName,
@@ -116,6 +117,7 @@ export default function ModDetail({
   const status = statusLabel(modState(mod, { webFailed }), modsCopy);
   const permissions = permissionItems(manifest, modsCopy);
   const tools = Array.isArray(manifest.tools) ? manifest.tools : [];
+  const hooks = hookItems(manifest, modsCopy, [], mod.hookNotes);
   const installed = Boolean(mod.revision);
   const switchEnabled = async (value) => {
     setError("");
@@ -224,6 +226,22 @@ export default function ModDetail({
           <p className="mods-muted">{copy.toolsReload}</p>
         )}
       </section>
+      {hooks.length > 0 && (
+        <section aria-labelledby={`${id}-hooks`}>
+          <GroupLabel id={`${id}-hooks`} as="h3">
+            {modsCopy.hooks.title}
+          </GroupLabel>
+          <ListCard labelledBy={`${id}-hooks`}>
+            {hooks.map((item) => (
+              <ListRow
+                key={item.key}
+                label={item.label}
+                sub={item.note || item.kind || undefined}
+              />
+            ))}
+          </ListCard>
+        </section>
+      )}
       {installed && manifest.web && (
         <ModWebPart mod={mod} enabledGlobally={enabledGlobally} />
       )}

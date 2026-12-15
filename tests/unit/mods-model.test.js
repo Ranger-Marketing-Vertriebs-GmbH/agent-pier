@@ -6,6 +6,7 @@ import { modsCopy as de } from "../../web/lib/i18n/de/mods.js";
 import { modsCopy as en } from "../../web/lib/i18n/en/mods.js";
 import {
   changedFileItems,
+  hookItems,
   isWebOnly,
   logLine,
   modName,
@@ -369,4 +370,95 @@ test("webPartView lists part rows only while loaded or failed", () => {
   });
   assert.equal(failed.state, "failed");
   assert.equal(failed.parts.length, 1);
+});
+
+test("hookItems words the events a mod reacts to, in both languages", () => {
+  const manifest = {
+    hooks: [
+      { point: "session.turnFinished", version: 1 },
+      { point: "run.finished", version: 1 },
+      { point: "notification.beforeSend", version: 1 },
+      { point: "future.point", version: 1 },
+    ],
+  };
+  const items = hookItems(manifest, en);
+  assert.deepEqual(
+    items.map(({ key, label, kind, isNew, note }) => [key, label, kind, isNew, note]),
+    [
+      [
+        "session.turnFinished",
+        "A session finishes a turn",
+        "Is told which session.",
+        false,
+        null,
+      ],
+      [
+        "run.finished",
+        "A pipeline run ends",
+        "Is told the run, its pipeline and how it ended.",
+        false,
+        null,
+      ],
+      [
+        "notification.beforeSend",
+        "A notification is about to be sent",
+        "Can change its text or suppress it.",
+        false,
+        null,
+      ],
+      ["future.point", "future.point", "", false, null],
+    ],
+  );
+  const german = hookItems(manifest, de);
+  assert.equal(german[0].label, "Eine Session beendet einen Zug");
+  assert.equal(german[2].kind, "Kann ihren Text ändern oder sie unterdrücken.");
+  assert.equal(german[3].label, "future.point");
+  assert.deepEqual(hookItems({}, en), []);
+  assert.deepEqual(hookItems(null, en), []);
+});
+
+test("hookItems marks new hooks and notes a version the mod needs an update for", () => {
+  const manifest = {
+    hooks: [
+      { point: "run.finished", version: 1 },
+      { point: "notification.beforeSend", version: 2 },
+    ],
+  };
+  const items = hookItems(
+    manifest,
+    en,
+    ["new", "hook:notification.beforeSend"],
+    [{ point: "notification.beforeSend", wanted: 2, offered: 1 }],
+  );
+  assert.deepEqual(
+    items.map((item) => [item.isNew, item.note]),
+    [
+      [false, null],
+      [
+        true,
+        "Written for version 2 of this event; this AgentPier has version 1. The mod needs an update.",
+      ],
+    ],
+  );
+  assert.match(
+    hookItems(manifest, de, [], [{ point: "run.finished", wanted: 3, offered: 1 }])[0]
+      .note,
+    /^Für Version 3 /,
+  );
+});
+
+test("wideningItems words a new hook and shows an unknown entry as it is", () => {
+  const pending = { widening: ["hook:notification.beforeSend", "hook:odd.point"] };
+  assert.deepEqual(wideningItems(pending, en), [
+    "New: “A notification is about to be sent”",
+    "New: “odd.point”",
+  ]);
+  assert.equal(
+    wideningItems(pending, de)[0],
+    "Neu: „Eine Benachrichtigung wird gleich gesendet“",
+  );
+  assert.deepEqual(wideningItems({ widening: ["mystery:thing", 5] }, en), [
+    "mystery:thing",
+    "5",
+  ]);
 });
