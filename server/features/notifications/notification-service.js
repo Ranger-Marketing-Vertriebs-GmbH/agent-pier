@@ -4,13 +4,9 @@ import { randomUUID } from "node:crypto";
 import { generateVAPIDKeys } from "web-push";
 import { privateDatabase } from "../../lib/private-database.js";
 import { problem, nameValue } from "../../lib/storage.js";
-import {
-  acceptedNoticeText,
-  pushId,
-  pushSubscription,
-  pushEvent,
-} from "./push-validation.js";
-import { modOrigin, modTitle } from "./push-origin.js";
+import { pushId, pushSubscription, pushEvent } from "./push-validation.js";
+import { modOrigin } from "./push-origin.js";
+import { bounded, filterByMods } from "./mod-filter.js";
 import { buildPayload, pushSource } from "./push-content.js";
 import {
   migrateInformationalDefaults,
@@ -26,24 +22,6 @@ import { PushPresence } from "./push-presence.js";
 import { createPushSender } from "./push-sender.js";
 import { pushFailureText } from "./push-failure.js";
 import { PushDeliveryLog } from "./push-delivery-log.js";
-
-/** A lookup for a notice, given up (undefined) after a failure or the time limit. */
-async function bounded(read, ms) {
-  let timer;
-  try {
-    return await Promise.race([
-      Promise.resolve().then(read),
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, ms);
-        timer.unref?.();
-      }),
-    ]);
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 // Data schema 2 gives each device its person (null for the owner). Releases that read only
 // schema 1 refuse this data, so the version never goes back down (release-schema.js).
@@ -468,7 +446,11 @@ export class NotificationService {
       modFilterableKinds.includes(event.kind) &&
       this.host?.hooks?.has?.("notification.beforeSend")
     ) {
-      const filtered = await this.filterByMods(event, lazy);
+      const filtered = await filterByMods(
+        { hooks: this.host?.hooks, logger: this.logger },
+        event,
+        lazy,
+      );
       if (filtered.vetoed) return { devices: 0, reason: "mod" };
       if (filtered.resolved) lazy = null;
     }
@@ -522,48 +504,6 @@ export class NotificationService {
       return { devices: targets.length, sent };
     })();
     return this.track(work);
-  }
-  /**
-   * Hands `{ kind, title, preview }` to the mods' `notification.beforeSend` filters and
-   * applies what they accepted to `event`. A lazy preview is read (within 2 s) only when
-   * a mod filters; `resolved` then says it was. Never throws: a failure sends the notice
-   * unchanged.
-   */
-  async filterByMods(event, lazy) {
-    const point = "notification.beforeSend";
-    try {
-      const hooks = this.host?.hooks;
-      if (!hooks?.has?.(point)) return { vetoed: false, resolved: false };
-      if (lazy) {
-        const preview = await bounded(lazy, 2000);
-        if (typeof preview === "string" && preview.trim())
-          event.preview = preview.slice(0, 4000);
-      }
-      // A title is the emitter's own only for a session's message; for the other
-      // kinds a device's title is AgentPier's pick, so a mod starts from none.
-      const value = {
-        kind: event.kind,
-        title: event.kind === "session-message" ? (event.title ?? "") : "",
-        preview: event.preview ?? "",
-      };
-      const { value: result, vetoedBy } = await hooks.filter(point, value, {
-        ...(event.sessionId ? { sessionId: event.sessionId } : {}),
-        ...(event.projectId ? { projectId: event.projectId } : {}),
-        label: `"${event.kind}" notification`,
-        accept: (candidate) => acceptedNoticeText(candidate),
-      });
-      if (vetoedBy) return { vetoed: true, resolved: !!lazy };
-      if (typeof result?.title === "string" && result.title.trim()) {
-        if (result.title !== value.title) event[modTitle] = result.title;
-      }
-      if (typeof result?.preview === "string" && result.preview.trim())
-        event.preview = result.preview;
-      else delete event.preview;
-      return { vetoed: false, resolved: !!lazy };
-    } catch (error) {
-      this.logger?.warn?.("A notification filter failed.", error?.message);
-      return { vetoed: false, resolved: false };
-    }
   }
   observation(id) {
     return this.db.prepare("SELECT value FROM observations WHERE id=?").get(id)?.value;

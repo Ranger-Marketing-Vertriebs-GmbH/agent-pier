@@ -10,7 +10,7 @@ import { modsRoutes } from "../http/routes/mods.js";
 export function connectMods(services, config, { mount, whenListening }) {
   services.mods = createModService(services, { dataDir: config.dataDir });
   services.hooks = services.mods.hooks;
-  // The notifications filter through the hooks and log a veto in the mod, read late.
+  // The notifications filter through the hooks (the hook service logs a veto), read late.
   services.notifications.host = services;
   mount(modsRoutes(services));
   whenListening.push(() => services.mods.start());

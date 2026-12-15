@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readStamp } from "../lib/read-stamp.js";
 import { AgentApprovalEvents } from "./agent-approval-events.js";
+import { ModEvents } from "./mod-events.js";
 import { replyPreview, requestNotice, runNotice, sessionNotice } from "./push-notices.js";
 
 // The audited action of each status that ends a pipeline run.
@@ -74,6 +75,12 @@ export class OperationsEvents {
     this.held = new Map();
     // The requests this process has notified, so reconciliation never holds them again.
     this.announced = new Set();
+    // What the mods' server hooks are told (mod-events.js).
+    this.modEvents = new ModEvents({
+      host: this.host,
+      transition: (key, value) => this.transition(key, value),
+      onError: (error) => this.onError(error),
+    });
     // Called with the listed sessions on every collect (the live `state` topic).
     this.sessionListeners = new Set();
     // Sessions whose CLI pushed a report since they were last checked.
@@ -107,27 +114,6 @@ export class OperationsEvents {
       } catch (error) {
         this.onError(error);
       }
-  }
-  /** The hook service of the mods, read late: it is set after this object exists. */
-  hookService() {
-    return this.host.hooks;
-  }
-  /** Whether a mod listens for finished turns (tracked even without a push device). */
-  turnsWanted() {
-    try {
-      return !!this.hookService()?.has?.("session.turnFinished");
-    } catch (error) {
-      this.onError(error);
-      return false;
-    }
-  }
-  /** Announce an event to the mods; the hook service never throws, nor waits. */
-  announce(point, payload, target) {
-    try {
-      this.hookService()?.emit(point, payload, target);
-    } catch (error) {
-      this.onError(error);
-    }
   }
   /** Whether an agent controls the session now (its pushes are the agent's first). */
   controlled(sessionId) {
@@ -292,7 +278,7 @@ export class OperationsEvents {
         if (this.notifications.deviceCount?.() > 0)
           this.transition(`activity:${sessionId}`, "working");
         // The mods' own turn mark, apart from the notifications' mark above.
-        if (this.turnsWanted()) this.transition(`turn:${sessionId}`, "working");
+        this.modEvents.turnStarted(sessionId);
       }
     } catch (error) {
       this.onError(error);
@@ -332,7 +318,7 @@ export class OperationsEvents {
     if (typeof this.sessions.some !== "function") return this.collect();
     const enabled = this.notifications.status().subscriptions.length > 0;
     const sessions = await this.sessions.some(ids);
-    const wanted = this.turnsWanted();
+    const wanted = this.modEvents.wanted();
     const prefetched = this.prefetch(sessions, enabled || wanted);
     if (prefetched) await prefetched;
     for (const session of sessions) await this.observe(session, enabled, wanted);
@@ -392,7 +378,7 @@ export class OperationsEvents {
       this.onError(error);
     }
     if (this.held.size) await this.releaseHeld();
-    const wanted = this.turnsWanted();
+    const wanted = this.modEvents.wanted();
     const prefetched = this.prefetch(sessions, enabled || wanted);
     if (prefetched) await prefetched;
     for (const session of sessions) await this.observe(session, enabled, wanted);
@@ -444,7 +430,7 @@ export class OperationsEvents {
     if (enabled) await this.waiting(session, state, source);
     else if (state !== "waiting") this.requested.delete(session.id);
     if (!["working", "idle"].includes(state)) return;
-    if (wanted) this.trackTurn(session, state);
+    if (wanted) this.modEvents.trackTurn(session, state);
     // Without a device nothing below runs: the notifications' own mark stays untouched.
     if (!enabled) return;
     const activity = this.transition(`activity:${session.id}`, state);
@@ -468,38 +454,6 @@ export class OperationsEvents {
           // Read only when a device shows previews.
           preview: () => replyPreview(this.chat, session),
         });
-    }
-  }
-  /**
-   * The mods' view of a session's turns, in its own persisted mark (`turn:<id>`) so
-   * the notifications' mark never depends on a mod. A finished turn is announced to
-   * the mods once, with or without a device (the hook service decides who may see it).
-   */
-  trackTurn(session, state) {
-    const turn = this.transition(`turn:${session.id}`, state);
-    if (!(turn.changed && turn.previous === "working" && state === "idle")) return;
-    this.announce(
-      "session.turnFinished",
-      {
-        session: {
-          id: session.id,
-          cli: session.tool,
-          projectId: this.projectOf(session.id),
-          name: session.name ?? null,
-        },
-      },
-      { sessionId: session.id },
-    );
-  }
-  /** The project a session's tools are granted for, null without one. */
-  projectOf(sessionId) {
-    // Mirrors modSessionProjectId (server/features/mods/mod-host-api.js), which core
-    // must not import.
-    try {
-      return this.host.sessionMcp?.grantFor?.(sessionId)?.projectIds?.[0] ?? null;
-    } catch (error) {
-      this.onError(error);
-      return null;
     }
   }
   /** A CLI reported that it waits for the owner, outside AgentPier's own requests. */
@@ -562,19 +516,7 @@ export class OperationsEvents {
       outcome: run.status === "failed" ? "failure" : "success",
       details: { kind: ended ? "completion" : "gate" },
     });
-    if (ended)
-      this.announce(
-        "run.finished",
-        {
-          run: {
-            id: run.id,
-            projectId: run.projectId ?? null,
-            pipelineName: run.pipelineName ?? null,
-            status: run.status,
-          },
-        },
-        run.projectId ? { projectId: run.projectId } : {},
-      );
+    if (ended) this.modEvents.runFinished(run);
     // A cancelled run was stopped on purpose; it notifies nobody.
     if (run.status === "cancelled") return;
     this.notifications
