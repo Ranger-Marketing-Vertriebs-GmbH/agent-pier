@@ -75,6 +75,29 @@ export class LiveHub {
     this.topics.set(name, { definition, pattern });
   }
   /**
+   * Removes the topic `name`: each follower gets the answer for an unknown topic and
+   * the topic's instances close; a later `define` of the name works again. Returns
+   * whether the name was defined.
+   */
+  remove(name) {
+    if (!this.topics.delete(name)) return false;
+    for (const instance of this.named(name)) {
+      const subscribers = [...instance.subscribers];
+      this.instances.delete(instance.key);
+      this.records.delete(instance.key);
+      instance.stop();
+      for (const subscriber of subscribers) {
+        try {
+          subscriber.send(unknownTopic(instance.topicId));
+        } catch (error) {
+          this.onError(error, { topic: instance.topicId });
+        }
+      }
+    }
+    this.byName.delete(name);
+    return true;
+  }
+  /**
    * The definition and parameter of `topicId` for `principal`, or null when the id is
    * unknown, too long or malformed, or the principal may not see it.
    */

@@ -5,6 +5,7 @@ import { modsChanged } from "./live-topics.js";
 import { exposedToolName } from "./mod-manifest.js";
 import { createModHostApi } from "./mod-host-api.js";
 import { createModLive } from "./mod-live.js";
+import { createModTopics } from "./mod-live-topics.js";
 import { createModRoutes } from "./mod-routes-proxy.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { ModStore } from "./mod-store.js";
@@ -69,6 +70,16 @@ export function createModService(
   supervisor.on("status", announce);
   const routes = createModRoutes({ store, supervisor, timeoutMs: routeTimeoutMs });
   const liveReads = createModLive({ store, supervisor, timeoutMs: routeTimeoutMs });
+  const topics = createModTopics({
+    hub: live,
+    store,
+    read: (id, name) => liveReads.readLive(id, name),
+    log,
+  });
+  // A mod that stops or stays failed (restart budget used up) has no topics.
+  supervisor.on("status", (id, { state }) => {
+    if (state === "stopped" || state === "failed") topics.drop(id);
+  });
 
   // One chain of lifecycle steps per mod, so an old and a new process never overlap.
   const chains = new Map();
@@ -115,6 +126,7 @@ export function createModService(
         log(id, `${line[0].toUpperCase()}${line.slice(1)} (${reason}).`);
       if (!goal) {
         started.delete(id);
+        topics.drop(id);
         if (state !== "stopped") {
           await supervisor.stop(id);
           note("stopped");
@@ -131,6 +143,7 @@ export function createModService(
       started.set(id, goal.revision);
       note(`started revision ${goal.revision.slice(0, 8)}`);
       supervisor.start(id, goal.spec);
+      topics.sync(id);
     });
 
   // The owner's page shows a tool's name and description; schemas stay on the server.
@@ -222,6 +235,7 @@ export function createModService(
     async close() {
       closed = true;
       await Promise.allSettled([...chains.values()]);
+      topics.dropAll();
       for (const id of started.keys())
         if (supervisor.status(id).state !== "stopped")
           try {
@@ -337,6 +351,7 @@ export function createModService(
       // the log of a mod being removed must not be recreated.
       const step = (chains.get(id) ?? Promise.resolve()).then(async () => {
         started.delete(id);
+        topics.drop(id);
         await supervisor.stop(id);
         // No write still in flight may land after the data is deleted.
         await hostApi.releaseStorage(id);

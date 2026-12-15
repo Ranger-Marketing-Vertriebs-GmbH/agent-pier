@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { approveShown, running, setup } from "../helpers/mods.js";
+import { LiveHub } from "../../server/features/live/live-hub.js";
+import { liveGate } from "../../server/application/live-wiring.js";
 import { createModService } from "../../server/features/mods/mod-service.js";
 
 const FIXTURE = new URL("../fixtures/mods/web-echo/", import.meta.url).pathname;
@@ -13,7 +15,7 @@ const CLIENT = new URL(
 
 // Installs the web-echo fixture (with the client library, as a mod folder carries it)
 // under a service that has a fake live hub and a short route timeout.
-async function install(t, { manifest = {} } = {}) {
+async function install(t, { manifest = {}, hub = null } = {}) {
   const { f, cwd } = await setup(t);
   const dir = path.join(cwd, "web-echo");
   await fs.cp(FIXTURE, dir, { recursive: true });
@@ -25,7 +27,7 @@ async function install(t, { manifest = {} } = {}) {
   const mods = createModService(f.application, {
     dataDir: f.dataDir,
     routeTimeoutMs: 400,
-    live: { invalidate: (name) => invalidated.push(name) },
+    live: hub ?? { invalidate: (name) => invalidated.push(name) },
   });
   t.after(() => mods.close());
   await mods.submit({ sessionId: "s1", path: "web-echo" });
@@ -115,6 +117,67 @@ test("live: host.live.signal invalidates the mod's topic, an undeclared name is 
   const refused = await route("POST", "/signal", { body: { name: "other" } });
   assert.equal(refused.body.code, "MOD_LIVE_UNKNOWN");
   assert.deepEqual(invalidated, ["mod.web-echo.status"]);
+});
+
+const TOPIC = "mod.web-echo.status";
+const topicHub = (t) => {
+  const hub = new LiveHub({ gate: (principal, id) => liveGate(principal, id) });
+  t.after(() => hub.close());
+  return hub;
+};
+const follow = (hub, principal) => {
+  const frames = [];
+  hub.subscribe(principal, TOPIC, undefined, (frame) => frames.push(frame));
+  return frames;
+};
+
+test("live topics: a running mod has its topic, stopping removes it, restarting defines it again", async (t) => {
+  const hub = topicHub(t);
+  const { mods } = await install(t, { hub });
+  assert.ok(hub.topics.has(TOPIC));
+  assert.equal(hub.topics.size, 1);
+  await mods.setEnabled("web-echo", false);
+  assert.equal(hub.topics.has(TOPIC), false);
+  await mods.setEnabled("web-echo", true);
+  await running(mods, "web-echo");
+  assert.ok(hub.topics.has(TOPIC));
+});
+
+test("live topics: the owner follows the topic and reads the mod's value, a user does not", async (t) => {
+  const hub = topicHub(t);
+  await install(t, { hub });
+  const owner = follow(hub, { role: "owner" });
+  const user = follow(hub, { role: "user", id: "u1" });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(owner[0].type, "snapshot");
+  assert.equal(owner[0].data.ok, true);
+  assert.deepEqual(
+    user.map((frame) => frame.code),
+    ["unknown-topic"],
+  );
+});
+
+test("live topics: removal tells the followers, a mod without live topics has none", async (t) => {
+  const hub = topicHub(t);
+  const { mods } = await install(t, { hub });
+  const frames = follow(hub, { role: "owner" });
+  await mods.setEnabled("web-echo", false);
+  assert.equal(frames.at(-1).code, "unknown-topic");
+  const other = topicHub(t);
+  await install(t, { hub: other, manifest: { permissions: ["routes"], live: [] } });
+  assert.equal(other.topics.size, 0);
+});
+
+test("live topics: deleting the mod and closing the service remove the topic", async (t) => {
+  const hub = topicHub(t);
+  const { mods } = await install(t, { hub });
+  await mods.remove("web-echo");
+  assert.equal(hub.topics.size, 0);
+  const closing = topicHub(t);
+  const second = await install(t, { hub: closing });
+  assert.equal(closing.topics.size, 1);
+  await second.mods.close();
+  assert.equal(closing.topics.size, 0);
 });
 
 test("routes: an unknown mod id is MOD_UNKNOWN (404), for routes and live reads", async (t) => {
