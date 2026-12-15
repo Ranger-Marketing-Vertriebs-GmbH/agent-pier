@@ -418,7 +418,7 @@ dialog says so, and a new web part always needs the owner's approval.
   `mod_check` reports it as "will not be served". The 200 files and 5 MiB of a mod
   folder include `web/`.
 - A web part needs no server process; `routes` and `live` do (`server` in `mod.json`).
-  An enabled mod without `server` shows the status `app` ("In the app") in
+  An enabled mod without `server` shows the status `app` ("Active in the app") in
   `mods_list` and on the Mods page: it has no process, so there is nothing to run, and
   that is its normal state, not a failure; `stopped` then only means it is disabled. For a mod with only a web part
   create it with `mod_create { web: true, server: false }`, which writes no server

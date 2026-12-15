@@ -2,7 +2,8 @@
 // `##` and `###` headings. The start page is the chapters every mod needs plus a table
 // of the others; `mod_guide { topic }` returns one chapter. There is no second copy of
 // the text: a heading's chapter comes from CHAPTER_OF below, and a heading not listed
-// there belongs to the chapter of the heading above it.
+// there belongs to the chapter of the heading above it. Every `##` heading is listed
+// (a test requires it), so a new section never joins a chapter by accident.
 import fs from "node:fs";
 
 const GUIDE = new URL("./guide/mod-guide.md", import.meta.url);
@@ -59,7 +60,7 @@ export const CHAPTERS = [
   },
   {
     topic: "all",
-    when: "the whole guide in one answer (about 57 KB; the start page and the chapters above are smaller).",
+    when: "the whole guide in one answer (large; the start page and the chapters above are smaller).",
   },
 ];
 

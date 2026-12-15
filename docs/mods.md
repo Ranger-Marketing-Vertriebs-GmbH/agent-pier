@@ -134,8 +134,8 @@ A web part needs no permission of its own: a new mod with a web part, and a web 
 added to an installed mod ("New: a part that runs in your browser"), always need your
 approval. A changed file of the web part is a code change like any other.
 
-A mod with only a web part has no process, so its state on the Mods page is **In the
-app** while it is enabled (and **Stopped** while it is not), and the **Enabled** switch
+A mod with only a web part has no process, so its state on the Mods page is **Active in
+the app** while it is enabled (and **Stopped** while it is not), and the **Enabled** switch
 says "Loads the mod's part in the app. It has no server part to run." A web part that
 failed to load shows **Failed**. `mods_list` reports the same state as `app`; a session
 asks for such a mod with `mod_create` and `web: true, server: false`.

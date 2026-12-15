@@ -79,8 +79,8 @@ test("modState prefers waiting for approval for a mod that is not installed yet"
 });
 
 test("a mod without a server part is in the app, and a failed web part is failed", () => {
-  assert.deepEqual(statusLabel("app", en), { text: "In the app", tone: "ok" });
-  assert.equal(statusLabel("app", de).text, "In der App");
+  assert.deepEqual(statusLabel("app", en), { text: "Active in the app", tone: "ok" });
+  assert.equal(statusLabel("app", de).text, "In der App aktiv");
   const webOnly = { revision: "a", pending: null, status: "app", hasServer: false };
   assert.equal(modState(webOnly), "app");
   assert.equal(modState(webOnly, { webFailed: true }), "failed");
