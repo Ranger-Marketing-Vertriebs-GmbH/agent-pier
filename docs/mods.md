@@ -177,7 +177,8 @@ component in an area simply disappears.
   list belongs to the browser tab; reloading the tab starts it over.
 - **The session that wrote the mod** sees them in the mod's log (`mod_logs`), which
   is also the **Log** on the mod's page: an AgentPier line `web: loaded in the app`
-  when a tab loaded the current version, and `web: <where>: <message>` for a failure.
+  the first time a tab loaded the current version (once per version while AgentPier
+  runs), and `web: <where>: <message>` for a failure.
   These lines need an AgentPier tab open in your browser; ask for one when a session
   waits for them.
 
