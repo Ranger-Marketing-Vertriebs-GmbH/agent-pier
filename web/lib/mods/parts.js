@@ -42,9 +42,10 @@ const overlaps = (a, b) => !a || !b || a.some((id) => b.includes(id));
 
 /**
  * The replacement that shadows `item` (a `replace` item of `items`, the owner-ordered
- * `registry.list("part")`): a later replacement of the same part, written for the
- * host's version, whose CLI condition overlaps `item`'s (no condition overlaps all).
- * Null when `item` is no such replacement or nothing shadows it.
+ * `registry.list("part")`): the last later replacement of the same part, written for
+ * the host's version, whose CLI condition overlaps `item`'s (no condition overlaps
+ * all). The last wins, so it is the one that is shown where `item` is not. Null when
+ * `item` is no such replacement or nothing shadows it.
  */
 export function conflictingReplace(items, item) {
   const version = partVersion(item.part);
@@ -54,7 +55,7 @@ export function conflictingReplace(items, item) {
   return (
     items
       .slice(index + 1)
-      .find(
+      .findLast(
         (other) =>
           other.mode === "replace" &&
           other.part === item.part &&
