@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { createRegistry } from "../../web/lib/mods/registry.js";
-import { createModLoader } from "../../web/lib/mods/mod-loader.js";
+import { createModLoader, settledWithoutList } from "../../web/lib/mods/mod-loader.js";
 import { createModsOff } from "../../web/lib/mods/mods-off.js";
 
 const record = (id, order, entry = `/api/mods/${id}/web/r1/main.mjs`, extra = {}) => ({
@@ -221,6 +221,73 @@ test("a dispose failure stays visible while the new entry loads", async () => {
     registry.failures().map((failure) => failure.where),
     ["dispose"],
   );
+});
+
+test("synced waits for every pending load, also across a second update", async () => {
+  let release;
+  const { registry, sync } = setup(
+    {
+      "/api/mods/a/web/r1/main.mjs": {
+        activate: () => new Promise((resolve) => (release = resolve)),
+      },
+      "/api/mods/b/web/r1/main.mjs": { activate: () => {} },
+    },
+    { timeoutMs: 1000 },
+  );
+  sync(topic(record("a", 0)));
+  await tick(5);
+  assert.equal(registry.synced(), false);
+  await sync(topic(record("a", 0), record("b", 1)));
+  assert.equal(registry.synced(), false);
+  release();
+  await tick(5);
+  assert.equal(registry.synced(), true);
+});
+
+test("an empty list marks synced at once", async () => {
+  const { registry, sync } = setup({});
+  await sync(topic());
+  assert.equal(registry.synced(), true);
+});
+
+test("settledWithoutList: an error before any list, mods off, server switch off", () => {
+  assert.equal(settledWithoutList({ data: null, error: "down", off: false }), true);
+  assert.equal(settledWithoutList({ data: null, error: "", off: true }), true);
+  assert.equal(
+    settledWithoutList({ data: { enabledGlobally: false, mods: [] }, off: false }),
+    true,
+  );
+  assert.equal(settledWithoutList({ data: null, error: "", off: false }), false);
+  assert.equal(settledWithoutList({ data: topic(), error: "down", off: false }), false);
+});
+
+test("a mod removed during its import is never activated", async () => {
+  const log = [];
+  let finishImport;
+  const { sync, menu } = setup(
+    {
+      "/api/mods/a/web/r1/main.mjs": () =>
+        new Promise((resolve) => (finishImport = () => resolve(menuModule(log, "a")))),
+    },
+    { timeoutMs: 1000 },
+  );
+  const first = sync(topic(record("a", 0)));
+  await tick(5);
+  await sync(topic());
+  finishImport();
+  await first;
+  assert.deepEqual(log, []);
+  assert.deepEqual(menu(), []);
+});
+
+test("a mod that leaves the list takes its failures with it", async () => {
+  const { registry, sync } = setup({
+    "/api/mods/a/web/r1/main.mjs": () => Promise.reject(new Error("syntax")),
+  });
+  await sync(topic(record("a", 0)));
+  assert.equal(registry.failures().length, 1);
+  await sync(topic());
+  assert.equal(registry.failures().length, 0);
 });
 
 test("nothing loads when mods are off in the tab or on the server", async () => {

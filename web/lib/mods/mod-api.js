@@ -65,13 +65,15 @@ function aliases(call, value) {
 /**
  * A mod route path below /api/mods/<id>/x/: segments without ".", "..", backslashes or
  * encoded slashes, no "#", no scheme or "//host"; an optional query after "?". One
- * leading "/" is dropped. Returns the path to append, else throws a TypeError.
+ * leading and one trailing "/" are dropped. Returns the path to append, else throws a TypeError.
  */
 export function routePath(path) {
   const call = "api.request";
   if (typeof path !== "string") refuse(call, "path", "must be a string");
   const cut = path.indexOf("?");
-  const route = (cut < 0 ? path : path.slice(0, cut)).replace(/^\//, "");
+  const route = (cut < 0 ? path : path.slice(0, cut))
+    .replace(/^\//, "")
+    .replace(/\/$/, "");
   const query = cut < 0 ? "" : path.slice(cut);
   if (path.includes("#") || route.includes("\\"))
     refuse(call, "path", "must not contain # or backslashes");

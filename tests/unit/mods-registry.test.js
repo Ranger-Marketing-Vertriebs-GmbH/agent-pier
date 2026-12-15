@@ -172,7 +172,11 @@ test("api.request keeps its path below the mod's routes", async () => {
       path,
     );
   await api.request("notes/1?full=1&x=../y");
-  assert.deepEqual(seen, ["/mods/quick-notes/x/notes/1?full=1&x=../y"]);
+  await api.request("notes/");
+  assert.deepEqual(seen, [
+    "/mods/quick-notes/x/notes/1?full=1&x=../y",
+    "/mods/quick-notes/x/notes",
+  ]);
 });
 
 test("an inactive api refuses requests and navigation; parts.add takes null options", async () => {
