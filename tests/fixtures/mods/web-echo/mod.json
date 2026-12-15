@@ -1,0 +1,10 @@
+{
+  "id": "web-echo",
+  "name": "Fixture web echo",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "server": "server.mjs",
+  "web": "web/main.mjs",
+  "live": ["status"],
+  "permissions": ["routes", "live"]
+}

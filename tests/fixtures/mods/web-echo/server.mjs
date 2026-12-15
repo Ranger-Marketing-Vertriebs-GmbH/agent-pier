@@ -1,0 +1,27 @@
+// The client library agentpier-mod.mjs is copied next to this file by the test.
+import { connect } from "./agentpier-mod.mjs";
+
+let count = 0;
+const host = connect({
+  routes: {
+    "GET /items": async ({ query }) => ({ items: [1, 2], query }),
+    "GET /items/:id": async ({ params }) => ({ id: params.id }),
+    "POST /echo": async ({ body, query }) => ({ body, query }),
+    "GET /conflict": async () => {
+      throw Object.assign(new Error("Already there"), { status: 409 });
+    },
+    "GET /broken": async () => {
+      throw new Error("boom");
+    },
+    "GET /hang": () => new Promise(() => {}),
+    "GET /big": async () => ({ text: "x".repeat(600 * 1024) }),
+    "POST /signal": async ({ body }) => {
+      try {
+        return await host.live.signal(body.name);
+      } catch (error) {
+        return { refused: error.message, code: error.code };
+      }
+    },
+  },
+  live: { status: async () => ({ ok: true, count: ++count }) },
+});

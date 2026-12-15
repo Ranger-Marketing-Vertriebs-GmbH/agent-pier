@@ -21,4 +21,8 @@ export const mods = Object.freeze({
   settingsInvalid: "Invalid mod settings.",
   settingInvalid: (key) => `Invalid mod setting: ${key}`,
   manifestInvalid: (issue) => `Invalid mod manifest: ${issue}`,
+  routeTimeout: "The mod did not answer in time.",
+  routeResult: "The mod answered with something that is not JSON or is too large.",
+  routeFailed: "The mod could not answer the request.",
+  liveUnknown: "This mod has no such live topic.",
 });

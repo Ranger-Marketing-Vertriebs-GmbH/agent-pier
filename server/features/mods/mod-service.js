@@ -4,6 +4,8 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { modsChanged } from "./live-topics.js";
 import { exposedToolName } from "./mod-manifest.js";
 import { createModHostApi } from "./mod-host-api.js";
+import { createModLive } from "./mod-live.js";
+import { createModRoutes } from "./mod-routes-proxy.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { ModStore } from "./mod-store.js";
 import { ModSupervisor } from "./mod-supervisor.js";
@@ -34,14 +36,20 @@ const SETTINGS = {
  * approving and running mods, and the tools they offer to sessions. Mod code never runs
  * here. With `AGENTPIER_MODS=off` nothing starts and no tool is offered.
  */
-export function createModService(services, { dataDir, env = process.env } = {}) {
+export function createModService(
+  services,
+  { dataDir, env = process.env, routeTimeoutMs, live = services.live } = {},
+) {
   const enabledGlobally = env.AGENTPIER_MODS !== "off";
   let closed = false;
   const announce = () => modsChanged(services.live);
   const store = new ModStore({ dataDir, onChange: announce });
   // AgentPier's own lines; the supervisor marks the mod's output as the mod's.
   const log = (id, line) => store.appendLog(id, line, "agentpier");
-  const hostApi = createModHostApi(services, { store });
+  const hostApi = createModHostApi(services, {
+    store,
+    signal: (topic) => live?.invalidate(topic),
+  });
   const supervisor = new ModSupervisor({
     log: (id, line, source) => store.appendLog(id, line, source),
     flushLog: (id) => store.flushLog(id),
@@ -59,6 +67,8 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
     },
   });
   supervisor.on("status", announce);
+  const routes = createModRoutes({ store, supervisor, timeoutMs: routeTimeoutMs });
+  const liveReads = createModLive({ store, supervisor, timeoutMs: routeTimeoutMs });
 
   // One chain of lifecycle steps per mod, so an old and a new process never overlap.
   const chains = new Map();
@@ -373,6 +383,12 @@ export function createModService(services, { dataDir, env = process.env } = {}) 
       }
       return tools;
     },
+
+    /** An HTTP-style call to a mod's route handler: `{ status, body }`. */
+    callRoute: (id, request) => routes.callRoute(id, request),
+
+    /** The current value of one of the mod's live topics. */
+    readLive: (id, name) => liveReads.readLive(id, name),
 
     async callTool(exposedName, input, { sessionId, cli, projectId }) {
       const found = api
