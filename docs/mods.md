@@ -138,6 +138,8 @@ approval. A changed file of the web part is a code change like any other.
 A web part is a set of plain JavaScript modules in the mod's `web/` folder. Your
 AgentPier tab loads them, and they add to the app through the calls of the mod guide:
 
+![A page added by a mod, with a button and a list of notes](screenshots/mods-web-page.png)
+
 - **Pages** at `/m/<mod id>` and `/m/<mod id>/<page>`, with a title in the top bar.
   An address of a mod that is off or offers no such page shows "This page is not
   available" with **Go to mods**.
