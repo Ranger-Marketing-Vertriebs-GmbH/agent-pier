@@ -186,6 +186,43 @@ test("only exact configured ticket and PR references receive provider reads, sco
   assert.ok(!JSON.stringify(view).includes("user:token"));
 });
 
+test("a GitHub issue recorded by its number resolves in this project's repository", async () => {
+  const url = "https://example.org/one/repo/issues/4";
+  const reads = [];
+  const services = {
+    tickets: {
+      accesses: async () => ({
+        github: { owner: "one", repo: "repo", host: "https://example.org" },
+      }),
+      sources: {
+        github: {
+          get: async (_access, key) => {
+            reads.push(key);
+            return { id: "4", title: "Live title", state: "open" };
+          },
+        },
+      },
+    },
+  };
+  const document = {
+    tickets: [
+      { source: "github", key: "#4", project: "One/Repo", url },
+      { source: "github", key: "4", url },
+      // Another repository's issue is never read through this project's access.
+      { source: "github", key: "#4", project: "other/repo", url },
+    ],
+  };
+  const view = await orderView({ ref, document }, services, { remote: true });
+  assert.deepEqual(reads, ["one/repo#4"]);
+  assert.deepEqual(
+    view.tickets.map((t) => [t.key, t.resolution, t.title]),
+    [
+      ["one/repo#4", "live", "Live title"],
+      ["#4", "recorded", null],
+    ],
+  );
+});
+
 test("source PR state supersedes recorded completion and keeps the run's evidence", async () => {
   const reads = [];
   const services = {

@@ -466,6 +466,50 @@ test("another ambiguous receipt keeps its delivery and counts as sent", async (t
   assert.equal(ctx.resources.deliveryRetry, undefined);
 });
 
+test("a held message that fails afterwards shows on the order and is sent by recover", async (t) => {
+  const { api, ctx, services } = fixture(t);
+  const attempts = [];
+  let late = { status: "pending", waiting: "starting" };
+  services.chatDelivery.send = async (id, { deliveryId }) => {
+    attempts.push(deliveryId);
+    return attempts.length === 1 ? late : { status: "accepted" };
+  };
+  services.chatDelivery.status = async (id, deliveryId) =>
+    deliveryId === attempts[0] ? late : { status: "accepted" };
+  await api.start(ctx);
+  assert.equal(ctx.resources.delivered, true);
+  assert.equal((await api.inspectSession(ctx)).deliveryFailed, undefined);
+  late = { status: "rejected" };
+  assert.equal((await api.inspectSession(ctx)).deliveryFailed, true);
+  await assert.rejects(api.start(ctx), { code: "AUTOPILOT_DELIVERY_FAILED" });
+  assert.equal(attempts.length, 1);
+  await api.start(ctx, { recover: true });
+  assert.equal(attempts.length, 2);
+  assert.notEqual(attempts[0], attempts[1]);
+  assert.equal(ctx.resources.delivered, true);
+  assert.equal((await api.inspectSession(ctx)).deliveryFailed, undefined);
+});
+
+test("allowing implementation tells the running session, and only it", async (t) => {
+  const { api, ctx, services } = fixture(t);
+  const started = await api.start(ctx);
+  const texts = [];
+  services.chatDelivery.send = async (id, request) => {
+    texts.push([id, request.text, request.submit]);
+    throw new Error("delivery is down");
+  };
+  // A failing delivery never fails the saved policy.
+  await api.announceAuthorization(ctx);
+  assert.equal(texts.length, 1);
+  assert.equal(texts[0][0], started.sessionId);
+  assert.match(texts[0][1], /Allow implementation/);
+  assert.ok(texts[0][1].includes(JSON.stringify(ctx.id)));
+  assert.equal(texts[0][2], true);
+  await services.sessions.stop(started.sessionId);
+  await api.announceAuthorization(ctx);
+  assert.equal(texts.length, 1);
+});
+
 test("cleanup refreshes a remote base and requires the Composer head on that branch", async (t) => {
   const { api, ctx, services, git } = fixture(t);
   const origin = path.join(path.dirname(ctx.projectRoot), "origin.git");

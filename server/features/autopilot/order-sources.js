@@ -142,6 +142,16 @@ export function orderSources(ref, services, { remote }) {
     };
     if (!remote || !TICKET_SOURCE_IDS.includes(recorded.source)) return recorded;
     const access = await accessFor(recorded.source);
+    // A session may record a GitHub issue by its number, with the repository in
+    // `project`: read it as this project's `owner/repo#number`.
+    const short = recorded.source === "github" && /^#?([1-9]\d*)$/.exec(recorded.key);
+    const repository = access?.owner && `${access.owner}/${access.repo}`;
+    if (
+      short &&
+      repository &&
+      (!recorded.project || recorded.project.toLowerCase() === repository.toLowerCase())
+    )
+      recorded.key = `${repository}#${short[1]}`;
     if (!ticketMatches(access, recorded)) return recorded;
     const key = JSON.stringify(["ticket", recorded.source, recorded.key, recorded.url]);
     const live = await read(key, async () => {
