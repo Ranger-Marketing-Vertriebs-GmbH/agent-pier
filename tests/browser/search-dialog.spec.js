@@ -196,6 +196,19 @@ test("hub tabs and Runtime groups open their place", async ({ page }) => {
     // The reader scrolls back up: the next link within the tab must land again.
     await page.mouse.move(640, 300);
     await page.mouse.wheel(0, -10000);
+    // The wheel scrolls on after the call returns: a link opened while it still
+    // runs would be carried back to the top by it.
+    await expect
+      .poll(() =>
+        page.getByRole("heading", { name: heading, exact: true }).evaluate((el) => {
+          for (let node = el.parentElement; node; node = node.parentElement) {
+            const scrolls = /(auto|scroll)/.test(getComputedStyle(node).overflowY);
+            if (scrolls && node.scrollHeight > node.clientHeight) return node.scrollTop;
+          }
+          return document.scrollingElement.scrollTop;
+        }),
+      )
+      .toBe(0);
   } // Speicher opens its clean-up list at once.
   await expect(
     page.getByRole("button", { name: /^Installierte Abhängigkeiten der Agenten:/ }),
