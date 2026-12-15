@@ -1,0 +1,346 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { approveShown, running, setup, until } from "../helpers/mods.js";
+import { createModService } from "../../server/features/mods/mod-service.js";
+
+const FIXTURES = new URL("../fixtures/mods/", import.meta.url).pathname;
+const CLIENT = new URL(
+  "../../server/features/mods/client/agentpier-mod.mjs",
+  import.meta.url,
+).pathname;
+const POINT = "notification.beforeSend";
+// What a notification filter accepts here: the same keys, a title of up to 200 characters.
+const accept = (candidate, current) =>
+  Object.keys(candidate).every((key) => key in current) &&
+  typeof candidate.title === "string" &&
+  candidate.title.length <= 200
+    ? candidate
+    : null;
+
+const SESSIONS = {
+  s1: { id: "s1", tool: "claude", status: "running" },
+  s2: { id: "s2", tool: "codex", status: "running" },
+  stage: { id: "stage", tool: "claude", pipeline: "p", status: "running" },
+  shell: { id: "shell", tool: "shell", status: "running" },
+  guest: { id: "guest", tool: "claude", userId: "u1", status: "running" },
+};
+
+// A service of the fixture application with fake sessions and projects.
+async function boot(t, { hookOptions, env } = {}) {
+  const { f, cwd } = await setup(t);
+  const app = f.application;
+  app.sessions.get = async (id) => (SESSIONS[id] ? { ...SESSIONS[id], cwd } : null);
+  app.sessionMcp.grantFor = (id) => ({ projectIds: [id === "s2" ? "p2" : "p1"] });
+  const mods = createModService(app, { dataDir: f.dataDir, hookOptions, env });
+  t.after(() => mods.close());
+  const logs = (id) =>
+    mods
+      .logs(id)
+      .filter((line) => line.source === "agentpier")
+      .map((line) => line.text);
+  const install = async (fixture, { id = fixture, manifest = {}, run = true } = {}) => {
+    const dir = path.join(cwd, id);
+    await fs.cp(path.join(FIXTURES, fixture), dir, { recursive: true });
+    await fs.copyFile(CLIENT, path.join(dir, "agentpier-mod.mjs"));
+    const file = path.join(dir, "mod.json");
+    const current = JSON.parse(await fs.readFile(file, "utf8"));
+    await fs.writeFile(file, JSON.stringify({ ...current, id, ...manifest }));
+    await mods.submit({ sessionId: "s1", path: id });
+    if (!run) return;
+    await approveShown(mods, id);
+    await mods.setEnabled(id, true);
+    await running(mods, id);
+  };
+  const seen = async (id) => {
+    const file = path.join(f.dataDir, "mods", "storage", id, "seen.jsonl");
+    const text = await fs.readFile(file, "utf8").catch(() => "");
+    return text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  };
+  return { f, cwd, mods, hooks: mods.hooks, logs, install, seen };
+}
+
+test("hooks: services.hooks is the service's hook service", async (t) => {
+  const { f, hooks } = await boot(t);
+  assert.ok(hooks);
+  assert.equal(typeof f.application.mods.hooks.emit, "function");
+});
+
+test("hooks: an event reaches a running mod with the session, and emit returns at once", async (t) => {
+  const { hooks, install, seen } = await boot(t);
+  await install("hook-echo");
+  assert.equal(
+    hooks.emit("session.turnFinished", { a: 1 }, { sessionId: "s1" }),
+    undefined,
+  );
+  const [event] = await until(async () => {
+    const list = await seen("hook-echo");
+    return list.length ? list : null;
+  });
+  assert.deepEqual(event, {
+    kind: "event",
+    payload: { a: 1 },
+    session: { id: "s1", cli: "claude", projectId: "p1" },
+    version: 1,
+  });
+  // An unknown point, a filter point used as an event and bad options never throw.
+  hooks.emit("nope", {});
+  hooks.emit(POINT, {});
+  hooks.emit("session.turnFinished", {}, null);
+});
+
+test("hooks: a delivery without a session carries session null", async (t) => {
+  const { hooks, install, seen } = await boot(t);
+  await install("hook-echo");
+  hooks.emit("session.turnFinished", { run: 1 });
+  const [event] = await until(async () => {
+    const list = await seen("hook-echo");
+    return list.length ? list : null;
+  });
+  assert.equal(event.session, null);
+  const result = await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.deepEqual(result, { value: { title: "t [hook-echo]" }, vetoedBy: null });
+});
+
+test("hooks: filters run in the owner's order; swapping the order swaps the result", async (t) => {
+  const { mods, hooks, install } = await boot(t);
+  await install("hook-echo", { id: "first" });
+  await install("hook-echo", { id: "second" });
+  mods.update("first", { order: 1 });
+  mods.update("second", { order: 2 });
+  assert.equal(
+    (await hooks.filter(POINT, { title: "t" }, { accept })).value.title,
+    "t [first] [second]",
+  );
+  mods.update("first", { order: 3 });
+  assert.equal(
+    (await hooks.filter(POINT, { title: "t" }, { accept })).value.title,
+    "t [second] [first]",
+  );
+});
+
+test("hooks: a veto ends the chain and names the mod", async (t) => {
+  const { mods, hooks, install } = await boot(t);
+  await install("hook-echo", { id: "mod-a" });
+  await install("hook-veto", { id: "mod-b" });
+  await install("hook-echo", { id: "mod-c" });
+  mods.update("mod-a", { order: 1 });
+  mods.update("mod-b", { order: 2 });
+  mods.update("mod-c", { order: 3 });
+  const result = await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.deepEqual(result, { value: { title: "t [mod-a]" }, vetoedBy: "mod-b" });
+});
+
+test("hooks: a hanging filter times out, later mods still run, the total is bounded", async (t) => {
+  const { mods, hooks, install, logs } = await boot(t, {
+    hookOptions: { filterTimeoutMs: 120, filterTotalMs: 400 },
+  });
+  await install("hook-slow", { id: "slow1" });
+  await install("hook-slow", { id: "slow2" });
+  await install("hook-echo", { id: "after" });
+  mods.update("slow1", { order: 1 });
+  mods.update("slow2", { order: 2 });
+  mods.update("after", { order: 3 });
+  const started = Date.now();
+  const result = await hooks.filter(POINT, { title: "t" }, { accept });
+  const took = Date.now() - started;
+  assert.deepEqual(result, { value: { title: "t [after]" }, vetoedBy: null });
+  assert.ok(took >= 230 && took < 400, `took ${took} ms`);
+  assert.match(logs("slow1").join("\n"), /hook notification\.beforeSend: .*MOD_TIMEOUT/);
+});
+
+test("hooks: once the total budget is used the remaining mods are skipped and logged", async (t) => {
+  let clock = 1_000_000;
+  const { mods, hooks, install, logs, seen } = await boot(t, {
+    hookOptions: { now: () => clock },
+  });
+  await install("hook-echo", { id: "one" });
+  await install("hook-echo", { id: "two" });
+  mods.update("one", { order: 1 });
+  mods.update("two", { order: 2 });
+  const result = await hooks.filter(
+    POINT,
+    { title: "t" },
+    {
+      accept: (candidate, current) => {
+        clock += 3000;
+        return accept(candidate, current);
+      },
+    },
+  );
+  assert.equal(result.value.title, "t [one]");
+  assert.deepEqual(await seen("two"), []);
+  assert.match(
+    logs("two").join("\n"),
+    /hook notification\.beforeSend: skipped, .*3000 ms/,
+  );
+});
+
+test("hooks: an answer of the wrong shape leaves the value unchanged and is logged", async (t) => {
+  const { f, hooks, install, logs } = await boot(t);
+  await install("hook-bad");
+  const mode = path.join(f.dataDir, "mods", "storage", "hook-bad", "mode");
+  for (const kind of ["number", "null", "string", "long", "extra", "veto"]) {
+    await fs.mkdir(path.dirname(mode), { recursive: true });
+    await fs.writeFile(mode, kind);
+    const result = await hooks.filter(POINT, { title: "t" }, { accept });
+    assert.deepEqual(result, { value: { title: "t" }, vetoedBy: null }, kind);
+  }
+  assert.match(logs("hook-bad").join("\n"), /hook notification\.beforeSend:/);
+});
+
+test("hooks: a mod's failure is logged once a minute with a count of the rest", async (t) => {
+  let clock = 1_000_000;
+  const { hooks, install, logs } = await boot(t, { hookOptions: { now: () => clock } });
+  await install("hook-bad");
+  const lines = () =>
+    logs("hook-bad").filter((text) => text.startsWith("hook notification.beforeSend:"));
+  for (let i = 0; i < 3; i += 1) await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.equal(lines().length, 1);
+  clock += 61_000;
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.equal(lines().length, 2);
+  assert.match(lines()[1], /2 more in the last minute/);
+});
+
+test("hooks: a mod that throws, or answers a non-object, never disturbs the value", async (t) => {
+  const { hooks, install } = await boot(t);
+  await install("hook-echo");
+  // The accept callback refuses everything: the value stays as it was.
+  const refused = await hooks.filter(POINT, { title: "t" }, { accept: () => null });
+  assert.deepEqual(refused, { value: { title: "t" }, vetoedBy: null });
+  const thrown = await hooks.filter(
+    POINT,
+    { title: "t" },
+    {
+      accept: () => {
+        throw new Error("boom");
+      },
+    },
+  );
+  assert.deepEqual(thrown, { value: { title: "t" }, vetoedBy: null });
+});
+
+test("hooks: a disabled, stopped, pending or unapproved mod receives nothing", async (t) => {
+  const { mods, hooks, install, seen } = await boot(t);
+  await install("hook-echo", { id: "off" });
+  await install("hook-echo", { id: "never", run: false });
+  assert.equal(hooks.has(POINT), true);
+  await mods.setEnabled("off", false);
+  assert.equal(hooks.has(POINT), false);
+  hooks.emit("session.turnFinished", {}, { sessionId: "s1" });
+  const result = await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.deepEqual(result, { value: { title: "t" }, vetoedBy: null });
+  assert.deepEqual(await seen("off"), []);
+  assert.deepEqual(await seen("never"), []);
+  assert.equal(hooks.has("run.finished"), false);
+});
+
+test("hooks: a crashed mod is skipped without a delay", async (t) => {
+  const { mods, hooks, install } = await boot(t);
+  await install("hook-echo");
+  await install("hook-echo", { id: "dead" });
+  await mods.setEnabled("dead", false);
+  const started = Date.now();
+  const result = await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.equal(result.value.title, "t [hook-echo]");
+  assert.ok(Date.now() - started < 500);
+});
+
+test("hooks: a hook written for another version is skipped, logged once and shown", async (t) => {
+  const { mods, hooks, install, logs, seen } = await boot(t);
+  await install("hook-echo", {
+    manifest: {
+      hooks: [
+        { point: "session.turnFinished", version: 2 },
+        { point: POINT, version: 1 },
+      ],
+    },
+  });
+  hooks.emit("session.turnFinished", {}, { sessionId: "s1" });
+  hooks.emit("session.turnFinished", {}, { sessionId: "s1" });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.deepEqual(await seen("hook-echo"), []);
+  const wanted = logs("hook-echo").filter((text) =>
+    text.includes("written for version 2, this AgentPier offers version 1"),
+  );
+  assert.equal(wanted.length, 1);
+  assert.deepEqual(hooks.skipped(), [
+    { modId: "hook-echo", point: "session.turnFinished", wanted: 2, offered: 1 },
+  ]);
+  assert.deepEqual(mods.get("hook-echo").hookNotes, hooks.skipped());
+  assert.equal(hooks.has("session.turnFinished"), false);
+  assert.equal(hooks.has(POINT), true);
+});
+
+test("hooks: mods are offered a session's deliveries by the rule that offers its tools", async (t) => {
+  const { mods, hooks, install, seen } = await boot(t);
+  await install("hook-echo");
+  const count = async () => (await seen("hook-echo")).length;
+  const probe = async (sessionId, projectId) => {
+    const before = await count();
+    hooks.emit("session.turnFinished", {}, { sessionId, projectId });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return (await count()) - before;
+  };
+  assert.equal(await probe("s1"), 1);
+  // Sessions mods may not see: a pipeline stage, a shell, a restricted user, unknown.
+  for (const id of ["stage", "shell", "guest", "ghost"])
+    assert.equal(await probe(id), 0, id);
+  const filtered = await hooks.filter(
+    POINT,
+    { title: "t" },
+    { sessionId: "stage", accept },
+  );
+  assert.equal(filtered.value.title, "t");
+  // appliesTo.
+  mods.update("hook-echo", { appliesTo: ["codex"] });
+  assert.equal(await probe("s1"), 0);
+  assert.equal(await probe("s2"), 1);
+  mods.update("hook-echo", { appliesTo: "all" });
+  // Selected projects, for a session and for a project without a session.
+  mods.update("hook-echo", { projectIds: ["p2"] });
+  assert.equal(await probe("s1"), 0);
+  assert.equal(await probe("s2"), 1);
+  assert.equal(await probe(undefined, "p1"), 0);
+  assert.equal(await probe(undefined, "p2"), 1);
+  assert.equal(await probe(undefined, undefined), 1);
+});
+
+test("hooks: at most 8 event deliveries are in flight per mod, the rest are dropped and counted", async (t) => {
+  let clock = 1_000_000;
+  const { hooks, install, logs } = await boot(t, {
+    hookOptions: { eventTimeoutMs: 600, now: () => clock },
+  });
+  await install("hook-slow");
+  for (let i = 0; i < 12; i += 1) hooks.emit("session.turnFinished", { i });
+  await until(() =>
+    logs("hook-slow").some((text) =>
+      /hook session\.turnFinished: 1 deliveries dropped/.test(text),
+    ),
+  );
+  // The 8 deliveries in flight time out; the failure is logged, and the mod takes
+  // deliveries again.
+  clock += 61_000;
+  await until(() => logs("hook-slow").some((text) => text.includes("MOD_TIMEOUT")));
+  hooks.emit("session.turnFinished", {});
+  clock += 61_000;
+  await until(
+    () => logs("hook-slow").filter((text) => text.includes("MOD_TIMEOUT")).length > 1,
+  );
+});
+
+test("hooks: with mods globally off nothing is delivered", async (t) => {
+  const { hooks } = await boot(t, { env: { AGENTPIER_MODS: "off" } });
+  assert.equal(hooks.has(POINT), false);
+  assert.deepEqual(hooks.skipped(), []);
+  assert.deepEqual(await hooks.filter(POINT, { title: "t" }, { accept }), {
+    value: { title: "t" },
+    vetoedBy: null,
+  });
+  assert.equal(hooks.emit("session.turnFinished", {}), undefined);
+});

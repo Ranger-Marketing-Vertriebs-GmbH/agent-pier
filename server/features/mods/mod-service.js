@@ -3,6 +3,8 @@ import { isCodingCli } from "../clis/catalog.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { modsChanged } from "./live-topics.js";
 import { exposedToolName } from "./mod-manifest.js";
+import { createModHooks } from "./mod-hooks.js";
+import { matches } from "./mod-applicability.js";
 import { createModHostApi } from "./mod-host-api.js";
 import { createModLive } from "./mod-live.js";
 import { createWebReports } from "./mod-web-reports.js";
@@ -41,7 +43,14 @@ const SETTINGS = {
  */
 export function createModService(
   services,
-  { dataDir, env = process.env, routeTimeoutMs, live, supervisorOptions = {} } = {},
+  {
+    dataDir,
+    env = process.env,
+    routeTimeoutMs,
+    live,
+    supervisorOptions = {},
+    hookOptions = {},
+  } = {},
 ) {
   const enabledGlobally = env.AGENTPIER_MODS !== "off";
   let closed = false;
@@ -77,6 +86,13 @@ export function createModService(
     },
   });
   supervisor.on("status", announce);
+  const hooks = createModHooks(services, {
+    ...hookOptions,
+    store,
+    supervisor,
+    log,
+    enabledGlobally,
+  });
   const routes = createModRoutes({ store, supervisor, timeoutMs: routeTimeoutMs });
   const webReports = createWebReports({ store, log });
   const liveReads = createModLive({ store, supervisor, timeoutMs: routeTimeoutMs });
@@ -187,6 +203,7 @@ export function createModService(
       : state;
   };
   const view = (record) => ({
+    hookNotes: hooks.skipped().filter((note) => note.modId === record.id),
     ...record,
     // Whether the installed version has a process; true until a version is approved.
     hasServer: record.revision ? Boolean(record.manifest?.server) : true,
@@ -243,14 +260,9 @@ export function createModService(
     }
   };
 
-  const matches = (record, cli, projectId) => {
-    const applies = record.appliesTo ?? record.manifest.appliesTo;
-    if (applies !== "all" && !applies.includes(cli)) return false;
-    return record.projectIds === "all" || record.projectIds.includes(projectId);
-  };
-
   const api = {
     enabledGlobally,
+    hooks,
 
     start() {
       if (!enabledGlobally) return;

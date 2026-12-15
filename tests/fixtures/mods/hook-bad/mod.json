@@ -1,0 +1,8 @@
+{
+  "id": "hook-bad",
+  "name": "Fixture hook bad",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "server": "server.js",
+  "hooks": [{ "point": "notification.beforeSend", "version": 1 }]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "hook-echo",
+  "name": "Fixture hook echo",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "server": "server.mjs",
+  "hooks": [
+    { "point": "session.turnFinished", "version": 1 },
+    { "point": "notification.beforeSend", "version": 1 }
+  ]
+}
