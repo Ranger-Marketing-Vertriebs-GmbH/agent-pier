@@ -293,3 +293,27 @@ test(
     assert.equal(webLines().at(-1), "web: loaded in the app");
   },
 );
+
+test(
+  "in the real app a mod's topic is on the live hub and its signal reaches it",
+  { timeout },
+  async (t) => {
+    const { f, get } = await install(t);
+    // The app attaches its hub after the mod service exists (a bug once left both
+    // the topic and the signal without a hub).
+    const hub = f.application.live;
+    assert.ok(hub.topics.has("mod.web-echo.status"));
+    const invalidated = [];
+    const invalidate = hub.invalidate.bind(hub);
+    hub.invalidate = (name, ...rest) => {
+      invalidated.push(name);
+      return invalidate(name, ...rest);
+    };
+    const signalled = await get("/x/signal", {
+      method: "POST",
+      body: { name: "status" },
+    });
+    assert.equal(signalled.status, 200);
+    assert.ok(invalidated.includes("mod.web-echo.status"), invalidated.join(","));
+  },
+);
