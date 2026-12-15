@@ -6,6 +6,7 @@ import {
   exposedToolName,
   manifestWidening,
   parseManifest,
+  webRootOf,
 } from "../../server/features/mods/mod-manifest.js";
 
 const valid = {
@@ -37,6 +38,8 @@ test("constants", () => {
     "sessions.start",
     "storage",
     "tools",
+    "routes",
+    "live",
   ]);
 });
 
@@ -187,4 +190,93 @@ test("a tool schema with top-level composition keywords is refused", () => {
   assert.ok(
     parseManifest({ ...valid, tools: [{ ...valid.tools[0], inputSchema: nested }] }),
   );
+});
+
+const webBase = {
+  id: "demo",
+  name: "Demo",
+  version: "1.0.0",
+  apiVersion: 1,
+  server: "server.js",
+};
+
+test("accepts a web entry under web/ and defaults web and live", () => {
+  const withWeb = parseManifest({ ...webBase, web: "web/main.mjs" });
+  assert.equal(withWeb.web, "web/main.mjs");
+  assert.deepEqual(withWeb.live, []);
+  assert.equal(webRootOf(withWeb), "web");
+  const without = parseManifest(webBase);
+  assert.equal(without.web, null);
+  assert.equal(webRootOf(without), null);
+});
+
+test("refuses a web entry outside web/ or with another extension", () => {
+  for (const web of [
+    "main.mjs",
+    "web/../server.mjs",
+    "web/main.jsx",
+    "/abs/web/main.mjs",
+  ])
+    assert.throws(() => parseManifest({ ...webBase, web }), {
+      code: "MOD_MANIFEST_INVALID",
+    });
+});
+
+test("live topics need the live permission and a server", () => {
+  const ok = parseManifest({ ...webBase, permissions: ["live"], live: ["status"] });
+  assert.deepEqual(ok.live, ["status"]);
+  assert.throws(
+    () => parseManifest({ ...webBase, live: ["status"] }),
+    (error) => {
+      assert.equal(error.code, "MOD_MANIFEST_INVALID");
+      assert.match(error.issues.join("\n"), /live permission/);
+      return true;
+    },
+  );
+});
+
+test("routes and live permissions need a server entry", () => {
+  for (const permission of ["routes", "live"])
+    assert.throws(
+      () =>
+        parseManifest({
+          ...webBase,
+          server: null,
+          web: "web/main.mjs",
+          permissions: [permission],
+        }),
+      (error) => {
+        assert.equal(error.code, "MOD_MANIFEST_INVALID");
+        assert.match(error.issues.join("\n"), new RegExp(permission));
+        return true;
+      },
+    );
+});
+
+test("refuses too many, duplicate or badly named live topics", () => {
+  const names = Array.from({ length: 11 }, (_, i) => `topic${i}`);
+  for (const live of [names, ["a", "a"], ["Bad-Name"]])
+    assert.throws(() => parseManifest({ ...webBase, permissions: ["live"], live }), {
+      code: "MOD_MANIFEST_INVALID",
+    });
+  assert.equal(
+    parseManifest({ ...webBase, permissions: ["live"], live: names.slice(0, 10) }).live
+      .length,
+    10,
+  );
+});
+
+test("widening reports web:new only when a web part appears", () => {
+  const without = parseManifest(webBase);
+  const withWeb = parseManifest({ ...webBase, web: "web/main.mjs" });
+  const moved = parseManifest({ ...webBase, web: "web/other.mjs" });
+  assert.deepEqual(manifestWidening(without, withWeb), ["web:new"]);
+  assert.deepEqual(manifestWidening(withWeb, moved), []);
+  assert.deepEqual(manifestWidening(withWeb, without), []);
+});
+
+test("widening reports a new routes permission", () => {
+  const before = parseManifest(webBase);
+  const after = parseManifest({ ...webBase, permissions: ["routes"] });
+  assert.deepEqual(manifestWidening(before, after), ["permission:routes"]);
 });

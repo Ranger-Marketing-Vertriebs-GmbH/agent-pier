@@ -47,6 +47,7 @@ const manifest = fc
     ),
     permissions: fc.uniqueArray(fc.constantFrom(...MOD_PERMISSIONS)),
     server: fc.constant("server.js"),
+    web: fc.option(fc.constantFrom("web/main.mjs", "web/a/b.js"), { nil: null }),
     tools: fc.uniqueArray(tool, { selector: (item) => item.name, maxLength: 5 }),
   })
   .map((m) => ({
@@ -70,6 +71,17 @@ test("a manifest never widens itself", () => {
     fc.property(manifest, (x) => {
       const parsed = parseManifest(x);
       assert.deepEqual(manifestWidening(parsed, parsed), []);
+    }),
+  );
+});
+
+test("widening reports web:new exactly when only the next manifest has a web part", () => {
+  fc.assert(
+    fc.property(manifest, manifest, (a, b) => {
+      const previous = parseManifest(a);
+      const next = parseManifest(b);
+      const gained = manifestWidening(previous, next).includes("web:new");
+      assert.equal(gained, Boolean(next.web) && !previous.web);
     }),
   );
 });
