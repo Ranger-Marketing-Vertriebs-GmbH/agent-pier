@@ -27,6 +27,7 @@ const IDS = [
   "web-part-old",
   "web-part-replace",
   "web-part-replace-b",
+  "web-part-throw",
   "web-part-wrap",
 ];
 
@@ -384,6 +385,23 @@ test("a part written for another version is skipped and named on the Mods page",
   try {
     await expect(original(page)).toBeVisible();
     await expect(field(page, "Old fixture input")).toHaveCount(0);
+    // The owner is told above the original composer, with a link to the mod's page.
+    const notice = page.getByText(
+      "“Fixture old part version” needs an update for the chat input.",
+      { exact: true },
+    );
+    await expect(notice).toBeVisible();
+    const noticeBox = await notice.boundingBox();
+    const composerBox = await original(page).boundingBox();
+    expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(composerBox.y);
+    await expect(page.getByRole("link", { name: "Open Mods", exact: true })).toHaveCount(
+      1,
+    );
+    await page.getByRole("link", { name: "Open Mods", exact: true }).click();
+    await expect(page).toHaveURL(/\/mods\/web-part-old$/);
+    await expect(page.getByText("Fixture old part version").first()).toBeVisible();
+    await page.getByRole("button", { name: /Parts session/ }).click();
+    await expect(original(page)).toBeVisible();
     const app = await openModDetails(page, "Fixture old part version");
     await expect(app.getByText("Replaces the chat input", { exact: true })).toBeVisible();
     await expect(
@@ -424,6 +442,57 @@ test("of two replacing mods the later one shows, and the earlier one says so", a
         { exact: true },
       ),
     ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("a replacement that throws on its first render shows the original, and is named", async ({
+  browser,
+}) => {
+  await only("web-part-throw");
+  const { context, page, inputs } = await chatPage(browser);
+  try {
+    await expect(original(page)).toBeVisible();
+    await original(page).fill("typed in the original");
+    await hostSend(page).click();
+    await expect
+      .poll(() => inputs.map((body) => body.text))
+      .toEqual(["typed in the original"]);
+    const app = await openModDetails(page, "Fixture throwing input");
+    await expect(app.getByText("Failed", { exact: true })).toBeVisible();
+    await expect(
+      app.getByText(/part chat\.composer: .*fixture input threw at once/),
+    ).toBeVisible();
+    await expect
+      .poll(async () => (await logLines("web-part-throw")).join("\n"))
+      .toContain("web: part chat.composer:");
+  } finally {
+    await context.close();
+  }
+});
+
+test("more text than the limit through a replacement leaves the draft usable", async ({
+  browser,
+}) => {
+  await only("web-part-replace");
+  const { context, page, inputs } = await chatPage(browser);
+  try {
+    // The fixture's field sets no maxLength: the host cuts the value at its limit.
+    await field(page, "Fixture input").fill("x".repeat(32001));
+    await expect
+      .poll(async () => (await field(page, "Fixture input").inputValue()).length)
+      .toBe(32000);
+    // A fresh tab without mods (as after a reload): the draft reads, types and sends.
+    await page.goto("/sessions/parts-session/chat?mods=off");
+    await expect(original(page)).toBeVisible();
+    await expect(original(page)).toHaveValue("x".repeat(32000));
+    await original(page).fill("typed after the reload");
+    await expect(original(page)).toHaveValue("typed after the reload");
+    await hostSend(page).click();
+    await expect
+      .poll(() => inputs.map((body) => body.text))
+      .toEqual(["typed after the reload"]);
   } finally {
     await context.close();
   }
