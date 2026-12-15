@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantSemanticMemoryCopy = localizedCopy(
   de.assistantSemanticMemoryCopy,
   en.assistantSemanticMemoryCopy,
+  "assistantSemanticMemoryCopy",
 );

@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantModelOptionsCopy = localizedCopy(
   de.assistantModelOptionsCopy,
   en.assistantModelOptionsCopy,
+  "assistantModelOptionsCopy",
 );

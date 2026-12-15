@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const agentPinboardCopy = localizedCopy(
   de.agentPinboardCopy,
   en.agentPinboardCopy,
+  "agentPinboardCopy",
 );

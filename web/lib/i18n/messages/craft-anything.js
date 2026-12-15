@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const craftAnythingCopy = localizedCopy(
   de.craftAnythingCopy,
   en.craftAnythingCopy,
+  "craftAnythingCopy",
 );

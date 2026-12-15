@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantSftpCopy = localizedCopy(
   de.assistantSftpCopy,
   en.assistantSftpCopy,
+  "assistantSftpCopy",
 );

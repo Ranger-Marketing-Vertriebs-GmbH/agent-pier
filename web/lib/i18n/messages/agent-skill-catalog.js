@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const agentSkillCatalogCopy = localizedCopy(
   de.agentSkillCatalogCopy,
   en.agentSkillCatalogCopy,
+  "agentSkillCatalogCopy",
 );

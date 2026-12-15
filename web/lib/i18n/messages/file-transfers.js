@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const fileTransfersCopy = localizedCopy(
   de.fileTransfersCopy,
   en.fileTransfersCopy,
+  "fileTransfersCopy",
 );

@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const projectDeletionCopy = localizedCopy(
   de.projectDeletionCopy,
   en.projectDeletionCopy,
+  "projectDeletionCopy",
 );

@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantMixtureCopy = localizedCopy(
   de.assistantMixtureCopy,
   en.assistantMixtureCopy,
+  "assistantMixtureCopy",
 );

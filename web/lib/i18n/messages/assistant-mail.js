@@ -5,4 +5,5 @@ import { localizedCopy } from "../index.js";
 export const assistantMailCopy = localizedCopy(
   de.assistantMailCopy,
   en.assistantMailCopy,
+  "assistantMailCopy",
 );

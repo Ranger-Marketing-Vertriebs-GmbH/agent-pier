@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const projectAgentsCopy = localizedCopy(
   de.projectAgentsCopy,
   en.projectAgentsCopy,
+  "projectAgentsCopy",
 );

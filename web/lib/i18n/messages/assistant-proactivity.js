@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantProactivityCopy = localizedCopy(
   de.assistantProactivityCopy,
   en.assistantProactivityCopy,
+  "assistantProactivityCopy",
 );
