@@ -1416,8 +1416,8 @@ test("two mods with the same own id keep unique entry ids", () => {
 
 test("a blank query still shows exactly the pages and actions groups with mod entries", () => {
   const entries = modSearchEntries(
-    [modItem("notes", "board", "Board")],
-    [{ ...modItem("notes", "sync", "Sync"), run() {} }],
+    [modItem("notes", "board", modText("Board", "Board"))],
+    [{ ...modItem("notes", "sync", modText("Sync", "Sync")), run() {} }],
     modRegistryStub,
   );
   const groups = searchEntries([...index, ...entries], "").map((group) => group.group);
@@ -1430,15 +1430,15 @@ test("a command's throw or rejection is recorded for its mod and never escapes",
   const [ok, thrower, rejecter] = modSearchEntries(
     [],
     [
-      { ...modItem("m", "ok", "Ok"), run: () => ran++ },
+      { ...modItem("m", "ok", modText("Ok", "Ok")), run: () => ran++ },
       {
-        ...modItem("m", "boom", "Boom"),
+        ...modItem("m", "boom", modText("Boom", "Boom")),
         run() {
           throw new Error("sync boom");
         },
       },
       {
-        ...modItem("m", "late", "Late"),
+        ...modItem("m", "late", modText("Late", "Late")),
         run: async () => Promise.reject(new Error("late")),
       },
     ],
@@ -1460,4 +1460,24 @@ test("a command's throw or rejection is recorded for its mod and never escapes",
 test("the restricted users' search never holds mod entries", () => {
   const users = buildUserSearchIndex({ agents: [{ id: "lumi", name: "Lumi" }] });
   assert.ok(!users.some((entry) => entry.id.startsWith("mod:")));
+});
+
+test("a failing failure recorder does not escape a command either", async () => {
+  const [entry] = modSearchEntries(
+    [],
+    [
+      {
+        ...modItem("m", "boom", modText("Boom", "Boom")),
+        run() {
+          throw new Error("x");
+        },
+      },
+    ],
+    {
+      fail() {
+        throw new Error("recorder down");
+      },
+    },
+  );
+  await entry.target.run();
 });

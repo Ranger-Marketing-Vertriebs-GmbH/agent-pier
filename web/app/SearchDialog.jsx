@@ -2,11 +2,9 @@ import React, { useMemo, useState } from "react";
 import CommandPalette from "../components/CommandPalette.jsx";
 import { getLanguage } from "../lib/i18n/index.js";
 import { searchCopy as copy } from "../lib/i18n/messages/search.js";
-import { buildSearchIndex } from "./search-entries.js";
-import { modSearchEntries } from "../lib/mods/mod-search-entries.js";
+import { ownerSearchIndex } from "./owner-search-index.js";
 import { useModItems } from "../lib/mods/registry.js";
 import { searchEntries } from "./search-index.js";
-import { workspaceEntries } from "../features/quick-open/workspace-entries.js";
 import useQuickOpenSources from "../features/quick-open/useQuickOpenSources.js";
 import { useAssignableDevices } from "../features/devices/useSessionDevices.js";
 import useRuntimes from "../features/assistants/useRuntimes.js";
@@ -51,21 +49,21 @@ export default function SearchDialog({
   const modCommands = useModItems("command");
   const offeredKey = offered.join();
   const index = useMemo(
-    () => [
-      ...buildSearchIndex({
-        agents,
-        connections,
-        agentsEnabled,
-        sessionOpen,
-        runOpen,
-        offered: offeredKey ? offeredKey.split(",") : [],
-        runtimes,
-        devicesAvailable,
-        devices: devices ?? [],
-        browsers: browsers ?? [],
-      }),
-      ...workspaceEntries(
-        {
+    () =>
+      ownerSearchIndex({
+        built: {
+          agents,
+          connections,
+          agentsEnabled,
+          sessionOpen,
+          runOpen,
+          offered: offeredKey ? offeredKey.split(",") : [],
+          runtimes,
+          devicesAvailable,
+          devices: devices ?? [],
+          browsers: browsers ?? [],
+        },
+        workspace: {
           workspace,
           agents,
           conversations,
@@ -78,10 +76,10 @@ export default function SearchDialog({
           inbox: sources.inbox,
           views,
         },
-        { agentsEnabled, devicesAvailable },
-      ),
-      ...modSearchEntries(modItems, modCommands),
-    ],
+        options: { agentsEnabled, devicesAvailable },
+        modItems,
+        modCommands,
+      }),
     [
       agents,
       conversations,
