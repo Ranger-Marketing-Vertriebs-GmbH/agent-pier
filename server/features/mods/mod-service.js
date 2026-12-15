@@ -56,7 +56,12 @@ export function createModService(
 ) {
   const enabledGlobally = env.AGENTPIER_MODS !== "off";
   let closed = false;
-  const announce = () => modsChanged(services.live);
+  // The hook service reads the store's records once and starts over when they change.
+  let forgetRecords = () => {};
+  const announce = () => {
+    forgetRecords();
+    modsChanged(services.live);
+  };
   // The app attaches its live hub after the services exist: look it up on each use.
   const hub = {
     define: (topic) => (live ?? services.live)?.define?.(topic),
@@ -95,6 +100,7 @@ export function createModService(
     log,
     enabledGlobally,
   });
+  forgetRecords = () => hooks.invalidate();
   const routes = createModRoutes({ store, supervisor, timeoutMs: routeTimeoutMs });
   const webReports = createWebReports({ store, log });
   const liveReads = createModLive({ store, supervisor, timeoutMs: routeTimeoutMs });

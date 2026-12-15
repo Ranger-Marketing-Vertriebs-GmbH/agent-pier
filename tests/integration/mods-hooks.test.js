@@ -361,6 +361,9 @@ test("hooks: mods are offered a session's deliveries by the rule that offers its
   assert.equal(await probe("s2"), 1);
   assert.equal(await probe(undefined, "p1"), 0);
   assert.equal(await probe(undefined, "p2"), 1);
+  // Neither a session nor a project: only the mods that apply to every project.
+  assert.equal(await probe(undefined, undefined), 0);
+  mods.update("hook-echo", { projectIds: "all" });
   assert.equal(await probe(undefined, undefined), 1);
 });
 
@@ -430,6 +433,53 @@ test("hooks: a per-mod timeout is shortened to what is left of the total", async
   const took = Date.now() - started;
   assert.deepEqual(result, { value: { title: "t" }, vetoedBy: null });
   assert.ok(took >= 380 && took < 550, `took ${took} ms`);
+});
+
+test("hooks: a mod's pause ends when its revision changes", async (t) => {
+  const { cwd, mods, hooks, install } = await boot(t, {
+    hookOptions: { filterTimeoutMs: 150, filterTotalMs: 400, now: () => 1_000_000 },
+  });
+  await install("hook-slow");
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  const started = Date.now();
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.ok(Date.now() - started < 100, "paused");
+  const file = path.join(cwd, "hook-slow", "mod.json");
+  const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+  await fs.writeFile(file, JSON.stringify({ ...manifest, version: "1.0.1" }));
+  await mods.submit({ sessionId: "s1", path: "hook-slow" });
+  await approveShown(mods, "hook-slow");
+  await running(mods, "hook-slow");
+  const again = Date.now();
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.ok(Date.now() - again >= 120, "the new revision is asked again");
+});
+
+test("hooks: a mod that has little time left is skipped, not paused", async (t) => {
+  const { mods, hooks, install, logs } = await boot(t, {
+    hookOptions: { filterTimeoutMs: 300, filterTotalMs: 400 },
+  });
+  await install("hook-slow", { id: "slow1" });
+  await install("hook-slow", { id: "slow2" });
+  mods.update("slow1", { order: 1 });
+  mods.update("slow2", { order: 2 });
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.match(logs("slow1").join("\n"), /paused for 60 s/);
+  assert.doesNotMatch(logs("slow2").join("\n"), /paused/);
+  assert.match(logs("slow2").join("\n"), /hook notification\.beforeSend: .*used up/);
+});
+
+test("hooks: a stop by AgentPier is not logged as the mod's failure", async (t) => {
+  const { mods, hooks, install, logs } = await boot(t, {
+    hookOptions: { filterTimeoutMs: 2000, filterTotalMs: 3000 },
+  });
+  await install("hook-slow");
+  const pending = hooks.filter(POINT, { title: "t" }, { accept });
+  await sleep(150);
+  await mods.setEnabled("hook-slow", false);
+  const result = await pending;
+  assert.deepEqual(result, { value: { title: "t" }, vetoedBy: null });
+  assert.doesNotMatch(logs("hook-slow").join("\n"), /MOD_STOPPED|connection is closed/);
 });
 
 test("hooks: events reach a mod in the order emit was called, with the payload as it was", async (t) => {

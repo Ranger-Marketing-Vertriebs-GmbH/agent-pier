@@ -165,7 +165,9 @@ previews.
 
 A mod is told only about the sessions and projects its own tools are offered for (your
 interactive coding sessions that its CLI and project settings allow); never about
-pipeline stages, shells or other sessions. A mod that is slow or fails never holds
+pipeline stages, shells or other sessions. A notification that belongs to no session goes by
+its project where it has one (a pipeline run's) and otherwise only to mods set to **All
+projects**; notifications for restricted users never pass through a mod. A mod that is slow or fails never holds
 AgentPier up: a notification filter has one second per mod and three seconds in all, and
 the notification is sent unchanged when it does not answer; a filter that did not answer
 in time is not asked for a minute. Failures appear in the mod's **Log** as

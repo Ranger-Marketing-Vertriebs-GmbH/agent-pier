@@ -5,14 +5,12 @@ import { generateVAPIDKeys } from "web-push";
 import { privateDatabase } from "../../lib/private-database.js";
 import { problem, nameValue } from "../../lib/storage.js";
 import { pushId, pushSubscription, pushEvent } from "./push-validation.js";
-import { modOrigin } from "./push-origin.js";
-import { bounded, filterByMods } from "./mod-filter.js";
+import { bounded, filterByMods, filterableByMods } from "./mod-filter.js";
 import { buildPayload, pushSource } from "./push-content.js";
 import {
   migrateInformationalDefaults,
   newDevicePreferences,
   normalizePreferences,
-  modFilterableKinds,
   systemKinds,
   updatePreferences,
   validTimeZone,
@@ -441,16 +439,15 @@ export class NotificationService {
       targets = [];
     // The mods may change or suppress an informational notice, and only when a mod
     // filters: otherwise nothing here differs from before.
-    if (
-      input?.[modOrigin] !== true &&
-      modFilterableKinds.includes(event.kind) &&
-      this.host?.hooks?.has?.("notification.beforeSend")
-    ) {
+    if (filterableByMods(input, event, this.host?.hooks)) {
       const filtered = await filterByMods(
         { hooks: this.host?.hooks, logger: this.logger },
+        input,
         event,
         lazy,
       );
+      // A close during the filter's wait leaves no database to read.
+      if (this.closed) return { devices: 0, reason: "unavailable" };
       if (filtered.vetoed) return { devices: 0, reason: "mod" };
       if (filtered.resolved) lazy = null;
     }

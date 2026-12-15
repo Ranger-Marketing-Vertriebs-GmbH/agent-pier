@@ -231,14 +231,23 @@ export function pushEvent(input) {
 
 /**
  * What a mod's `notification.beforeSend` filter may answer: an object whose `title` and
- * `preview` are strings within the limits of an emitter's own (pushEvent); other keys
- * are ignored. Returns `{ title, preview }`, or null when the answer is not accepted.
+ * `preview`, where present, are strings within the limits of an emitter's own
+ * (pushEvent); other keys are ignored. The text is merged onto `current`, so a part the
+ * answer does not name (and every other key, `kind` among them) stays as it was; an
+ * empty `preview` removes the preview. Returns the merged value, or null when the
+ * answer is not accepted.
  */
-export function acceptedNoticeText(candidate) {
-  const { title, preview } = candidate ?? {};
-  if (typeof title !== "string" || title.length > textLimits.title) return null;
-  if (typeof preview !== "string" || preview.length > textLimits.preview) return null;
-  return { title, preview };
+export function acceptedNoticeText(candidate, current = {}) {
+  if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate))
+    return null;
+  const merged = { ...current };
+  for (const key of ["title", "preview"]) {
+    if (!Object.hasOwn(candidate, key)) continue;
+    const text = candidate[key];
+    if (typeof text !== "string" || text.length > textLimits[key]) return null;
+    merged[key] = text;
+  }
+  return merged;
 }
 
 // A rebuild question's inbox address encodes its ":" (push-content.js pushItem).
