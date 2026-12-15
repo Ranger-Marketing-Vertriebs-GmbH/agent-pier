@@ -7,7 +7,11 @@ import useSlashCompletion from "./useSlashCompletion.js";
 import ChatAttachments from "./ChatAttachments.jsx";
 import ModArea from "../../lib/mods/ModArea.js";
 import Part from "../../lib/mods/Part.js";
-import { composerCanSend, composerContract } from "./composer-contract.js";
+import {
+  composerCanAdd,
+  composerCanSend,
+  composerContract,
+} from "./composer-contract.js";
 import DictationButton from "../dictation/DictationButton.jsx";
 import { enterKeyHint, sendHint, shouldSubmitOnEnter } from "./enter-submit.js";
 import useTouchTap, { submitForm as submitByTap } from "../../lib/useTouchTap.js";
@@ -28,6 +32,7 @@ function DefaultComposer({
   deliveryLocked = false,
   attachments,
   canSend,
+  canAdd,
 }) {
   const input = useRef(null);
   const sendButton = useRef(null);
@@ -85,17 +90,7 @@ function DefaultComposer({
   return (
     <form className="composer chat-composer" onSubmit={submitForm}>
       <SlashCompletion completion={completion} />
-      <ChatAttachments
-        {...attachments}
-        disabled={
-          deliveryLocked ||
-          session.pipeline?.headless ||
-          session.status !== "running" ||
-          session.purpose === "login" ||
-          busy ||
-          modelPending
-        }
-      />
+      <ChatAttachments {...attachments} disabled={!canAdd} />
       <textarea
         ref={input}
         aria-autocomplete="list"
@@ -174,9 +169,10 @@ function DefaultComposer({
 export default function ChatComposer(props) {
   const state = { ...props, deliveryLocked: props.deliveryLocked ?? false };
   const canSend = composerCanSend(state);
+  const canAdd = composerCanAdd(state);
   return (
     <Part id="chat.composer" session={props.session} contract={composerContract(state)}>
-      <DefaultComposer {...props} canSend={canSend} />
+      <DefaultComposer {...props} canSend={canSend} canAdd={canAdd} />
     </Part>
   );
 }

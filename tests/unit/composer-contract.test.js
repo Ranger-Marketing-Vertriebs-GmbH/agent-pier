@@ -47,6 +47,8 @@ test("the contract has exactly the version 1 keys", () => {
   ]);
   assert.deepEqual(Object.keys(composerContract(state).attachments).sort(), [
     "add",
+    "canAdd",
+    "error",
     "items",
     "remove",
     "uploading",
@@ -130,8 +132,8 @@ test("attachment items carry only id and name; actions reach the hook", () => {
   state.attachments.uploading = true;
   const contract = composerContract(state);
   assert.deepEqual(contract.attachments.items, [
-    { id: "a", name: "a.png" },
-    { id: "b", name: "b.txt" },
+    { id: "a", name: "a.png", status: "ready" },
+    { id: "b", name: "b.txt", status: "uploading" },
   ]);
   assert.equal(contract.attachments.uploading, true);
   contract.attachments.add(["f"]);
@@ -147,4 +149,71 @@ test("canType is false for headless or stopped sessions", () => {
       .canType,
     false,
   );
+});
+
+test("item statuses: ready, uploading, failed; item keys id, name, status", () => {
+  const { state } = make();
+  state.attachments.attachments = [{ key: "a", name: "a", path: "/a" }];
+  state.attachments.pending = [
+    { key: "w", name: "w", status: "waiting" },
+    { key: "f", name: "f", status: "failed", receipt: { path: "/a" } },
+  ];
+  const items = composerContract(state).attachments.items;
+  assert.deepEqual(
+    items.map((item) => item.status),
+    ["ready", "uploading", "failed"],
+  );
+  for (const item of items)
+    assert.deepEqual(Object.keys(item).sort(), ["id", "name", "status"]);
+});
+
+test("attachments.error is the shown text or null", () => {
+  const { state } = make();
+  assert.equal(composerContract(state).attachments.error, null);
+  state.attachments.error = "Too many files";
+  assert.equal(composerContract(state).attachments.error, "Too many files");
+});
+
+test("busy includes the delivery lock", () => {
+  assert.equal(composerContract(make({ deliveryLocked: true }).state).busy, true);
+  assert.equal(composerContract(make().state).busy, false);
+});
+
+test("add and canAdd follow the default attachments control", () => {
+  const headless = {
+    id: "s",
+    tool: "c",
+    status: "running",
+    pipeline: { headless: true },
+  };
+  const reasons = {
+    deliveryLocked: { deliveryLocked: true },
+    busy: { busy: true },
+    modelPending: { modelPending: true },
+    headless: { session: headless },
+    stopped: { session: { id: "s", tool: "c", status: "exited" } },
+    login: { session: { id: "s", tool: "c", status: "running", purpose: "login" } },
+  };
+  for (const [name, patch] of Object.entries(reasons)) {
+    const { state, calls } = make(patch);
+    const contract = composerContract(state);
+    contract.attachments.add(["f"]);
+    assert.equal(calls.add.length, 0, name);
+    assert.equal(contract.attachments.canAdd, false, name);
+  }
+  const { state, calls } = make();
+  const contract = composerContract(state);
+  contract.attachments.add(["f"]);
+  assert.equal(calls.add.length, 1);
+  assert.equal(contract.attachments.canAdd, true);
+});
+
+test("send returns nothing", () => {
+  assert.equal(composerContract(make().state).send(), undefined);
+  assert.equal(composerContract(make({ busy: true }).state).send(), undefined);
+});
+
+test("canType is false when headless", () => {
+  const session = { id: "s", tool: "c", status: "running", pipeline: { headless: true } };
+  assert.equal(composerContract(make({ session }).state).canType, false);
 });
