@@ -1,8 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import Button from "../../components/Button.jsx";
-import ConfirmDialog from "../../components/ConfirmDialog.jsx";
 import Icon from "../../components/Icon.jsx";
-import Modal from "../../components/Modal.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
 import Switch from "../../components/Switch.jsx";
 import api from "../api.js";
@@ -11,12 +9,14 @@ import useLanguage from "../i18n/useLanguage.js";
 import useLiveTopic from "../live/useLiveTopic.js";
 import { applyIcons } from "./icons.js";
 import { applyMessages } from "./messages.js";
+import { ConfirmDialog, Modal } from "./ModDialogs.jsx";
 import { settledWithoutList, syncMods } from "./mod-loader.js";
 import { modsOff } from "./mods-off.js";
 import { modRegistry } from "./registry.js";
 import { applyTokens } from "./tokens.js";
 import { createWebReporter, revisionOf } from "./web-reports.js";
 
+// Modal and ConfirmDialog open in a portal, outside the markup around a mod's component.
 const ui = { Button, Modal, ConfirmDialog, Switch, StatusDot, Icon };
 
 // Failures and loads of web parts go to each mod's log on the server (mod_logs).

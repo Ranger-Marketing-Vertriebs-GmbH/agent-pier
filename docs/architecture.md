@@ -544,7 +544,7 @@ write, a server part and an optional web part ([mods](mods.md), [ADR 0019](adr/0
   checks it without running it (`mod-web-check.js`). In the owner's app,
   `web/lib/mods/mod-loader.js` follows the `mods` topic and imports and activates each
   entry, `mod-api.js` builds the `api` a web part gets and fills the registry
-  (`registry.js`, ids `mod:<id>:<own id>`), and the app renders the registry: pages at
+  (`registry.js`, ids `mod:<id>:<own id>`); its `api.ui.Modal` and `api.ui.ConfirmDialog` open through a portal on `document.body` that stops events from bubbling to the area around them (`ModDialogs.jsx`), and the app renders the registry: pages at
   `/m/<id>/…` (`ModPage.jsx`), menu entries, ⌘K entries (`mod-search-entries.js`, never
   in the restricted users' index), areas (`ModArea.js`), tokens, icons and texts. A
   failing import, `activate`, render or command is caught per mod, shown on the Mods

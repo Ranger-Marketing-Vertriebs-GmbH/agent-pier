@@ -3,6 +3,7 @@
 // a disposable server of their own (tests/helpers/mods-web-server.mjs explains why),
 // then approved and enabled through the owner's HTTP API, as the Mods page does.
 import { spawn } from "node:child_process";
+import net from "node:net";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -29,7 +30,24 @@ let scratch;
 let owner; // the owner's API client of the disposable server
 let storageState;
 
+// The port must be free: a server left over from another run would answer instead.
+async function assertPortFree() {
+  await new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", (error) =>
+      reject(
+        new Error(
+          `Port ${port} for the mods web test server is in use (${error.code}). ` +
+            "Stop what listens there or choose another AGENTPIER_TEST_PORT.",
+        ),
+      ),
+    );
+    probe.listen(port, "127.0.0.1", () => probe.close(resolve));
+  });
+}
+
 async function startServer(drafts) {
+  await assertPortFree();
   const child = spawn(process.execPath, ["tests/helpers/mods-web-server.mjs"], {
     cwd: root,
     env: {
@@ -41,7 +59,10 @@ async function startServer(drafts) {
   });
   let output = "";
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`No server:\n${output}`)), 20000);
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      reject(new Error(`The mods web test server did not start in 20 s:\n${output}`));
+    }, 20000);
     const read = (chunk) => {
       output += chunk;
       if (output.includes("Mods web test server:")) {
@@ -202,9 +223,11 @@ test("the search finds the page and the command; the command opens the dialog", 
     await page.keyboard.press("Escape");
     const search = await openSearch(page);
     await search.getByRole("combobox").fill("quick notes");
-    await expect(
-      search.getByRole("option").filter({ hasText: "Quick notes" }).first(),
-    ).toBeVisible();
+    const entry = search.getByRole("option").filter({ hasText: "Quick notes" }).first();
+    await expect(entry).toBeVisible();
+    await entry.click();
+    await expect(page).toHaveURL(`${origin}/m/quick-notes`);
+    await openSearch(page);
     await search.getByRole("combobox").fill("new quick note");
     const command = search.getByRole("option").filter({ hasText: "New quick note" });
     await expect(command).toBeVisible();
@@ -261,13 +284,16 @@ test("the composer of a session shows the mod's button, which adds a note", asyn
     await expect(button).toBeVisible();
     await button.click();
     const dialog = page.getByRole("dialog", { name: "New quick note" });
-    // The dialog sits inside the chat input's form: its keys and its button add the
-    // note and send nothing to the session.
+    // The dialog's form submits on Enter: the note is added, the app does not reload
+    // (the marker survives) and nothing reaches the session's chat input.
+    await page.evaluate(() => {
+      window.quickNotesMarker = true;
+    });
     const field = dialog.getByRole("textbox", { name: "Note" });
     await field.fill("From the composer");
     await field.press("Enter");
-    await field.press("ControlOrMeta+Enter");
     await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.quickNotesMarker === true)).toBe(true);
     const { notes } = await (await owner.get("/api/mods/quick-notes/x/notes")).json();
     expect(notes.map((note) => note.text)).toContain("From the composer");
     await button.click();

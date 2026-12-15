@@ -54,7 +54,13 @@ process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
 for (const signal of ["SIGINT", "SIGTERM"])
   process.once(signal, () => stop().then(() => process.exit(0)));
 
-await new Promise((resolve) => application.server.listen(port, "127.0.0.1", resolve));
+await new Promise((resolve) => {
+  application.server.once("error", (error) => {
+    console.error(`Mods web test server: port ${port} is not usable (${error.code}).`);
+    stop().finally(() => process.exit(1));
+  });
+  application.server.listen(port, "127.0.0.1", resolve);
+});
 for (const entry of await fs.readdir(drafts, { withFileTypes: true }))
   if (entry.isDirectory())
     await application.mods.submit({ sessionId: SEED, path: entry.name });
