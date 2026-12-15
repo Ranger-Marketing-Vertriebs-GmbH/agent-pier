@@ -1,7 +1,8 @@
 // Builds server/features/mods/client/agentpier-mod.mjs, the self-contained client
 // library copied into every mod folder: the JSON-RPC peer of mod-rpc.js (the same
 // framing the host uses) followed by client-part.js. Run after changing either file;
-// It also writes the copy the reminder example carries (docs/mods/examples/reminders/).
+// It also writes the copies the examples carry (docs/mods/examples/reminders/ and
+// docs/mods/examples/quick-notes/).
 // tests/unit/mod-client-build.test.js fails while a committed copy is out of date.
 import fs from "node:fs";
 import { isMainModule } from "../server/lib/is-main-module.js";
@@ -10,6 +11,10 @@ const mods = new URL("../server/features/mods/", import.meta.url);
 export const clientFile = new URL("client/agentpier-mod.mjs", mods);
 export const exampleClientFile = new URL(
   "../docs/mods/examples/reminders/agentpier-mod.mjs",
+  import.meta.url,
+);
+export const webExampleClientFile = new URL(
+  "../docs/mods/examples/quick-notes/agentpier-mod.mjs",
   import.meta.url,
 );
 
@@ -35,7 +40,7 @@ export function buildModClient() {
 
 if (isMainModule(import.meta.url)) {
   const built = buildModClient();
-  for (const file of [clientFile, exampleClientFile]) {
+  for (const file of [clientFile, exampleClientFile, webExampleClientFile]) {
     fs.writeFileSync(file, built);
     console.log(`Wrote ${file.pathname}`);
   }

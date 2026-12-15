@@ -2,7 +2,7 @@
 
 ---
 
-Status: accepted; stage 1 (server mods) implemented.
+Status: accepted; stage 1 (server mods) and stage 2 (web part) implemented.
 
 Date: 2026-12-14
 
@@ -52,17 +52,22 @@ approves, enables, disables, rolls back and deletes mods.
   files and use the network like any program you start." and "The permissions below
   only limit what the mod may ask AgentPier to do."
 - Permissions (`notify`, `sessions.read`, `sessions.send`, `sessions.start`, `storage`,
-  `tools`) describe what the mod may ask of the host API, nothing more. `sessions.start`
+  `tools`, and for a web part `routes` and `live`) describe what the mod may ask of the host API, nothing more. `sessions.start`
   costs money and has an owner-set limit per mod and hour (default 6); a refused or
   failed start falls back to a notification.
-- A new mod and every widening (a new permission or tool) wait for the owner's
-  approval. An approval names the revision the owner was shown, so a newer submission
+- A new mod and every widening (a new permission or tool, or a web part added to an
+  installed mod) wait for the owner's approval. An approval names the revision the owner was shown, so a newer submission
   cannot slip through. A code-only change is published without approval only while the
   owner has switched on the mod's development mode (off by default).
 - Mods reach only owner interactive sessions, and authoring needs the `mods:author`
   scope. An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one.
 - AgentPier runs no package manager and no lifecycle scripts for a mod; no per-mod nono
   profile. `AGENTPIER_MODS=off` starts AgentPier without any mod.
+
+- A web part runs in the owner's browser tab with the owner's rights there. The
+  approval dialog of a mod with a web part says: "The web part of this mod runs in your
+  browser inside AgentPier. It can see and do there whatever you can." It never runs in
+  the restricted users' app, on the login screen or in the artifact viewer.
 
 ### Process per mod
 
@@ -72,6 +77,36 @@ process group and kills the group when the server is gone. Host and mod speak JS
 over stdio; the mod imports a generated, self-contained client library. Storage,
 logs and the current and previous revision live under `<data dir>/mods/`.
 
+### Web part (stage 2)
+
+- **Plain ES modules with the host's React.** AgentPier bundles nothing on install: a
+  web part is `.mjs`/`.js` files the browser loads as they are, without JSX or
+  package imports. React and AgentPier's components come through the `api` object
+  `activate(api)` receives, because a file outside the app's bundle cannot import
+  `react` and an import map would need a change of the content security policy, which
+  stays `script-src 'self'` (no inline scripts, `blob:` or `data:` modules, no
+  `eval`).
+- **Served only from `web/`, under a revisioned URL.** Only the `web/` folder of the
+  active revision of an enabled mod is served, at
+  `/api/mods/<id>/web/<revision>/<path>`, with a fixed content type table, `nosniff`
+  and an immutable cache header. A mod's server code and manifest never reach the
+  browser, and a new revision is a new URL, so no tab keeps old code from a cache.
+- **Own addresses `/m/<id>/…`.** Mod pages get their own address space;
+  `/mods/<id>` stays the owner's page about the mod. Registered ids are namespaced as
+  `mod:<id>:<own id>`, so mods cannot collide with each other or with AgentPier.
+- **Routes over the RPC, not ports.** A mod's routes (`/api/mods/<id>/x/<path>`) are
+  JSON calls over the existing JSON-RPC connection: no listening port per mod, the same
+  supervision as tools, a 30-second timeout, 512 KiB answers, owner only behind the
+  mutation guard. Live topics are declared in the manifest, named `mod.<id>.<name>`
+  on the live channel, and exist while the mod runs.
+- **Failures contained and reported to the mod log.** A module that fails to load, an
+  `activate` that throws or times out, a component that throws while rendering and a
+  failing command are caught; the app renders as without that mod and the Mods page
+  names the failure from the tab's own state. The tab also reports each failure, and
+  that it loaded the current revision, to the mod's log (rate-limited, active revision
+  only), so the session that wrote the mod reads the result with `mod_logs`.
+  `?mods=off` turns web parts off for a browser tab.
+
 ### Staged rollout
 
 Each stage ships on its own:
@@ -80,8 +115,10 @@ Each stage ships on its own:
    host API, authoring tools and guide, approval, the Mods page, start without mods,
    backups. Proof: the reminder mod in `docs/mods/examples/reminders/`, written only
    against the guide.
-2. **Web loader and additions:** pages, sidebar, search and commands, theme tokens,
-   icons and texts, and the mod's own HTTP routes and live topics.
+2. **Web loader and additions** (implemented): pages, sidebar, search and commands,
+   components in named areas, theme tokens, icons and texts, and the mod's own HTTP
+   routes and live topics. Proof: the quick-notes mod in
+   `docs/mods/examples/quick-notes/`, written only against the guide.
 3. **Overridable parts:** replace and wrap registered parts, error fallback to the
    original, version checks and conflicts; first the chat composer.
 4. **Server hooks:** events to observe and filters that fail open.
@@ -94,13 +131,19 @@ Each stage ships on its own:
   owner can disable, roll back, delete or start without mods.
 - The owner must trust approved code like any program they run: the permissions do not
   confine file or network access.
-- Stage 1 cannot change the UI or intercept events; the guide says so, so sessions tell
-  the owner instead of working around it.
+- A web part has the owner's rights in the browser: approving one is trusting its
+  code with everything the owner can do in AgentPier.
+- Mods cannot yet replace or wrap AgentPier's own UI or intercept events; the guide
+  says so, so sessions tell the owner instead of working around it.
 
 ## Verification
 
 `tests/integration/mods-reminders.test.js` installs, approves and enables the reminder
 example through the service and checks delivery to the session, the owner
 notification, per-session `list` and `cancel`, input refusals and an overdue reminder
-after a restart. The mod service, supervisor, host API, session tools, routes and
+after a restart. `tests/integration/mods-quick-notes.test.js` does the same for the
+quick-notes example (routes, live topic, tool), and `tests/browser/mods-web.spec.js`
+runs it and two broken web parts in a real AgentPier in the browser: page, menu,
+search, command, composer button, live updates, disabling, `?mods=off`, and failures
+on the Mods page and in the mod log. The mod service, supervisor, host API, session tools, routes and
 backups have their own tests under `tests/unit/` and `tests/integration/`.

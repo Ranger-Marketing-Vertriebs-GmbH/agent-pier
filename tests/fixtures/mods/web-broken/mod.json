@@ -1,0 +1,7 @@
+{
+  "id": "web-broken",
+  "name": "Fixture broken web part",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "web": "web/main.mjs"
+}

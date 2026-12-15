@@ -506,8 +506,8 @@ that shape are never adopted ([ADR 0015](adr/0015-mcp-headers-in-the-vault.md)).
 
 ## Mods
 
-`server/features/mods/` runs AgentPier mods: owner-approved server code that coding
-sessions write ([mods](mods.md), [ADR 0019](adr/0019-agentpier-mods.md)).
+`server/features/mods/` runs AgentPier mods: owner-approved code that coding sessions
+write, a server part and an optional web part ([mods](mods.md), [ADR 0019](adr/0019-agentpier-mods.md)).
 
 - **Process per mod.** Mod code never runs in the server. The supervisor
   (`mod-supervisor.js`) starts one Node process per enabled mod, restarts it with a
@@ -538,8 +538,26 @@ sessions write ([mods](mods.md), [ADR 0019](adr/0019-agentpier-mods.md)).
   `notifications/tools/list_changed`. A running session gets a mod's new or changed
   tools after **Reload & resume**; the guide and the authoring tools tell sessions to
   ask the owner for it.
+- **Web part.** A mod's `web/` folder is served only for the active revision of an
+  enabled mod, at `/api/mods/<id>/web/<revision>/<path>`, with a fixed content type
+  table, `nosniff` and an immutable cache header (`mod-web-files.js`); `mod_check`
+  checks it without running it (`mod-web-check.js`). In the owner's app,
+  `web/lib/mods/mod-loader.js` follows the `mods` topic and imports and activates each
+  entry, `mod-api.js` builds the `api` a web part gets and fills the registry
+  (`registry.js`, ids `mod:<id>:<own id>`), and the app renders the registry: pages at
+  `/m/<id>/…` (`ModPage.jsx`), menu entries, ⌘K entries (`mod-search-entries.js`, never
+  in the restricted users' index), areas (`ModArea.js`), tokens, icons and texts. A
+  failing import, `activate`, render or command is caught per mod, shown on the Mods
+  page from the tab's state and reported to the mod log through
+  `POST /api/mods/<id>/web-failures` (`mod-web-reports.js`). `?mods=off` turns web parts
+  off for the tab (`mods-off.js`).
+- **Routes and live topics.** `/api/mods/<id>/x/<path>` reaches the mod's `routes` over
+  the same JSON-RPC connection (`mod-routes-proxy.js`): no port per mod, 30 s timeout,
+  512 KiB JSON answers, owner only. The mod service looks the app's live hub up on each
+  use, because the app attaches the hub after the services exist.
 
-The live topic `mods` is described under [Live channel](#live-channel).
+The live topics `mods` and `mod.<id>.<name>` are described under
+[Live channel](#live-channel).
 
 ## Artifacts
 

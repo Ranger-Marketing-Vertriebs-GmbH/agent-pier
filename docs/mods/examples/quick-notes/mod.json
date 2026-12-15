@@ -1,0 +1,26 @@
+{
+  "id": "quick-notes",
+  "name": "Quick notes",
+  "version": "1.0.0",
+  "description": "Short notes on a page of their own, added from the page, from a button next to the chat input, from the search or by a session.",
+  "author": "AgentPier example",
+  "apiVersion": 1,
+  "appliesTo": "all",
+  "permissions": ["tools", "storage", "routes", "live"],
+  "server": "server.mjs",
+  "web": "web/main.mjs",
+  "live": ["notes"],
+  "tools": [
+    {
+      "name": "add_note",
+      "description": "Adds a short note (1 to 1000 characters) to the owner's quick notes, shown on the Quick notes page in AgentPier. Returns { id }.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 1000 } },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "readOnly": false
+    }
+  ]
+}

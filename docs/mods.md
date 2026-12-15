@@ -1,23 +1,32 @@
 # Mods
 
-Mods add server features to AgentPier. You tell a coding session in plain words what
-you want ("remind me of X at 5 pm"), the session writes the mod, and you decide on the
-**Mods** page whether it may run. A mod can offer its own tools to your sessions and
-work in the background: send you notifications, send a prompt to a session, resume or
-start a session, and keep its own data.
+Mods add features to AgentPier. You tell a coding session in plain words what you want
+("remind me of X at 5 pm", "a page with my quick notes"), the session writes the mod,
+and you decide on the **Mods** page whether it may run. A mod can offer its own tools
+to your sessions and work in the background: send you notifications, send a prompt to
+a session, resume or start a session, and keep its own data. With a **web part** it
+also adds to the app in your browser: pages, menu and search entries, buttons in named
+places, and its own look.
 
 ![The Mods page with a mod's permissions, settings and log](screenshots/mods-page.png)
 
 The design is recorded in [ADR 0019](adr/0019-agentpier-mods.md); the technical
 overview is in [Architecture](architecture.md#mods).
 
-## What stage 1 can and cannot do
+<a id="what-stage-1-can-and-cannot-do"></a>
 
-This first version has **server mods only**:
+## What mods can and cannot do
 
-- **No UI changes.** A mod cannot add pages, buttons or panels, or change how
-  AgentPier looks.
-- **No HTTP routes.** A mod cannot serve pages or receive webhooks through AgentPier.
+A mod has a **server part**, a Node.js process of its own, and, if it wants, a **web
+part** that runs in the owner's AgentPier app in the browser ([The web part](#the-web-part)).
+
+- **UI only through the web part's calls.** A web part adds pages, menu entries,
+  search entries and commands, and components in named places (the session header,
+  the chat composer's toolbar, the sidebar, Settings); it can change design tokens,
+  icons and texts. It cannot replace or restyle AgentPier's own pages or components
+  beyond that.
+- **Routes only for its own pages.** A mod's routes answer the owner's browser, signed
+  in as the owner. They are not public and cannot receive webhooks.
 - **No hooks yet.** A mod cannot intercept or change sessions, messages or other
   AgentPier events; it acts only when one of its tools is called or on its own timers.
 - **Your interactive coding sessions only.** Mods are written from, and their tools are
@@ -26,9 +35,8 @@ This first version has **server mods only**:
 - **No package installation.** AgentPier runs no `npm install` and no install scripts
   for a mod; a mod uses Node.js built-ins or ships the files it needs.
 
-Later stages add a web part (pages, sidebar and search entries, theme tokens, icons and
-texts), overriding parts of the existing UI such as the chat input, and server hooks
-that observe or change AgentPier events.
+Later stages add overriding parts of the existing UI, such as the chat input, and
+server hooks that observe or change AgentPier events.
 
 ## Let a session write a mod
 
@@ -59,6 +67,8 @@ Example prompts:
   standup starts in five minutes."
 - "Make an AgentPier mod with a tool `note` that keeps short notes per project in its
   storage and lists them again when I ask."
+- "Build an AgentPier mod with a page that shows my quick notes, and a button next to
+  the chat input to add one."
 
 ## Approval and development mode
 
@@ -83,6 +93,8 @@ The approval dialog says, in these words:
 - "The permissions below only limit what the mod may ask AgentPier to do."
 - For a mod with **Resume or start sessions and choose how freely they act**: "This mod may start sessions, and
   sessions cost money. You set the limit per hour."
+- For a mod with a web part: "The web part of this mod runs in your browser inside
+  AgentPier. It can see and do there whatever you can."
 
 Approve a mod the way you would install a program or a CLI plugin: only when you trust
 what it does. Its own process keeps a crash or a hang away from AgentPier, but it is not
@@ -98,6 +110,8 @@ a sandbox against code that means harm.
 | `sessions.send`  | Send a prompt to running sessions                       | Type a prompt into a running session and submit it                                         |
 | `sessions.start` | Resume or start sessions and choose how freely they act | Deliver a prompt, resuming or starting a session if needed, in a launch mode it may choose |
 | `storage`        | Store its own data                                      | A private key-value store and folder                                                       |
+| `routes`         | Answer requests from its own pages in AgentPier         | Answer its web part's requests (JSON) through AgentPier                                    |
+| `live`           | Push live updates to its own pages                      | Tell its open pages that a live topic of its manifest changed                              |
 
 **Session starts per hour** limits `sessions.start` (default 6, from 1 to 60). A
 session a mod starts in place of one that cannot be resumed keeps that session’s
@@ -114,6 +128,67 @@ these count against the mod's 30 notifications per hour, and beyond them none is
 Under **Settings** you can also narrow which sessions get the mod's tools to some CLIs
 (**Applies to**) and some **Projects**; these settings do not limit which sessions the
 mod reaches through `sessions.*`.
+
+A web part needs no permission of its own: a new mod with a web part, and a web part
+added to an installed mod ("New: a part that runs in your browser"), always need your
+approval. A changed file of the web part is a code change like any other.
+
+## The web part
+
+A web part is a set of plain JavaScript modules in the mod's `web/` folder. Your
+AgentPier tab loads them, and they add to the app through the calls of the mod guide:
+
+- **Pages** at `/m/<mod id>` and `/m/<mod id>/<page>`, with a title in the top bar.
+  An address of a mod that is off or offers no such page shows "This page is not
+  available" with **Go to mods**.
+- **Menu entries** in the sidebar's **Menu**, in the group **Mods**.
+- **Search entries** and **commands** in the ⌘K / Ctrl+K search; a search entry shows
+  the mod's name beside it. They never appear in the restricted users' search.
+- **Components in named areas:** the session header, the chat composer's toolbar, the
+  end of the sidebar, and **Settings** (general tab, under the heading **Mods**).
+- **Design tokens, icons and texts:** a mod can change AgentPier's colours and spacing,
+  replace the drawing of an icon, and change UI texts per language. When two mods
+  change the same one, the mod later in the order wins.
+- **Routes and live topics** of its own process: its pages read and change data
+  through the mod's routes, and follow its live topics, so they update without a
+  reload.
+
+A web part runs only in your app: never in the restricted users' app, on the login
+screen or in the artifact viewer. In your tab it runs with **your** rights: it can see
+and do in AgentPier whatever you can, which is why the approval dialog says so.
+AgentPier serves only the files of the `web/` folder of the approved, enabled version,
+never the mod's server code or manifest; the web part cannot load code from elsewhere,
+because the app's content security policy stays as it is.
+
+When a mod is disabled, updated or removed, open tabs follow without a reload: its
+entries and components disappear (or switch to the new version), and an open page of
+the mod shows "This page is not available".
+
+### When a web part fails
+
+A failing web part never breaks the app. A module that does not load, an `activate`
+that throws or takes longer than 10 seconds, a component that throws while it renders,
+a failing command and a text override with an unknown key are caught; the app runs as
+without that mod. A crashed page shows "This page crashed" with the mod's name, and a
+component in an area simply disappears.
+
+- **You** see the failures on the Mods page, in the mod's details under **In the app**:
+  the state **Failed** and each failure with where it happened and its message. This
+  list belongs to the browser tab; reloading the tab starts it over.
+- **The session that wrote the mod** sees them in the mod's log (`mod_logs`), which
+  is also the **Log** on the mod's page: an AgentPier line `web: loaded in the app`
+  when a tab loaded the current version, and `web: <where>: <message>` for a failure.
+  These lines need an AgentPier tab open in your browser; ask for one when a session
+  waits for them.
+
+### Start without mods in the browser
+
+Add `?mods=off` to the address (for example `http://<host>/?mods=off`) to
+turn every web part off in that browser tab. A banner says "Mods are off in this tab."
+until you choose **Turn mods on**; the setting stays with the tab until then. The mods'
+processes keep running. When the app cannot start, its error screen offers **Reload
+without mods**, which does the same. To stop the processes too, use
+`AGENTPIER_MODS=off` (see below).
 
 ## When a mod misbehaves
 
@@ -160,10 +235,17 @@ submitted again, and deleting a mod frees its place.
 [Backups](backups.md) include mods without their logs; restored mods come back
 disabled.
 
-## Example: reminders
+## Examples
 
-[`docs/mods/examples/reminders/`](mods/examples/reminders/README.md) is a complete mod
-written only against the mod guide: a session sets a reminder, and when it is due the
-text returns to that session as a prompt or reaches you as a notification. To try it,
-ask a session with **Write and submit AgentPier mods** to copy the folder into its
-working directory and submit it, then approve and enable it.
+Both examples are complete mods written only against the mod guide. To try one, ask a
+session with **Write and submit AgentPier mods** to copy the folder into its working
+directory and submit it, then approve and enable it.
+
+- **Reminders:** [`docs/mods/examples/reminders/`](mods/examples/reminders/README.md).
+  A session sets a reminder, and when it is due the text returns to that session as a
+  prompt or reaches you as a notification.
+- **Quick notes:** [`docs/mods/examples/quick-notes/`](mods/examples/quick-notes/README.md).
+  A web part with a page of notes, a menu entry, a search entry, the command "New quick
+  note" and a button in the chat composer's toolbar, backed by routes, a live topic and
+  a tool `add_note` for sessions. It also changes one harmless text of the Mods page,
+  as a demonstration of text overrides.
