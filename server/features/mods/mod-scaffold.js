@@ -55,14 +55,16 @@ export function activate(api) {
 }
 `;
 
-const readme = (id, name, withWeb) => `# ${name}
+const readme = (id, name, { web: withWeb, server: withServer }) => `# ${name}
 
 An AgentPier mod (id \`${id}\`). Read the mod guide (MCP tool \`mod_guide\`) first.
 
-- \`mod.json\`: the manifest: permissions and tools.
-- \`server.mjs\`: the mod's process; one handler per tool.
-- \`agentpier-mod.mjs\`: the AgentPier client library. Do not edit it.
+- \`mod.json\`: the manifest${withServer ? ": permissions and tools" : ""}.
 ${
+  withServer
+    ? "- \`server.mjs\`: the mod's process; one handler per tool.\n- \`agentpier-mod.mjs\`: the AgentPier client library. Do not edit it.\n"
+    : ""
+}${
   withWeb
     ? "- \`web/main.mjs\`: the web part: a page and a menu entry in the owner's app.\n"
     : ""
@@ -71,11 +73,28 @@ Check with \`mod_check\`, submit with \`mod_install\` (the owner approves it in
 AgentPier), resubmit changes with \`mod_reload\`, debug with \`mod_logs\`.
 `;
 
+const HELLO_TOOL = {
+  name: "hello",
+  description: "Greets someone by name and tells which session asked.",
+  inputSchema: {
+    type: "object",
+    properties: { name: { type: "string", minLength: 1, maxLength: 100 } },
+    required: ["name"],
+  },
+  readOnly: true,
+};
+
 /**
  * The files of a new mod: a manifest with one example tool, its server, the client;
- * with `web` also a web part (web/main.mjs) with one page and one menu entry.
+ * with `web` also a web part (web/main.mjs) with one page and one menu entry. With
+ * `server: false` (only valid with `web`) there is no server, client, tool or permission.
  */
-export function scaffoldFiles({ id, name, web: withWeb = false }) {
+export function scaffoldFiles({
+  id,
+  name,
+  web: withWeb = false,
+  server: withServer = true,
+}) {
   const manifest = {
     id,
     name,
@@ -83,28 +102,17 @@ export function scaffoldFiles({ id, name, web: withWeb = false }) {
     description: "",
     apiVersion: MOD_API_VERSION,
     appliesTo: "all",
-    permissions: ["tools"],
-    server: "server.mjs",
+    permissions: withServer ? ["tools"] : [],
+    ...(withServer ? { server: "server.mjs" } : {}),
     ...(withWeb ? { web: "web/main.mjs" } : {}),
-    tools: [
-      {
-        name: "hello",
-        description: "Greets someone by name and tells which session asked.",
-        inputSchema: {
-          type: "object",
-          properties: { name: { type: "string", minLength: 1, maxLength: 100 } },
-          required: ["name"],
-        },
-        readOnly: true,
-      },
-    ],
+    ...(withServer ? { tools: [HELLO_TOOL] } : {}),
   };
-  const files = new Map([
-    ["mod.json", `${JSON.stringify(manifest, null, 2)}\n`],
-    ["server.mjs", SERVER],
-    ["agentpier-mod.mjs", fs.readFileSync(CLIENT, "utf8")],
-    ["README.md", readme(id, name, withWeb)],
-  ]);
+  const files = new Map([["mod.json", `${JSON.stringify(manifest, null, 2)}\n`]]);
+  if (withServer) {
+    files.set("server.mjs", SERVER);
+    files.set("agentpier-mod.mjs", fs.readFileSync(CLIENT, "utf8"));
+  }
+  files.set("README.md", readme(id, name, { web: withWeb, server: withServer }));
   if (withWeb) files.set("web/main.mjs", web(name));
   return files;
 }

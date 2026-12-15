@@ -575,6 +575,56 @@ test("mods: a web scaffold checks clean, imports nothing and adds a page and a m
   await assert.rejects(fs.stat(path.join(f.project, "plain/web")));
 });
 
+test("mods: a web-only scaffold has no server, client or tools, checks clean and installs", async (t) => {
+  const f = await applicationFixture(t);
+  const a = f.application;
+  const issued = await issue(f, author());
+  const call = (name, input) => callModTool(a, name, input, contextOf(issued));
+  const created = await call("mod_create", {
+    id: "view-only",
+    name: "View only",
+    dir: "viewonly",
+    web: true,
+    server: false,
+  });
+  assert.deepEqual(created.files.sort(), ["README.md", "mod.json", "web/main.mjs"]);
+  assert.match(created.next, /web/);
+  assert.doesNotMatch(created.next, /server\.mjs/);
+  const folder = path.join(f.project, "viewonly");
+  const manifest = JSON.parse(await fs.readFile(path.join(folder, "mod.json"), "utf8"));
+  assert.equal(manifest.server, undefined);
+  assert.equal(manifest.tools, undefined);
+  assert.deepEqual(manifest.permissions, []);
+  assert.equal(manifest.web, "web/main.mjs");
+  const readme = await fs.readFile(path.join(folder, "README.md"), "utf8");
+  assert.doesNotMatch(readme, /server\.mjs|agentpier-mod\.mjs/);
+  assert.match(readme, /web\/main\.mjs/);
+  await assert.rejects(fs.stat(path.join(folder, "server.mjs")));
+  await assert.rejects(fs.stat(path.join(folder, "agentpier-mod.mjs")));
+  assert.deepEqual(await call("mod_check", { dir: "viewonly" }), {
+    ok: true,
+    issues: [],
+  });
+  // It installs as it is: submitted, approved and enabled without a process.
+  assert.equal((await call("mod_install", { dir: "viewonly" })).outcome, "pending");
+  await approveShown(a.mods, "view-only");
+  await a.mods.setEnabled("view-only", true);
+  assert.equal(a.mods.get("view-only").enabled, true);
+  // server: true is the default; server: false needs the web part.
+  const full = await call("mod_create", { id: "full-mod", name: "Full", dir: "full" });
+  assert.ok(full.files.includes("server.mjs"));
+  for (const input of [
+    { id: "no-web", name: "No web", dir: "nw", server: false },
+    { id: "no-web", name: "No web", dir: "nw", server: false, web: false },
+  ])
+    await assert.rejects(call("mod_create", input), (error) => {
+      assert.equal(error.code, "MOD_INVALID");
+      assert.match(error.message, /server: false needs web: true/);
+      return true;
+    });
+  await assert.rejects(fs.stat(path.join(f.project, "nw")));
+});
+
 test("mods: check refuses package imports, JSX, imports leaving web/, a missing activate and unserved files", async (t) => {
   const f = await applicationFixture(t);
   const issued = await issue(f, author());

@@ -44,12 +44,14 @@ Say so plainly to the user instead of trying:
    a web part, look names up instead of guessing them: `mod_guide { topic: "tokens" }` lists the design tokens,
    `{ topic: "icons" }` the icon names, and `{ topic: "texts", query: "…" }` finds UI
    texts and their keys.
-2. `mod_create { id, name, dir, web? }` – writes a working template into `dir`
+2. `mod_create { id, name, dir, web?, server? }` – writes a working template into `dir`
    (relative to your working folder; the folder must not exist or be empty):
    `mod.json`, `server.mjs` with one example tool, `agentpier-mod.mjs` (the client
    library; never edit it) and `README.md`. With `web: true` it also writes
    `web/main.mjs`, a web part with one page and one menu entry, and sets `"web"` in
-   `mod.json`.
+   `mod.json`. For a mod with only a web part use `web: true, server: false`: no
+   `server.mjs`, no client library, no tools and no permissions (`server` defaults to
+   `true`; `server: false` needs `web: true`).
    **Where to put it.** `dir` must lie inside your working folder, which is often
    the owner's repository. The folder is only the draft: `mod_install` copies it into
    AgentPier's data directory, and AgentPier runs its own copy. Pick a folder whose
@@ -417,10 +419,9 @@ dialog says so, and a new web part always needs the owner's approval.
   folder include `web/`.
 - A web part needs no server process; `routes` and `live` do (`server` in `mod.json`).
   A mod without `server` shows the process status `stopped` in `mods_list` while it is
-  enabled: that is its normal state, not a failure. `mod_create { web: true }` also
-  writes a server with a sample tool: when the mod has only a web part, delete
-  `server.mjs` and `agentpier-mod.mjs`, and remove `server`, `tools` and the `tools`
-  permission from `mod.json`.
+  enabled: that is its normal state, not a failure. For a mod with only a web part
+  create it with `mod_create { web: true, server: false }`, which writes no server
+  file, client library or tool.
 
 ### A complete example
 
