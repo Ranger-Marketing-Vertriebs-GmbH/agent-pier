@@ -499,6 +499,10 @@ test("remove deletes a topic, tells its followers it is gone and lets define run
   assert.equal(follower.frames[0].type, "snapshot");
   assert.equal(hub.remove("mod.x-y.status"), true);
   assert.deepEqual(follower.frames.at(-1), unknownTopic("mod.x-y.status"));
+  assert.equal(hub.instances.size, 0);
+  assert.equal(hub.byName.has("mod.x-y.status"), false);
+  assert.deepEqual(hub.named("mod.x-y.status"), []);
+  assert.equal(hub.records.size, 0);
   assert.equal(listen(hub, owner, "mod.x-y.status").frames[0].code, "unknown-topic");
   assert.doesNotThrow(() => hub.define(definition));
   const again = listen(hub, owner, "mod.x-y.status");

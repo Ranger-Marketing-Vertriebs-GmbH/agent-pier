@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { approveShown, running, setup } from "../helpers/mods.js";
+import { approveShown, running, setup, until } from "../helpers/mods.js";
 import { LiveHub } from "../../server/features/live/live-hub.js";
 import { liveGate } from "../../server/application/live-wiring.js";
 import { createModService } from "../../server/features/mods/mod-service.js";
@@ -15,7 +15,10 @@ const CLIENT = new URL(
 
 // Installs the web-echo fixture (with the client library, as a mod folder carries it)
 // under a service that has a fake live hub and a short route timeout.
-async function install(t, { manifest = {}, hub = null, timeoutMs = 400 } = {}) {
+async function install(
+  t,
+  { manifest = {}, hub = null, timeoutMs = 400, supervisorOptions } = {},
+) {
   const { f, cwd } = await setup(t);
   const dir = path.join(cwd, "web-echo");
   await fs.cp(FIXTURE, dir, { recursive: true });
@@ -27,6 +30,7 @@ async function install(t, { manifest = {}, hub = null, timeoutMs = 400 } = {}) {
   const mods = createModService(f.application, {
     dataDir: f.dataDir,
     routeTimeoutMs: timeoutMs,
+    supervisorOptions,
     live: hub ?? { invalidate: (name) => invalidated.push(name) },
   });
   t.after(() => mods.close());
@@ -36,7 +40,7 @@ async function install(t, { manifest = {}, hub = null, timeoutMs = 400 } = {}) {
   await running(mods, "web-echo");
   const route = (method, urlPath, rest = {}) =>
     mods.callRoute("web-echo", { method, path: urlPath, ...rest });
-  return { mods, route, invalidated };
+  return { mods, route, invalidated, dir, cwd };
 }
 
 test("routes: a handler's value is the body of a 200", async (t) => {
@@ -222,3 +226,34 @@ for (const [what, urlPath] of [
     assert.ok(Date.now() - started < 2000);
   });
 }
+
+test("live topics: an update swaps the topic set, a rollback restores the earlier one", async (t) => {
+  const hub = topicHub(t);
+  const { mods, dir } = await install(t, { hub });
+  const file = path.join(dir, "mod.json");
+  const current = JSON.parse(await fs.readFile(file, "utf8"));
+  await mods.update("web-echo", { developmentMode: true });
+  await fs.writeFile(file, JSON.stringify({ ...current, live: ["other"] }));
+  const result = await mods.submit({ sessionId: "s1", path: "web-echo" });
+  assert.equal(result.outcome, "published");
+  await running(mods, "web-echo");
+  assert.deepEqual([...hub.topics.keys()], ["mod.web-echo.other"]);
+  await mods.rollback("web-echo");
+  await running(mods, "web-echo");
+  assert.deepEqual([...hub.topics.keys()], [TOPIC]);
+});
+
+test("live topics: a mod that used up its restarts loses its topics, a later start defines them again", async (t) => {
+  const hub = topicHub(t);
+  const { mods, route } = await install(t, {
+    hub,
+    supervisorOptions: { maxFailures: 1 },
+  });
+  await route("POST", "/crash");
+  await until(() => mods.get("web-echo").status === "failed");
+  assert.equal(hub.topics.size, 0);
+  await mods.setEnabled("web-echo", false);
+  await mods.setEnabled("web-echo", true);
+  await running(mods, "web-echo");
+  assert.deepEqual([...hub.topics.keys()], [TOPIC]);
+});
