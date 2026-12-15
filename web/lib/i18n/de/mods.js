@@ -63,8 +63,8 @@ export const modsCopy = {
         sub: "Erfährt den Lauf, seine Pipeline und wie er endete.",
       },
       "notification.beforeSend": {
-        label: "Eine Benachrichtigung wird gleich gesendet",
-        sub: "Kann ihren Text ändern oder sie unterdrücken.",
+        label: "Eine informative Benachrichtigung wird gleich gesendet",
+        sub: "Kann den Text informativer Benachrichtigungen ändern oder sie unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
       },
     },
     needsUpdate: (written, offered) =>

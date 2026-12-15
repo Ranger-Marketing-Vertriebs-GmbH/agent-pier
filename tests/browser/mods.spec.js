@@ -571,11 +571,15 @@ test("an approval lists a new event under what is new and under Reacts to", asyn
     .click();
   const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
   await expect(
-    dialog.getByText("New: “A notification is about to be sent”"),
+    dialog.getByText("New: “An informational notification is about to be sent”"),
   ).toBeVisible();
   const reacts = dialog.getByRole("list", { name: "Reacts to" });
   await expect(reacts.getByText("A session finishes a turn")).toBeVisible();
-  await expect(reacts.getByText("Can change its text or suppress it.")).toBeVisible();
+  await expect(
+    reacts.getByText(
+      "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
+    ),
+  ).toBeVisible();
   // Only the new event carries the mark.
   await expect(reacts.locator(".mods-new")).toHaveCount(1);
   await expect(reacts.locator("li", { hasText: "about to be sent" })).toContainText(
@@ -620,7 +624,9 @@ test("an update that only adds an event asks for approval", async ({ page }) => 
   expect(state.calls.at(-1).body).toEqual({ revision: newer });
   // Approved, the mod's details list what it reacts to.
   const reacts = page.getByRole("region", { name: "Reacts to" });
-  await expect(reacts.getByText("A notification is about to be sent")).toBeVisible();
+  await expect(
+    reacts.getByText("An informational notification is about to be sent"),
+  ).toBeVisible();
 });
 
 test("the details of a mod list its events and note one written for another version", async ({
@@ -633,7 +639,11 @@ test("the details of a mod list its events and note one written for another vers
   await setup(page, { mods: [mod] });
   await page.goto(`${baseURL}/mods/echo`);
   const reacts = page.getByRole("region", { name: "Reacts to" });
-  await expect(reacts.getByText("Can change its text or suppress it.")).toBeVisible();
+  await expect(
+    reacts.getByText(
+      "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
+    ),
+  ).toBeVisible();
   await expect(
     reacts.getByText(
       "Written for version 2 of this event; this AgentPier has version 1. The mod needs an update.",

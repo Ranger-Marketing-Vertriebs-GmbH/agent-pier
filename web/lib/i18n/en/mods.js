@@ -62,8 +62,8 @@ export const modsCopy = {
         sub: "Is told the run, its pipeline and how it ended.",
       },
       "notification.beforeSend": {
-        label: "A notification is about to be sent",
-        sub: "Can change its text or suppress it.",
+        label: "An informational notification is about to be sent",
+        sub: "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
       },
     },
     needsUpdate: (written, offered) =>

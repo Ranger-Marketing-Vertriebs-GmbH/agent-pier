@@ -401,8 +401,8 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
       ],
       [
         "notification.beforeSend",
-        "A notification is about to be sent",
-        "Can change its text or suppress it.",
+        "An informational notification is about to be sent",
+        "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
         false,
         null,
       ],
@@ -411,7 +411,10 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
   );
   const german = hookItems(manifest, de);
   assert.equal(german[0].label, "Eine Session beendet einen Zug");
-  assert.equal(german[2].kind, "Kann ihren Text ändern oder sie unterdrücken.");
+  assert.equal(
+    german[2].kind,
+    "Kann den Text informativer Benachrichtigungen ändern oder sie unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
+  );
   assert.equal(german[3].label, "future.point");
   assert.deepEqual(hookItems({}, en), []);
   assert.deepEqual(hookItems(null, en), []);
@@ -450,12 +453,12 @@ test("hookItems marks new hooks and notes a version the mod needs an update for"
 test("wideningItems words a new hook and shows an unknown entry as it is", () => {
   const pending = { widening: ["hook:notification.beforeSend", "hook:odd.point"] };
   assert.deepEqual(wideningItems(pending, en), [
-    "New: “A notification is about to be sent”",
+    "New: “An informational notification is about to be sent”",
     "New: “odd.point”",
   ]);
   assert.equal(
     wideningItems(pending, de)[0],
-    "Neu: „Eine Benachrichtigung wird gleich gesendet“",
+    "Neu: „Eine informative Benachrichtigung wird gleich gesendet“",
   );
   assert.deepEqual(wideningItems({ widening: ["mystery:thing", 5] }, en), [
     "mystery:thing",
