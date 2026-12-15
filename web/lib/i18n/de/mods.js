@@ -126,6 +126,15 @@ export const modsCopy = {
         icon: "Icons",
         message: "Texte",
       },
+      partNames: { "chat.composer": "das Chat-Eingabefeld" },
+      partMode: {
+        replace: (part) => `Ersetzt ${part}`,
+        wrap: (part) => `Umhüllt ${part}`,
+      },
+      partVersion: (written, offered) =>
+        `Für Version ${written} dieses Teils geschrieben; dieses AgentPier hat Version ${offered}. Der Mod braucht ein Update.`,
+      partConflict: (name) =>
+        `Wird nicht angezeigt, wo „${name}“ denselben Teil ersetzt.`,
     },
   },
   approval: {

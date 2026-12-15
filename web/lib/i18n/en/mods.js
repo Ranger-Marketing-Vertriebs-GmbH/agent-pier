@@ -124,6 +124,14 @@ export const modsCopy = {
         icon: "Icons",
         message: "Texts",
       },
+      partNames: { "chat.composer": "the chat input" },
+      partMode: {
+        replace: (part) => `Replaces ${part}`,
+        wrap: (part) => `Wraps ${part}`,
+      },
+      partVersion: (written, offered) =>
+        `Written for version ${written} of this part; this AgentPier has version ${offered}. The mod needs an update.`,
+      partConflict: (name) => `Not shown where “${name}” replaces the same part.`,
     },
   },
   approval: {

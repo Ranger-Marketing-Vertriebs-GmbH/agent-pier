@@ -2,6 +2,8 @@
 // words of `copy` (modsCopy). Everything a mod names itself (name, tool names, file
 // paths) was written by a session and is passed on as plain text only.
 
+import { conflictingReplace, partVersion } from "../../lib/mods/parts.js";
+
 const text = (value) => (typeof value === "string" ? value : String(value ?? ""));
 
 /**
@@ -140,7 +142,7 @@ function registeredCount(kind, list) {
  * The "In the app" section of a mod with a web part, from this tab's own state:
  * `enabled` (the mod's switch), `off` (mods off in this tab), `enabledGlobally` (the
  * server switch), `loaded` (the loader finished this mod's activation), `failures` (`{ where, message }` recorded for the mod) and `items`
- * (the mod's registry items per kind). `state` is "failed", "off" (mods off in this
+ * (the mod's registry items per kind), `allParts` (`registry.list("part")` of all mods, for conflicts). `parts` lists `{ key, label, note }` per part override. `state` is "failed", "off" (mods off in this
  * tab), "disabled" (the mod or all mods are off on the server), "loading" (not loaded yet) or "loaded"; `text` is
  * its sentence; `registered` lists `{ key, label, count }` of what it added.
  */
@@ -152,6 +154,7 @@ export function webPartView(
     loaded = false,
     failures = [],
     items = {},
+    allParts = [],
   },
   copy,
 ) {
@@ -181,5 +184,29 @@ export function webPartView(
           }))
         : [],
     registered,
+    parts:
+      state === "loaded" || state === "failed"
+        ? partRows(items.part, allParts, words)
+        : [],
   };
+}
+
+// One row per override of the mod: what it does and, when it does not show, why.
+function partRows(own, all, words) {
+  if (!Array.isArray(own)) return [];
+  return own.map((one, index) => {
+    const name = words.partNames[one.part] ?? one.part;
+    let note = null;
+    if (one.version !== partVersion(one.part))
+      note = words.partVersion(one.version, partVersion(one.part));
+    else {
+      const other = conflictingReplace(all, one);
+      if (other) note = words.partConflict(other.modName || other.modId);
+    }
+    return {
+      key: `${one.part}:${one.mode}:${index}`,
+      label: words.partMode[one.mode === "wrap" ? "wrap" : "replace"](name),
+      note,
+    };
+  });
 }
