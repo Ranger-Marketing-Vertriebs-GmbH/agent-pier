@@ -10,7 +10,11 @@ export const MOD_PERMISSIONS = [
   "sessions.start",
   "storage",
   "tools",
+  "routes",
+  "live",
 ];
+
+const MAX_LIVE_TOPICS = 10;
 
 const MAX_TOOLS = 50;
 const MAX_SCHEMA_BYTES = 16 * 1024;
@@ -30,6 +34,11 @@ const version = z.string().regex(/^\d+\.\d+\.\d+$/);
 function serverPath(value) {
   if (value.startsWith("/") || value.includes("\\") || value.includes("\0")) return false;
   if (!/\.m?js$/.test(value)) return false;
+  return value.split("/").every((part) => part && part !== "." && part !== "..");
+}
+
+function webPath(value) {
+  if (!/^web\/[A-Za-z0-9._/-]+\.(?:mjs|js)$/.test(value)) return false;
   return value.split("/").every((part) => part && part !== "." && part !== "..");
 }
 
@@ -83,9 +92,39 @@ const manifestSchema = z
       .refine(serverPath, "must be a relative .js or .mjs path without ..")
       .nullable()
       .default(null),
+    web: z
+      .string()
+      .refine(webPath, "must be a .mjs or .js path inside web/ without ..")
+      .nullable()
+      .default(null),
+    live: z
+      .array(z.string().regex(/^[a-z][a-zA-Z0-9]{0,30}$/))
+      .max(MAX_LIVE_TOPICS)
+      .default([]),
     tools: z.array(tool).max(MAX_TOOLS).default([]),
   })
   .superRefine((manifest, ctx) => {
+    for (const name of ["routes", "live"])
+      if (manifest.permissions.includes(name) && !manifest.server)
+        ctx.addIssue({
+          code: "custom",
+          path: ["permissions"],
+          message: `the ${name} permission requires a server entry`,
+        });
+    if (manifest.live.length && !manifest.permissions.includes("live"))
+      ctx.addIssue({
+        code: "custom",
+        path: ["permissions"],
+        message: "live topics require the live permission",
+      });
+    manifest.live.forEach((name, index) => {
+      if (manifest.live.indexOf(name) !== index)
+        ctx.addIssue({
+          code: "custom",
+          path: ["live", index],
+          message: "duplicate live topic",
+        });
+    });
     if (!manifest.tools.length) return;
     if (!manifest.permissions.includes("tools"))
       ctx.addIssue({
@@ -135,7 +174,13 @@ export function manifestWidening(previous, next) {
     ...next.tools
       .filter((item) => !tools.has(item.name))
       .map((item) => `tool:${item.name}`),
+    ...(next.web && !previous.web ? ["web:new"] : []),
   ];
+}
+
+// The folder of a mod that the host may serve to the browser, or null without a web part.
+export function webRootOf(manifest) {
+  return manifest.web ? "web" : null;
 }
 
 export function exposedToolName(modId, tool) {
