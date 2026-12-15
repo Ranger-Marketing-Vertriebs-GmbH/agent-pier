@@ -60,19 +60,19 @@ export const systemKinds = new Set([
 
 /**
  * The only kinds a mod's `notification.beforeSend` filter may change or suppress: plain
- * information about something that happened and went well. Never in it: what waits for
- * the owner (`blockingKinds`), system warnings (`systemKinds`), failures, limits and
- * problems, a due reminder, and the mods' own notices. A new push kind is in neither
- * this list nor the "never" list of tests/unit/mod-filterable-kinds.test.js until
- * someone decides.
+ * information about something that happened and went well, in the owner's own coding
+ * work. Never in it: what waits for the owner (`blockingKinds`), system warnings
+ * (`systemKinds`), failures, limits and problems, a due reminder, the mods' own
+ * notices, a session's end (it also reports a crash or a kill) and everything of the
+ * agents (outside the mods' scope; a check-in can say that an agent is blocked). A new
+ * push kind is in neither this list nor the "never" list of
+ * tests/unit/mod-filterable-kinds.test.js until someone decides. The kind names are the
+ * mods' API: renaming one raises the version of the hook point.
  */
 export const modFilterableKinds = Object.freeze([
   "session-completed",
-  "session-ended",
   "session-message",
   "pipeline-completed",
-  "agent-checkin",
-  "agent-routine",
   "update-available",
 ]);
 

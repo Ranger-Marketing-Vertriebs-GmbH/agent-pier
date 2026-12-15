@@ -572,24 +572,37 @@ test("without a filtering mod the lazy preview is not read when no device wants 
   assert.equal(reads, 0);
 });
 
-test("a filter's title is shown only where previews are shown", async (t) => {
+test("a filter's title takes effect only for a session's message, as its own title does", async (t) => {
   const answer = async (value) => ({ ...value, title: "Mod title" });
-  for (const [level, shown] of [
-    ["type", false],
-    ["label", false],
-    ["preview", true],
-  ]) {
-    const f = await notifier(t, filtering(answer), { level });
-    await f.service.notify(notice("session-completed"));
-    assert.equal(f.delivered[0].title, shown ? "Mod title" : undefined, level);
-    // A session message names its own title at every level but "type".
+  for (const level of ["type", "label", "preview"]) {
+    // A kind that shows no title shows none a mod set, at any level.
+    for (const kind of ["session-completed", "pipeline-completed", "update-available"]) {
+      const f = await notifier(t, filtering(answer), { level });
+      await f.service.notify(notice(kind));
+      assert.equal(f.delivered[0].title, undefined, `${kind} at ${level}`);
+    }
+    // A session message names its title at every level but "type", the mod's included.
     const g = await notifier(t, filtering(answer), { level });
     await g.service.notify(message());
-    assert.equal(
-      g.delivered[0].title,
-      shown ? "Mod title" : level === "label" ? "Hello" : undefined,
-      level,
-    );
+    assert.equal(g.delivered[0].title, level === "type" ? undefined : "Mod title", level);
+  }
+});
+
+test("a filter's preview shows only where a device shows that kind's preview", async (t) => {
+  const answer = async (value) => ({ ...value, preview: "Mod text" });
+  for (const [kind, shown] of [
+    ["session-completed", true],
+    ["session-message", true],
+    ["pipeline-completed", false],
+    ["update-available", false],
+  ]) {
+    const f = await notifier(t, filtering(answer));
+    await f.service.notify(notice(kind));
+    assert.equal(f.delivered[0].preview, shown ? "Mod text" : undefined, kind);
+    // A device set to show no preview gets none.
+    const g = await notifier(t, filtering(answer), { level: "label" });
+    await g.service.notify(notice(kind));
+    assert.equal(g.delivered[0].preview, undefined, `${kind} at label`);
   }
 });
 

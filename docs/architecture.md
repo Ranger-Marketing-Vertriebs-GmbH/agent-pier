@@ -573,8 +573,9 @@ write, a server part and an optional web part ([mods](mods.md), [ADR 0019](adr/0
   lookup, never by importing mods code: `server/application/operations-events.js` emits
   `session.turnFinished` (from its own per-session turn mark, apart from the
   notification state) and `run.finished`, and the notification service filters a push
-  only for the kinds in `modFilterableKinds` (`push-preferences.js`) before presence and
-  device checks. Which mods are told follows the rule behind the tools offered to a
+  only for the kinds in `modFilterableKinds` (`push-preferences.js`, built in
+  `mod-filter.js`) before presence and device checks, never for a notice addressed to a
+  restricted user. Which mods are told follows the rule behind the tools offered to a
   session.
 
 The live topics `mods` and `mod.<id>.<name>` are described under

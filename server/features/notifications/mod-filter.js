@@ -1,5 +1,5 @@
 import { acceptedNoticeText } from "./push-validation.js";
-import { modOrigin, modTitle } from "./push-origin.js";
+import { modOrigin } from "./push-origin.js";
 import { modFilterableKinds } from "./push-preferences.js";
 
 const POINT = "notification.beforeSend";
@@ -70,9 +70,15 @@ export async function filterByMods({ hooks, logger }, input, event, lazy) {
       accept: acceptedNoticeText,
     });
     if (vetoedBy) return { vetoed: true, resolved: !!lazy };
-    if (typeof result?.title === "string" && result.title.trim()) {
-      if (result.title !== value.title) event[modTitle] = result.title;
-    }
+    // A title takes effect only where AgentPier shows one: a session's message. It then
+    // goes the way the emitter's own title goes (push-content.js), so a device shows it
+    // exactly as it would have shown the original, and no more.
+    if (
+      event.kind === "session-message" &&
+      typeof result?.title === "string" &&
+      result.title.trim()
+    )
+      event.title = result.title;
     if (typeof result?.preview === "string" && result.preview.trim())
       event.preview = result.preview;
     else delete event.preview;
