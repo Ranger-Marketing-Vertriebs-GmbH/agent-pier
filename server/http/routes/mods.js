@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { serverMessages } from "../../lib/i18n/de.js";
 
 const MAX_TAIL = 2000;
@@ -48,8 +49,18 @@ export function modsRoutes({ mods }) {
     await mods.remove(req.params.id, { deleteData });
     res.json({ ok: true });
   });
+  // Web files are cached for good by the browser, so a tab asks for each once per
+  // revision; the budget only bounds a runaway loop reading the disk.
+  const webFileLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 600,
+    keyGenerator: () => "owner",
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).end(),
+  });
   // Reserved first segments: the web files, the mod's own routes and its live reads.
-  router.get("/mods/:id/web/:revision/*path", (req, res) => {
+  router.get("/mods/:id/web/:revision/*path", webFileLimit, (req, res) => {
     const { path, type } = mods.webFile(
       req.params.id,
       req.params.revision,

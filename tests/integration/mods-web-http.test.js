@@ -66,6 +66,8 @@ test(
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), /^text\/javascript/);
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    // The file read is rate-limited: 600 a minute for the owner.
+    assert.match(response.headers.get("ratelimit"), /"600-in-1min"; r=\d+/);
     assert.equal(
       response.headers.get("cache-control"),
       "private, max-age=31536000, immutable",

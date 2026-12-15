@@ -164,7 +164,7 @@ const FUNCTION_VALUE =
 
 // Whether `name` is declared in `code` as a function (declaration or const/let/var).
 function functionBinding(code, name) {
-  const word = name.replace(/\$/g, "\\$");
+  const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return (
     new RegExp(`${NOT_MEMBER}function\\s*\\*?\\s*${word}(?![\\w$])`).test(code) ||
     new RegExp(`${NOT_MEMBER}(?:const|let|var)\\s+${word}\\s*${FUNCTION_VALUE}`).test(
