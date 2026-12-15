@@ -249,7 +249,7 @@ test("webPartView lists a part override without a note", () => {
     rows.map(({ label, note }) => [label, note]),
     [
       ["Replaces the chat input", null],
-      ["Wraps the chat input", null],
+      ["Extends the chat input", null],
     ],
   );
   assert.equal(new Set(rows.map((row) => row.key)).size, 2);
@@ -288,4 +288,42 @@ test("webPartView finds no conflict without overlap, for wrappers or skipped lat
   assert.equal(partsView([a], [a, part("b", { version: 2 })])[0].note, null);
   const w = part("a", { mode: "wrap" });
   assert.equal(partsView([w], [w, part("b")])[0].note, null);
+});
+
+test("webPartView names the mod's own later replacement differently", () => {
+  const a = part("a");
+  const a2 = part("a", { cli: ["claude"] });
+  assert.equal(
+    partsView([a, a2], [a, a2])[0].note,
+    "Not shown where a later replacement by this mod applies.",
+  );
+  assert.equal(partsView([a, a2], [a, a2])[1].note, null);
+  assert.equal(
+    view({ items: { part: [a] }, allParts: [a, a2], loaded: true }).parts[0].note,
+    "Not shown where a later replacement by this mod applies.",
+  );
+  assert.match(
+    view({ items: { part: [a] }, allParts: [a, a2] }).parts[0].label,
+    /^Replaces/,
+  );
+});
+
+test("webPartView overlaps a wide list or no condition with a narrower later one", () => {
+  const wide = part("a", { cli: ["codex", "claude"] });
+  assert.ok(partsView([wide], [wide, part("b", { cli: ["codex"] })])[0].note);
+  const all = part("a");
+  assert.ok(partsView([all], [all, part("b", { cli: ["codex"] })])[0].note);
+});
+
+test("webPartView lists part rows only while loaded or failed", () => {
+  const a = part("a");
+  const fields = { items: { part: [a] }, allParts: [a] };
+  for (const off of [{ off: true }, { enabled: false }, { loaded: false }])
+    assert.deepEqual(view({ ...fields, ...off }).parts, []);
+  const failed = view({
+    ...fields,
+    failures: [{ where: "part chat.composer", message: "x" }],
+  });
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.parts.length, 1);
 });

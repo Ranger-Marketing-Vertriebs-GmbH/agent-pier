@@ -141,10 +141,13 @@ function registeredCount(kind, list) {
 /**
  * The "In the app" section of a mod with a web part, from this tab's own state:
  * `enabled` (the mod's switch), `off` (mods off in this tab), `enabledGlobally` (the
- * server switch), `loaded` (the loader finished this mod's activation), `failures` (`{ where, message }` recorded for the mod) and `items`
- * (the mod's registry items per kind), `allParts` (`registry.list("part")` of all mods, for conflicts). `parts` lists `{ key, label, note }` per part override. `state` is "failed", "off" (mods off in this
- * tab), "disabled" (the mod or all mods are off on the server), "loading" (not loaded yet) or "loaded"; `text` is
- * its sentence; `registered` lists `{ key, label, count }` of what it added.
+ * server switch), `loaded` (the loader finished this mod's activation), `failures`
+ * (`{ where, message }` recorded for the mod), `items` (the mod's registry items per
+ * kind) and `allParts` (`registry.list("part")` of all mods, for conflicts).
+ * `state` is "failed", "off" (mods off in this tab), "disabled" (the mod or all mods
+ * are off on the server), "loading" (not loaded yet) or "loaded"; `text` is its
+ * sentence; `registered` lists `{ key, label, count }` of what it added; `parts` lists
+ * `{ key, label, note }` per part override.
  */
 export function webPartView(
   {
@@ -201,7 +204,11 @@ function partRows(own, all, words) {
       note = words.partVersion(one.version, partVersion(one.part));
     else {
       const other = conflictingReplace(all, one);
-      if (other) note = words.partConflict(other.modName || other.modId);
+      if (other)
+        note =
+          other.modId === one.modId
+            ? words.partConflictOwn
+            : words.partConflict(other.modName || other.modId);
     }
     return {
       key: `${one.part}:${one.mode}:${index}`,

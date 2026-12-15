@@ -270,7 +270,9 @@ test("api.parts.replace and wrap check their arguments", () => {
     assert.throws(run("chat.composer", page), /version/);
     assert.throws(run("chat.composer", "nope", { version: 1 }), /component/);
     assert.throws(run("chat.composer", page, { version: 1, cli: 3 }), /cli/);
+    assert.throws(run("chat.composer", page, { version: 1, cli: [] }), /non-empty list/);
   }
+  assert.throws(() => api.parts.add("sidebar", page, { cli: [] }), /non-empty list/);
 });
 
 test("an override written for another version registers and records a web failure", () => {
