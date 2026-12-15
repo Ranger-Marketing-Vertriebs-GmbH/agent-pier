@@ -5,6 +5,7 @@ import {
   buildModClient,
   clientFile,
   exampleClientFile,
+  webExampleClientFile,
 } from "../../scripts/build-mod-client.mjs";
 
 test("the committed mod client library is built from mod-rpc.js and client-part.js", () => {
@@ -21,6 +22,18 @@ test("the reminder example carries the same client library, byte for byte", () =
     import.meta.url,
   );
   assert.equal(exampleClientFile.href, copy.href);
+  assert.ok(
+    fs.readFileSync(copy).equals(fs.readFileSync(clientFile)),
+    "run node scripts/build-mod-client.mjs and commit the result",
+  );
+});
+
+test("the quick-notes example carries the same client library, byte for byte", () => {
+  const copy = new URL(
+    "../../docs/mods/examples/quick-notes/agentpier-mod.mjs",
+    import.meta.url,
+  );
+  assert.equal(webExampleClientFile.href, copy.href);
   assert.ok(
     fs.readFileSync(copy).equals(fs.readFileSync(clientFile)),
     "run node scripts/build-mod-client.mjs and commit the result",

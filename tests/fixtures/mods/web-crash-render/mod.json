@@ -1,0 +1,7 @@
+{
+  "id": "web-crash-render",
+  "name": "Fixture crashing page",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "web": "web/main.mjs"
+}

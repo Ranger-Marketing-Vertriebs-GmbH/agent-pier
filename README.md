@@ -154,9 +154,10 @@ and agents that work as a team.
   agents may write to granted sessions, within budgets you control
   ([guide](docs/session-agent-talk.md)).
 - **Mods:** a coding session started with **Write and submit AgentPier mods** writes a
-  small server mod for AgentPier, such as reminders that wake a session; it runs only
-  after you approve it on the **Mods** page, as its own process with the permissions
-  you saw ([mods](docs/mods.md)).
+  small mod for AgentPier, such as reminders that wake a session or a page of quick
+  notes with a button next to the chat input; it runs only after you approve it on the
+  **Mods** page, as its own process with the permissions you saw, and its web part in
+  your browser ([mods](docs/mods.md)).
 - **Phone-first:** install as an app, push notifications, and delivery and upload
   recovery ([notifications](docs/notifications.md), [mobile recovery](docs/mobile-recovery.md)).
 - **Operations:** backups, updates with Stable and Preview channels, an activity log,
