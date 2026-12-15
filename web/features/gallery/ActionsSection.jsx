@@ -1,4 +1,5 @@
 import React from "react";
+import Button from "../../components/Button.jsx";
 import Icon, { iconNames } from "../../components/Icon.jsx";
 import ProviderMark from "../../components/ProviderMark.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
@@ -24,6 +25,13 @@ export default function ActionsSection() {
           </button>
         </Specimen>
       ))}
+      <Specimen label="Button">
+        {["primary", "secondary", "danger", "destructive"].map((variant) => (
+          <Button key={variant} variant={variant}>
+            {copy.variants[variant]}
+          </Button>
+        ))}
+      </Specimen>
       <Specimen label={`.icon-button · ${copy.variants.iconButton}`}>
         <button type="button" className="icon-button" aria-label={commonCopy.closeDialog}>
           <Icon name="close" />
