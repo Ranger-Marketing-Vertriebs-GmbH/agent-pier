@@ -37,6 +37,11 @@ const selectionKeys = new Set([
 const skillName = "agentpier-composer";
 
 // The hosts and secrets the owner picks for the session, as in the launch dialog.
+// Rejected, or pasted into a prompt box that never took the Enter: the session
+// did nothing, and the owner retries with "Recover session".
+const failed = (receipt) =>
+  receipt?.status === "rejected" ||
+  (receipt?.status === "uncertain" && receipt.reason === "CHAT_SUBMIT_UNCONFIRMED");
 const listKeys = { sshAccessIds: 30, secretIds: MAX_SESSION_SECRETS };
 
 export function checkSelection(value) {
@@ -178,7 +183,30 @@ export class OrderResources {
   async inspectSession(ctx) {
     if (!ctx.resources?.sessionId) return null;
     const session = await this.ownedSession(ctx, ctx.resources.sessionId);
-    return session ? { id: session.id, status: session.status } : null;
+    if (!session) return null;
+    return {
+      id: session.id,
+      status: session.status,
+      ...((await this.lateFailure(ctx.resources, session))
+        ? { deliveryFailed: true }
+        : {}),
+    };
+  }
+
+  /**
+   * A held order message counts as sent when it is queued. Whether it failed
+   * afterwards, or was pasted without its Enter, only its receipt tells.
+   */
+  async lateFailure(resources, session) {
+    const id = resources?.lastDeliveryId;
+    const delivery = this.services.chatDelivery;
+    if (!resources?.delivered || !id || typeof delivery?.status !== "function")
+      return false;
+    try {
+      return failed(await delivery.status(session.id, id, sessionScope(session)));
+    } catch {
+      return false;
+    }
   }
 
   async start(ctx, { recover = false, notify = false } = {}) {
@@ -195,6 +223,16 @@ export class OrderResources {
     let current = await this.ownedSession(ctx, r.sessionId);
     if (ctx.attachedCwd && !current) throw orderError("sessionUnavailable");
     if (r.workspace) await orderWorkspace(s, ctx, r);
+    // Sent again only by "Recover session", like a failure seen at the send.
+    if (current && (await this.lateFailure(r, current)))
+      await save({
+        delivered: false,
+        deliveryRetry: {
+          requestId: r.deliveryId,
+          deliveryId: r.lastDeliveryId,
+          rejected: true,
+        },
+      });
     if (current?.status === "running" && r.delivered && !notify)
       return result(current, r.workspace);
     if (!current && r.sessionConfirmed && !recover)
@@ -346,26 +384,46 @@ export class OrderResources {
       );
       // Pasted, but the CLI did not take the Enter: the text sits in its prompt box
       // and the session does nothing. The owner sees it on the order and retries.
-      const unsent =
-        receipt?.status === "uncertain" && receipt.reason === "CHAT_SUBMIT_UNCONFIRMED";
       if (
-        unsent ||
+        failed(receipt) ||
         !["accepted", "pending", "handed-off", "uncertain"].includes(receipt?.status)
       ) {
         // A definitive rejection can be retried explicitly in the same session;
         // other ambiguous receipts keep their original at-most-once delivery identity.
-        if (unsent || receipt?.status === "rejected")
+        if (failed(receipt))
           await save({ deliveryRetry: { requestId, deliveryId, rejected: true } });
         throw orderError("deliveryFailed");
       }
       // A failure recorded for an earlier request is over once a message got through.
-      if (!r.delivered || r.deliveryRetry?.rejected)
-        await save({
-          delivered: true,
-          ...(r.deliveryRetry?.rejected ? { deliveryRetry: null } : {}),
-        });
+      await save({
+        delivered: true,
+        lastDeliveryId: deliveryId,
+        ...(r.deliveryRetry?.rejected ? { deliveryRetry: null } : {}),
+      });
     }
     return result(current, r.workspace);
+  }
+
+  /**
+   * "Allow implementation" was switched on: a session waiting for it is told, as
+   * it reads the policy only before its next action. Best effort; the saved
+   * policy stands either way.
+   */
+  async announceAuthorization(ctx) {
+    try {
+      const session = await this.ownedSession(ctx, ctx.resources?.sessionId);
+      if (session?.status !== "running") return;
+      await this.services.chatDelivery.send(session.id, {
+        deliveryId: randomUUID(),
+        deliveryScope: sessionScope(session),
+        text: `The owner switched on "Allow implementation" for Autopilot order ${JSON.stringify(ctx.id)}. Read autopilot_policy and continue the order.`,
+        submit: true,
+      });
+    } catch {
+      console.error(
+        "AgentPier could not tell the order session about its authorization.",
+      );
+    }
   }
 
   assertAccounts() {

@@ -80,12 +80,18 @@ auch solche mit gleichem Titel, haben jeweils eine eigene Sitzung und Datei.
   diesen Auftrag über die Auftragsverwaltung.
 - Schreibe den Entwurf in `draftBatches`, den vereinbarten Plan in `batches`
   in Ausführungsreihenfolge. `planStatus` ist `draft` oder `approved`.
+  `implementationAuthorized: true` ist zugleich die Freigabe des Plans: Übernimm
+  dann den Entwurf nach `batches`, setze `planStatus` auf `approved` und beginne,
+  ohne eine eigene Planfreigabe zu erfragen. Ohne dieses Flag bleibt der Plan
+  Entwurf, auch wenn der Owner ihm im Gespräch zustimmt; verweise dann auf
+  **Allow implementation**.
   Vergib für jeden Batch und jedes Arbeitselement in `items` eine dauerhafte,
   eindeutige String-`id`. Übernimm die IDs beim Freigeben und Umordnen.
   `dependsOn` führt die IDs der Voraussetzungen auf. Speichere `title`,
   `task`, den belegten `status` sowie Referenzen beim zugehörigen Element:
   `tickets` mit `source`, `instance`, `project`, `key`, externer `id` und
-  kanonischer `url`, `runs` mit `id`, `pullRequests` mit `source`, `url`
+  kanonischer `url` (`key` bei GitHub als `owner/repo#nummer`, bei Plane als
+  `KÜRZEL-nummer`), `runs` mit `id`, `pullRequests` mit `source`, `url`
   und zuletzt geprüftem `status`, `findings` mit `title`, `severity`,
   `detail` und Beleg-`url`. Mehrere Läufe, Quellen und PRs sind möglich.
 - Speichere die Startabsicht mit einer stabilen `requestId` und unveränderten

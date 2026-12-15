@@ -39,8 +39,11 @@ async function fixture(t) {
     notifications = [];
   let failCleanup = false,
     refuseCleanup = false;
-  const accounts = { refuse: false, checks: 0 };
+  const accounts = { refuse: false, checks: 0, announced: [] };
   const resources = {
+    async announceAuthorization(ctx) {
+      accounts.announced.push(ctx.id);
+    },
     async assertAccounts() {
       accounts.checks++;
       if (accounts.refuse) throw Object.assign(new Error("signed out"), { status: 409 });
@@ -187,6 +190,9 @@ test("implementation is allowed only while the pipeline accounts are signed in",
       .implementationAuthorized,
     true,
   );
+  // The waiting session is told once: switching it on again changes nothing.
+  await orders.policy(order.id, { implementationAuthorized: true });
+  assert.deepEqual(f.accounts.announced, [order.id]);
   // The retry of a stored request returns its order whatever the accounts do now.
   const authorized = { ...f.input, requestId: "kept", implementationAuthorized: true };
   const kept = await orders.create(authorized);

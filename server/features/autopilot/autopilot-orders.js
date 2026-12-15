@@ -109,6 +109,7 @@ export class AutopilotOrders {
     ) {
       try {
         session = await this.resources.inspectSession(this.context(record));
+        if (session?.deliveryFailed) limitations.push("deliveryFailed");
       } catch (error) {
         if (error.code !== "AUTOPILOT_OWNERSHIP_MISMATCH") throw error;
         limitations.push("sessionOwnershipMismatch");
@@ -202,9 +203,12 @@ export class AutopilotOrders {
       writable(record);
       // Before the first stage fails on it: the plan is approved only for accounts
       // that can run it.
-      if (patch.implementationAuthorized && !record.document.implementationAuthorized)
-        await this.resources.assertAccounts();
+      const allowed =
+        patch.implementationAuthorized && !record.document.implementationAuthorized;
+      if (allowed) await this.resources.assertAccounts();
       await this.store.update(id, (doc) => ({ ...doc, ...patch }));
+      if (allowed && record.ref.managed && !record.document.manualPaused)
+        await this.resources.announceAuthorization(this.context(record));
       return this.get(id);
     });
   }
