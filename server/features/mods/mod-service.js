@@ -203,7 +203,7 @@ export function createModService(
       : state;
   };
   const view = (record) => ({
-    hookNotes: hooks.skipped().filter((note) => note.modId === record.id),
+    hookNotes: hooks.skippedFor(record),
     ...record,
     // Whether the installed version has a process; true until a version is approved.
     hasServer: record.revision ? Boolean(record.manifest?.server) : true,

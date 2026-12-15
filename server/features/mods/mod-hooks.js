@@ -9,6 +9,19 @@ const EVENT_TIMEOUT_MS = 10_000;
 const MAX_IN_FLIGHT = 8;
 const LOG_INTERVAL_MS = 60_000;
 
+const TIMED_OUT = Symbol("timed out");
+
+// The promise's value, or a rejection with TIMED_OUT when it does not answer in time.
+function within(promise, ms) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(TIMED_OUT), ms);
+  });
+  return Promise.race([Promise.resolve(promise), limit]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
 const plain = (value) =>
   value !== null &&
   typeof value === "object" &&
@@ -39,25 +52,51 @@ export function createModHooks(
   const dropped = new Map(); // mod id\npoint -> events dropped since the last log line
   const lastLog = new Map(); // mod id\npoint -> { at, suppressed }
   const versionNotes = new Map(); // mod id -> keys already logged for this activation
+  let hostLogAt = -Infinity;
+  let chain = Promise.resolve(); // event deliveries start in the order `emit` was called
 
-  // At most one line per mod and point per minute, counting what it held back.
-  function report(modId, point, message) {
-    const key = `${modId}\n${point}`;
+  // At most one line per mod and slot per minute, counting what it held back. `slot`
+  // is the point unless a kind of line needs a limit of its own. `message` may be a
+  // function, called only when the line is written. Returns whether a line was written.
+  function report(modId, point, message, slot = point) {
+    const key = `${modId}\n${slot}`;
     const entry = lastLog.get(key);
     const time = now();
     if (entry && time - entry.at < LOG_INTERVAL_MS) {
       entry.suppressed += 1;
-      return;
+      return false;
     }
     const more = entry?.suppressed
       ? ` (${entry.suppressed} more in the last minute not logged)`
       : "";
     lastLog.set(key, { at: time, suppressed: 0 });
+    const text = typeof message === "function" ? message() : message;
     try {
-      log(modId, `hook ${point}: ${message}${more}`);
+      log(modId, `hook ${point}: ${text}${more}`);
     } catch {
       // The mod may be gone.
     }
+    return true;
+  }
+
+  // A problem with no mod to log it against (a session lookup that does not answer, a
+  // payload that cannot be copied) goes to the server's own log, once a minute.
+  function reportHost(message) {
+    const time = now();
+    if (time - hostLogAt < LOG_INTERVAL_MS) return;
+    hostLogAt = time;
+    console.error(`AgentPier hooks: ${message}`);
+  }
+
+  // Forgets what was kept for mods that are gone or no longer active, so the maps
+  // cannot grow over time. (The in-flight counters empty themselves when a delivery
+  // ends, at the latest after the event timeout.)
+  function prune() {
+    const live = new Set();
+    for (const record of store.list()) if (active(record)) live.add(record.id);
+    for (const map of [dropped, lastLog])
+      for (const key of map.keys()) if (!live.has(key.split("\n")[0])) map.delete(key);
+    for (const id of versionNotes.keys()) if (!live.has(id)) versionNotes.delete(id);
   }
 
   const describe = (error) =>
@@ -70,64 +109,74 @@ export function createModHooks(
   const active = (record) =>
     enabledGlobally && record.enabled && record.revision && record.manifest;
 
-  function skipped() {
-    if (!enabledGlobally) return [];
+  // The hooks of one record that are written for another version than offered.
+  function skippedFor(record) {
+    if (!enabledGlobally || !active(record)) return [];
     const notes = [];
-    for (const record of store.list()) {
-      if (!active(record)) continue;
-      for (const hook of record.manifest.hooks ?? []) {
-        const offered = hookPoint(hook.point)?.version;
-        if (offered !== undefined && offered !== hook.version)
-          notes.push({
-            modId: record.id,
-            point: hook.point,
-            wanted: hook.version,
-            offered,
-          });
-      }
+    for (const hook of record.manifest.hooks ?? []) {
+      const offered = hookPoint(hook.point)?.version;
+      if (offered !== undefined && offered !== hook.version)
+        notes.push({
+          modId: record.id,
+          point: hook.point,
+          wanted: hook.version,
+          offered,
+        });
     }
     return notes;
   }
 
+  const skipped = () => store.list().flatMap(skippedFor);
+
   // The mods that take part at `point`, in the owner's order: enabled, running, with a
-  // hook of the current version; `applies(record)` is the session/project rule.
-  function receivers(point, applies) {
+  // hook of the current version; `applies(record)` is the session/project rule. Writes
+  // nothing; `mismatched` lists the mods whose hook is written for another version.
+  function find(point, applies) {
     const offered = hookPoint(point)?.version;
     const found = [];
-    if (offered === undefined || !enabledGlobally) return found;
+    const mismatched = [];
+    if (offered === undefined || !enabledGlobally) return { found, mismatched };
     for (const record of store.list()) {
-      if (!active(record)) {
-        versionNotes.delete(record.id);
-        continue;
-      }
+      if (!active(record)) continue;
       const hook = (record.manifest.hooks ?? []).find((item) => item.point === point);
       if (!hook) continue;
       if (hook.version !== offered) {
-        const seen = versionNotes.get(record.id) ?? new Set();
-        const key = `${record.revision}\n${point}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          versionNotes.set(record.id, seen);
-          try {
-            log(
-              record.id,
-              `hook ${point}: written for version ${hook.version}, this AgentPier offers version ${offered}`,
-            );
-          } catch {
-            // The mod may be gone.
-          }
-        }
+        mismatched.push({ record, wanted: hook.version, offered });
         continue;
       }
       if (supervisor.status(record.id).state !== "running") continue;
       if (applies(record)) found.push({ record, version: offered });
+    }
+    return { found, mismatched };
+  }
+
+  // `find` for a delivery: also records each version mismatch once per revision.
+  function receivers(point, applies) {
+    prune();
+    const { found, mismatched } = find(point, applies);
+    for (const { record, wanted, offered } of mismatched) {
+      const seen = versionNotes.get(record.id) ?? new Set();
+      const key = `${record.revision}\n${point}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      versionNotes.set(record.id, seen);
+      try {
+        log(
+          record.id,
+          `hook ${point}: written for version ${wanted}, this AgentPier offers version ${offered}`,
+        );
+      } catch {
+        // The mod may be gone.
+      }
     }
     return found;
   }
 
   // The session of a delivery as the mod sees it, and the rule for who gets it;
   // `null` when mods may not see the session at all.
-  async function scope({ sessionId, projectId } = {}) {
+  // `budgetMs` bounds the session lookup; a lookup that does not answer in time counts
+  // as a session mods may not see.
+  async function scope({ sessionId, projectId } = {}, budgetMs = eventTimeoutMs) {
     if (!sessionId) {
       const project = projectId ?? null;
       return {
@@ -137,11 +186,14 @@ export function createModHooks(
     }
     let session = null;
     try {
-      session = (await services.sessions?.get(sessionId)) ?? null;
-    } catch {
+      session = (await within(services.sessions?.get(sessionId), budgetMs)) ?? null;
+    } catch (error) {
+      if (error === TIMED_OUT)
+        reportHost(`no answer for the session lookup within ${budgetMs} ms`);
       session = null;
     }
     if (!isOwnerInteractiveSession(session, services)) return null;
+    // A project the caller names takes precedence over the session's own project.
     const project = projectId ?? modSessionProjectId(services, sessionId);
     return {
       session: { id: session.id ?? sessionId, cli: session.tool, projectId: project },
@@ -149,8 +201,8 @@ export function createModHooks(
     };
   }
 
-  async function deliverEvent(point, payload, options) {
-    const found = await scope(options);
+  async function deliverEvent(point, payload, lookup) {
+    const found = await lookup;
     if (!found) return;
     for (const { record, version } of receivers(point, found.applies)) {
       const id = record.id;
@@ -158,7 +210,15 @@ export function createModHooks(
       if (count >= MAX_IN_FLIGHT) {
         const key = `${id}\n${point}`;
         dropped.set(key, (dropped.get(key) ?? 0) + 1);
-        report(id, point, `${dropped.get(key)} deliveries dropped, too many in flight`);
+        // Its own slot: a drop line must not hide a failure line, and the count is
+        // what was dropped since the last drop line.
+        const written = report(
+          id,
+          point,
+          () => `${dropped.get(key)} deliveries dropped, too many in flight`,
+          `${point}\ndropped`,
+        );
+        if (written) dropped.delete(key);
         continue;
       }
       inFlight.set(id, count + 1);
@@ -182,10 +242,11 @@ export function createModHooks(
 
   async function runFilter(point, value, options = {}) {
     const unchanged = { value, vetoedBy: null };
-    const found = await scope(options);
+    const start = now();
+    // The budget starts here: a session lookup counts against it.
+    const found = await scope(options, filterTotalMs);
     if (!found) return unchanged;
     const accept = options.accept ?? ((candidate) => candidate);
-    const start = now();
     let current = value;
     for (const { record, version } of receivers(point, found.applies)) {
       const id = record.id;
@@ -230,7 +291,16 @@ export function createModHooks(
     emit(point, payload, options) {
       try {
         if (hookPoint(point)?.kind !== "event") return;
-        deliverEvent(point, payload, options).catch(() => {});
+        let copy;
+        try {
+          copy = structuredClone(payload);
+        } catch {
+          reportHost(`a ${point} payload cannot be copied, dropped`);
+          return;
+        }
+        // The lookup starts now; deliveries start in the order of the calls.
+        const lookup = scope(options).catch(() => null);
+        chain = chain.then(() => deliverEvent(point, copy, lookup)).catch(() => {});
       } catch {
         // A hook never disturbs the caller.
       }
@@ -249,13 +319,14 @@ export function createModHooks(
     /** Whether an enabled, running mod hooks `point` at the current version. */
     has(point) {
       try {
-        return receivers(point, () => true).length > 0;
+        return find(point, () => true).found.length > 0;
       } catch {
         return false;
       }
     },
 
     skipped,
+    skippedFor,
     points: Object.keys(HOOK_POINTS),
   };
 }

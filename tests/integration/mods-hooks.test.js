@@ -344,3 +344,137 @@ test("hooks: with mods globally off nothing is delivered", async (t) => {
   });
   assert.equal(hooks.emit("session.turnFinished", {}), undefined);
 });
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("hooks: a session lookup that never answers is bounded by the filter's total budget", async (t) => {
+  const { f, hooks, install } = await boot(t, {
+    hookOptions: { filterTimeoutMs: 100, filterTotalMs: 300 },
+  });
+  await install("hook-echo");
+  const errors = t.mock.method(console, "error", () => {});
+  f.application.sessions.get = () => new Promise(() => {});
+  const started = Date.now();
+  const result = await hooks.filter(POINT, { title: "t" }, { sessionId: "s1", accept });
+  const took = Date.now() - started;
+  assert.deepEqual(result, { value: { title: "t" }, vetoedBy: null });
+  assert.ok(took >= 250 && took < 700, `took ${took} ms`);
+  assert.equal(errors.mock.callCount(), 1);
+  await hooks.filter(POINT, { title: "t" }, { sessionId: "s1", accept });
+  assert.equal(errors.mock.callCount(), 1, "the host line is rate limited");
+});
+
+test("hooks: a per-mod timeout is shortened to what is left of the total", async (t) => {
+  const { mods, hooks, install } = await boot(t, {
+    hookOptions: { filterTimeoutMs: 300, filterTotalMs: 400 },
+  });
+  await install("hook-slow", { id: "slow1" });
+  await install("hook-slow", { id: "slow2" });
+  mods.update("slow1", { order: 1 });
+  mods.update("slow2", { order: 2 });
+  const started = Date.now();
+  const result = await hooks.filter(POINT, { title: "t" }, { accept });
+  const took = Date.now() - started;
+  assert.deepEqual(result, { value: { title: "t" }, vetoedBy: null });
+  assert.ok(took >= 380 && took < 550, `took ${took} ms`);
+});
+
+test("hooks: events reach a mod in the order emit was called, with the payload as it was", async (t) => {
+  const { f, hooks, install, seen } = await boot(t);
+  await install("hook-echo");
+  let calls = 0;
+  const get = f.application.sessions.get;
+  // The first lookup is the slowest.
+  f.application.sessions.get = async (id) => {
+    calls += 1;
+    if (calls === 1) await sleep(150);
+    return get(id);
+  };
+  const first = { n: 1 };
+  hooks.emit("session.turnFinished", first, { sessionId: "s1" });
+  hooks.emit("session.turnFinished", { n: 2 }, { sessionId: "s1" });
+  first.n = 99; // changed after emit: the mod still gets 1
+  const list = await until(async () => {
+    const all = await seen("hook-echo");
+    return all.length >= 2 ? all : null;
+  });
+  assert.deepEqual(
+    list.map((event) => event.payload.n),
+    [1, 2],
+  );
+});
+
+test("hooks: a payload that cannot be copied is dropped and logged, never thrown", async (t) => {
+  const { hooks, install, seen } = await boot(t);
+  await install("hook-echo");
+  const errors = t.mock.method(console, "error", () => {});
+  assert.equal(
+    hooks.emit("session.turnFinished", { f() {} }, { sessionId: "s1" }),
+    undefined,
+  );
+  hooks.emit("session.turnFinished", { ok: 1 }, { sessionId: "s1" });
+  const list = await until(async () => {
+    const all = await seen("hook-echo");
+    return all.length ? all : null;
+  });
+  assert.deepEqual(
+    list.map((event) => event.payload),
+    [{ ok: 1 }],
+  );
+  assert.equal(errors.mock.callCount(), 1);
+});
+
+test("hooks: a drop line has its own limit and counts the drops since the last drop line", async (t) => {
+  let clock = 1_000_000;
+  const { hooks, install, logs } = await boot(t, {
+    hookOptions: { eventTimeoutMs: 800, now: () => clock },
+  });
+  await install("hook-slow");
+  const drops = () =>
+    logs("hook-slow").filter((text) => text.includes("deliveries dropped"));
+  for (let i = 0; i < 12; i += 1) hooks.emit("session.turnFinished", { i });
+  await until(() => drops().length === 1);
+  assert.match(drops()[0], /: 1 deliveries dropped/);
+  clock += 61_000;
+  hooks.emit("session.turnFinished", {});
+  await until(() => drops().length === 2);
+  // 3 dropped without a line, plus this one.
+  assert.match(drops()[1], /: 4 deliveries dropped/);
+  // The failure line of the same point is not hidden by the drop lines.
+  await until(() => logs("hook-slow").some((text) => text.includes("MOD_TIMEOUT")));
+});
+
+test("hooks: what is kept for a mod is forgotten once it is inactive", async (t) => {
+  let clock = 1_000_000;
+  const { mods, hooks, install, logs } = await boot(t, {
+    hookOptions: { now: () => clock },
+  });
+  await install("hook-bad");
+  const lines = () =>
+    logs("hook-bad").filter((text) => text.startsWith("hook notification.beforeSend:"));
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.equal(lines().length, 1);
+  await mods.setEnabled("hook-bad", false);
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  await mods.setEnabled("hook-bad", true);
+  await running(mods, "hook-bad");
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  // The limit state was dropped while the mod was off: the line is not held back
+  // and carries no count of the earlier suppressed one.
+  assert.equal(lines().length, 2);
+  assert.doesNotMatch(lines()[1], /more in the last minute/);
+});
+
+test("hooks: has() writes no log line; the version mismatch is recorded on delivery", async (t) => {
+  const { hooks, install, logs } = await boot(t);
+  await install("hook-echo", {
+    manifest: { hooks: [{ point: "session.turnFinished", version: 2 }] },
+  });
+  const noted = () => logs("hook-echo").filter((text) => text.includes("written for"));
+  assert.equal(hooks.has("session.turnFinished"), false);
+  assert.equal(noted().length, 0);
+  hooks.emit("session.turnFinished", {}, { sessionId: "s1" });
+  await until(() => (noted().length ? true : null));
+  assert.equal(noted().length, 1);
+});
