@@ -79,7 +79,6 @@ export function routePath(path) {
     .replace(/^\//, "")
     .replace(/\/$/, "");
   const query = cut < 0 ? "" : path.slice(cut);
-  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u0020\u007f]/.test(route))
     refuse(call, "path", "must not contain control characters or spaces");
   if (path.includes("#") || route.includes("\\"))
