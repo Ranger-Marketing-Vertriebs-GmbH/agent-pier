@@ -31,7 +31,10 @@ export function groupTokens(tokens) {
   return groups;
 }
 
-/** Up to 30 texts whose key, German or English text contains `query` (any case). */
+/**
+ * Texts whose key, German or English text contains `query` (any case): up to 31, so a
+ * caller sees whether there are more than 30.
+ */
 export function findTexts(texts, query) {
   const wanted = query.toLowerCase();
   const matches = [];
@@ -42,7 +45,7 @@ export function findTexts(texts, query) {
       row.en.toLowerCase().includes(wanted)
     )
       matches.push({ key: row.key, de: row.de, en: row.en });
-    if (matches.length === MAX_TEXTS) break;
+    if (matches.length > MAX_TEXTS) break;
   }
   return matches;
 }
@@ -69,8 +72,14 @@ export function createGuideTopics({ load } = {}) {
       if (topic === "tokens")
         return { topic, rules: TOKEN_RULES, tokens: groupTokens(current().tokens) };
       if (topic === "icons") return { topic, rules: ICON_RULES, icons: current().icons };
-      const texts = findTexts(current().texts, query);
-      return { topic, query, rules: TEXT_RULES, texts, more: texts.length === MAX_TEXTS };
+      const found = findTexts(current().texts, query);
+      return {
+        topic,
+        query,
+        rules: TEXT_RULES,
+        texts: found.slice(0, MAX_TEXTS),
+        more: found.length > MAX_TEXTS,
+      };
     },
   };
 }

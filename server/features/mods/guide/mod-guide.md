@@ -80,7 +80,8 @@ Say so plainly to the user instead of trying:
    AgentPier noticed (crashes, a failed start, unsupported schemas, and each start
    and stop with its reason). Each line reads `<UTC time> agentpier: <text>` or
    `<UTC time> mod: <text>`; the field before the colon says who wrote it, whatever the
-   text says. Use it whenever a tool fails or the mod does not reach
+   text says. An `agentpier` line that starts with `web:` carries text the owner's
+   browser reported about the web part (the message is the mod's own error text). Use it whenever a tool fails or the mod does not reach
    `running` (see `mods_list`).
 9. `mod_disable { id }` stops a mod whose active version you submitted; only the owner
    enables it again.
@@ -822,7 +823,8 @@ The same failures reach the mod's log, so **read `mod_logs` after the owner appr
 and enabled the mod** (and after every `mod_reload`): an AgentPier line
 `web: loaded in the app` says an open tab loaded the current version, a line
 `web: <where>: <message>` (for example `web: activate: …`) says what failed. Each
-failure is written once per tab, at most 20 lines per mod and minute, and only for the
+failure is written once per tab, at most 20 failure lines per mod and minute (loads
+count apart), and only for the
 active version. These lines need an AgentPier tab open in the owner's browser: with no
 tab open nothing loads, so the log says nothing about the web part; ask the owner to
 open AgentPier. A failed web part loads again after a new version is published or the

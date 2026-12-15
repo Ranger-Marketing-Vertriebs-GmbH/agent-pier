@@ -68,6 +68,11 @@ test("guide topics: tokens grouped, icons listed, texts found by key or text", (
   assert.equal(many.texts.length, 30);
   assert.equal(many.more, true);
   assert.deepEqual(groupTokens([]), {});
+  // Exactly 30 matches: nothing more.
+  const thirty = createGuideTopics({ load: () => ({ texts: texts.slice(0, 30) }) });
+  const exact = thirty.topic("texts", { query: "entry" });
+  assert.equal(exact.texts.length, 30);
+  assert.equal(exact.more, false);
 });
 
 test("guide topics: without the names file the topics say so", () => {

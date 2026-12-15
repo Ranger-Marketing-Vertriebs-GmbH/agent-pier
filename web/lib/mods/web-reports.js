@@ -17,7 +17,7 @@ export function revisionOf(entry) {
 
 /** A reporter over `send(modId, body)`; `now()` gives the time in ms. */
 export function createWebReporter({ send, now = Date.now }) {
-  const reported = new Set();
+  let reported = new Set();
   const loaded = new Set();
   const recent = new Map();
 
@@ -41,20 +41,19 @@ export function createWebReporter({ send, now = Date.now }) {
   return {
     /** Reports the failures (`{ modId, where, message, at }`) not reported yet. */
     failures(list, revisions) {
+      const current = new Set();
       for (const failure of list) {
         const revision = revisions.get(failure.modId);
         if (!revision) continue;
-        const key = [failure.modId, revision, failure.where, failure.message, failure.at]
-          .map(String)
-          .join("\n");
+        const where = String(failure.where).slice(0, MAX_WHERE);
+        const message = String(failure.message).slice(0, MAX_MESSAGE);
+        const key = [failure.modId, revision, where, message, failure.at].join("\n");
+        current.add(key);
         if (reported.has(key)) continue;
-        reported.add(key);
-        post(failure.modId, {
-          revision,
-          where: String(failure.where).slice(0, MAX_WHERE),
-          message: String(failure.message).slice(0, MAX_MESSAGE),
-        });
+        post(failure.modId, { revision, where, message });
       }
+      // Only the failures still recorded are remembered, so the set stays small.
+      reported = current;
     },
     /** Reports a successful load of `revision`, once per revision. */
     loaded(modId, revision) {
