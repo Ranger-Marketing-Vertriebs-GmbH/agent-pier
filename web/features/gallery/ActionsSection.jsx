@@ -42,7 +42,7 @@ export default function ActionsSection() {
           </Button>
         ))}
       </Specimen>
-      <Specimen label="ModArea · session.header, composer.toolbar, sidebar, settings">
+      <Specimen label="ModArea · sidebar">
         <ModArea name="sidebar" registry={specimenRegistry} />
       </Specimen>
       <Specimen label={`.icon-button · ${copy.variants.iconButton}`}>

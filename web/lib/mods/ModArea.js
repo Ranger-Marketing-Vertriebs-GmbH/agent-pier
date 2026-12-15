@@ -1,6 +1,7 @@
 import React, { createElement, Fragment } from "react";
 
 // No JSX here: the unit tests load this file in plain Node.
+import { recordOnce } from "./record-once.js";
 import { modRegistry, useModItems } from "./registry.js";
 
 // Catches what one contribution throws while rendering, records it as that mod's web
@@ -20,7 +21,9 @@ export class AreaBoundary extends React.Component {
   }
 
   componentDidCatch(error) {
-    (this.props.registry ?? modRegistry).fail(
+    recordOnce(
+      this,
+      this.props.registry ?? modRegistry,
       this.props.modId,
       `area ${this.props.area}`,
       error,
@@ -32,6 +35,15 @@ export class AreaBoundary extends React.Component {
   }
 }
 
+/** The contributions of `items` to area `name` that render for `session` (or none). */
+export function areaItems(items, name, session = null) {
+  return items.filter(
+    (item) =>
+      item.area === name &&
+      (!item.cli || (session != null && item.cli.includes(session.tool))),
+  );
+}
+
 /**
  * What mods add to one named area of the owner's app: `session.header`,
  * `composer.toolbar`, `sidebar` or `settings`. Renders nothing while no mod contributes
@@ -41,11 +53,7 @@ export class AreaBoundary extends React.Component {
  */
 export default function ModArea({ name, session = null, registry = modRegistry }) {
   const items = useModItems("area", registry);
-  const own = items.filter(
-    (item) =>
-      item.area === name &&
-      (!item.cli || (session != null && item.cli.includes(session.tool))),
-  );
+  const own = areaItems(items, name, session);
   if (!own.length) return null;
   const given = session ? { id: session.id, cli: session.tool } : null;
   return createElement(

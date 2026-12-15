@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ModArea, { AreaBoundary } from "../../web/lib/mods/ModArea.js";
+import ModArea, { AreaBoundary, areaItems } from "../../web/lib/mods/ModArea.js";
 import { createRegistry } from "../../web/lib/mods/registry.js";
 
 const tag = (text) => (props) =>
@@ -78,4 +78,26 @@ test("a cli condition limits a contribution to sessions of that CLI", () => {
   );
   assert.equal(render(registry, { session: null }), "<b>all:none</b>");
   assert.equal(render(registry, {}), "<b>all:none</b>");
+});
+
+test("areaItems keeps what renders for the session; settings has no session", () => {
+  const registry = createRegistry();
+  registry.add("area", "a-mod", area(tag("a"), ["codex"], "settings"));
+  const items = registry.list("area");
+  assert.equal(areaItems(items, "settings").length, 0);
+  assert.equal(areaItems(items, "settings", codex).length, 1);
+  registry.add("area", "b-mod", area(tag("b"), null, "settings"));
+  assert.equal(areaItems(registry.list("area"), "settings").length, 1);
+});
+
+test("a boundary records a repeated crash of the same component once", () => {
+  const registry = createRegistry();
+  const props = { component: () => null, modId: "m", area: "sidebar", registry };
+  const boundary = new AreaBoundary(props);
+  boundary.componentDidCatch(new Error("a"));
+  boundary.componentDidCatch(new Error("a"));
+  assert.equal(registry.failures().length, 1);
+  boundary.props = { ...props, component: () => null };
+  boundary.componentDidCatch(new Error("b"));
+  assert.equal(registry.failures().length, 2);
 });
