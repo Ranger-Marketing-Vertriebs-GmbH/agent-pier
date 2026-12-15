@@ -15,6 +15,12 @@ const host = connect({
     },
     "GET /hang": () => new Promise(() => {}),
     "GET /big": async () => ({ text: "x".repeat(600 * 1024) }),
+    "GET /huge": async () => ({ text: "x".repeat(2 * 1024 * 1024) }),
+    "GET /circular": async () => {
+      const loop = {};
+      loop.self = loop;
+      return loop;
+    },
     "POST /signal": async ({ body }) => {
       try {
         return await host.live.signal(body.name);

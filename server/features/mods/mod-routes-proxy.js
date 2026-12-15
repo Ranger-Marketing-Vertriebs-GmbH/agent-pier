@@ -10,7 +10,7 @@ const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const messages = () => serverMessages.mods;
 const fail = (code, status, text) => Object.assign(new Error(text), { code, status });
 
-/** The record of a mod that is installed, enabled and granted `permission`, else 404. */
+/** The record of a mod with an active revision whose manifest grants `permission`, else 404. */
 export function grantedRecord(store, id, permission) {
   let record = null;
   try {
@@ -18,7 +18,7 @@ export function grantedRecord(store, id, permission) {
   } catch (error) {
     if (error?.code !== "MOD_UNKNOWN") throw error;
   }
-  if (!record.revision || !record.manifest?.permissions.includes(permission))
+  if (!record?.revision || !record.manifest?.permissions.includes(permission))
     throw fail("MOD_UNKNOWN", 404, messages().modUnknown(id));
   return record;
 }
@@ -30,6 +30,8 @@ export async function callMod(supervisor, id, method, params, timeoutMs) {
   } catch (error) {
     if (error?.code === "MOD_TIMEOUT")
       throw fail("MOD_TIMEOUT", 504, messages().routeTimeout);
+    if (error?.code === "MOD_ROUTE_RESULT")
+      throw fail("MOD_ROUTE_RESULT", 502, messages().routeResult);
     if (error?.code === "MOD_NOT_RUNNING" || error?.code === "MOD_STOPPED")
       throw fail("MOD_NOT_RUNNING", 503, error.message);
     throw fail("MOD_ROUTE_FAILED", 502, messages().routeFailed);
