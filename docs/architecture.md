@@ -551,6 +551,14 @@ write, a server part and an optional web part ([mods](mods.md), [ADR 0019](adr/0
   page from the tab's state and reported to the mod log through
   `POST /api/mods/<id>/web-failures` (`mod-web-reports.js`). `?mods=off` turns web parts
   off for the tab (`mods-off.js`).
+- **Overridable parts.** `web/lib/mods/parts.js` lists the parts a mod may replace or
+  wrap with their contract versions (today `chat.composer`, contract in
+  `web/features/chat/composer-contract.js`) and resolves which override applies
+  (`resolvePart`: version, `cli`, owner order). The host wraps the default rendering of a
+  part in `Part` (`web/lib/mods/Part.js`), which passes the contract as props and
+  renders the winning replacement and the wrappers, each in an error boundary that falls
+  back to what it covers. A part's contract changes only together with its version and
+  the mod guide.
 - **Routes and live topics.** `/api/mods/<id>/x/<path>` reaches the mod's `routes` over
   the same JSON-RPC connection (`mod-routes-proxy.js`): no port per mod, 30 s timeout,
   512 KiB JSON answers, owner only. The mod service looks the app's live hub up on each

@@ -23,8 +23,9 @@ part** that runs in the owner's AgentPier app in the browser ([The web part](#th
 - **UI only through the web part's calls.** A web part adds pages, menu entries,
   search entries and commands, and components in named places (the session header,
   the chat composer's toolbar, the sidebar, Settings); it can change design tokens,
-  icons and texts. It cannot replace or restyle AgentPier's own pages or components
-  beyond that.
+  icons and texts. It can also replace or wrap the chat input ([Replacing the chat
+  input](#replacing-the-chat-input)); it cannot replace or restyle AgentPier's own
+  pages or components beyond that.
 - **Routes only for its own pages.** A mod's routes answer the owner's browser, signed
   in as the owner. They are not public and cannot receive webhooks.
 - **No hooks yet.** A mod cannot intercept or change sessions, messages or other
@@ -35,8 +36,7 @@ part** that runs in the owner's AgentPier app in the browser ([The web part](#th
 - **No package installation.** AgentPier runs no `npm install` and no install scripts
   for a mod; a mod uses Node.js built-ins or ships the files it needs.
 
-Later stages add overriding parts of the existing UI, such as the chat input, and
-server hooks that observe or change AgentPier events.
+A later stage adds server hooks that observe or change AgentPier events.
 
 ## Let a session write a mod
 
@@ -148,6 +148,7 @@ AgentPier tab loads them, and they add to the app through the calls of the mod g
   the mod's name beside it. They never appear in the restricted users' search.
 - **Components in named areas:** the session header, the chat composer's toolbar, the
   end of the sidebar, and **Settings** (general tab, under the heading **Mods**).
+- **The chat input**, replaced or wrapped as a whole (see below).
 - **Design tokens, icons and texts:** a mod can change AgentPier's colours and spacing,
   replace the drawing of an icon, and change UI texts per language. When two mods
   change the same one, the mod later in the order wins.
@@ -165,6 +166,28 @@ because the app's content security policy stays as it is.
 When a mod is disabled, updated or removed, open tabs follow without a reload: its
 entries and components disappear (or switch to the new version), and an open page of
 the mod shows "This page is not available".
+
+### Replacing the chat input
+
+A web part can **replace** the chat input of a session (the text field, the attachments
+and the Send button) or **wrap** it, for example to add a row above it. The draft text
+stays in AgentPier, so nothing you typed is lost when the mod's input is shown, fails or
+is switched off. A mod that replaces the input should offer what the original has, which
+a replacement does not get for free: command completion, dictation, pasting files and
+the buttons other mods add to the toolbar. Prefer a mod that wraps the input or adds a
+button to the toolbar when it only adds something.
+
+- **Needs an update.** A mod is written for one version of the input's contract. When
+  AgentPier offers another one, the original input stays and the mod's details on the
+  Mods page say that the mod needs an update; ask the session that wrote the mod to
+  adapt it.
+- **Conflict.** When two enabled mods replace the input, the one later in the order
+  wins, and the other one's details say that it is not shown. Change the order or
+  disable one of them.
+- **Crashes.** A replacement that fails while it renders gives way to the original
+  input at once, with the text you typed; the failure is shown like any other.
+- **Switching off.** Disabling or removing the mod brings the original input back at
+  once, in every open tab, without a reload.
 
 ### When a web part fails
 

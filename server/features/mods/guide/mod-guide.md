@@ -22,7 +22,9 @@ Say so plainly to the user instead of trying:
 
 - **UI only through the web part.** A mod changes the app only with the calls of
   [The web part](#the-web-part): it cannot replace or restyle AgentPier's own pages
-  or components beyond those calls, and its web part never runs in the restricted
+  or components beyond those calls. Of the built-in parts only those listed under
+  [Parts](#parts) can be replaced or wrapped (today the chat input); a mod cannot
+  replace anything else. Its web part never runs in the restricted
   users' app, on the login screen or in the artifact viewer.
 - **Routes only for its own web part.** A mod's routes answer the owner's browser
   (signed in as the owner); they are not public and cannot receive webhooks from
@@ -372,6 +374,8 @@ owner's AgentPier app loads in the browser. Through the `api` object it gets, it
 - add **search entries** and **commands** to the owner's search (⌘K / Ctrl+K),
 - put React components into **named areas** of the app (session header, composer
   toolbar, sidebar, settings),
+- **replace or wrap** a built-in **part** of the app that AgentPier offers for it
+  (today the chat input, see [Parts](#parts)),
 - change **design tokens** (CSS custom properties), replace **icons** and override
   **texts**,
 - call its own process through **routes** and follow its **live topics**.
@@ -683,6 +687,36 @@ api.parts.add(
 );
 ```
 
+#### `api.parts.replace(id, component, { version, cli }?)` and `api.parts.wrap(id, component, { version, cli }?)`
+
+`replace` shows `component` instead of the built-in part `id`; `wrap` shows it around
+the built-in part (or around the replacement, when one applies). The parts and their
+props are listed under [Parts](#parts); an override gets exactly the props of its part
+and version, nothing else. Unknown `id` (not one of the parts listed there) and a
+missing or non-integer `version` below 1 throw a `TypeError` in `activate`. `cli` is
+a CLI id or a non-empty list of them, as for `api.parts.add`: the override applies
+only in sessions of those CLIs (an empty list is refused); without it, in all.
+
+`version` is the version of the part's contract you wrote the component for (the number
+in its heading under [Parts](#parts)). If AgentPier offers another version, the call
+does not throw: the override is registered but skipped, the built-in part shows, and
+the mod's log gets
+`web: part chat.composer: written for version 2, this AgentPier offers version 1`
+(`2` and `1` as the case may be); the Mods page tells the owner that the mod needs an
+update.
+
+- **Who wins.** Of several replacements that apply to one rendering, the **later mod in
+  the owner's order** wins (the Mods page tells the owner which mod is not shown);
+  within one mod the later `replace` wins. Wrappers all apply and nest in the owner's
+  order, the first one innermost.
+- **Fallback.** An error thrown while the component renders shows what it covered
+  instead (the built-in part for a replacement, the inner rendering for a wrapper) and
+  is logged once as `web: part chat.composer: <message>`; the component is tried again
+  after the mod is updated. Errors in event handlers, effects and promises are not
+  caught by this: catch them yourself.
+- **Taking effect.** In every open tab as soon as the owner has approved and enabled
+  the mod, without a reload; disabling the mod brings the built-in part back at once.
+
 #### `api.navigate(path)` and `api.pageUrl(path)`
 
 `api.navigate(path)` opens a page of this mod (`""` for the main page);
@@ -764,6 +798,149 @@ api.messages.override({
 `api.language()` returns the current language, `"de"` or `"en"`.
 `api.useLanguage()` is a hook that returns it and re-renders on a change; pick a text
 with `label[api.useLanguage()]`.
+
+### Parts
+
+A **part** is a piece of AgentPier's own app that a mod may replace or wrap with
+`api.parts.replace` and `api.parts.wrap`. AgentPier offers few parts, each with a
+**contract** (its props) and a **version**; a change of the contract raises the
+version. Look a part up here, write the component for the version shown in its heading
+and pass that number as `version`.
+
+#### `chat.composer` – version 1
+
+The input of a session's **Chat** tab: the text field, the attachments, the send
+button. The component gets these props (and nothing else), rebuilt on every render:
+
+- `session`: `{ id, cli, status }`: the session's id, its coding CLI id and its status
+  (`"running"` while it accepts input).
+- `text`: the draft. `setText(value)` sets it. **The draft lives in AgentPier**: bind
+  the field to `text` and `setText` and keep no copy of your own. That is why the
+  built-in composer can take over with the text intact when your component fails.
+- `canType`: the draft may be typed into (the session is running and not headless).
+- `busy`: a message is being delivered, or delivery is locked: show the field read-only.
+- `canSend`: whether sending is allowed right now; the built-in Send button is disabled
+  exactly when it is `false`. Bind your send button's `disabled` to `!canSend`.
+- `send()`: sends the draft with its attachments; does nothing unless `canSend`. It
+  returns nothing.
+- `status`: `"idle"`, `"pending"` (a request of the session is open) or `"sent"` (the
+  last message was sent).
+- `attachments`: `{ items, canAdd, add(files), remove(id), uploading, error }`.
+  `items` is a list of `{ id, name, status }` with `status` `"ready"` (saved),
+  `"uploading"` (waiting or in progress) or `"failed"`. `add(files)` takes a `FileList`
+  or an array of `File`s and does **nothing while `canAdd` is `false`**; `remove(id)`
+  removes an item. A `"failed"` item keeps `canSend` `false` until it is removed (add
+  the file again afterwards). `uploading` is `true` while any item uploads. `error` is
+  the text AgentPier shows for the last attachment problem, or `null`: show it when it
+  is set.
+
+A **replacement** loses everything the built-in composer has that is not in the
+contract: the slash command completion, the dictation button, the paste of files, the
+attachments control, the `composer.toolbar` area (other mods' buttons there disappear)
+and the send hint, and returning the focus to the field after a delivery. Prefer a
+**wrapper** when the mod only adds something: it gets the same props plus `children`,
+the built-in composer. **A wrapper that does not render `children` hides the
+composer.** For a single button, `api.parts.add("composer.toolbar", …)` is still the
+simplest. A wrapper's own button that calls `send()` does not move the focus back into
+the field.
+
+A replacement (`web/main.mjs`; write the markup with `api.h`, no JSX):
+
+```js
+export function activate(api) {
+  const { h, ui } = api;
+
+  function Composer({
+    text,
+    setText,
+    canType,
+    busy,
+    canSend,
+    send,
+    status,
+    attachments,
+  }) {
+    const pick = (event) => {
+      attachments.add(Array.from(event.target.files));
+      event.target.value = "";
+    };
+    return h(
+      "div",
+      { style: { display: "grid", gap: "var(--space-2)" } },
+      attachments.items.map((item) =>
+        h(
+          "div",
+          { key: item.id, style: { display: "flex", gap: "var(--space-2)" } },
+          h("span", null, `${item.name} (${item.status})`),
+          h(
+            ui.Button,
+            { compact: true, onClick: () => attachments.remove(item.id) },
+            "×",
+          ),
+        ),
+      ),
+      attachments.error && h("div", { role: "alert" }, attachments.error),
+      h("textarea", {
+        "aria-label": "Message",
+        value: text,
+        onChange: (event) => setText(event.target.value),
+        onKeyDown: (event) => {
+          if (event.key !== "Enter" || event.shiftKey) return;
+          event.preventDefault();
+          send();
+        },
+        disabled: !canType,
+        readOnly: busy,
+        rows: 2,
+        style: {
+          background: "var(--surface-input)",
+          border: "1px solid var(--line)",
+          borderRadius: "var(--radius-md)",
+          color: "var(--text)",
+          font: "inherit",
+          padding: "var(--space-2)",
+        },
+      }),
+      h(
+        "div",
+        { style: { display: "flex", gap: "var(--space-2)", alignItems: "center" } },
+        h("input", {
+          type: "file",
+          multiple: true,
+          disabled: !attachments.canAdd,
+          onChange: pick,
+        }),
+        status === "sent" && h("span", null, "Sent"),
+        h(ui.Button, { variant: "primary", disabled: !canSend, onClick: send }, "Send"),
+      ),
+    );
+  }
+
+  api.parts.replace("chat.composer", Composer, { version: 1 });
+}
+```
+
+A wrapper that adds a row above the built-in composer, only for Claude sessions:
+
+```js
+export function activate(api) {
+  const { h } = api;
+
+  function Banner({ session, status, children }) {
+    return h(
+      "div",
+      null,
+      h("div", { style: { color: "var(--text-meta)" } }, `${session.cli}: ${status}`),
+      children,
+    );
+  }
+
+  api.parts.wrap("chat.composer", Banner, { version: 1, cli: "claude" });
+}
+```
+
+Check it as for any web part: after the owner approved and enabled the mod, open a
+session's Chat tab and read `mod_logs` for `web: part chat.composer: …` lines.
 
 ### Routes and live topics
 
@@ -848,7 +1025,8 @@ the new version's page (or "not available" if it no longer exists).
 A failing web part never breaks the app. These are caught and recorded as a failure of
 the mod: the import of a module, `activate` (throw, rejection, over 10 seconds), the
 dispose function, a component that throws while rendering (a page shows "This page
-crashed" with the message; an area component simply disappears), a command's `run`,
+crashed" with the message; an area component simply disappears; a part override gives
+way to the built-in part), a command's `run`,
 and text overrides with unknown keys. The owner sees them on the **Mods page**, in the
 mod's details under **In the app** (state "Failed" and each failure with where it
 happened and its message, such as `activate: …` or `area composer.toolbar: …`). That
@@ -884,6 +1062,14 @@ processes keep running.
 - A live topic used in `api.live.useTopic` but missing in `mod.json` `live`, or `live`
   without the `live` permission.
 - A `cli` condition on `sidebar` or `settings` parts: they then never show.
+- Keeping your own copy of the draft in a part override: bind the field to `text` and
+  `setText`, or the built-in composer cannot take over with the text when yours fails.
+- Querying or changing AgentPier's own DOM (`document.querySelector(...)`) to adjust a
+  part: it is not part of the contract and breaks with any release; replace or wrap
+  the part instead.
+- Writing `version` from memory: use the number in the part's heading under
+  [Parts](#parts), or the override is skipped.
+- A wrapper that does not render `children`: it hides the built-in part.
 - A `<form>` directly in a `composer.toolbar` component: it sits inside the chat
   input's form. Put it into an `api.ui.Modal`.
 - Rendering from a command's `run`: navigate to a page that shows the dialog.
