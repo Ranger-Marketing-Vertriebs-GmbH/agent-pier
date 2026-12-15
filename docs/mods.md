@@ -79,7 +79,8 @@ or a tool; the dialog lists what is new and which files changed. A change of cod
 also waits, unless you switch on **Development mode** for that mod: "While this is on,
 a session that writes mods may publish changes to this mod without a new approval: its
 code and the rest of its manifest, such as tool descriptions, input schemas and the
-CLIs it applies to. New permissions and new tools always need your approval."
+CLIs it applies to. New permissions, new tools and new events it reacts to always need
+your approval."
 Development mode is off by default; switch it off again when the mod is done.
 
 Any session with **Write and submit AgentPier mods** can submit a new version of an
@@ -131,9 +132,9 @@ any browser), and the CLI’s default until you have launched it once. A session
 is running or is resumed keeps its launch mode. When a
 start is refused or fails, AgentPier sends you the prompt as a notification instead;
 these count against the mod's 30 notifications per hour, and beyond them none is sent.
-Under **Settings** you can also narrow which sessions get the mod's tools to some CLIs
-(**Applies to**) and some **Projects**; these settings do not limit which sessions the
-mod reaches through `sessions.*`.
+Under **Settings** you can also narrow which sessions get the mod's tools, and which
+sessions the mod is told about, to some CLIs (**Applies to**) and some **Projects**;
+these settings do not limit which sessions the mod reaches through `sessions.*`.
 
 A web part needs no permission of its own: a new mod with a web part, and a web part
 added to an installed mod ("New: a part that runs in your browser"), always need your

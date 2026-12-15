@@ -45,7 +45,7 @@ export const modsCopy = {
   },
   widening: {
     new: "Neuer Mod",
-    permission: (label) => `Neue Berechtigung: ${label}`,
+    permission: (label) => `Neues Recht: ${label}`,
     tool: (name) => `Neues Tool: ${name}`,
     webNew: "Neu: ein Teil, der in deinem Browser läuft",
     hook: (label) => `Neu: „${label}“`,
@@ -56,15 +56,15 @@ export const modsCopy = {
     points: {
       "session.turnFinished": {
         label: "Eine Session beendet einen Zug",
-        sub: "Erfährt, welche Session.",
+        sub: "Erfährt, welche Session, ihre CLI, ihr Projekt und ihren Namen.",
       },
       "run.finished": {
         label: "Ein Pipeline-Lauf endet",
-        sub: "Erfährt den Lauf, seine Pipeline und wie er endete.",
+        sub: "Erfährt den Lauf, sein Projekt, seine Pipeline und wie er endete.",
       },
       "notification.beforeSend": {
         label: "Eine informative Benachrichtigung wird gleich gesendet",
-        sub: "Kann den Text informativer Benachrichtigungen ändern oder sie unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
+        sub: "Liest den Text informativer Benachrichtigungen und kann sie ändern oder unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
       },
     },
     needsUpdate: (written, offered) =>
@@ -100,10 +100,12 @@ export const modsCopy = {
     settings: "Einstellungen",
     appliesTo: "Gilt für",
     allClis: "Alle CLIs",
-    allClisSub: "Sessions jeder Coding-CLI dürfen die Tools des Mods nutzen.",
+    allClisSub:
+      "Sessions jeder Coding-CLI dürfen die Tools des Mods nutzen, und der Mod erfährt von ihren Zügen und Benachrichtigungen.",
     projects: "Projekte",
     allProjects: "Alle Projekte",
-    allProjectsSub: "Sessions in jedem Projekt dürfen die Tools des Mods nutzen.",
+    allProjectsSub:
+      "Sessions in jedem Projekt dürfen die Tools des Mods nutzen, und der Mod erfährt von ihren Zügen, Läufen und Benachrichtigungen.",
     noProjectsYet: "Noch keine Projekte.",
     unknownProject: "Entferntes Projekt",
     permissions: "Rechte",
@@ -114,7 +116,7 @@ export const modsCopy = {
       "Neue Sessions bekommen diese Tools; eine laufende Session bekommt sie nach Neu laden & fortsetzen.",
     developmentMode: "Entwicklungsmodus",
     developmentHint:
-      "Solange das an ist, darf eine Session, die Mods schreibt, Änderungen an diesem Mod ohne neue Bestätigung veröffentlichen: seinen Code und den Rest seines Manifests, etwa Tool-Beschreibungen, Eingabeschemas und die CLIs, für die er gilt. Neue Rechte und neue Tools brauchen immer deine Bestätigung.",
+      "Solange das an ist, darf eine Session, die Mods schreibt, Änderungen an diesem Mod ohne neue Bestätigung veröffentlichen: seinen Code und den Rest seines Manifests, etwa Tool-Beschreibungen, Eingabeschemas und die CLIs, für die er gilt. Neue Rechte, neue Tools und neue Ereignisse, auf die er reagiert, brauchen immer deine Bestätigung.",
     startLimit: "Session-Starts pro Stunde",
     startLimitSub: "Von 1 bis 60.",
     order: "Reihenfolge",
@@ -173,7 +175,7 @@ export const modsCopy = {
     titleNew: (name) => `Mod „${name}“ bestätigen?`,
     titleChange: (name) => `Änderung an „${name}“ bestätigen?`,
     whatIsNew: "Was neu ist",
-    nothingNew: "Keine neue Berechtigung, kein neues Tool und kein neues Ereignis.",
+    nothingNew: "Kein neues Recht, kein neues Tool und kein neues Ereignis.",
     files: "Geänderte Dateien",
     noFiles: "Keine Datei geändert.",
     permissions: "Rechte",

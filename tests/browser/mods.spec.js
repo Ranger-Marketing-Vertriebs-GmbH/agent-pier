@@ -577,7 +577,7 @@ test("an approval lists a new event under what is new and under Reacts to", asyn
   await expect(reacts.getByText("A session finishes a turn")).toBeVisible();
   await expect(
     reacts.getByText(
-      "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
+      "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
     ),
   ).toBeVisible();
   // Only the new event carries the mark.
@@ -667,7 +667,7 @@ test("the details of a mod list its events and note one written for another vers
   const reacts = page.getByRole("region", { name: "Reacts to" });
   await expect(
     reacts.getByText(
-      "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
+      "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
     ),
   ).toBeVisible();
   await expect(
