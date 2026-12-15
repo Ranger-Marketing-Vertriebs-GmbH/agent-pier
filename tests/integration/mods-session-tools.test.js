@@ -215,6 +215,8 @@ test(
         enabled: false,
         pending: true,
         tools: [],
+        hooks: [],
+        hookNotes: [],
       },
     ]);
     await approveShown(a.mods, "hello-mod");

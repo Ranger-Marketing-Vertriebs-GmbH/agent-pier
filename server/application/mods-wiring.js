@@ -9,6 +9,7 @@ import { modsRoutes } from "../http/routes/mods.js";
  */
 export function connectMods(services, config, { mount, whenListening }) {
   services.mods = createModService(services, { dataDir: config.dataDir });
+  services.hooks = services.mods.hooks;
   mount(modsRoutes(services));
   whenListening.push(() => services.mods.start());
   // A backup reads mods/storage only after the mods' pending writes are on disk.

@@ -1,0 +1,8 @@
+{
+  "id": "hook-veto",
+  "name": "Fixture hook veto",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "server": "server.mjs",
+  "hooks": [{ "point": "notification.beforeSend", "version": 1 }]
+}

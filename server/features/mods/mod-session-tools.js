@@ -90,7 +90,7 @@ export const modAuthorTools = {
   },
   mods_list: {
     description:
-      "List the mods in AgentPier: id, name, version, status (the process: running, starting, restarting, failed, stopped; app for an enabled mod without a server part, which has no process and is fine), enabled, whether a request waits for the owner, and the tool names they expose.",
+      "List the mods in AgentPier: id, name, version, status (the process: running, starting, restarting, failed, stopped; app for an enabled mod without a server part, which has no process and is fine), enabled, whether a request waits for the owner, the tool names they expose, and the hooks they declare (hookNotes names a hook written for another version of its point, which is not delivered).",
     schema: z.strictObject({}),
     readOnly: true,
   },
@@ -390,6 +390,10 @@ function listMods(services) {
             exposedToolName(record.id, tool.name),
           )
         : [],
+      hooks: record.revision
+        ? (record.manifest?.hooks ?? []).map(({ point, version }) => ({ point, version }))
+        : [],
+      hookNotes: record.hookNotes ?? [],
     };
   });
 }
