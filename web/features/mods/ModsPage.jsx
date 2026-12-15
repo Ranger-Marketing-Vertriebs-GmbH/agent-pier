@@ -5,6 +5,7 @@ import SettingsShell from "../../components/SettingsShell.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
 import { modsCopy as copy } from "../../lib/i18n/messages/mods.js";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
+import { useModFailures } from "../../lib/mods/registry.js";
 import { names } from "../../lib/providers.js";
 import { isCodingCli } from "../../../server/features/clis/catalog.js";
 import ModApprovalDialog from "./ModApprovalDialog.jsx";
@@ -53,6 +54,7 @@ export default function ModsPage({
   const clis = (tools || [])
     .filter((tool) => isCodingCli(tool.id))
     .map((tool) => ({ id: tool.id, label: names[tool.id] || tool.name || tool.id }));
+  const failures = useModFailures();
   const list = view?.mods ?? [];
   const selectedId = route.modId || "";
   const selected = list.find((mod) => mod.id === selectedId) ?? null;
@@ -85,7 +87,12 @@ export default function ModsPage({
             onSelect={select}
             mobileBackLabel={copy.backToList}
             renderItem={(mod) => {
-              const status = statusLabel(modState(mod), copy);
+              const status = statusLabel(
+                modState(mod, {
+                  webFailed: failures.some((failure) => failure.modId === mod.id),
+                }),
+                copy,
+              );
               const version = shownManifest(mod).version;
               return (
                 <span className="mods-item">

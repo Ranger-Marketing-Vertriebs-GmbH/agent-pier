@@ -85,7 +85,10 @@ async function setup(page, { mods = [], enabledGlobally = true, logs = {} } = {}
         pending: null,
       });
     } else if (action === "enable")
-      Object.assign(mod, { enabled: true, status: "running" });
+      Object.assign(mod, {
+        enabled: true,
+        status: mod.hasServer === false ? "app" : "running",
+      });
     else if (action === "disable")
       Object.assign(mod, { enabled: false, status: "stopped" });
     else if (method === "DELETE") state.mods = state.mods.filter((one) => one.id !== id);
@@ -257,6 +260,47 @@ test.describe("pushed changes while the dialog is open", () => {
     await expect(page.getByRole("button", { name: /Review request/ })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
+});
+
+test("a mod with only a web part is in the app, not stopped, while enabled", async ({
+  page,
+}) => {
+  const webOnly = record({
+    id: "view",
+    manifest: manifest({
+      id: "view",
+      name: "View only",
+      server: undefined,
+      tools: undefined,
+      permissions: [],
+      web: "web/main.mjs",
+    }),
+    hasServer: false,
+  });
+  const state = await setup(page, { mods: [webOnly] });
+  await page.goto(`${baseURL}/mods/view`);
+  const detail = page.locator(".mods-detail");
+  // Disabled: the normal off state, and a description that fits a web-only mod.
+  await expect(detail.getByRole("status").getByText("Stopped")).toBeVisible();
+  await expect(
+    detail.getByText("Loads the mod’s part in the app. It has no server part to run."),
+  ).toBeVisible();
+  await expect(detail.getByText("Runs the mod’s server part")).toHaveCount(0);
+  await detail.getByRole("switch", { name: "Enabled" }).click();
+  await expect(detail.getByRole("status").getByText("In the app")).toBeVisible();
+  await expect(detail.getByRole("status").getByText("Stopped")).toHaveCount(0);
+  const list = page.getByRole("navigation", { name: "Mods" });
+  await expect(list).toContainText("In the app");
+  await expect(list).not.toContainText("Stopped");
+  expect(state.calls.map((call) => call.path)).toContain("/api/mods/view/enable");
+  // A mod with a server keeps its own description.
+  state.mods.push(
+    record({ id: "other", manifest: manifest({ id: "other", name: "Other" }) }),
+  );
+  await page.goto(`${baseURL}/mods/other`);
+  await expect(
+    page.locator(".mods-detail").getByText("Runs the mod’s server part"),
+  ).toBeVisible();
 });
 
 test.describe("in UTC", () => {

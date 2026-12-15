@@ -6,6 +6,7 @@ import { modsCopy as de } from "../../web/lib/i18n/de/mods.js";
 import { modsCopy as en } from "../../web/lib/i18n/en/mods.js";
 import {
   changedFileItems,
+  isWebOnly,
   logLine,
   modName,
   modState,
@@ -75,6 +76,28 @@ test("modState prefers waiting for approval for a mod that is not installed yet"
   assert.equal(modState({ revision: null, pending, status: "stopped" }), "pending");
   assert.equal(modState({ revision: "a", pending, status: "running" }), "running");
   assert.equal(modState({ revision: "a", pending: null, status: "failed" }), "failed");
+});
+
+test("a mod without a server part is in the app, and a failed web part is failed", () => {
+  assert.deepEqual(statusLabel("app", en), { text: "In the app", tone: "ok" });
+  assert.equal(statusLabel("app", de).text, "In der App");
+  const webOnly = { revision: "a", pending: null, status: "app", hasServer: false };
+  assert.equal(modState(webOnly), "app");
+  assert.equal(modState(webOnly, { webFailed: true }), "failed");
+  // Disabled, it is the normal off state; a running process is never replaced.
+  assert.equal(
+    modState({ ...webOnly, status: "stopped" }, { webFailed: true }),
+    "stopped",
+  );
+  assert.equal(
+    modState({ revision: "a", status: "running" }, { webFailed: true }),
+    "running",
+  );
+  assert.equal(isWebOnly(webOnly), true);
+  assert.equal(isWebOnly({ ...webOnly, hasServer: true }), false);
+  // A request not approved yet says nothing about a server; an older answer neither.
+  assert.equal(isWebOnly({ revision: null, hasServer: false }), false);
+  assert.equal(isWebOnly({ revision: "a" }), false);
 });
 
 test("wideningItems and changedFileItems put a pending request in words", () => {

@@ -28,6 +28,7 @@ export const modsCopy = {
     restarting: "Restarting",
     failed: "Failed",
     stopped: "Stopped",
+    app: "In the app",
     pending: "Waiting for approval",
   },
   // Each permission in plain words; the technical name is shown beside it.
@@ -66,6 +67,7 @@ export const modsCopy = {
     review: "Review request",
     enabled: "Enabled",
     enabledSub: "Runs the mod’s server part and loads its part in the app.",
+    enabledSubWebOnly: "Loads the mod’s part in the app. It has no server part to run.",
     notInstalled: "Approve the mod before you enable it.",
     about: "About",
     description: "Description",
