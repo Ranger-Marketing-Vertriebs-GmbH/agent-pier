@@ -5,7 +5,8 @@ import { recordOnce } from "./record-once.js";
 import { modRegistry, useModItems } from "./registry.js";
 
 // Catches what one contribution throws while rendering, records it as that mod's web
-// failure (once per mount) and renders nothing for it; its neighbours keep rendering. A
+// failure (once per mount) and renders its `fallback` (nothing by default) instead; its
+// neighbours keep rendering. `where` names the failure; without it, `area <area>`. A
 // new component (the mod was updated) clears the failure and renders again.
 export class AreaBoundary extends React.Component {
   state = { failed: false, component: this.props.component };
@@ -25,13 +26,13 @@ export class AreaBoundary extends React.Component {
       this,
       this.props.registry ?? modRegistry,
       this.props.modId,
-      `area ${this.props.area}`,
+      this.props.where ?? `area ${this.props.area}`,
       error,
     );
   }
 
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? (this.props.fallback ?? null) : this.props.children;
   }
 }
 
