@@ -236,10 +236,11 @@ export function createModApi({
         const catalog = (lang) => {
           const value = texts[lang] ?? {};
           if (!isObject(value)) refuse(call, lang, "must be an object of texts");
-          checkMessages(call, lang, value);
           return { ...value };
         };
-        return add("message", { de: catalog("de"), en: catalog("en") });
+        const checked = { de: catalog("de"), en: catalog("en") };
+        checkMessages(call, { ...texts, ...checked });
+        return add("message", checked);
       },
     },
     request(path, { method = "GET", body } = {}) {

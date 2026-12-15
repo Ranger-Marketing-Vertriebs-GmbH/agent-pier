@@ -11,7 +11,7 @@ const HOST_OWNED = new Set([
 ]);
 const KNOWN = new Set(tokenNames);
 const MAX_VALUE = 200;
-const UNSAFE = /[;{}]|url\(/i;
+const UNSAFE = /[;{}\\]|url\(|image-set\(/i;
 
 /** Throws a TypeError naming `call` and the token when a name or value is refused. */
 export function checkTokens(call, values) {
@@ -23,7 +23,9 @@ export function checkTokens(call, values) {
     if (value.length > MAX_VALUE)
       throw new TypeError(`${call}: ${name} is longer than ${MAX_VALUE} characters`);
     if (UNSAFE.test(value))
-      throw new TypeError(`${call}: ${name} must not contain ";", "{", "}" or "url("`);
+      throw new TypeError(
+        `${call}: ${name} must not contain ";", "{", "}", "\\", "url(" or "image-set("`,
+      );
   }
 }
 
