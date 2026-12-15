@@ -49,6 +49,17 @@ const manifest = fc
     server: fc.constant("server.js"),
     web: fc.option(fc.constantFrom("web/main.mjs", "web/a/b.js"), { nil: null }),
     tools: fc.uniqueArray(tool, { selector: (item) => item.name, maxLength: 5 }),
+    hooks: fc.uniqueArray(
+      fc.record({
+        point: fc.constantFrom(
+          "session.turnFinished",
+          "run.finished",
+          "notification.beforeSend",
+        ),
+        version: fc.integer({ min: 1, max: 5 }),
+      }),
+      { selector: (item) => item.point },
+    ),
   })
   .map((m) => ({
     ...m,
@@ -127,3 +138,22 @@ const base = {
   apiVersion: 1,
   server: "server.js",
 };
+
+test("hooks round-trip and widening names exactly the new points", () => {
+  fc.assert(
+    fc.property(manifest, manifest, (a, b) => {
+      const previous = parseManifest(a);
+      const next = parseManifest(b);
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(next.hooks)),
+        JSON.parse(JSON.stringify(b.hooks)),
+      );
+      const known = new Set(previous.hooks.map((hook) => hook.point));
+      const expected = next.hooks
+        .filter((hook) => !known.has(hook.point))
+        .map((hook) => `hook:${hook.point}`);
+      const got = manifestWidening(previous, next).filter((x) => x.startsWith("hook:"));
+      assert.deepEqual(got, expected);
+    }),
+  );
+});
