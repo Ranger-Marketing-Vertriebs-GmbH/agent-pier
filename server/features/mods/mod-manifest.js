@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { serverMessages } from "../../lib/i18n/de.js";
+import { HOOK_POINTS, MAX_HOOKS } from "./hook-points.js";
 import { problem } from "../../lib/storage.js";
 
 export const MOD_API_VERSION = 1;
@@ -102,6 +103,20 @@ const manifestSchema = z
       .max(MAX_LIVE_TOPICS)
       .default([]),
     tools: z.array(tool).max(MAX_TOOLS).default([]),
+    hooks: z
+      .array(
+        z.strictObject({
+          point: z
+            .string()
+            .refine(
+              (name) => Object.hasOwn(HOOK_POINTS, name),
+              `unknown hook point (known: ${Object.keys(HOOK_POINTS).join(", ")})`,
+            ),
+          version: z.number().int().positive(),
+        }),
+      )
+      .max(MAX_HOOKS)
+      .default([]),
   })
   .superRefine((manifest, ctx) => {
     for (const name of ["routes", "live"])
@@ -123,6 +138,20 @@ const manifestSchema = z
           code: "custom",
           path: ["live", index],
           message: "duplicate live topic",
+        });
+    });
+    if (manifest.hooks.length && !manifest.server)
+      ctx.addIssue({
+        code: "custom",
+        path: ["hooks"],
+        message: "hooks need a server entry",
+      });
+    manifest.hooks.forEach((item, index) => {
+      if (manifest.hooks.findIndex((other) => other.point === item.point) !== index)
+        ctx.addIssue({
+          code: "custom",
+          path: ["hooks", index, "point"],
+          message: "duplicate hook point",
         });
     });
     if (!manifest.tools.length) return;
@@ -167,6 +196,7 @@ export function manifestWidening(previous, next) {
   if (!previous) return ["new"];
   const permissions = new Set(previous.permissions);
   const tools = new Set(previous.tools.map((item) => item.name));
+  const hooks = new Set((previous.hooks ?? []).map((item) => item.point));
   return [
     ...next.permissions
       .filter((name) => !permissions.has(name))
@@ -174,6 +204,9 @@ export function manifestWidening(previous, next) {
     ...next.tools
       .filter((item) => !tools.has(item.name))
       .map((item) => `tool:${item.name}`),
+    ...(next.hooks ?? [])
+      .filter((item) => !hooks.has(item.point))
+      .map((item) => `hook:${item.point}`),
     ...(next.web && !previous.web ? ["web:new"] : []),
   ];
 }

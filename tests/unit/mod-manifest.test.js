@@ -280,3 +280,59 @@ test("widening reports a new routes permission", () => {
   const after = parseManifest({ ...webBase, permissions: ["routes"] });
   assert.deepEqual(manifestWidening(before, after), ["permission:routes"]);
 });
+
+test("hooks default to none and are accepted for known points with a server", () => {
+  assert.deepEqual(parseManifest(valid).hooks, []);
+  const hooks = [
+    { point: "session.turnFinished", version: 1 },
+    { point: "notification.beforeSend", version: 2 },
+  ];
+  assert.deepEqual(parseManifest({ ...valid, hooks }).hooks, hooks);
+});
+
+test("hooks are refused for unknown points, duplicates, bad versions, too many, or without a server", () => {
+  const refused = (hooks, pattern, extra = {}) =>
+    assert.throws(
+      () => parseManifest({ ...valid, ...extra, hooks }),
+      (error) => {
+        assert.equal(error.code, "MOD_MANIFEST_INVALID");
+        assert.match(error.issues.join("\n"), pattern);
+        return true;
+      },
+    );
+  refused([{ point: "nope", version: 1 }], /hooks\.0\.point.*run\.finished/);
+  refused(
+    [
+      { point: "run.finished", version: 1 },
+      { point: "run.finished", version: 1 },
+    ],
+    /hooks\.1\.point: duplicate hook point/,
+  );
+  for (const version of [0, -1, 1.5, "1"])
+    refused([{ point: "run.finished", version }], /hooks\.0\.version/);
+  refused(
+    Array.from({ length: 11 }, () => ({ point: "run.finished", version: 1 })),
+    /hooks/,
+  );
+  refused([{ point: "run.finished", version: 1 }], /hooks need a server entry/, {
+    server: null,
+    permissions: [],
+    tools: [],
+  });
+});
+
+test("widening reports a new hook point, not a removed one or a changed version", () => {
+  const a = parseManifest({
+    ...valid,
+    hooks: [{ point: "session.turnFinished", version: 1 }],
+  });
+  const b = parseManifest({
+    ...valid,
+    hooks: [
+      { point: "session.turnFinished", version: 2 },
+      { point: "run.finished", version: 1 },
+    ],
+  });
+  assert.deepEqual(manifestWidening(a, b), ["hook:run.finished"]);
+  assert.deepEqual(manifestWidening(b, a), []);
+});
