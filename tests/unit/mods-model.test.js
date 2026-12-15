@@ -282,8 +282,11 @@ test("webPartView notes a conflict with a later replacement, not for the winner"
 test("webPartView finds no conflict without overlap, for wrappers or skipped later ones", () => {
   const a = part("a", { cli: ["codex"] });
   assert.equal(partsView([a], [a, part("b", { cli: ["claude"] })])[0].note, null);
-  assert.ok(partsView([a], [a, part("b", { cli: ["codex", "x"] })])[0].note);
-  assert.ok(partsView([a], [a, part("b")])[0].note);
+  assert.match(
+    partsView([a], [a, part("b", { cli: ["codex", "x"] })])[0].note,
+    /“Mod b”/,
+  );
+  assert.match(partsView([a], [a, part("b")])[0].note, /“Mod b”/);
   assert.equal(partsView([a], [a, part("b", { mode: "wrap" })])[0].note, null);
   assert.equal(partsView([a], [a, part("b", { version: 2 })])[0].note, null);
   const w = part("a", { mode: "wrap" });
@@ -310,9 +313,26 @@ test("webPartView names the mod's own later replacement differently", () => {
 
 test("webPartView overlaps a wide list or no condition with a narrower later one", () => {
   const wide = part("a", { cli: ["codex", "claude"] });
-  assert.ok(partsView([wide], [wide, part("b", { cli: ["codex"] })])[0].note);
+  assert.match(
+    partsView([wide], [wide, part("b", { cli: ["codex"] })])[0].note,
+    /“Mod b”/,
+  );
   const all = part("a");
-  assert.ok(partsView([all], [all, part("b", { cli: ["codex"] })])[0].note);
+  assert.match(partsView([all], [all, part("b", { cli: ["codex"] })])[0].note, /“Mod b”/);
+});
+
+test("webPartView names the replacement that wins, the last overlapping one", () => {
+  const a = part("a");
+  const b = part("b", { cli: ["codex"] });
+  const c = part("c");
+  const all = [a, b, c];
+  assert.match(partsView([a], all)[0].note, /“Mod c”/);
+  assert.match(partsView([b], all)[0].note, /“Mod c”/);
+  assert.equal(partsView([c], all)[0].note, null);
+  // Not overlapping: the later claude-only one never shows where a codex one does.
+  const d = part("d", { cli: ["claude"] });
+  assert.match(partsView([b], [a, b, d, c])[0].note, /“Mod c”/);
+  assert.equal(partsView([b], [b, d])[0].note, null);
 });
 
 test("webPartView lists part rows only while loaded or failed", () => {
