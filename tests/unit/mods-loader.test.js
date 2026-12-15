@@ -133,22 +133,94 @@ test("a changed entry disposes the old one and loads the new one once", async ()
   assert.deepEqual(menu(), ["mod:a:home"]);
 });
 
-test("a mod removed while it activates leaves no items behind", async () => {
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("a mod removed while it activates refuses late items and is disposed", async () => {
+  const log = [];
   let release;
-  const { sync, menu } = setup({
+  let modApi;
+  const { sync, menu } = setup(
+    {
+      "/api/mods/a/web/r1/main.mjs": {
+        async activate(api) {
+          modApi = api;
+          log.push("activate");
+          await new Promise((resolve) => (release = resolve));
+          try {
+            api.sidebar.add({ id: "late", label: "Late", path: "" });
+          } catch {
+            log.push("late add refused");
+          }
+          return () => log.push("dispose");
+        },
+      },
+    },
+    { timeoutMs: 1000 },
+  );
+  const first = sync(topic(record("a", 0)));
+  await tick(5);
+  assert.deepEqual(log, ["activate"]);
+  // The topic without the mod, while its activate still runs.
+  const second = sync(topic());
+  release();
+  await Promise.all([first, second]);
+  await tick();
+  await assert.rejects(modApi.request("notes"), /no longer active/);
+  assert.deepEqual(log, ["activate", "late add refused", "dispose"]);
+  assert.deepEqual(menu(), []);
+});
+
+test("an activate resolving after the limit is disposed and adds nothing", async () => {
+  const log = [];
+  const { registry, sync, menu } = setup({
     "/api/mods/a/web/r1/main.mjs": {
       async activate(api) {
-        await new Promise((resolve) => (release = resolve));
-        api.sidebar.add({ id: "late", label: "Late", path: "" });
+        await tick(80);
+        try {
+          api.sidebar.add({ id: "late", label: "Late", path: "" });
+        } catch {
+          log.push("late add refused");
+        }
+        return () => log.push("dispose");
       },
     },
   });
-  const first = sync(topic(record("a", 0)));
-  const second = sync(topic());
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  release?.();
-  await Promise.all([first, second]);
+  await sync(topic(record("a", 0)));
+  assert.equal(registry.failures()[0].where, "activate");
+  await tick(60);
+  assert.deepEqual(log, ["late add refused", "dispose"]);
   assert.deepEqual(menu(), []);
+});
+
+test("a hung mod does not delay another mod's items", async () => {
+  const log = [];
+  const { sync, menu } = setup(
+    {
+      "/api/mods/a/web/r1/main.mjs": { activate: () => new Promise(() => {}) },
+      "/api/mods/b/web/r1/main.mjs": menuModule(log, "b"),
+    },
+    { timeoutMs: 1000 },
+  );
+  sync(topic(record("a", 0), record("b", 1)));
+  await tick(20);
+  assert.deepEqual(menu(), ["mod:b:home"]);
+});
+
+test("a dispose failure stays visible while the new entry loads", async () => {
+  const { registry, sync } = setup({
+    "/api/mods/a/web/r1/main.mjs": {
+      activate: () => () => {
+        throw new Error("dispose broke");
+      },
+    },
+    "/api/mods/a/web/r2/main.mjs": { activate: () => {} },
+  });
+  await sync(topic(record("a", 0)));
+  await sync(topic(record("a", 0, "/api/mods/a/web/r2/main.mjs")));
+  assert.deepEqual(
+    registry.failures().map((failure) => failure.where),
+    ["dispose"],
+  );
 });
 
 test("nothing loads when mods are off in the tab or on the server", async () => {

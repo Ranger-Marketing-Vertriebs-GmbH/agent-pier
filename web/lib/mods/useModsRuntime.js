@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import Button from "../../components/Button.jsx";
 import ConfirmDialog from "../../components/ConfirmDialog.jsx";
 import Icon from "../../components/Icon.jsx";
 import Modal from "../../components/Modal.jsx";
@@ -9,19 +10,6 @@ import { getLanguage } from "../i18n/index.js";
 import useLanguage from "../i18n/useLanguage.js";
 import useLiveTopic from "../live/useLiveTopic.js";
 import { syncMods } from "./mod-loader.js";
-
-// The guide has no Button component, only `.button` classes on a native <button>
-// (docs/ui-guide.md, Buttons and icons): mods get them as `ui.Button`, `variant` one of
-// primary, secondary, danger, destructive, text.
-function Button({ variant = "secondary", compact = false, className = "", ...props }) {
-  return React.createElement("button", {
-    type: "button",
-    ...props,
-    className: ["button", variant, compact ? "compact" : "", className]
-      .filter(Boolean)
-      .join(" "),
-  });
-}
 
 const ui = { Button, Modal, ConfirmDialog, Switch, StatusDot, Icon };
 

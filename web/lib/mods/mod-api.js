@@ -62,6 +62,34 @@ function aliases(call, value) {
   return { de: shared, en: [...shared] };
 }
 
+/**
+ * A mod route path below /api/mods/<id>/x/: segments without ".", "..", backslashes or
+ * encoded slashes, no "#", no scheme or "//host"; an optional query after "?". One
+ * leading "/" is dropped. Returns the path to append, else throws a TypeError.
+ */
+export function routePath(path) {
+  const call = "api.request";
+  if (typeof path !== "string") refuse(call, "path", "must be a string");
+  const cut = path.indexOf("?");
+  const route = (cut < 0 ? path : path.slice(0, cut)).replace(/^\//, "");
+  const query = cut < 0 ? "" : path.slice(cut);
+  if (path.includes("#") || route.includes("\\"))
+    refuse(call, "path", "must not contain # or backslashes");
+  if (/^[a-z][a-z0-9+.-]*:/i.test(route)) refuse(call, "path", "must be relative");
+  if (route === "") return query;
+  for (const segment of route.split("/")) {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      refuse(call, "path", "has a malformed escape");
+    }
+    if (!segment || decoded === "." || decoded === ".." || /[/\\]/.test(decoded))
+      refuse(call, "path", "must stay below the mod's routes");
+  }
+  return route + query;
+}
+
 function component(call, field, value) {
   if (typeof value !== "function") refuse(call, field, "must be a component function");
   return value;
@@ -88,6 +116,7 @@ export function createModApi({
   useLanguage,
   useTopic,
   ui = {},
+  isActive = () => true,
 }) {
   const { id: modId } = mod;
   const modName = mod.name || modId;
@@ -115,7 +144,8 @@ export function createModApi({
       },
     },
     navigate(path = "") {
-      navigate({ view: "mod-page", modId, page: pagePath("api.navigate", path) });
+      const page = pagePath("api.navigate", path);
+      if (isActive()) navigate({ view: "mod-page", modId, page });
     },
     pageUrl,
     sidebar: {
@@ -160,11 +190,11 @@ export function createModApi({
       },
     },
     parts: {
-      add(area, part, options = {}) {
+      add(area, part, options) {
         const call = "api.parts.add";
         if (!AREAS.includes(area))
           refuse(call, "area", `must be one of ${AREAS.join(", ")}`);
-        const { cli = null } = argumentObject(call, options);
+        const { cli = null } = argumentObject(call, options ?? {});
         const clis = typeof cli === "string" ? [cli] : cli;
         if (
           clis !== null &&
@@ -210,10 +240,12 @@ export function createModApi({
       },
     },
     request(path, { method = "GET", body } = {}) {
-      const call = "api.request";
-      if (typeof path !== "string") refuse(call, "path", "must be a string");
-      if (!METHODS.includes(method)) refuse(call, "method", `must be one of ${METHODS}`);
-      return request(`/mods/${modId}/x/${path.replace(/^\/+/, "")}`, method, body);
+      const target = routePath(path);
+      if (!METHODS.includes(method))
+        refuse("api.request", "method", `must be one of ${METHODS}`);
+      if (!isActive())
+        return Promise.reject(new Error(`mod ${modId} is no longer active`));
+      return request(`/mods/${modId}/x/${target}`, method, body);
     },
     live: {
       useTopic(name) {
