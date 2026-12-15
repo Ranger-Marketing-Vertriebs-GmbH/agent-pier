@@ -1,4 +1,5 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { mockChatStream } from "../helpers/chat-stream-fixture.js";
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
@@ -60,6 +61,8 @@ async function fixture(
     if (/\/sessions\/[^/]+\/github$/.test(path))
       return route.fulfill({ json: { configured: true, hosts: [], remote: null } });
     if (isChangesRead(path)) return route.fulfill({ json: noChanges });
+    if (isModsRead(route.request().method(), path))
+      return route.fulfill({ json: noMods });
     throw new Error(`Unexpected presentation fixture request: ${path}`);
   });
   await page.goto(baseURL + "/sessions/presentation/chat");

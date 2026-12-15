@@ -484,3 +484,26 @@ test("?mods=off shows the banner and the mod as not loaded, Turn mods on removes
   ).toBeVisible();
   await expect(banner).toHaveCount(0);
 });
+
+for (const [name, answer, pageShown] of [
+  [
+    "fails",
+    (route) => route.fulfill({ status: 500, json: { error: "down" } }),
+    "This page is not available",
+  ],
+  // No answer at all: a mod page keeps saying that it loads, the rest of the app works.
+  ["never answers", () => {}, ""],
+]) {
+  test(`the app stays usable when the mods list ${name}`, async ({ page }) => {
+    await page.route(/\/api\/mods(?:\?.*)?$/, answer);
+    await page.goto(baseURL);
+    await expect(page.getByRole("navigation").first()).toBeVisible();
+    if (pageShown) {
+      // A mod page answers "not available" instead of loading forever.
+      await page.goto(`${baseURL}/m/echo`);
+      await expect(page.getByText(pageShown)).toBeVisible();
+    }
+    await page.goto(`${baseURL}/mods`);
+    await expect(page.getByRole("heading", { name: "Mods", level: 1 })).toBeVisible();
+  });
+}

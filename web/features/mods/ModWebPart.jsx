@@ -1,28 +1,33 @@
-import React, { useId } from "react";
+import React, { useId, useSyncExternalStore } from "react";
 import GroupLabel from "../../components/GroupLabel.jsx";
 import ListCard from "../../components/ListCard.jsx";
 import ListRow from "../../components/ListRow.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
 import { modsCopy } from "../../lib/i18n/messages/mods.js";
 import { modsOff } from "../../lib/mods/mods-off.js";
-import {
-  MOD_ITEM_KINDS,
-  modRegistry,
-  useModFailures,
-  useModItems,
-} from "../../lib/mods/registry.js";
+import { MOD_ITEM_KINDS, modRegistry, useModFailures } from "../../lib/mods/registry.js";
 import { webPartView } from "./mods-model.js";
 
 const tones = { loaded: "ok", failed: "error", off: "idle", disabled: "idle" };
 
-// The mod's items of every registry kind, re-rendering when the registry changes.
-function useModsItemsOf(modId) {
-  const byKind = {};
-  for (const kind of MOD_ITEM_KINDS)
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- the kinds are a fixed list
-    byKind[kind] = useModItems(kind, modRegistry).filter((one) => one.modId === modId);
-  return byKind;
+// The mod's items of every registry kind, from one subscription: a new snapshot is
+// taken only when the registry changed (the lists are stable between changes).
+const snapshot = new Map();
+function readItemsOf(modId) {
+  const lists = MOD_ITEM_KINDS.map((kind) => modRegistry.list(kind));
+  const last = snapshot.get(modId);
+  if (last && lists.every((list, index) => list === last.lists[index])) return last.value;
+  const value = Object.fromEntries(
+    MOD_ITEM_KINDS.map((kind, index) => [
+      kind,
+      lists[index].filter((one) => one.modId === modId),
+    ]),
+  );
+  snapshot.set(modId, { lists, value });
+  return value;
 }
+const useModsItemsOf = (modId) =>
+  useSyncExternalStore(modRegistry.subscribe, () => readItemsOf(modId));
 
 /**
  * "In the app" of an installed mod with a web part: whether this tab loaded it, the

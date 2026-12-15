@@ -1,4 +1,5 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 import { runCountsAnswer } from "../helpers/run-counts.js";
@@ -97,6 +98,7 @@ async function fixture(page) {
         };
       }
     } else if (hubRequest(url.pathname)) data = hubRequest(url.pathname);
+    else if (isModsRead(method, url.pathname)) data = noMods;
     else throw new Error(`Unexpected request: ${method} ${url.pathname}`);
     await route.fulfill({
       status: method === "POST" && !url.pathname.endsWith("/archive") ? 201 : 200,
@@ -215,6 +217,7 @@ async function newEntryFixture(page) {
       const items = entries.filter((item) => item.archived === wantArchived);
       data = { projectId: project.id, items, page: 1, pageSize: 20, total: items.length };
     } else if (hubRequest(url.pathname)) data = hubRequest(url.pathname);
+    else if (isModsRead(method, url.pathname)) data = noMods;
     else throw new Error(`Unexpected request: ${method} ${url.pathname}`);
     await route.fulfill({ status: method === "POST" ? 201 : 200, json: data });
   });
@@ -276,6 +279,7 @@ async function unregisteredFixture(page) {
         pageSize: 20,
         total: 0,
       };
+    else if (isModsRead(method, url.pathname)) data = noMods;
     else throw new Error(`Unexpected request: ${method} ${url.pathname}`);
     await route.fulfill({ status: method === "POST" ? 201 : 200, json: data });
   });
@@ -397,6 +401,7 @@ async function pagedFixture(page) {
         total,
       };
     } else if (hubRequest(url.pathname)) data = hubRequest(url.pathname);
+    else if (isModsRead("GET", url.pathname)) data = noMods;
     else throw new Error(`Unexpected paged memory request: ${url.pathname}`);
     await route.fulfill({ json: data });
   });
