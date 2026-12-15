@@ -109,3 +109,100 @@ test("a replacement and a wrapper that throw fall back to what they covered", ()
   assert.equal(failures[0].modId, "r-mod");
   assert.equal(failures[0].where, "part chat.composer");
 });
+
+// No DOM is installed here, so React cannot mount a throwing override. These tests drive
+// the boundary's own static and instance methods and read the tree Part builds; the real
+// render with a throwing override is proven by the browser spec.
+const partProps = (registry, component, modId = "m") => ({
+  component,
+  modId,
+  where: "part chat.composer",
+  registry,
+});
+
+test("the boundary resets on a new component, not on a new fallback", () => {
+  const registry = createRegistry();
+  const A = () => null;
+  const props = partProps(registry, A);
+  const boundary = new AreaBoundary(props);
+  assert.deepEqual(AreaBoundary.getDerivedStateFromError(new Error("x")), {
+    failed: true,
+  });
+  boundary.state = { ...boundary.state, failed: true };
+  assert.equal(AreaBoundary.getDerivedStateFromProps(props, boundary.state), null);
+  assert.equal(
+    AreaBoundary.getDerivedStateFromProps(
+      { ...props, fallback: h("u", null, "other") },
+      boundary.state,
+    ),
+    null,
+  );
+  const B = () => null;
+  assert.deepEqual(
+    AreaBoundary.getDerivedStateFromProps({ ...props, component: B }, boundary.state),
+    { failed: false, component: B },
+  );
+});
+
+test("a failure records once per mounted component and again after a reset", () => {
+  const registry = createRegistry();
+  const A = () => null;
+  const boundary = new AreaBoundary(partProps(registry, A, "r-mod"));
+  boundary.componentDidCatch(new Error("one"));
+  boundary.componentDidCatch(new Error("one"));
+  assert.equal(registry.failures().length, 1);
+  const B = () => null;
+  boundary.props = partProps(registry, B, "r-mod");
+  boundary.state = {
+    ...boundary.state,
+    ...AreaBoundary.getDerivedStateFromProps(boundary.props, boundary.state),
+  };
+  assert.equal(boundary.state.failed, false);
+  boundary.componentDidCatch(new Error("two"));
+  const failures = registry.failures();
+  assert.equal(failures.length, 2);
+  for (const failure of failures) {
+    assert.equal(failure.modId, "r-mod");
+    assert.equal(failure.where, "part chat.composer");
+  }
+});
+
+test("each wrapper's fallback is what it covers, by identity", () => {
+  const registry = createRegistry();
+  const WrapA = () => null;
+  const WrapB = () => null;
+  add(registry, "a-mod", "wrap", WrapA);
+  add(registry, "b-mod", "wrap", WrapB);
+  registry.setOrder(["a-mod", "b-mod"]);
+  const children = base();
+  const outer = partElement(
+    registry.list("part"),
+    "chat.composer",
+    codex,
+    {},
+    children,
+    registry,
+  );
+  assert.equal(outer.props.component, WrapB);
+  const inner = outer.props.fallback;
+  assert.equal(inner.props.component, WrapA);
+  assert.equal(inner.props.fallback, children);
+  assert.equal(outer.props.children.props.children, inner);
+});
+
+test("the replacement's fallback is the default children by identity", () => {
+  const registry = createRegistry();
+  const Rep = () => null;
+  add(registry, "r-mod", "replace", Rep);
+  const children = base();
+  const tree = partElement(
+    registry.list("part"),
+    "chat.composer",
+    codex,
+    {},
+    children,
+    registry,
+  );
+  assert.equal(tree.props.component, Rep);
+  assert.equal(tree.props.fallback, children);
+});
