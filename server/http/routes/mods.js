@@ -48,5 +48,35 @@ export function modsRoutes({ mods }) {
     await mods.remove(req.params.id, { deleteData });
     res.json({ ok: true });
   });
+  // Reserved first segments: the web files, the mod's own routes and its live reads.
+  router.get("/mods/:id/web/:revision/*path", (req, res) => {
+    const { path, type } = mods.webFile(
+      req.params.id,
+      req.params.revision,
+      req.params.path.join("/"),
+    );
+    res.set("Content-Type", type);
+    res.set("X-Content-Type-Options", "nosniff");
+    res.set("Cache-Control", "private, max-age=31536000, immutable");
+    res.sendFile(path, { cacheControl: false, dotfiles: "allow" });
+  });
+  router.all("/mods/:id/x/*path", async (req, res) => {
+    const query = Object.fromEntries(
+      Object.entries(req.query).map(([key, value]) => [
+        key,
+        String(Array.isArray(value) ? value[0] : value),
+      ]),
+    );
+    const answer = await mods.callRoute(req.params.id, {
+      method: req.method,
+      path: `/${req.params.path.join("/")}`,
+      query,
+      body: req.body ?? null,
+    });
+    res.status(answer.status).json(answer.body);
+  });
+  router.get("/mods/:id/live/:name", async (req, res) =>
+    res.json(await mods.readLive(req.params.id, req.params.name)),
+  );
   return router;
 }
