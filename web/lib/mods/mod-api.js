@@ -5,12 +5,14 @@
 
 import { checkIcon } from "./icons.js";
 import { checkMessages } from "./messages.js";
+import { PARTS, partVersion } from "./parts.js";
 import { checkTokens } from "./tokens.js";
 
 const OWN_ID = /^[a-z][a-z0-9-]{0,40}$/;
 const SEGMENT = /^[a-z0-9-]{1,40}$/;
 const TOPIC_NAME = /^[a-z][a-zA-Z0-9]{0,30}$/;
 const AREAS = ["session.header", "composer.toolbar", "sidebar", "settings"];
+const PART_ID = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 const refuse = (call, field, problem) => {
@@ -108,6 +110,16 @@ function argumentObject(call, value) {
   return value;
 }
 
+function cliList(call, cli) {
+  const clis = typeof cli === "string" ? [cli] : cli;
+  if (
+    clis !== null &&
+    (!Array.isArray(clis) || !clis.every((item) => typeof item === "string"))
+  )
+    refuse(call, "cli", "must be a CLI id or a list of CLI ids");
+  return clis && [...clis];
+}
+
 /**
  * The `api` of `mod` (`{ id, version, name }`). `navigate(route)` is the app's,
  * `request(path, method, body)` its JSON helper, `language()` the current language;
@@ -132,6 +144,32 @@ export function createModApi({
   const pageUrl = (path = "") =>
     pagePath("api.pageUrl", path) ? `/m/${modId}/${path}` : `/m/${modId}`;
   const add = (kind, item) => registry.add(kind, modId, { ...item, modName });
+
+  const override = (mode, id, part, options) => {
+    const call = `api.parts.${mode}`;
+    if (typeof id !== "string" || !PART_ID.test(id))
+      refuse(call, "id", "must be a part id such as chat.composer");
+    const offered = partVersion(id);
+    if (offered === undefined)
+      refuse(call, "id", `must be one of ${Object.keys(PARTS).join(", ")}`);
+    const { version, cli = null } = argumentObject(call, options ?? {});
+    if (!Number.isInteger(version) || version < 1)
+      refuse(call, "version", "must be a positive integer");
+    const remove = add("part", {
+      part: id,
+      mode,
+      version,
+      component: component(call, "component", part),
+      cli: cliList(call, cli),
+    });
+    if (version !== offered)
+      registry.fail(
+        modId,
+        `part ${id}`,
+        `written for version ${version}, this AgentPier offers version ${offered}`,
+      );
+    return remove;
+  };
 
   return {
     mod: Object.freeze({ id: modId, version: mod.version }),
@@ -203,18 +241,14 @@ export function createModApi({
         if (!AREAS.includes(area))
           refuse(call, "area", `must be one of ${AREAS.join(", ")}`);
         const { cli = null } = argumentObject(call, options ?? {});
-        const clis = typeof cli === "string" ? [cli] : cli;
-        if (
-          clis !== null &&
-          (!Array.isArray(clis) || !clis.every((item) => typeof item === "string"))
-        )
-          refuse(call, "cli", "must be a CLI id or a list of CLI ids");
         return add("area", {
           area,
           component: component(call, "component", part),
-          cli: clis && [...clis],
+          cli: cliList(call, cli),
         });
       },
+      replace: (id, part, options) => override("replace", id, part, options),
+      wrap: (id, part, options) => override("wrap", id, part, options),
     },
     tokens: {
       set(values) {
