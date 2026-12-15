@@ -123,8 +123,8 @@ logs and the current and previous revision live under `<data dir>/mods/`.
 
 - **`api.parts.replace` and `api.parts.wrap` name the version they were written for.**
   An unknown part or a malformed version throws in `activate` like an unknown area. A
-  different version does not throw: the override is registered, skipped by the resolver
-  and recorded as the web failure `part <id>`, so the Mods page and `mod_logs` say that
+  different version does not throw: the override is registered, and recorded as the web
+  failure `part <id>` in the API call itself, and the resolver skips it, so the Mods page and `mod_logs` say that
   the mod needs an update, and the original shows.
 - **The resolver is a pure function** (`resolvePart`): of the replacements that apply
   (version and `cli` condition), the last in the registry's order (owner order, then
