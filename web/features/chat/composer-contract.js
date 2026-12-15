@@ -1,18 +1,36 @@
 // The contract of the overridable part `chat.composer`, version 1: the props a mod's
-// replacement or wrapper receives, and nothing else. Keep it small and stable.
+// replacement or wrapper receives, and no host internals. Keys may be added within a
+// version; the version rises when a key is removed or its meaning changes.
 //
 //   session      { id, cli, status }: the session's id, its CLI id and its status
-//   text         the draft; setText(value) sets it and clears the "sent" hint
+//   text         the draft
+//   setText(v)   sets the draft and clears the "sent" hint; ignores a value that is not
+//                a string and cuts a longer one to maxLength
+//   maxLength    the most characters the draft holds (the default field's limit)
 //   canType      the draft may be typed into (not headless, session running)
 //   busy         a message is being delivered or the delivery is locked: read-only
 //   canSend      exactly the negation of the default Send button's disabled
 //   send()       sends the draft with its attachments; does nothing unless canSend
 //   status       "idle" | "pending" (a request is open) | "sent" (last message sent)
-//   attachments  { items, add(files), canAdd, remove(id), uploading, error }
-//                items: [{ id, name, status }], status "ready" (saved), "uploading"
-//                (waiting or in progress) or "failed" (remove it and add it again);
-//                canAdd: true only when add() would be taken (not while loading or uploading); error: the shown text or null
-export const composerPartVersion = 1;
+//   attachments  { items, add(files), canAdd, remove(id), canRemove, uploading, error }
+//                items: [{ id, name, status, error }]; status is "ready" (saved),
+//                "uploading" (waiting or in progress) or "failed" (remove it and add it
+//                again); error is the reason text of a failed upload, else null
+//                canAdd: true only when add() would be taken (not while loading or
+//                uploading); canRemove: true only when remove() would be taken, exactly
+//                when the default list's x is enabled; error: the shown text or null
+import { MAX_CHAT_TEXT } from "./composer-registry.js";
+
+/** Whether the draft may be typed into: the default field is enabled then. */
+export function composerCanType(state) {
+  const { session } = state;
+  return !session.pipeline?.headless && session.status === "running";
+}
+
+/** Whether the draft is read-only: a message is being delivered or the delivery is locked. */
+export function composerBusy(state) {
+  return Boolean(state.busy || state.deliveryLocked);
+}
 
 /** Whether files may be added: the default attachments control is enabled then. */
 export function composerCanAdd(state) {
@@ -25,6 +43,12 @@ export function composerCanAdd(state) {
     state.busy ||
     state.modelPending
   );
+}
+
+/** Whether an attachment may be removed: the default list's x is enabled then. */
+export function composerCanRemove(state) {
+  const { attachments } = state;
+  return composerCanAdd(state) && !attachments.loading && !attachments.uploading;
 }
 
 /** Whether the default Send button is enabled; the button takes its `disabled` from it. */
@@ -50,6 +74,7 @@ function attachmentItems(attachments) {
     id: item.key,
     name: item.name,
     status: "ready",
+    error: null,
   }));
   for (const item of attachments.pending || []) {
     if (
@@ -61,6 +86,7 @@ function attachmentItems(attachments) {
       id: item.key,
       name: item.name,
       status: item.status === "failed" ? "failed" : "uploading",
+      error: item.status === "failed" ? item.error || null : null,
     });
   }
   return items;
@@ -81,16 +107,19 @@ export function composerContract(state) {
     Boolean(attachments.supported) &&
     !attachments.loading &&
     !attachments.uploading;
+  const canRemove = composerCanRemove(state);
   return {
     session: { id: session.id, cli: session.tool, status: session.status },
     text: state.text,
+    maxLength: MAX_CHAT_TEXT,
+    // A draft over the limit or of another type cannot be stored: the host never passes it on.
     setText(value) {
-      state.setText(value);
+      if (typeof value !== "string") return;
+      state.setText(value.length > MAX_CHAT_TEXT ? value.slice(0, MAX_CHAT_TEXT) : value);
       state.setSent(false);
     },
-    // Mirrors the default textarea's disabled (it ignores purpose "login" too).
-    canType: !session.pipeline?.headless && session.status === "running",
-    busy: Boolean(state.busy || state.deliveryLocked),
+    canType: composerCanType(state),
+    busy: composerBusy(state),
     canSend,
     // `submit` only needs preventDefault from its event, so no form is required.
     send() {
@@ -103,7 +132,10 @@ export function composerContract(state) {
         if (canAdd) attachments.add(files);
       },
       canAdd,
-      remove: (id) => attachments.remove(id),
+      remove(id) {
+        if (canRemove) attachments.remove(id);
+      },
+      canRemove,
       uploading: Boolean(attachments.uploading),
       error: attachments.error || null,
     },

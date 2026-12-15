@@ -8,10 +8,14 @@ import ChatAttachments from "./ChatAttachments.jsx";
 import ModArea from "../../lib/mods/ModArea.js";
 import Part from "../../lib/mods/Part.js";
 import {
+  composerBusy,
   composerCanAdd,
+  composerCanRemove,
   composerCanSend,
+  composerCanType,
   composerContract,
 } from "./composer-contract.js";
+import { MAX_CHAT_TEXT } from "./composer-registry.js";
 import DictationButton from "../dictation/DictationButton.jsx";
 import { enterKeyHint, sendHint, shouldSubmitOnEnter } from "./enter-submit.js";
 import useTouchTap, { submitForm as submitByTap } from "../../lib/useTouchTap.js";
@@ -33,13 +37,14 @@ function DefaultComposer({
   attachments,
   canSend,
   canAdd,
+  canRemove,
 }) {
   const input = useRef(null);
   const sendButton = useRef(null);
   const restoreFocus = useRef(false);
   // The button sits right below the text: iOS swallows clicks next to the cursor.
   const sendTap = useTouchTap(submitByTap);
-  const locked = busy || deliveryLocked;
+  const locked = composerBusy({ busy, deliveryLocked });
   // Phone layout: the window's width, or the pane's inside a split view.
   const phone = useNarrow(mediaQueries.phone, breakpoints.phone);
   const phoneRef = useRef(phone);
@@ -90,7 +95,7 @@ function DefaultComposer({
   return (
     <form className="composer chat-composer" onSubmit={submitForm}>
       <SlashCompletion completion={completion} />
-      <ChatAttachments {...attachments} disabled={!canAdd} />
+      <ChatAttachments {...attachments} disabled={!canAdd} canRemove={canRemove} />
       <textarea
         ref={input}
         aria-autocomplete="list"
@@ -109,8 +114,8 @@ function DefaultComposer({
         }}
         readOnly={locked}
         aria-busy={locked || undefined}
-        disabled={session.pipeline?.headless || session.status !== "running"}
-        maxLength={32000}
+        disabled={!composerCanType({ session })}
+        maxLength={MAX_CHAT_TEXT}
         rows={1}
         enterKeyHint={enterKeyHint(touchInput)}
         onPaste={(event) => {
@@ -170,9 +175,15 @@ export default function ChatComposer(props) {
   const state = { ...props, deliveryLocked: props.deliveryLocked ?? false };
   const canSend = composerCanSend(state);
   const canAdd = composerCanAdd(state);
+  const canRemove = composerCanRemove(state);
   return (
     <Part id="chat.composer" session={props.session} contract={composerContract(state)}>
-      <DefaultComposer {...props} canSend={canSend} canAdd={canAdd} />
+      <DefaultComposer
+        {...props}
+        canSend={canSend}
+        canAdd={canAdd}
+        canRemove={canRemove}
+      />
     </Part>
   );
 }

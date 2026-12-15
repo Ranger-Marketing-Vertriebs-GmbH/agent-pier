@@ -13,6 +13,7 @@ export default function ChatAttachments({
   loading,
   supported,
   disabled,
+  canRemove = !(disabled || uploading || loading),
   error,
 }) {
   const picker = useRef(null);
@@ -32,7 +33,7 @@ export default function ChatAttachments({
               <span className="chat-attachment-name">{item.name}</span>
               <button
                 type="button"
-                disabled={disabled || uploading || loading}
+                disabled={!canRemove}
                 aria-label={copy.removeAriaLabel(item.name)}
                 onClick={() => remove(item.key)}
               >
@@ -81,7 +82,7 @@ export default function ChatAttachments({
                 )}
                 <button
                   type="button"
-                  disabled={disabled || uploading || loading}
+                  disabled={!canRemove}
                   aria-label={copy.removeAriaLabel(item.name)}
                   onClick={() => remove(item.key)}
                 >
