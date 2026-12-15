@@ -515,7 +515,12 @@ export function activate(api) {
 }
 ```
 
-Then `mod_check`, `mod_install`, and ask the owner to approve and enable the mod. The
+Then `mod_check`, `mod_install`, and ask the owner to approve and enable the mod. The web
+part then appears in every open AgentPier tab on its own: no reload of the session is
+needed (**Reload & resume** is only for the mod's _tools_ in an already running
+session). You are not told when the owner approves: when the owner says the mod is
+enabled (or reports a problem), call `mods_list` and `mod_logs` to check that it runs and
+that the log has `web: loaded in the app` and no `web:` failure lines. The
 page is at `/m/quick-notes`; the menu entry "Notes" appears in the sidebar's **Menu**,
 in its group **Mods**.
 
@@ -652,6 +657,9 @@ side, in the owner's order of mods.
 | `composer.toolbar` | The chat composer's toolbar, before the dictation button.   | `{ id, cli }`  |
 | `sidebar`          | The end of the sidebar, below the menu.                     | `null`         |
 | `settings`         | Settings, general tab, under a heading "Mods".              | `null`         |
+
+`composer.toolbar` is the toolbar of the chat input in a session's **Chat** tab; it is
+not shown in the Terminal tab.
 
 The component gets exactly one prop, `session`: `{ id, cli }` of the session it is
 shown for (`cli` is the coding CLI id, for example `"claude"` or `"codex"`), or `null`.
@@ -848,7 +856,8 @@ list belongs to the browser tab: a reload starts it over, while the log keeps th
 
 The same failures reach the mod's log, so **read `mod_logs` after the owner approved
 and enabled the mod** (and after every `mod_reload`): an AgentPier line
-`web: loaded in the app` says an open tab loaded the current version, a line
+`web: loaded in the app` says an open tab loaded the current version (written once per
+version while AgentPier runs, not on every page load), a line
 `web: <where>: <message>` (for example `web: activate: …`) says what failed. Each
 failure is written once per tab, at most 20 failure lines per mod and minute (loads
 count apart), and only for the
