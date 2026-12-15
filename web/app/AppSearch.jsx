@@ -101,6 +101,8 @@ export default function AppSearch({
     const noProject = target.action === "delete-project" && !projectOnScreen(route);
     if (target.pending && !noProject) requestPageAction(target.pending);
     setOpen(false);
+    // A mod command (already guarded against its own failures) runs once the dialog closed.
+    if (target.run) return target.run();
     if (target.session) {
       const session = workspace?.sessions?.find((item) => item.id === target.session);
       // Background tasks show in the chat tab.
