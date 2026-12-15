@@ -107,6 +107,38 @@ logs and the current and previous revision live under `<data dir>/mods/`.
   only), so the session that wrote the mod reads the result with `mod_logs`.
   `?mods=off` turns web parts off for a browser tab.
 
+### Overridable parts (stage 3)
+
+- **A table of parts, each with a contract and a version.** `web/lib/mods/parts.js`
+  declares the parts a mod may override and the version of each part's contract:
+
+  | Part            | Version | Contract                                         |
+  | --------------- | ------- | ------------------------------------------------ |
+  | `chat.composer` | 1       | `web/features/chat/composer-contract.js` (props) |
+
+  An override receives exactly the props of that contract and nothing of the host's
+  internals; the mod guide documents each part and its version, and a unit test fails
+  when a part or a raised version has no heading in the guide. A new part is added when
+  a mod needs it, not in advance, and a change of a contract raises its version.
+
+- **`api.parts.replace` and `api.parts.wrap` name the version they were written for.**
+  An unknown part or a malformed version throws in `activate` like an unknown area. A
+  different version does not throw: the override is registered, skipped by the resolver
+  and recorded as the web failure `part <id>`, so the Mods page and `mod_logs` say that
+  the mod needs an update, and the original shows.
+- **The resolver is a pure function** (`resolvePart`): of the replacements that apply
+  (version and `cli` condition), the last in the registry's order (owner order, then
+  registration) wins and the others are reported as shadowed (the Mods page shows the
+  conflict); wrappers nest in that order, the first innermost.
+- **Every override sits in an error boundary that falls back to what it covers.**
+  `Part` renders the default as `children`; a replacement that throws while rendering
+  is replaced by it, a wrapper by its inner rendering, recorded once per mount (an
+  updated component is tried again). The state the host owns (the draft, the
+  attachments) stays outside the override, so the fallback continues with the user's
+  input. Errors in event handlers and effects are outside React's boundaries and stay
+  the mod's own to catch. No new permission: a web part already runs with the owner's
+  rights.
+
 ### Staged rollout
 
 Each stage ships on its own:
@@ -119,8 +151,8 @@ Each stage ships on its own:
    components in named areas, theme tokens, icons and texts, and the mod's own HTTP
    routes and live topics. Proof: the quick-notes mod in
    `docs/mods/examples/quick-notes/`, written only against the guide.
-3. **Overridable parts:** replace and wrap registered parts, error fallback to the
-   original, version checks and conflicts; first the chat composer.
+3. **Overridable parts** (implemented): replace and wrap registered parts, error
+   fallback to the original, version checks and conflicts; first the chat composer.
 4. **Server hooks:** events to observe and filters that fail open.
 
 ## Consequences

@@ -79,3 +79,17 @@ test("an unknown part resolves to nothing", () => {
   const result = resolvePart([replace("a", 1)], "nope.part", null);
   assert.deepEqual(result, { replace: null, wraps: [], skipped: [], shadowed: [] });
 });
+
+test("the mod guide documents every part with a heading for its current version", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const guide = await readFile(
+    new URL("../../server/features/mods/guide/mod-guide.md", import.meta.url),
+    "utf8",
+  );
+  for (const [id, { version }] of Object.entries(PARTS)) {
+    assert.ok(
+      guide.includes(`\n#### \`${id}\` – version ${version}\n`),
+      `the guide lacks the heading for part ${id}, version ${version}`,
+    );
+  }
+});
