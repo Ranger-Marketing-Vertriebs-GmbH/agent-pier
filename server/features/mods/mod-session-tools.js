@@ -53,13 +53,20 @@ export const modAuthorTools = {
   },
   mod_create: {
     description:
-      "Create a new AgentPier mod folder from the template (not a CLI plugin): mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md; with web: true also web/main.mjs, a web part that adds a page and a menu entry to the owner's app. `dir` is relative to this session's working folder and must not exist or be empty. The folder is only the draft mod_install copies into AgentPier: do not commit it to the project unless the owner wants the mod's source there (ask when unsure). Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
-    schema: z.strictObject({
-      id: modId,
-      name: z.string().min(1).max(60),
-      dir,
-      web: z.boolean().optional(),
-    }),
+      "Create a new AgentPier mod folder from the template (not a CLI plugin): mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md; with web: true also web/main.mjs, a web part that adds a page and a menu entry to the owner's app. With web: true and server: false (default true) the mod has only a web part: no server.mjs, no client library, no tools and no permissions, just mod.json, README.md and web/main.mjs. `dir` is relative to this session's working folder and must not exist or be empty. The folder is only the draft mod_install copies into AgentPier: do not commit it to the project unless the owner wants the mod's source there (ask when unsure). Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
+    schema: z
+      .strictObject({
+        id: modId,
+        name: z.string().min(1).max(60),
+        dir,
+        web: z.boolean().optional(),
+        server: z.boolean().optional(),
+      })
+      .refine((input) => input.server !== false || input.web === true, {
+        message:
+          "server: false needs web: true (a mod needs a server part or a web part)",
+        path: ["server"],
+      }),
     readOnly: false,
     destructive: false,
   },
@@ -317,12 +324,12 @@ function guideAnswer(services, { topic, query }) {
   return { topic, guide };
 }
 
-function createMod(session, { id, name, dir: relative, web = false }) {
+function createMod(session, { id, name, dir: relative, web = false, server = true }) {
   const folder = folderOf(session, relative);
   if (fs.existsSync(folder) && fs.readdirSync(folder).length)
     throw fail("MOD_DIR_NOT_EMPTY", 409, `${relative} exists and is not empty.`);
   fs.mkdirSync(folder, { recursive: true });
-  const files = scaffoldFiles({ id, name, web });
+  const files = scaffoldFiles({ id, name, web, server });
   for (const [file, content] of files) {
     const target = path.join(folder, ...file.split("/"));
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -331,9 +338,11 @@ function createMod(session, { id, name, dir: relative, web = false }) {
   return {
     dir: relative,
     files: [...files.keys()],
-    next: web
-      ? "Read mod_guide with topic web, edit mod.json, server.mjs and web/main.mjs, then call mod_check and mod_install."
-      : "Read mod_guide, edit mod.json and server.mjs, then call mod_check and mod_install.",
+    next: !server
+      ? "Read mod_guide with topic web (and checking), edit mod.json and web/main.mjs, then call mod_check and mod_install. This mod has no server part."
+      : web
+        ? "Read mod_guide with topic web, edit mod.json, server.mjs and web/main.mjs, then call mod_check and mod_install."
+        : "Read mod_guide, edit mod.json and server.mjs, then call mod_check and mod_install.",
   };
 }
 
