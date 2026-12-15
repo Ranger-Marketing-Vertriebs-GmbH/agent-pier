@@ -34,13 +34,14 @@ function make(overrides = {}) {
   return { state, calls };
 }
 
-test("the contract has exactly the version 1 keys", () => {
+test("the contract has these version 1 keys and no host internals", () => {
   const { state } = make();
   assert.deepEqual(Object.keys(composerContract(state)).sort(), [
     "attachments",
     "busy",
     "canSend",
     "canType",
+    "maxLength",
     "send",
     "session",
     "setText",
@@ -50,6 +51,7 @@ test("the contract has exactly the version 1 keys", () => {
   assert.deepEqual(Object.keys(composerContract(state).attachments).sort(), [
     "add",
     "canAdd",
+    "canRemove",
     "error",
     "items",
     "remove",
@@ -122,7 +124,7 @@ test("status follows request, then sent, else idle", () => {
   );
 });
 
-test("attachment items carry only id and name; actions reach the hook", () => {
+test("attachment items carry only id, name, status and error; actions reach the hook", () => {
   const { state, calls } = make();
   state.attachments.attachments = [
     { key: "a", name: "a.png", path: "/p/a", previewUrl: "blob:x" },
@@ -134,13 +136,14 @@ test("attachment items carry only id and name; actions reach the hook", () => {
   state.attachments.uploading = true;
   const contract = composerContract(state);
   assert.deepEqual(contract.attachments.items, [
-    { id: "a", name: "a.png", status: "ready" },
-    { id: "b", name: "b.txt", status: "uploading" },
+    { id: "a", name: "a.png", status: "ready", error: null },
+    { id: "b", name: "b.txt", status: "uploading", error: null },
   ]);
   assert.equal(contract.attachments.uploading, true);
   state.attachments.uploading = false;
+  state.attachments.pending = [];
   composerContract(state).attachments.add(["f"]);
-  contract.attachments.remove("a");
+  composerContract(state).attachments.remove("a");
   assert.deepEqual(calls.add, [["f"]]);
   assert.deepEqual(calls.remove, ["a"]);
 });
@@ -154,7 +157,7 @@ test("canType is false for headless or stopped sessions", () => {
   );
 });
 
-test("item statuses: ready, uploading, failed; item keys id, name, status", () => {
+test("item statuses: ready, uploading, failed; item keys error, id, name, status", () => {
   const { state } = make();
   state.attachments.attachments = [{ key: "a", name: "a", path: "/a" }];
   state.attachments.pending = [
@@ -167,7 +170,7 @@ test("item statuses: ready, uploading, failed; item keys id, name, status", () =
     ["ready", "uploading", "failed"],
   );
   for (const item of items)
-    assert.deepEqual(Object.keys(item).sort(), ["id", "name", "status"]);
+    assert.deepEqual(Object.keys(item).sort(), ["error", "id", "name", "status"]);
 });
 
 test("attachments.error is the shown text or null", () => {
@@ -230,4 +233,73 @@ test("canAdd and add follow the hook's own gates", () => {
     assert.equal(calls.add.length, 0, JSON.stringify(patch));
     assert.equal(contract.attachments.canAdd, false, JSON.stringify(patch));
   }
+});
+
+test("setText ignores a value that is not a string", () => {
+  for (const value of [5, null, undefined, { a: 1 }, ["x"], true]) {
+    const { state, calls } = make();
+    composerContract(state).setText(value);
+    assert.deepEqual(calls.setText, [], String(value));
+    assert.deepEqual(calls.setSent, [], String(value));
+  }
+});
+
+test("maxLength is 32000 and setText cuts a longer string to it", () => {
+  const { state, calls } = make();
+  const contract = composerContract(state);
+  assert.equal(contract.maxLength, 32000);
+  contract.setText("x".repeat(32001));
+  contract.setText("y".repeat(32000));
+  contract.setText("short");
+  assert.equal(calls.setText[0].length, 32000);
+  assert.equal(calls.setText[0], "x".repeat(32000));
+  assert.equal(calls.setText[1].length, 32000);
+  assert.equal(calls.setText[2], "short");
+  assert.deepEqual(calls.setSent, [false, false, false]);
+});
+
+test("remove and canRemove follow the default remove control", () => {
+  const headless = {
+    id: "s",
+    tool: "c",
+    status: "running",
+    pipeline: { headless: true },
+  };
+  const reasons = {
+    deliveryLocked: { deliveryLocked: true },
+    busy: { busy: true },
+    modelPending: { modelPending: true },
+    headless: { session: headless },
+    stopped: { session: { id: "s", tool: "c", status: "exited" } },
+    login: { session: { id: "s", tool: "c", status: "running", purpose: "login" } },
+    uploading: { attachments: { ...make().state.attachments, uploading: true } },
+    loading: { attachments: { ...make().state.attachments, loading: true } },
+  };
+  for (const [name, patch] of Object.entries(reasons)) {
+    const { state, calls } = make(patch);
+    const contract = composerContract(state);
+    contract.attachments.remove("a");
+    assert.equal(calls.remove.length, 0, name);
+    assert.equal(contract.attachments.canRemove, false, name);
+  }
+  const { state, calls } = make();
+  const contract = composerContract(state);
+  contract.attachments.remove("a");
+  assert.deepEqual(calls.remove, ["a"]);
+  assert.equal(contract.attachments.canRemove, true);
+});
+
+test("a failed item carries the reason the built-in list shows, others null", () => {
+  const { state } = make();
+  state.attachments.attachments = [{ key: "a", name: "a", path: "/a" }];
+  state.attachments.pending = [
+    { key: "f", name: "f", status: "failed", error: "Too large", file: {} },
+    { key: "g", name: "g", status: "failed" },
+    { key: "u", name: "u", status: "uploading", error: "stale" },
+  ];
+  const items = composerContract(state).attachments.items;
+  assert.deepEqual(
+    items.map((item) => item.error),
+    [null, "Too large", null, null],
+  );
 });
