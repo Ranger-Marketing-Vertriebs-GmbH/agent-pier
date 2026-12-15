@@ -282,6 +282,14 @@ test(
     // At most 20 lines per mod and minute.
     for (let index = 0; index < 25; index += 1)
       await report({ revision: revision(), where: "page /", message: `m${index}` });
-    assert.equal(webLines().length, 20);
+    // 20 failure lines (one from above) and the load line.
+    assert.equal(
+      webLines().filter((line) => line !== "web: loaded in the app").length,
+      20,
+    );
+    // A load still reaches the log after a burst of failures.
+    const after = await report({ revision: revision(), loaded: true });
+    assert.deepEqual(await after.json(), { logged: true });
+    assert.equal(webLines().at(-1), "web: loaded in the app");
   },
 );

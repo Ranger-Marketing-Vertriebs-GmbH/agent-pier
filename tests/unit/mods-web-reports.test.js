@@ -27,9 +27,16 @@ test("web reports: each failure is sent once, with its mod's revision", () => {
   // The same failure recorded again later is a new one.
   reporter.failures([failure("a", 2)], revisions);
   assert.equal(sent.length, 2);
+  // Only failures still recorded are remembered: one cleared and recorded again is new.
+  reporter.failures([], revisions);
+  reporter.failures([failure("a", 2)], revisions);
+  assert.equal(sent.length, 3);
   // Long messages are cut to 2000 characters.
   reporter.failures([failure("a", 3, "x".repeat(5000))], revisions);
-  assert.equal(sent[2][1].message.length, 2000);
+  assert.equal(sent[3][1].message.length, 2000);
+  // The same long failure again is not sent twice (the key uses the cut message).
+  reporter.failures([failure("a", 3, "x".repeat(5000))], revisions);
+  assert.equal(sent.length, 4);
 });
 
 test("web reports: a load is sent once per revision", () => {
