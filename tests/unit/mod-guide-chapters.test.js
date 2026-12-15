@@ -22,6 +22,12 @@ test("guide chapters: every section is in exactly one chapter or the start page"
   assert.ok(sections.length > 25);
   for (const section of sections)
     assert.ok(known.has(section.chapter), `${section.title} has no chapter`);
+  // A new `##` section needs a decision, not the chapter of the section above it.
+  for (const section of sections.filter((entry) => entry.level <= 2))
+    assert.ok(
+      Object.hasOwn(CHAPTER_OF, section.title),
+      `add "${section.title}" to CHAPTER_OF in mod-guide-chapters.js`,
+    );
   // Every named heading exists; a typo would silently inherit.
   const titles = new Set(sections.map((section) => section.title));
   for (const title of Object.keys(CHAPTER_OF))

@@ -287,10 +287,10 @@ test("a mod with only a web part is in the app, not stopped, while enabled", asy
   ).toBeVisible();
   await expect(detail.getByText("Runs the mod’s server part")).toHaveCount(0);
   await detail.getByRole("switch", { name: "Enabled" }).click();
-  await expect(detail.getByRole("status").getByText("In the app")).toBeVisible();
+  await expect(detail.getByRole("status").getByText("Active in the app")).toBeVisible();
   await expect(detail.getByRole("status").getByText("Stopped")).toHaveCount(0);
   const list = page.getByRole("navigation", { name: "Mods" });
-  await expect(list).toContainText("In the app");
+  await expect(list).toContainText("Active in the app");
   await expect(list).not.toContainText("Stopped");
   expect(state.calls.map((call) => call.path)).toContain("/api/mods/view/enable");
   // A mod with a server keeps its own description.

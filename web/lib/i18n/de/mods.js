@@ -28,7 +28,7 @@ export const modsCopy = {
     restarting: "Startet neu",
     failed: "Fehlgeschlagen",
     stopped: "Gestoppt",
-    app: "In der App",
+    app: "In der App aktiv",
     pending: "Wartet auf Bestätigung",
   },
   // Jedes Recht in einfachen Worten; der technische Name steht daneben.

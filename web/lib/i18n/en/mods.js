@@ -28,7 +28,7 @@ export const modsCopy = {
     restarting: "Restarting",
     failed: "Failed",
     stopped: "Stopped",
-    app: "In the app",
+    app: "Active in the app",
     pending: "Waiting for approval",
   },
   // Each permission in plain words; the technical name is shown beside it.

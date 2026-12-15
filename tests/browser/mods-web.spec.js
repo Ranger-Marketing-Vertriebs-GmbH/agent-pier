@@ -327,10 +327,10 @@ test("broken web parts leave the app usable and are named on the Mods page", asy
     await page.getByText("Fixture broken web part", { exact: true }).first().click();
     await expect(app.getByText("Failed", { exact: true })).toBeVisible();
     await expect(app.getByText("activate: fixture activate failed")).toBeVisible();
-    // The mod has no server part: its header says Failed too, not Stopped or In the app.
+    // The mod has no server part: its header says Failed too, not Stopped or Active in the app.
     const header = page.locator(".mods-detail-head").getByRole("status");
     await expect(header).toContainText("Failed");
-    await expect(header).not.toContainText("In the app");
+    await expect(header).not.toContainText("Active in the app");
     // Both failures reached the mods' logs, where the session that wrote them reads.
     await expect
       .poll(async () => (await logLines("web-broken")).join("\n"))
