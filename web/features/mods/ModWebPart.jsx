@@ -5,10 +5,21 @@ import ListRow from "../../components/ListRow.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
 import { modsCopy } from "../../lib/i18n/messages/mods.js";
 import { modsOff } from "../../lib/mods/mods-off.js";
-import { MOD_ITEM_KINDS, modRegistry, useModFailures } from "../../lib/mods/registry.js";
+import {
+  MOD_ITEM_KINDS,
+  modRegistry,
+  useModFailures,
+  useModLoaded,
+} from "../../lib/mods/registry.js";
 import { webPartView } from "./mods-model.js";
 
-const tones = { loaded: "ok", failed: "error", off: "idle", disabled: "idle" };
+const tones = {
+  loading: "idle",
+  loaded: "ok",
+  failed: "error",
+  off: "idle",
+  disabled: "idle",
+};
 
 // The mod's items of every registry kind, from one subscription: a new snapshot is
 // taken only when the registry changed (the lists are stable between changes).
@@ -38,9 +49,17 @@ export default function ModWebPart({ mod, enabledGlobally }) {
   const copy = modsCopy.detail.app;
   const id = useId();
   const items = useModsItemsOf(mod.id);
+  const loaded = useModLoaded(mod.id);
   const failures = useModFailures().filter((failure) => failure.modId === mod.id);
   const shown = webPartView(
-    { enabled: Boolean(mod.enabled), off: modsOff(), enabledGlobally, failures, items },
+    {
+      enabled: Boolean(mod.enabled),
+      off: modsOff(),
+      enabledGlobally,
+      loaded,
+      failures,
+      items,
+    },
     modsCopy,
   );
   return (
