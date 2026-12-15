@@ -13,7 +13,7 @@ export function activate(api) {
       }),
       h(
         "button",
-        { type: "button", disabled: !canSend, onClick: send },
+        { type: "button", disabled: !canSend, onClick: () => send() },
         "Second fixture send",
       ),
     );

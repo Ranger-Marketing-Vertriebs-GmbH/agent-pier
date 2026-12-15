@@ -5,6 +5,9 @@
 // server runs no coding CLI, so the session and its chat are a stand-in from mocked
 // state (as in mods-web.spec.js); the composer, the mods and their web code are real.
 // A message "arrives" when the app posts it to the session's input route.
+// The session runs on mocked state, so the live channel is the live stub (rest mode):
+// after a server-side change the spec has it re-read the `mods` topic (`reread`), as the
+// real push would. The real push for enable and disable is proven in mods-web.spec.js.
 import { spawn } from "node:child_process";
 import net from "node:net";
 import fs from "node:fs/promises";
@@ -274,8 +277,10 @@ test("a wrapper that throws leaves the original composer, and the Mods page name
   await only("web-part-wrap");
   const { context, page } = await chatPage(browser);
   try {
+    const row = page.getByText("Fixture row", { exact: true });
+    await expect(row).toBeVisible();
     await original(page).fill("this is a wrapboom");
-    await expect(page.getByText("Fixture row", { exact: true })).toHaveCount(0);
+    await expect(row).toHaveCount(0);
     await expect(original(page)).toHaveValue("this is a wrapboom");
     const app = await openModDetails(page, "Fixture wrapping row");
     await expect(app.getByText("Failed", { exact: true })).toBeVisible();
@@ -295,7 +300,7 @@ test("a crashing replacement falls back to the original with the draft, and is n
   browser,
 }) => {
   await only("web-part-crash");
-  const { context, page } = await chatPage(browser);
+  const { context, page, inputs } = await chatPage(browser);
   try {
     await field(page, "Crash fixture input").fill("fine so far");
     await expect(original(page)).toHaveCount(0);
@@ -313,6 +318,17 @@ test("a crashing replacement falls back to the original with the draft, and is n
     await expect
       .poll(async () => (await logLines("web-part-crash")).join("\n"))
       .toContain("web: part chat.composer:");
+    // Back in the chat the draft is the host's: the original composer holds what was
+    // typed after the crash, and still does once the crashed mod is switched off.
+    await page.getByRole("button", { name: /Parts session/ }).click();
+    await expect(original(page)).toHaveValue("now boom, then more");
+    await setEnabled("web-part-crash", false);
+    await modsChanged(page);
+    await expect(original(page)).toHaveValue("now boom, then more");
+    await hostSend(page).click();
+    await expect
+      .poll(() => inputs.map((body) => body.text))
+      .toEqual(["now boom, then more"]);
   } finally {
     await context.close();
   }
@@ -335,12 +351,14 @@ test("an updated mod is tried again after it crashed, without reloading the tab"
       .replace('text.includes("boom")', "false")
       .replace("Crash fixture input", "Repaired fixture input");
     await fs.writeFile(main, fixed);
-    const submitted = new Promise((resolve) => {
+    const submitted = new Promise((resolve, reject) => {
       const watch = (chunk) => {
-        if (String(chunk).includes("submitted web-part-crash")) {
-          server.stdout.off("data", watch);
-          resolve();
-        }
+        const text = String(chunk);
+        if (!text.includes("submitted web-part-crash") && !text.includes("submit failed"))
+          return;
+        server.stdout.off("data", watch);
+        if (text.includes("submit failed")) reject(new Error(text.trim()));
+        else resolve();
       };
       server.stdout.on("data", watch);
     });
