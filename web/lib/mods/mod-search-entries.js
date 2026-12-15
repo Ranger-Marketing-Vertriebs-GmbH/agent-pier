@@ -16,7 +16,14 @@ function aliasEntries(aliases) {
 // failure and never reaches the search dialog.
 function guardedRun(command, registry) {
   return () => {
-    const fail = (error) => registry.fail(command.modId, `command ${command.id}`, error);
+    // Recording must not throw either: a command never breaks the dialog.
+    const fail = (error) => {
+      try {
+        registry.fail(command.modId, `command ${command.id}`, error);
+      } catch {
+        // nothing left to report to
+      }
+    };
     try {
       return Promise.resolve(command.run()).catch(fail);
     } catch (error) {
@@ -49,4 +56,17 @@ export function modSearchEntries(items = [], commands = [], registry = modRegist
       target: { run: guardedRun(command, registry) },
     })),
   ].map(withTerms);
+}
+
+/** True for an entry that a mod added. */
+export const isModEntry = (entry) => String(entry?.id).startsWith("mod:");
+
+/**
+ * Performs a chosen mod entry: closes the dialog first, then runs a command (no
+ * navigation) or opens the mod page.
+ */
+export function chooseModEntry(entry, { close, navigate }) {
+  close();
+  if (entry.target.run) return entry.target.run();
+  return navigate(entry.target.route);
 }

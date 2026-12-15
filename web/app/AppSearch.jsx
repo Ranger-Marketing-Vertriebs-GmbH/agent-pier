@@ -22,6 +22,7 @@ import { isMacPlatform, opensSearch } from "./search-shortcut.js";
 import { readRecent, rememberRecent } from "../features/quick-open/recent-items.js";
 import { LoginContext } from "../features/login/LoginContext.js";
 import { useViews } from "../features/views/views-context.js";
+import { chooseModEntry, isModEntry } from "../lib/mods/mod-search-entries.js";
 import { requestNavigation } from "../lib/navigation-guard.js";
 // The page actions of the chat on screen (AgentChatTop).
 const chatActions = ["chat-new", "chat-summarise", "chat-archived", "chat-usage"];
@@ -100,9 +101,8 @@ export default function AppSearch({
     // it just shows the projects page, so no auto-selected project is offered.
     const noProject = target.action === "delete-project" && !projectOnScreen(route);
     if (target.pending && !noProject) requestPageAction(target.pending);
+    if (isModEntry(entry)) return chooseModEntry(entry, { close, navigate });
     setOpen(false);
-    // A mod command (already guarded against its own failures) runs once the dialog closed.
-    if (target.run) return target.run();
     if (target.session) {
       const session = workspace?.sessions?.find((item) => item.id === target.session);
       // Background tasks show in the chat tab.

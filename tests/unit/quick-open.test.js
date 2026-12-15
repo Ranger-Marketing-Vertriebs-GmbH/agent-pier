@@ -5,6 +5,9 @@ import test from "node:test";
 import { requestPageAction, takePageAction } from "../../web/app/page-action.js";
 import assert from "node:assert/strict";
 import { routePath } from "../../web/app/routes.js";
+import { ownerSearchIndex } from "../../web/app/owner-search-index.js";
+import { chooseModEntry, isModEntry } from "../../web/lib/mods/mod-search-entries.js";
+import { createRegistry } from "../../web/lib/mods/registry.js";
 import { buildSearchIndex } from "../../web/app/search-entries.js";
 import { fuzzyGaps, searchEntries, termsOf } from "../../web/app/search-index.js";
 import {
@@ -905,4 +908,85 @@ test("Mods are the owner's: the page opens /mods, a user's search has none", () 
     users.some((entry) => entry.id.includes("mods")),
     false,
   );
+});
+
+// Mods in the owner's index and what choosing their entries does.
+const modPieces = (registry) => ({
+  built: { agents: [], connections: null, agentsEnabled: true },
+  workspace: { workspace: null, agents: [], conversations: [] },
+  options: { agentsEnabled: true, devicesAvailable: false },
+  modItems: registry.list("search"),
+  modCommands: registry.list("command"),
+});
+const modEntry = (kind, id, label, extra = {}) => ({
+  id: `mod:notes:${id}`,
+  modName: "Notes",
+  label,
+  aliases: { de: [], en: [] },
+  ...extra,
+});
+
+test("the owner's index holds registered mod entries, the user's never", () => {
+  const registry = createRegistry();
+  registry.add(
+    "search",
+    "notes",
+    modEntry(
+      "search",
+      "board",
+      { de: "Notizbrett", en: "Note board" },
+      { path: "board" },
+    ),
+  );
+  registry.add(
+    "command",
+    "notes",
+    modEntry(
+      "command",
+      "sync",
+      { de: "Notizen abgleichen", en: "Sync notes" },
+      { run() {} },
+    ),
+  );
+  const owners = ownerSearchIndex(modPieces(registry));
+  assert.equal(find("Note board", owners)[0].id, "mod:notes:board");
+  assert.equal(find("Notizen abgleichen", owners)[0].id, "mod:notes:sync");
+  const users = buildUserSearchIndex({ agents: [{ id: "lumi", name: "Lumi" }] });
+  assert.ok(!users.some((item) => isModEntry(item)));
+  registry.clear("notes");
+  assert.ok(!ownerSearchIndex(modPieces(registry)).some(isModEntry));
+});
+
+test("choosing a mod command closes the dialog, runs it once, no navigation", () => {
+  const registry = createRegistry();
+  const calls = [];
+  registry.add(
+    "command",
+    "notes",
+    modEntry(
+      "command",
+      "sync",
+      { de: "Abgleichen", en: "Sync" },
+      { run: () => calls.push("run") },
+    ),
+  );
+  const entry = ownerSearchIndex(modPieces(registry)).find(isModEntry);
+  chooseModEntry(entry, {
+    close: () => calls.push("close"),
+    navigate: () => calls.push("navigate"),
+  });
+  assert.deepEqual(calls, ["close", "run"]);
+});
+
+test("choosing a mod page navigates to its mod-page route", () => {
+  const registry = createRegistry();
+  registry.add(
+    "search",
+    "notes",
+    modEntry("search", "board", { de: "Brett", en: "Board" }, { path: "board" }),
+  );
+  const entry = ownerSearchIndex(modPieces(registry)).find(isModEntry);
+  const routes = [];
+  chooseModEntry(entry, { close() {}, navigate: (route) => routes.push(route) });
+  assert.deepEqual(routes, [{ view: "mod-page", modId: "notes", page: "board" }]);
 });
