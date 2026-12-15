@@ -687,13 +687,14 @@ api.parts.add(
 );
 ```
 
-#### `api.parts.replace(id, component, { version, cli }?)` and `api.parts.wrap(id, component, { version, cli }?)`
+#### `api.parts.replace(id, component, { version, cli? })` and `api.parts.wrap(id, component, { version, cli? })`
 
 `replace` shows `component` instead of the built-in part `id`; `wrap` shows it around
 the built-in part (or around the replacement, when one applies). The parts and their
 props are listed under [Parts](#parts); an override gets exactly the props of its part
 and version, nothing else. Unknown `id` (not one of the parts listed there) and a
-missing or non-integer `version` below 1 throw a `TypeError` in `activate`. `cli` is
+`version` that is missing, not an integer, or below 1 throw a `TypeError` in
+`activate`. `cli` is
 a CLI id or a non-empty list of them, as for `api.parts.add`: the override applies
 only in sessions of those CLIs (an empty list is refused); without it, in all.
 
@@ -820,7 +821,9 @@ button. The component gets these props (and nothing else), rebuilt on every rend
 - `canType`: the draft may be typed into (the session is running and not headless).
 - `busy`: a message is being delivered, or delivery is locked: show the field read-only.
 - `canSend`: whether sending is allowed right now; the built-in Send button is disabled
-  exactly when it is `false`. Bind your send button's `disabled` to `!canSend`.
+  exactly when it is `false`; it is also `false` while the draft is empty and nothing is
+  attached, so you need no check of your own. Bind your send button's `disabled` to
+  `!canSend`.
 - `send()`: sends the draft with its attachments; does nothing unless `canSend`. It
   returns nothing.
 - `status`: `"idle"`, `"pending"` (a request of the session is open) or `"sent"` (the
@@ -874,7 +877,11 @@ export function activate(api) {
           h("span", null, `${item.name} (${item.status})`),
           h(
             ui.Button,
-            { compact: true, onClick: () => attachments.remove(item.id) },
+            {
+              compact: true,
+              "aria-label": `Remove ${item.name}`,
+              onClick: () => attachments.remove(item.id),
+            },
             "×",
           ),
         ),
@@ -884,11 +891,6 @@ export function activate(api) {
         "aria-label": "Message",
         value: text,
         onChange: (event) => setText(event.target.value),
-        onKeyDown: (event) => {
-          if (event.key !== "Enter" || event.shiftKey) return;
-          event.preventDefault();
-          send();
-        },
         disabled: !canType,
         readOnly: busy,
         rows: 2,
