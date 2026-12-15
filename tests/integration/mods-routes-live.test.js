@@ -280,6 +280,53 @@ test("live topics: an update swaps the topic set, a rollback restores the earlie
   assert.deepEqual([...hub.topics.keys()], [TOPIC]);
 });
 
+// Publishes another revision of the installed web-echo with `changes` in its manifest.
+async function publishUpdate(mods, dir, changes) {
+  const file = path.join(dir, "mod.json");
+  const current = JSON.parse(await fs.readFile(file, "utf8"));
+  await mods.update("web-echo", { developmentMode: true });
+  await fs.writeFile(file, JSON.stringify({ ...current, ...changes }));
+  const result = await mods.submit({ sessionId: "s1", path: "web-echo" });
+  assert.equal(result.outcome, "published");
+  await running(mods, "web-echo");
+}
+
+test("live topics: an update with the same live set keeps the topic defined and its followers", async (t) => {
+  const hub = topicHub(t);
+  const { mods, dir } = await install(t, { hub });
+  const frames = follow(hub, { role: "owner" });
+  await until(() => frames.length > 0);
+  const before = mods.get("web-echo").revision;
+  await publishUpdate(mods, dir, { description: "second revision" });
+  assert.notEqual(mods.get("web-echo").revision, before);
+  assert.ok(hub.topics.has(TOPIC));
+  assert.equal(
+    frames.some((frame) => frame.code === "unknown-topic"),
+    false,
+  );
+});
+
+test("live topics: an update keeps the names it still declares and drops the others", async (t) => {
+  const hub = topicHub(t);
+  const { mods, dir } = await install(t, { hub, manifest: { live: ["status", "gone"] } });
+  assert.deepEqual([...hub.topics.keys()].sort(), ["mod.web-echo.gone", TOPIC]);
+  const frames = follow(hub, { role: "owner" });
+  await publishUpdate(mods, dir, { live: ["status", "added"] });
+  assert.deepEqual([...hub.topics.keys()].sort(), ["mod.web-echo.added", TOPIC]);
+  assert.equal(
+    frames.some((frame) => frame.code === "unknown-topic"),
+    false,
+  );
+});
+
+test("live topics: disabling removes every topic of the mod", async (t) => {
+  const hub = topicHub(t);
+  const { mods } = await install(t, { hub, manifest: { live: ["status", "other"] } });
+  assert.equal(hub.topics.size, 2);
+  await mods.setEnabled("web-echo", false);
+  assert.equal(hub.topics.size, 0);
+});
+
 test("live topics: a mod that used up its restarts loses its topics, a later start defines them again", async (t) => {
   const hub = topicHub(t);
   const { mods, route } = await install(t, {
