@@ -55,15 +55,15 @@ export const modsCopy = {
     points: {
       "session.turnFinished": {
         label: "A session finishes a turn",
-        sub: "Is told which session.",
+        sub: "Is told which session, its CLI, its project and its name.",
       },
       "run.finished": {
         label: "A pipeline run ends",
-        sub: "Is told the run, its pipeline and how it ended.",
+        sub: "Is told the run, its project, its pipeline and how it ended.",
       },
       "notification.beforeSend": {
         label: "An informational notification is about to be sent",
-        sub: "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
+        sub: "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
       },
     },
     needsUpdate: (written, offered) =>
@@ -98,10 +98,12 @@ export const modsCopy = {
     settings: "Settings",
     appliesTo: "Applies to",
     allClis: "All CLIs",
-    allClisSub: "Sessions of every coding CLI may use the mod’s tools.",
+    allClisSub:
+      "Sessions of every coding CLI may use the mod’s tools, and the mod is told about their turns and notifications.",
     projects: "Projects",
     allProjects: "All projects",
-    allProjectsSub: "Sessions in every project may use the mod’s tools.",
+    allProjectsSub:
+      "Sessions in every project may use the mod’s tools, and the mod is told about their turns, runs and notifications.",
     noProjectsYet: "No projects yet.",
     unknownProject: "Removed project",
     permissions: "Permissions",
@@ -112,7 +114,7 @@ export const modsCopy = {
       "New sessions get these tools; a running session gets them after Reload & resume.",
     developmentMode: "Development mode",
     developmentHint:
-      "While this is on, a session that writes mods may publish changes to this mod without a new approval: its code and the rest of its manifest, such as tool descriptions, input schemas and the CLIs it applies to. New permissions and new tools always need your approval.",
+      "While this is on, a session that writes mods may publish changes to this mod without a new approval: its code and the rest of its manifest, such as tool descriptions, input schemas and the CLIs it applies to. New permissions, new tools and new events it reacts to always need your approval.",
     startLimit: "Session starts per hour",
     startLimitSub: "From 1 to 60.",
     order: "Order",

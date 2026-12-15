@@ -388,21 +388,21 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
       [
         "session.turnFinished",
         "A session finishes a turn",
-        "Is told which session.",
+        "Is told which session, its CLI, its project and its name.",
         false,
         null,
       ],
       [
         "run.finished",
         "A pipeline run ends",
-        "Is told the run, its pipeline and how it ended.",
+        "Is told the run, its project, its pipeline and how it ended.",
         false,
         null,
       ],
       [
         "notification.beforeSend",
         "An informational notification is about to be sent",
-        "Can change the text of informational notifications or suppress them. Approval requests and warnings always reach you.",
+        "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
         false,
         null,
       ],
@@ -413,7 +413,7 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
   assert.equal(german[0].label, "Eine Session beendet einen Zug");
   assert.equal(
     german[2].detail,
-    "Kann den Text informativer Benachrichtigungen ändern oder sie unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
+    "Liest den Text informativer Benachrichtigungen und kann sie ändern oder unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
   );
   assert.equal(german[3].label, "future.point");
   assert.deepEqual(hookItems({}, en), []);
@@ -458,7 +458,10 @@ test("hookItems takes the notes of a pending request like those of an installed 
     [{ point: "session.turnFinished", wanted: 2, offered: 1 }],
   );
   assert.equal(items[0].isNew, true);
-  assert.equal(items[0].detail, "Is told which session.");
+  assert.equal(
+    items[0].detail,
+    "Is told which session, its CLI, its project and its name.",
+  );
   assert.match(items[0].note, /^Written for version 2 /);
 });
 
