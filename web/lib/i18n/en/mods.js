@@ -127,10 +127,11 @@ export const modsCopy = {
       partNames: { "chat.composer": "the chat input" },
       partMode: {
         replace: (part) => `Replaces ${part}`,
-        wrap: (part) => `Wraps ${part}`,
+        wrap: (part) => `Extends ${part}`,
       },
       partVersion: (written, offered) =>
         `Written for version ${written} of this part; this AgentPier has version ${offered}. The mod needs an update.`,
+      partConflictOwn: "Not shown where a later replacement by this mod applies.",
       partConflict: (name) => `Not shown where “${name}” replaces the same part.`,
     },
   },

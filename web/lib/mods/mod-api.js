@@ -114,9 +114,11 @@ function cliList(call, cli) {
   const clis = typeof cli === "string" ? [cli] : cli;
   if (
     clis !== null &&
-    (!Array.isArray(clis) || !clis.every((item) => typeof item === "string"))
+    (!Array.isArray(clis) ||
+      !clis.length ||
+      !clis.every((item) => typeof item === "string"))
   )
-    refuse(call, "cli", "must be a CLI id or a list of CLI ids");
+    refuse(call, "cli", "must be a CLI id or a non-empty list of CLI ids");
   return clis && [...clis];
 }
 
