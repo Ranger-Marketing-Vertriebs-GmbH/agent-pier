@@ -14,3 +14,15 @@ export function hookPoint(name) {
     ? HOOK_POINTS[name]
     : null;
 }
+
+// The hooks of a manifest that are written for another version than this AgentPier
+// offers: `[{ point, wanted, offered }]`. A point this build does not know is not listed.
+export function outdatedHooks(manifest) {
+  const notes = [];
+  for (const hook of Array.isArray(manifest?.hooks) ? manifest.hooks : []) {
+    const offered = hookPoint(hook?.point)?.version;
+    if (offered !== undefined && offered !== hook.version)
+      notes.push({ point: hook.point, wanted: hook.version, offered });
+  }
+  return notes;
+}

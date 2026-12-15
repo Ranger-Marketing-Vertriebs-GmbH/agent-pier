@@ -27,8 +27,8 @@ export function permissionItems(manifest, copy, widening = []) {
 }
 
 /**
- * The events a mod reacts to in plain words: `{ key, label, kind, isNew, note }` per
- * hook of `manifest`, `kind` the sentence on what the mod is told or may do ("" for a
+ * The events a mod reacts to in plain words: `{ key, label, detail, isNew, note }` per
+ * hook of `manifest`, `detail` the sentence on what the mod is told or may do ("" for a
  * point this build has no text for, which shows its raw name). `widening` marks the
  * hooks a pending request adds; `hookNotes` (`{ point, wanted, offered }`) puts a
  * note on a hook written for another version, which receives nothing.
@@ -50,7 +50,7 @@ export function hookItems(manifest, copy, widening = [], hookNotes = []) {
     return {
       key: point,
       label: words?.label ?? point,
-      kind: words?.sub ?? "",
+      detail: words?.sub ?? "",
       isNew: added.has(point),
       note: note ? copy.hooks.needsUpdate(text(note.wanted), text(note.offered)) : null,
     };

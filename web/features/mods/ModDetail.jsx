@@ -236,7 +236,7 @@ export default function ModDetail({
               <ListRow
                 key={item.key}
                 label={item.label}
-                sub={item.note || item.kind || undefined}
+                sub={[item.detail, item.note].filter(Boolean).join(" ") || undefined}
               />
             ))}
           </ListCard>

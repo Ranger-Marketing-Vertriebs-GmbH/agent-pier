@@ -599,6 +599,32 @@ test("a request without events has no Reacts to section", async ({ page }) => {
   await expect(dialog.getByRole("heading", { name: "Reacts to" })).toHaveCount(0);
 });
 
+test("the approval notes an event written for another version", async ({ page }) => {
+  const mod = record({
+    pending: {
+      revision: newer,
+      manifest: manifest({ hooks }),
+      widening: ["hook:session.turnFinished"],
+      hookNotes: [{ point: "session.turnFinished", wanted: 2, offered: 1 }],
+      changedFiles: ["changed: server.js"],
+      sessionId: "s-1",
+      createdAt: new Date().toISOString(),
+    },
+  });
+  await setup(page, { mods: [mod] });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page
+    .locator(".mods-detail")
+    .getByRole("button", { name: /Review request/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Approve the change to “Echo”?" });
+  await expect(
+    dialog.getByText(
+      "Written for version 2 of this event; this AgentPier has version 1. The mod needs an update.",
+    ),
+  ).toBeVisible();
+});
+
 test("an update that only adds an event asks for approval", async ({ page }) => {
   const mod = record({
     pending: {

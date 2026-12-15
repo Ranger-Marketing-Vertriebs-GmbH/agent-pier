@@ -383,7 +383,7 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
   };
   const items = hookItems(manifest, en);
   assert.deepEqual(
-    items.map(({ key, label, kind, isNew, note }) => [key, label, kind, isNew, note]),
+    items.map(({ key, label, detail, isNew, note }) => [key, label, detail, isNew, note]),
     [
       [
         "session.turnFinished",
@@ -412,7 +412,7 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
   const german = hookItems(manifest, de);
   assert.equal(german[0].label, "Eine Session beendet einen Zug");
   assert.equal(
-    german[2].kind,
+    german[2].detail,
     "Kann den Text informativer Benachrichtigungen ändern oder sie unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
   );
   assert.equal(german[3].label, "future.point");
@@ -448,6 +448,18 @@ test("hookItems marks new hooks and notes a version the mod needs an update for"
       .note,
     /^Für Version 3 /,
   );
+});
+
+test("hookItems takes the notes of a pending request like those of an installed one", () => {
+  const items = hookItems(
+    { hooks: [{ point: "session.turnFinished", version: 2 }] },
+    en,
+    ["hook:session.turnFinished"],
+    [{ point: "session.turnFinished", wanted: 2, offered: 1 }],
+  );
+  assert.equal(items[0].isNew, true);
+  assert.equal(items[0].detail, "Is told which session.");
+  assert.match(items[0].note, /^Written for version 2 /);
 });
 
 test("wideningItems words a new hook and shows an unknown entry as it is", () => {

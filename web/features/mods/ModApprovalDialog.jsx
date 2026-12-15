@@ -59,7 +59,7 @@ export default function ModApprovalDialog({ mod, opened, mods, close }) {
   const widening = wideningItems(pending, modsCopy);
   const files = changedFileItems(pending, modsCopy);
   const permissions = permissionItems(manifest, modsCopy, pending.widening);
-  const hooks = hookItems(manifest, modsCopy, pending.widening);
+  const hooks = hookItems(manifest, modsCopy, pending.widening, pending.hookNotes);
   const tools = Array.isArray(manifest.tools) ? manifest.tools : [];
   const newTools = new Set(
     (pending.widening ?? [])
@@ -193,7 +193,8 @@ export default function ModApprovalDialog({ mod, opened, mods, close }) {
             {hooks.map((item) => (
               <li key={item.key}>
                 <span>{item.label}</span>
-                {item.kind ? <small>{item.kind}</small> : null}
+                {item.detail ? <small>{item.detail}</small> : null}
+                {item.note ? <small>{item.note}</small> : null}
                 {item.isNew && <span className="mods-new">{copy.newMark}</span>}
               </li>
             ))}
