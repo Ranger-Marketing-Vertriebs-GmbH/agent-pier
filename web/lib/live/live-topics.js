@@ -22,6 +22,10 @@ const runList = (param) => {
   })}`;
 };
 
+// A mod's topic `mod.<id>.<name>` (server/features/mods/mod-live-topics.js): the id
+// and name follow the live hub's topic-name rules, so an id the hub refuses has none.
+const MOD_TOPIC = /^mod\.([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.([a-z][a-zA-Z0-9]{0,30})$/;
+
 export const liveTopics = Object.freeze({
   state: Object.freeze({ mode: "rows", path: () => "/state", interval: 3000 }),
   "session.requests": Object.freeze({
@@ -519,6 +523,17 @@ export const liveTopics = Object.freeze({
  */
 export function topicInfo(topicId) {
   if (typeof topicId !== "string") return null;
+  const modTopic = MOD_TOPIC.exec(topicId);
+  if (modTopic)
+    return {
+      name: topicId,
+      param: undefined,
+      mode: "state",
+      path: () => `/mods/${modTopic[1]}/live/${modTopic[2]}`,
+      interval: 30000,
+      sampled: false,
+      sections: null,
+    };
   const split = topicId.indexOf(":");
   const name = split < 0 ? topicId : topicId.slice(0, split);
   const param = split < 0 ? undefined : topicId.slice(split + 1);

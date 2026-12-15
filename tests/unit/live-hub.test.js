@@ -482,3 +482,27 @@ test("resetWhere makes a resubscribe with an old revision get a snapshot", async
   await clock.advance(0);
   assert.equal(again.frames[0].type, "snapshot");
 });
+
+test("remove deletes a topic, tells its followers it is gone and lets define run again", async (t) => {
+  const { hub, clock } = setup(t);
+  const definition = {
+    name: "mod.x-y.status",
+    mode: "state",
+    authorize: () => true,
+    scopeKey: () => "owner",
+    read: () => ({ n: 1 }),
+  };
+  assert.equal(hub.remove("mod.x-y.status"), false);
+  hub.define(definition);
+  const follower = listen(hub, owner, "mod.x-y.status");
+  await clock.advance(0);
+  assert.equal(follower.frames[0].type, "snapshot");
+  assert.equal(hub.remove("mod.x-y.status"), true);
+  assert.deepEqual(follower.frames.at(-1), unknownTopic("mod.x-y.status"));
+  assert.equal(listen(hub, owner, "mod.x-y.status").frames[0].code, "unknown-topic");
+  assert.doesNotThrow(() => hub.define(definition));
+  const again = listen(hub, owner, "mod.x-y.status");
+  await clock.advance(0);
+  assert.equal(again.frames[0].type, "snapshot");
+  assert.equal(hub.remove("mod.x-y.status"), true);
+});

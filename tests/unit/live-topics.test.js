@@ -478,3 +478,28 @@ test("the changes topic names its route and is sampled", () => {
   assert.equal(topicInfo("session.changes"), null);
   assert.equal(liveGate({ role: "user", userId: "u" }, "session.changes:s1"), false);
 });
+
+test("topicInfo resolves mod topics by pattern and keeps liveTopics frozen", () => {
+  const info = topicInfo("mod.web-echo.status");
+  assert.equal(info.name, "mod.web-echo.status");
+  assert.equal(info.mode, "state");
+  assert.equal(info.path(), "/mods/web-echo/live/status");
+  assert.equal(info.interval, 30000);
+  assert.equal(info.sampled, false);
+  for (const bad of [
+    "mod.Bad.x",
+    "mod.web-echo",
+    "mod.web-echo.Status",
+    "mod.web-echo.status:1",
+    "mod.a.b.c",
+    "mod.web--echo.status",
+    "mod.web-.status",
+    "mod..status",
+  ])
+    assert.equal(topicInfo(bad), null, bad);
+  assert.ok(Object.isFrozen(liveTopics));
+  assert.equal(
+    Object.keys(liveTopics).some((name) => name.startsWith("mod.")),
+    false,
+  );
+});
