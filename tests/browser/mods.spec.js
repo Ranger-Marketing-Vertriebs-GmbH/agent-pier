@@ -378,3 +378,109 @@ test("the launch dialog offers writing mods, off by default", async ({ page }) =
     ),
   ).toBeVisible();
 });
+
+// A mod with a web part: its record carries `web.entry`, the address of its module.
+const entry = `/api/mods/echo/web/${revision}/web/index.js`;
+const webMod = (fields = {}) =>
+  record({
+    manifest: manifest({ web: "web/index.js" }),
+    enabled: true,
+    status: "running",
+    web: { entry },
+    ...fields,
+  });
+const serveEntry = (page, source) =>
+  page.route(`**${entry}`, (route) =>
+    route.fulfill({ contentType: "text/javascript", body: source }),
+  );
+const webStatement =
+  "The web part of this mod runs in your browser inside AgentPier. It can see and do there whatever you can.";
+
+test("a request with a web part says what it can do and what is new", async ({
+  page,
+}) => {
+  const pending = pendingMod();
+  pending.pending.manifest = manifest({ web: "web/index.js" });
+  pending.pending.widening = ["new", "web:new"];
+  await setup(page, { mods: [pending] });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page
+    .locator(".mods-detail")
+    .getByRole("button", { name: /Review request/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+  await expect(dialog.getByText(webStatement)).toBeVisible();
+  await expect(dialog.getByText("New: a part that runs in your browser")).toBeVisible();
+});
+
+test("a request without a web part makes no statement about one", async ({ page }) => {
+  await setup(page, { mods: [pendingMod()] });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page
+    .locator(".mods-detail")
+    .getByRole("button", { name: /Review request/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+  await expect(dialog.getByText("New mod")).toBeVisible();
+  await expect(dialog.getByText(webStatement)).toHaveCount(0);
+});
+
+test("a web part that throws is shown as Failed with its message", async ({ page }) => {
+  await setup(page, { mods: [webMod()] });
+  await serveEntry(page, 'throw new Error("boom at import");');
+  await page.goto(`${baseURL}/mods/echo`);
+  const app = page.getByRole("region", { name: "In the app" });
+  await expect(app.getByText("Failed", { exact: true })).toBeVisible();
+  await expect(app.getByText("import: boom at import")).toBeVisible();
+  // The page stays usable.
+  await expect(
+    page.locator(".mods-detail").getByRole("heading", { name: "Echo" }),
+  ).toBeVisible();
+});
+
+test("a loaded web part lists what it registered", async ({ page }) => {
+  await setup(page, { mods: [webMod()] });
+  await serveEntry(
+    page,
+    'export function activate(api) { api.routes.add({ path: "", component: () => null }); api.commands.add({ id: "hello", label: "Hello", run() {} }); }',
+  );
+  await page.goto(`${baseURL}/mods/echo`);
+  const app = page.getByRole("region", { name: "In the app" });
+  await expect(app.getByText("Loaded", { exact: true })).toBeVisible();
+  await expect(app.getByText("Pages")).toBeVisible();
+  await expect(app.getByText("Commands")).toBeVisible();
+  await expect(app.getByText("Failed")).toHaveCount(0);
+});
+
+test("?mods=off shows the banner and the mod as not loaded, Turn mods on removes both", async ({
+  page,
+}) => {
+  await setup(page, { mods: [webMod()] });
+  let fetched = 0;
+  await page.route(`**${entry}`, (route) => {
+    fetched += 1;
+    return route.fulfill({
+      contentType: "text/javascript",
+      body: "export function activate() {}",
+    });
+  });
+  await page.goto(`${baseURL}/mods/echo?mods=off`);
+  const banner = page
+    .getByRole("status")
+    .filter({ hasText: "Mods are off in this tab." });
+  await expect(banner).toBeVisible();
+  const app = page.getByRole("region", { name: "In the app" });
+  await expect(app.getByText("Not loaded: mods are off in this tab")).toBeVisible();
+  // Kept for the tab: another page shows it too, and nothing was loaded.
+  await page.goto(`${baseURL}/mods`);
+  await expect(banner).toBeVisible();
+  expect(fetched).toBe(0);
+  await banner.getByRole("button", { name: "Turn mods on" }).click();
+  await expect(banner).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has("mods")).toBe(false);
+  await page.goto(`${baseURL}/mods/echo`);
+  await expect(
+    page.getByRole("region", { name: "In the app" }).getByText("Loaded"),
+  ).toBeVisible();
+  await expect(banner).toHaveCount(0);
+});

@@ -51,3 +51,19 @@ const tab = createModsOff({
 export const modsOff = tab.modsOff;
 export const turnModsOff = tab.turnModsOff;
 export const turnModsOn = tab.turnModsOn;
+
+// `href` as an in-app address (path, query, hash) with the `mods` parameter set to
+// "off" / removed; `base` resolves a relative `href` (the current address).
+function rewritten(href, base, change) {
+  const url = new URL(href, base);
+  change(url.searchParams);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** The address of `href` that starts the tab without mods. */
+export const withModsOff = (href, base) =>
+  rewritten(href, base, (params) => params.set("mods", "off"));
+
+/** The address of `href` without the `mods` parameter (mods on again). */
+export const withoutModsOff = (href, base) =>
+  rewritten(href, base, (params) => params.delete("mods"));

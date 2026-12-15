@@ -11,6 +11,7 @@ import {
   modState,
   permissionItems,
   statusLabel,
+  webPartView,
   wideningItems,
 } from "../../web/features/mods/mods-model.js";
 import { MOD_PERMISSIONS } from "../../server/features/mods/mod-manifest.js";
@@ -139,4 +140,75 @@ test("logLine shows the time in local time, marks only AgentPier's lines, keeps 
     agentpier: false,
     text: "2026-12-14T20:12:09.119Z A x",
   });
+});
+
+test("wideningItems words a new web part, in both languages", () => {
+  const pending = { widening: ["web:new"] };
+  assert.deepEqual(wideningItems(pending, en), ["New: a part that runs in your browser"]);
+  assert.equal(wideningItems(pending, de).length, 1);
+  assert.notEqual(wideningItems(pending, de)[0], "web:new");
+  assert.equal(
+    en.approval.statementWeb,
+    "The web part of this mod runs in your browser inside AgentPier. It can see and do there whatever you can.",
+  );
+  assert.ok(de.approval.statementWeb);
+});
+
+const item = (kind, extra = {}) => ({ kind, ...extra });
+const view = (fields = {}) =>
+  webPartView(
+    {
+      enabled: true,
+      off: false,
+      enabledGlobally: true,
+      failures: [],
+      items: {},
+      ...fields,
+    },
+    en,
+  );
+
+test("webPartView says Loaded and counts what the mod registered", () => {
+  const shown = view({
+    items: {
+      route: [item("route"), item("route")],
+      menu: [item("menu")],
+      token: [{ values: { "--a": "1", "--b": "2" } }, { values: { "--c": "3" } }],
+      message: [{ de: { x: "1" }, en: { x: "1", y: "2" } }],
+    },
+  });
+  assert.equal(shown.state, "loaded");
+  assert.equal(shown.text, "Loaded");
+  assert.deepEqual(
+    shown.registered.map(({ label, count }) => [label, count]),
+    [
+      ["Pages", 2],
+      ["Menu entries", 1],
+      ["Tokens", 3],
+      ["Texts", 2],
+    ],
+  );
+  assert.deepEqual(shown.failures, []);
+});
+
+test("webPartView names mods off in this tab, a failure and a mod that is not running", () => {
+  assert.equal(view({ off: true }).state, "off");
+  assert.equal(view({ off: true }).text, "Not loaded: mods are off in this tab");
+  assert.equal(view({ off: true }).text, en.detail.app.off);
+  const failed = view({
+    failures: [{ where: "activate", message: "boom" }],
+    items: { route: [item("route")] },
+  });
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.text, "Failed");
+  assert.deepEqual(failed.failures, [{ where: "activate", message: "boom" }]);
+  // Mods off in the tab wins over an older failure: nothing is loaded.
+  assert.equal(
+    view({ off: true, failures: [{ where: "import", message: "x" }] }).state,
+    "off",
+  );
+  assert.equal(view({ enabled: false }).state, "disabled");
+  assert.equal(view({ enabledGlobally: false }).state, "disabled");
+  assert.equal(webPartView({ off: false }, de).text, de.detail.app.loaded);
+  assert.deepEqual(view().registered, []);
 });

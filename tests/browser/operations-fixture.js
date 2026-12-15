@@ -269,6 +269,9 @@ export async function operationsFixture(page, { tool = "codex", session = {} } =
     // SSH keys look as without a vault; tests/browser/ssh-vault.spec.js answers it.
     else if (path === "/ssh-vault" && method === "GET")
       return route.fulfill({ status: 404, json: { error: "Not in this fixture" } });
+    // The mods list (the live topic `mods`, read by the web part loader): no mods.
+    else if (path === "/mods" && method === "GET")
+      result = { enabledGlobally: true, mods: [] };
     else throw Error(`Unexpected operations fixture request ${method} ${path}`);
     await route.fulfill({ json: result });
   });

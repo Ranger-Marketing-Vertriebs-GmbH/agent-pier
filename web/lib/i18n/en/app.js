@@ -86,6 +86,7 @@ export const appRecoveryCopy = {
   title: "View unavailable",
   description: "The app could not load this view. Please reload it.",
   reload: "Reload view",
+  reloadWithoutMods: "Reload without mods",
   updateTitle: "A new version is available",
   updateDescription: "AgentPier was updated. Reload to continue with the new version.",
 };

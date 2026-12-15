@@ -87,6 +87,7 @@ export const appRecoveryCopy = {
   title: "Ansicht nicht verfügbar",
   description: "Die App konnte diese Ansicht nicht laden. Bitte lade sie erneut.",
   reload: "Ansicht neu laden",
+  reloadWithoutMods: "Ohne Mods neu laden",
   updateTitle: "Eine neue Version ist verfügbar",
   updateDescription:
     "AgentPier wurde aktualisiert. Lade neu, um mit der neuen Version weiterzuarbeiten.",

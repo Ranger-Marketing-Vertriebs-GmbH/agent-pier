@@ -108,6 +108,7 @@ export default function ModsPage({
                   mod={selected}
                   mods={mods}
                   clis={clis}
+                  enabledGlobally={view?.enabledGlobally !== false}
                   review={() =>
                     setReviewing({
                       modId: selected.id,

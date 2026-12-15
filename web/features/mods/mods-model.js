@@ -57,6 +57,7 @@ export function wideningItems(pending, copy) {
   return entries.map((entry) => {
     const value = text(entry);
     if (value === "new") return copy.widening.new;
+    if (value === "web:new") return copy.widening.webNew;
     if (value.startsWith("permission:")) {
       const name = value.slice("permission:".length);
       return copy.widening.permission(copy.permissions[name] ?? name);
@@ -106,4 +107,72 @@ export function logLine(line) {
       ? `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
       : "";
   return { time, agentpier: entry.source === "agentpier", text: text(entry.text) };
+}
+
+// What a mod's web part registered, in the order the detail lists it: the registry kind
+// and its label key in `copy.detail.app.kinds`.
+const registeredKinds = [
+  ["route", "route"],
+  ["menu", "menu"],
+  ["search", "search"],
+  ["command", "command"],
+  ["area", "area"],
+  ["token", "token"],
+  ["icon", "icon"],
+  ["message", "message"],
+];
+
+// A token item sets several values, a text item several keys: those count one by one.
+function registeredCount(kind, list) {
+  if (kind === "token")
+    return list.reduce((sum, one) => sum + Object.keys(one?.values ?? {}).length, 0);
+  if (kind === "message") {
+    const keys = new Set();
+    for (const one of list)
+      for (const language of ["de", "en"])
+        for (const key of Object.keys(one?.[language] ?? {})) keys.add(key);
+    return keys.size;
+  }
+  return list.length;
+}
+
+/**
+ * The "In the app" section of a mod with a web part, from this tab's own state:
+ * `enabled` (the mod's switch), `off` (mods off in this tab), `enabledGlobally` (the
+ * server switch), `failures` (`{ where, message }` recorded for the mod) and `items`
+ * (the mod's registry items per kind). `state` is "failed", "off" (mods off in this
+ * tab), "disabled" (the mod or all mods are off on the server) or "loaded"; `text` is
+ * its sentence; `registered` lists `{ key, label, count }` of what it added.
+ */
+export function webPartView(
+  { enabled = true, off = false, enabledGlobally = true, failures = [], items = {} },
+  copy,
+) {
+  const words = copy.detail.app;
+  let state = "loaded";
+  if (off) state = "off";
+  else if (!enabled || enabledGlobally === false) state = "disabled";
+  else if (failures.length) state = "failed";
+  const registered =
+    state === "loaded" || state === "failed"
+      ? registeredKinds
+          .map(([kind, key]) => ({
+            key,
+            label: words.kinds[key],
+            count: registeredCount(kind, Array.isArray(items[kind]) ? items[kind] : []),
+          }))
+          .filter((entry) => entry.count > 0)
+      : [];
+  return {
+    state,
+    text: words[state],
+    failures:
+      state === "failed"
+        ? failures.map(({ where, message }) => ({
+            where: text(where),
+            message: text(message),
+          }))
+        : [],
+    registered,
+  };
 }

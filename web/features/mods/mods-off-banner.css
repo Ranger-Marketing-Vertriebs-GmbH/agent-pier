@@ -1,0 +1,13 @@
+/* The banner of a tab that runs without mods (ModsOffBanner.jsx). Tokens only. */
+.mods-off-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--warning);
+  font-size: var(--font-size-sm);
+}

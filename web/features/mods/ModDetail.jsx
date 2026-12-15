@@ -8,6 +8,7 @@ import StatusDot from "../../components/StatusDot.jsx";
 import api from "../../lib/api.js";
 import { modsCopy } from "../../lib/i18n/messages/mods.js";
 import ModSettings from "./ModSettings.jsx";
+import ModWebPart from "./ModWebPart.jsx";
 import {
   logLine,
   modName,
@@ -88,11 +89,18 @@ function ModLog({ id }) {
 /**
  * One mod beside the list (/mods/<id>): its pending request with **Review request**,
  * the Enabled switch (saved at once), what it is (description, author, permissions in
- * plain words, tools), its settings (ModSettings, saved through the bar), its log and
+ * plain words, tools), what its web part does in this tab, its settings (ModSettings, saved through the bar), its log and
  * **Roll back** and **Delete**, both confirmed; Delete asks about the mod's data and
  * deletes it by default. Everything the mod names is rendered as plain text.
  */
-export default function ModDetail({ mod, mods, clis, review, removed }) {
+export default function ModDetail({
+  mod,
+  mods,
+  clis,
+  enabledGlobally = true,
+  review,
+  removed,
+}) {
   const copy = modsCopy.detail;
   const id = useId();
   const [confirm, setConfirm] = useState(null),
@@ -206,6 +214,9 @@ export default function ModDetail({ mod, mods, clis, review, removed }) {
           <p className="mods-muted">{copy.toolsReload}</p>
         )}
       </section>
+      {installed && manifest.web && (
+        <ModWebPart mod={mod} enabledGlobally={enabledGlobally} />
+      )}
       {installed && <ModSettings key={mod.id} mod={mod} mods={mods} clis={clis} />}
       {installed && <ModLog id={mod.id} />}
       <section aria-labelledby={`${id}-actions`}>
