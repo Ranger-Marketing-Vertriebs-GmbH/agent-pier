@@ -10,6 +10,8 @@
 //   search   { id, label, aliases, path, url }         aliases `{ de: [..], en: [..] }`
 //   command  { id, label, aliases, run }
 //   area     { area, component, cli }                  cli: null (all) or a list of CLI ids
+//   part     { part, mode, version, component, cli }   mode "replace" | "wrap"; version the
+//                                                      part version it was written for
 //   token    { values }                                CSS custom properties, unchecked here
 //   icon     { name, pathData }
 //   message  { de, en }                                key → text per language
@@ -24,6 +26,7 @@ export const MOD_ITEM_KINDS = Object.freeze([
   "search",
   "command",
   "area",
+  "part",
   "token",
   "icon",
   "message",

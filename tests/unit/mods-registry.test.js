@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
-import { createRegistry } from "../../web/lib/mods/registry.js";
+import { createRegistry, MOD_ITEM_KINDS } from "../../web/lib/mods/registry.js";
 import { createModApi } from "../../web/lib/mods/mod-api.js";
 import "../../web/lib/i18n/messages/mods.js";
 
@@ -207,4 +207,21 @@ test("the registry knows when the loader finished its first sync", () => {
   registry.markSynced();
   assert.equal(registry.synced(), true);
   assert.equal(notified, 1);
+});
+
+test("part items are listed in owner order and removed with their mod", () => {
+  assert.ok(MOD_ITEM_KINDS.includes("part"));
+  const registry = createRegistry();
+  registry.setOrder(["b", "m"]);
+  registry.add("part", "m", { part: "chat.composer", mode: "wrap", version: 1 });
+  registry.add("part", "b", { part: "chat.composer", mode: "replace", version: 1 });
+  assert.deepEqual(
+    registry.list("part").map((one) => one.modId),
+    ["b", "m"],
+  );
+  registry.clear("m");
+  assert.deepEqual(
+    registry.list("part").map((one) => one.modId),
+    ["b"],
+  );
 });
