@@ -56,7 +56,7 @@ export const modsCopy = {
   // because it was written for another version of the part.
   partNotice: {
     needsUpdate: (mod, part) => `“${mod}” needs an update for ${part}.`,
-    open: "Open Mods",
+    open: "Open mods",
   },
   files: { added: "Added", changed: "Changed", removed: "Removed" },
   detail: {
