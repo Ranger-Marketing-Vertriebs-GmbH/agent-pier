@@ -52,6 +52,12 @@ export const modsCopy = {
     message: "Mods are off in this tab.",
     turnOn: "Turn mods on",
   },
+  // Above a part of the app (the chat input) while a mod's override of it is skipped
+  // because it was written for another version of the part.
+  partNotice: {
+    needsUpdate: (mod, part) => `“${mod}” needs an update for ${part}.`,
+    open: "Open Mods",
+  },
   files: { added: "Added", changed: "Changed", removed: "Removed" },
   detail: {
     request: "Request",

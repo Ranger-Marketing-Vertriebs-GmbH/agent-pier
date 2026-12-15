@@ -206,3 +206,24 @@ test("the replacement's fallback is the default children by identity", () => {
   assert.equal(tree.props.component, Rep);
   assert.equal(tree.props.fallback, children);
 });
+
+test("a skipped override puts the notice above the default, nothing else changes", () => {
+  const registry = createRegistry();
+  const Notice = ({ mods, part }) =>
+    h("u", null, `${part}:${mods.map((mod) => mod.modName).join("|")}`);
+  const options = { notice: Notice };
+  assert.equal(render(registry, options), "<i>default</i>");
+  add(registry, "a", "replace", () => null, { version: 2, modName: "A" });
+  add(registry, "a", "wrap", () => null, { version: 2, modName: "A" });
+  add(registry, "b", "replace", () => null, {
+    version: 2,
+    cli: ["claude"],
+    modName: "B",
+  });
+  add(registry, "c", "replace", () => null, { version: 2, cli: ["codex"], modName: "C" });
+  assert.equal(render(registry, options), "<u>chat.composer:A|C</u><i>default</i>");
+  assert.equal(render(registry), "<i>default</i>");
+  // The notice also sits above a replacement that applies.
+  add(registry, "d", "replace", () => h("b", null, "x"));
+  assert.equal(render(registry, options), "<u>chat.composer:A|C</u><b>x</b>");
+});

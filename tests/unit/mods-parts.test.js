@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PARTS, partVersion, resolvePart } from "../../web/lib/mods/parts.js";
+import {
+  PARTS,
+  partVersion,
+  resolvePart,
+  skippedMods,
+} from "../../web/lib/mods/parts.js";
 
 const item = (mode, modId, version, cli) => ({
   part: "chat.composer",
@@ -92,4 +97,39 @@ test("the mod guide documents every part with a heading for its current version"
       `the guide lacks the heading for part ${id}, version ${version}`,
     );
   }
+});
+
+test("skippedMods lists one entry per mod, in order, with the CLI condition applied", () => {
+  const old = (modId, extra = {}) => ({
+    ...replace(modId, 2),
+    modName: `Mod ${modId}`,
+    ...extra,
+  });
+  const items = [
+    old("a"),
+    old("a", { mode: "wrap" }),
+    old("b", { cli: ["codex"] }),
+    old("c", { part: "other.part" }),
+    old("d", { modName: undefined }),
+    replace("e", 1),
+  ];
+  const names = (session) =>
+    skippedMods(items, "chat.composer", session).map(({ modId, modName }) => [
+      modId,
+      modName,
+    ]);
+  assert.deepEqual(names({ tool: "codex" }), [
+    ["a", "Mod a"],
+    ["b", "Mod b"],
+    ["d", "d"],
+  ]);
+  assert.deepEqual(names({ tool: "claude" }), [
+    ["a", "Mod a"],
+    ["d", "d"],
+  ]);
+  assert.deepEqual(names(null), [
+    ["a", "Mod a"],
+    ["d", "d"],
+  ]);
+  assert.deepEqual(skippedMods([replace("e", 1)], "chat.composer", null), []);
 });

@@ -53,6 +53,12 @@ export const modsCopy = {
     message: "Mods sind in diesem Tab aus.",
     turnOn: "Mods einschalten",
   },
+  // Über einem Teil der App (der Chat-Eingabe), solange die Überschreibung eines Mods
+  // übersprungen wird, weil sie für eine andere Version des Teils geschrieben ist.
+  partNotice: {
+    needsUpdate: (mod, part) => `„${mod}“ braucht ein Update für ${part}.`,
+    open: "Mods öffnen",
+  },
   files: { added: "Hinzugefügt", changed: "Geändert", removed: "Entfernt" },
   detail: {
     request: "Anfrage",
