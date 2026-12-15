@@ -564,6 +564,19 @@ write, a server part and an optional web part ([mods](mods.md), [ADR 0019](adr/0
   512 KiB JSON answers, owner only. The mod service looks the app's live hub up on each
   use, because the app attaches the hub after the services exist.
 
+- **Hooks.** `mod-hooks.js` (`services.hooks`, built by the mod service) delivers the
+  points of `hook-points.js` to mod processes over the same JSON-RPC connection: `emit`
+  for the events `session.turnFinished` and `run.finished` (never waited for, at most 8
+  in flight per mod, 10 s each, started in call order) and `filter` for
+  `notification.beforeSend` (1000 ms per mod, 3000 ms in all, fail open, a mod that did
+  not answer is paused 60 s). Core calls them through the services bag with a late
+  lookup, never by importing mods code: `server/application/operations-events.js` emits
+  `session.turnFinished` (from its own per-session turn mark, apart from the
+  notification state) and `run.finished`, and the notification service filters a push
+  only for the kinds in `modFilterableKinds` (`push-preferences.js`) before presence and
+  device checks. Which mods are told follows the rule behind the tools offered to a
+  session.
+
 The live topics `mods` and `mod.<id>.<name>` are described under
 [Live channel](#live-channel).
 

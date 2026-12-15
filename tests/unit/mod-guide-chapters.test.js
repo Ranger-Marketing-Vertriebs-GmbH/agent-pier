@@ -77,6 +77,13 @@ test("guide chapters: a chapter holds its headings, all holds the whole guide", 
     chapters.chapter("web"),
     /### `activate\(api\)`[\s\S]*#### `api.routes.add/,
   );
+  assert.match(
+    chapters.chapter("hooks"),
+    /^## Server hooks[\s\S]*### Example: a turn counter/,
+  );
+  assert.ok(!chapters.chapter("server").includes("## Server hooks"));
+  assert.match(chapters.start(), /read \`hooks\`/);
+  assert.ok(!source.includes("**No hooks.**"));
   assert.match(chapters.chapter("parts"), /#### `chat.composer` – version 1/);
   assert.match(chapters.chapter("routes-live"), /^### Routes and live topics/);
   assert.match(chapters.chapter("checking"), /### Web part mistakes/);

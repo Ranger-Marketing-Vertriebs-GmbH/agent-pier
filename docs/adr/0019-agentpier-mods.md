@@ -2,7 +2,7 @@
 
 ---
 
-Status: accepted; stage 1 (server mods) and stage 2 (web part) implemented.
+Status: accepted; stages 1 to 4 (server mods, web part, overridable parts, server hooks) implemented.
 
 Date: 2026-12-14
 
@@ -144,6 +144,39 @@ logs and the current and previous revision live under `<data dir>/mods/`.
   outside React's boundaries and stay the mod's own to catch. No new permission: a web part already runs with the owner's
   rights.
 
+### Server hooks (stage 4)
+
+Three points, declared in `server/features/mods/hook-points.js`: the events
+`session.turnFinished` and `run.finished` and the filter `notification.beforeSend`.
+Core calls them through `services.hooks` (late lookup), never by importing mod code.
+
+- **Fail open, never block.** Every delivery is bounded: a filter has 1000 ms per mod and
+  3000 ms for one value in all, an event 10 s with at most 8 in flight per mod (the rest
+  are dropped and counted). A failure, a timeout or an answer of the wrong shape leaves
+  the value unchanged and goes to the mod's log, at most one line per mod and point per
+  minute. A filter that timed out is paused for 60 s so a hanging mod cannot add its
+  second to every notification.
+- **Order.** Mods are asked in the owner's order. Events reach one mod in the order they
+  happened (a handler may still overlap the next).
+- **Versioning.** Each hook names the version of its point; a mismatch skips the hook,
+  logs it once and shows "needs an update". Within a version only new keys appear.
+  A new hook widens the mod and needs approval, also in development mode.
+- **Who is told.** The rule that offers a mod's tools to a session (`appliesTo`,
+  selected projects, owner interactive sessions); a delivery about a project alone
+  honours the selected projects.
+- **Allowlist of filterable kinds.** Only informational notifications may be filtered
+  (`modFilterableKinds` in the notifications feature). Approval requests, questions,
+  warnings, failures, AgentPier's own mod notices and notifications mods send never
+  pass through the filter, so a mod cannot hide something that waits for the owner or
+  went wrong, and two mods cannot loop. A new kind of notification is classified when it
+  is added.
+- **Turn tracking apart from notifications.** A finished turn is a working-to-idle
+  transition tracked for mods in its own state, independent of whether a push device
+  exists; a mod that starts listening mid-turn misses that turn, and an old turn may be
+  announced once after a pause in listening.
+- **Titles.** A title a mod sets shows only on devices that show previews, so a mod's
+  main lever is the preview text.
+
 ### Staged rollout
 
 Each stage ships on its own:
@@ -158,7 +191,8 @@ Each stage ships on its own:
    `docs/mods/examples/quick-notes/`, written only against the guide.
 3. **Overridable parts** (implemented): replace and wrap registered parts, error
    fallback to the original, version checks and conflicts; first the chat composer.
-4. **Server hooks:** events to observe and filters that fail open.
+4. **Server hooks** (implemented): events to observe and a filter that fails open; see
+   [Server hooks](#server-hooks-stage-4).
 
 ## Consequences
 
@@ -170,8 +204,9 @@ Each stage ships on its own:
   confine file or network access.
 - A web part has the owner's rights in the browser: approving one is trusting its
   code with everything the owner can do in AgentPier.
-- Mods cannot yet replace or wrap AgentPier's own UI or intercept events; the guide
-  says so, so sessions tell the owner instead of working around it.
+- Mods cannot replace or wrap AgentPier's own UI beyond the registered parts, nor hook
+  tool calls, messages or CLI input, nor filter approvals; the guide says so, so
+  sessions tell the owner instead of working around it.
 
 ## Verification
 
