@@ -229,3 +229,63 @@ test("webPartView shows the loading text until the loader marked the mod loaded"
   assert.equal(view({ loaded: false, failures: [{ where: "import" }] }).state, "failed");
   assert.equal(view({ loaded: true }).state, "loaded");
 });
+
+const part = (modId, extra = {}) => ({
+  part: "chat.composer",
+  mode: "replace",
+  version: 1,
+  cli: null,
+  modId,
+  modName: `Mod ${modId}`,
+  ...extra,
+});
+const partsView = (own, all) => view({ items: { part: own }, allParts: all }).parts;
+
+test("webPartView lists a part override without a note", () => {
+  const a = part("a");
+  const wrap = part("a", { mode: "wrap" });
+  const rows = partsView([a, wrap], [a, wrap]);
+  assert.deepEqual(
+    rows.map(({ label, note }) => [label, note]),
+    [
+      ["Replaces the chat input", null],
+      ["Wraps the chat input", null],
+    ],
+  );
+  assert.equal(new Set(rows.map((row) => row.key)).size, 2);
+  assert.deepEqual(view({ items: { part: [a] }, allParts: [a] }).registered, []);
+});
+
+test("webPartView notes a skipped version, and it wins over a conflict", () => {
+  const old = part("a", { version: 2 });
+  const later = part("b");
+  assert.equal(
+    partsView([old], [old, later])[0].note,
+    "Written for version 2 of this part; this AgentPier has version 1. The mod needs an update.",
+  );
+});
+
+test("webPartView notes a conflict with a later replacement, not for the winner", () => {
+  const a = part("a");
+  const b = part("b");
+  assert.equal(
+    partsView([a], [a, b])[0].note,
+    "Not shown where “Mod b” replaces the same part.",
+  );
+  assert.equal(partsView([b], [a, b])[0].note, null);
+  assert.equal(
+    partsView([a], [a, { ...b, modName: undefined }])[0].note,
+    "Not shown where “b” replaces the same part.",
+  );
+});
+
+test("webPartView finds no conflict without overlap, for wrappers or skipped later ones", () => {
+  const a = part("a", { cli: ["codex"] });
+  assert.equal(partsView([a], [a, part("b", { cli: ["claude"] })])[0].note, null);
+  assert.ok(partsView([a], [a, part("b", { cli: ["codex", "x"] })])[0].note);
+  assert.ok(partsView([a], [a, part("b")])[0].note);
+  assert.equal(partsView([a], [a, part("b", { mode: "wrap" })])[0].note, null);
+  assert.equal(partsView([a], [a, part("b", { version: 2 })])[0].note, null);
+  const w = part("a", { mode: "wrap" });
+  assert.equal(partsView([w], [w, part("b")])[0].note, null);
+});

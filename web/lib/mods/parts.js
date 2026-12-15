@@ -37,3 +37,29 @@ export function resolvePart(items, id, session = null) {
   const shadowed = applying.slice(0, -1).map((item) => ({ item, by: replace.modId }));
   return { replace, wraps, skipped, shadowed };
 }
+
+const overlaps = (a, b) => !a || !b || a.some((id) => b.includes(id));
+
+/**
+ * The replacement that shadows `item` (a `replace` item of `items`, the owner-ordered
+ * `registry.list("part")`): a later replacement of the same part, written for the
+ * host's version, whose CLI condition overlaps `item`'s (no condition overlaps all).
+ * Null when `item` is no such replacement or nothing shadows it.
+ */
+export function conflictingReplace(items, item) {
+  const version = partVersion(item.part);
+  if (item.mode !== "replace" || item.version !== version) return null;
+  const index = items.indexOf(item);
+  if (index < 0) return null;
+  return (
+    items
+      .slice(index + 1)
+      .find(
+        (other) =>
+          other.mode === "replace" &&
+          other.part === item.part &&
+          other.version === version &&
+          overlaps(item.cli, other.cli),
+      ) ?? null
+  );
+}

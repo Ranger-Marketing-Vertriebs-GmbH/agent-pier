@@ -34,6 +34,8 @@ function readItemsOf(modId) {
       lists[index].filter((one) => one.modId === modId),
     ]),
   );
+  // Conflicts compare with the part overrides of every mod.
+  value.allParts = lists[MOD_ITEM_KINDS.indexOf("part")];
   snapshot.set(modId, { lists, value });
   return value;
 }
@@ -48,7 +50,7 @@ const useModsItemsOf = (modId) =>
 export default function ModWebPart({ mod, enabledGlobally }) {
   const copy = modsCopy.detail.app;
   const id = useId();
-  const items = useModsItemsOf(mod.id);
+  const { allParts, ...items } = useModsItemsOf(mod.id);
   const loaded = useModLoaded(mod.id);
   const failures = useModFailures().filter((failure) => failure.modId === mod.id);
   const shown = webPartView(
@@ -59,6 +61,7 @@ export default function ModWebPart({ mod, enabledGlobally }) {
       loaded,
       failures,
       items,
+      allParts,
     },
     modsCopy,
   );
@@ -84,11 +87,14 @@ export default function ModWebPart({ mod, enabledGlobally }) {
             label={copy.failure(failure.where, failure.message)}
           />
         ))}
+        {shown.parts.map((entry) => (
+          <ListRow key={entry.key} label={entry.label} sub={entry.note ?? undefined} />
+        ))}
         {shown.registered.map((entry) => (
           <ListRow key={entry.key} label={entry.label} sub={String(entry.count)} />
         ))}
       </ListCard>
-      {shown.state === "loaded" && !shown.registered.length && (
+      {shown.state === "loaded" && !shown.registered.length && !shown.parts.length && (
         <p className="mods-muted">{copy.nothing}</p>
       )}
     </section>
