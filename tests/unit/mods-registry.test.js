@@ -225,3 +225,82 @@ test("part items are listed in owner order and removed with their mod", () => {
     ["b"],
   );
 });
+
+test("api.parts.replace and wrap register an override of a host part", () => {
+  const registry = createRegistry();
+  const api = apiFor(registry);
+  const remove = api.parts.replace("chat.composer", page, { version: 1 });
+  api.parts.wrap("chat.composer", page, { version: 1, cli: "claude" });
+  const [replaced, wrapped] = registry.list("part");
+  assert.deepEqual(
+    { ...replaced, id: undefined, modId: undefined, modName: undefined },
+    {
+      id: undefined,
+      modId: undefined,
+      modName: undefined,
+      part: "chat.composer",
+      mode: "replace",
+      version: 1,
+      component: page,
+      cli: null,
+    },
+  );
+  assert.equal(wrapped.mode, "wrap");
+  assert.deepEqual(wrapped.cli, ["claude"]);
+  assert.deepEqual(registry.failures(), []);
+  remove();
+  assert.equal(registry.list("part").length, 1);
+});
+
+test("api.parts.replace and wrap check their arguments", () => {
+  const api = apiFor(createRegistry());
+  for (const call of ["replace", "wrap"]) {
+    const run =
+      (...args) =>
+      () =>
+        api.parts[call](...args);
+    assert.throws(run("chat.nothing", page, { version: 1 }), (error) => {
+      assert.ok(error instanceof TypeError);
+      assert.match(error.message, /chat\.composer/);
+      return true;
+    });
+    assert.throws(run("Chat", page, { version: 1 }), TypeError);
+    for (const version of [undefined, 0, 1.5, "1", -1])
+      assert.throws(run("chat.composer", page, { version }), /version/);
+    assert.throws(run("chat.composer", page), /version/);
+    assert.throws(run("chat.composer", "nope", { version: 1 }), /component/);
+    assert.throws(run("chat.composer", page, { version: 1, cli: 3 }), /cli/);
+  }
+});
+
+test("an override written for another version registers and records a web failure", () => {
+  const registry = createRegistry();
+  const api = apiFor(registry);
+  api.parts.replace("chat.composer", page, { version: 2 });
+  assert.equal(registry.list("part")[0].version, 2);
+  const [failure] = registry.failures();
+  assert.equal(registry.failures().length, 1);
+  assert.equal(failure.modId, "quick-notes");
+  assert.equal(failure.where, "part chat.composer");
+  assert.equal(failure.message, "written for version 2, this AgentPier offers version 1");
+});
+
+test("api.parts.replace and wrap refuse like the other calls once the api is revoked", () => {
+  const registry = createRegistry();
+  const revoked = {
+    ...registry,
+    add() {
+      throw new Error("mod quick-notes is no longer active");
+    },
+  };
+  const api = apiFor(revoked);
+  assert.throws(
+    () => api.parts.replace("chat.composer", page, { version: 2 }),
+    /no longer active/,
+  );
+  assert.throws(
+    () => api.parts.wrap("chat.composer", page, { version: 1 }),
+    /no longer active/,
+  );
+  assert.deepEqual(registry.failures(), []);
+});
