@@ -15,7 +15,7 @@ const CLIENT = new URL(
 
 // Installs the web-echo fixture (with the client library, as a mod folder carries it)
 // under a service that has a fake live hub and a short route timeout.
-async function install(t, { manifest = {}, hub = null } = {}) {
+async function install(t, { manifest = {}, hub = null, timeoutMs = 400 } = {}) {
   const { f, cwd } = await setup(t);
   const dir = path.join(cwd, "web-echo");
   await fs.cp(FIXTURE, dir, { recursive: true });
@@ -26,7 +26,7 @@ async function install(t, { manifest = {}, hub = null } = {}) {
   const invalidated = [];
   const mods = createModService(f.application, {
     dataDir: f.dataDir,
-    routeTimeoutMs: 400,
+    routeTimeoutMs: timeoutMs,
     live: hub ?? { invalidate: (name) => invalidated.push(name) },
   });
   t.after(() => mods.close());
@@ -207,18 +207,18 @@ test("live: a mod with routes but without live cannot be read (404)", async (t) 
 });
 
 // The client library refuses what cannot be sent, so the call does not wait for the
-// timeout (the routes timeout of this test is 400 ms; the assertion allows less).
+// timeout (5 s here; the call must come back in under 2 s).
 for (const [what, urlPath] of [
   ["a circular result", "/circular"],
   ["a 2 MiB result", "/huge"],
 ]) {
   test(`routes: ${what} is MOD_ROUTE_RESULT (502) at once`, async (t) => {
-    const { mods } = await install(t);
+    const { mods } = await install(t, { timeoutMs: 5000 });
     const started = Date.now();
     await assert.rejects(mods.callRoute("web-echo", { method: "GET", path: urlPath }), {
       code: "MOD_ROUTE_RESULT",
       status: 502,
     });
-    assert.ok(Date.now() - started < 350);
+    assert.ok(Date.now() - started < 2000);
   });
 }
