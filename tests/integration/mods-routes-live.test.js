@@ -17,7 +17,7 @@ const CLIENT = new URL(
 // under a service that has a fake live hub and a short route timeout.
 async function install(
   t,
-  { manifest = {}, hub = null, timeoutMs = 400, supervisorOptions } = {},
+  { manifest = {}, hub = null, timeoutMs = 5000, supervisorOptions } = {},
 ) {
   const { f, cwd } = await setup(t);
   const dir = path.join(cwd, "web-echo");
@@ -82,7 +82,7 @@ test("routes: a handler error carries its status and message, else 500", async (
 });
 
 test("routes: a handler that never answers ends in MOD_TIMEOUT (504)", async (t) => {
-  const { route } = await install(t);
+  const { route } = await install(t, { timeoutMs: 400 });
   await assert.rejects(route("GET", "/hang"), { code: "MOD_TIMEOUT", status: 504 });
 });
 
@@ -152,7 +152,7 @@ test("live topics: the owner follows the topic and reads the mod's value, a user
   await install(t, { hub });
   const owner = follow(hub, { role: "owner" });
   const user = follow(hub, { role: "user", id: "u1" });
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await until(() => owner.length > 0 && user.length > 0);
   assert.equal(owner[0].type, "snapshot");
   assert.equal(owner[0].data.ok, true);
   assert.deepEqual(
