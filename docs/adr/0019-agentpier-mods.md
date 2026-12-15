@@ -163,9 +163,13 @@ Core calls them through `services.hooks` (late lookup), never by importing mod c
   A new hook widens the mod and needs approval, also in development mode.
 - **Who is told.** The rule that offers a mod's tools to a session (`appliesTo`,
   selected projects, owner interactive sessions); a delivery about a project alone
-  honours the selected projects.
-- **Allowlist of filterable kinds.** Only informational notifications may be filtered
-  (`modFilterableKinds` in the notifications feature). Approval requests, questions,
+  honours the selected projects, and one about neither a session nor a project goes
+  only to the mods set to all projects. Notices for restricted users never pass through
+  a mod.
+- **Allowlist of filterable kinds.** Only four informational notifications may be
+  filtered (`modFilterableKinds` in the notifications feature: a finished turn, a
+  session's message, a completed run, an available update; not a session's end, which
+  also reports crashes, and not the agents' notices, which are outside the mods' scope). Approval requests, questions,
   warnings, failures, AgentPier's own mod notices and notifications mods send never
   pass through the filter, so a mod cannot hide something that waits for the owner or
   went wrong, and two mods cannot loop. A new kind of notification is classified when it
@@ -174,8 +178,11 @@ Core calls them through `services.hooks` (late lookup), never by importing mod c
   transition tracked for mods in its own state, independent of whether a push device
   exists; a mod that starts listening mid-turn misses that turn, and an old turn may be
   announced once after a pause in listening.
-- **Titles.** A title a mod sets shows only on devices that show previews, so a mod's
-  main lever is the preview text.
+- **What a change does.** A changed text goes through the same path as AgentPier's own
+  text for that kind and shows only where AgentPier shows text for it today: the preview
+  of a finished turn and of a session's message, and the title of a session's message.
+  For the other kinds a mod can only suppress. No mod text reaches a device beyond what
+  that kind shows at the device's detail level; the mod guide has the table.
 
 ### Staged rollout
 

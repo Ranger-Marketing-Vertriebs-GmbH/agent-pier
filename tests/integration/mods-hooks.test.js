@@ -628,8 +628,8 @@ test("hooks: the guide's example runs as a real mod", async (t) => {
   assert.equal(counted.value.preview, "Turns finished today: 2. Done.");
   assert.equal(counted.value.title, "");
   // Another kind is left alone.
-  assert.deepEqual((await ask("session-ended")).value, {
-    kind: "session-ended",
+  assert.deepEqual((await ask("pipeline-completed")).value, {
+    kind: "pipeline-completed",
     title: "",
     preview: "Done.",
   });

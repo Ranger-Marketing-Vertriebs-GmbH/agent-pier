@@ -156,12 +156,17 @@ A mod may react to three things, listed on its page under **Reacts to**:
 - **A notification is about to be sent.** The mod may change the text of the
   notification or suppress it.
 
-Only informational notifications can be changed or suppressed: a session finished a
-turn or ended, a message from a session, a completed pipeline run, an agent's check-in
-or routine result, and an available update. **Approval requests, questions, warnings and
-failures always reach you**, as do AgentPier's own notices about mods and notifications a
-mod sends itself. A changed title or text shows only on devices you set to show
-previews.
+Only four informational notifications can be changed or suppressed: a session
+finished a turn, a message from a session, a completed pipeline run, and an available
+update. **Approval requests, questions, warnings and failures always reach you**, as do a
+session's end, everything about your agents, AgentPier's own notices about mods and
+notifications a mod sends itself. A mod can suppress all four; what it can change in the
+text depends on the kind. A changed text of "session finished" and of a session's message
+shows only on devices you set to show previews; the title of a session's message also
+shows on devices set to show labels. A change to the text of a completed run or an
+available update is not shown anywhere, so a mod can only suppress those. The mod reads
+the text of the notice (the start of the session's reply or message) to do this, whether
+or not a device would get the notice.
 
 A mod is told only about the sessions and projects its own tools are offered for (your
 interactive coding sessions that its CLI and project settings allow); never about

@@ -397,23 +397,50 @@ is `{ kind, title, preview }`, all strings:
 
 A handler returns one of:
 
-- an **object**: it replaces the value. Return the whole value with your changes
-  (`{ ...value, preview }`): only `title` and `preview` are taken, `kind` and any other key
-  are ignored, and both must be strings, `title` up to 200 and `preview` up to 4000
-  characters. Otherwise the answer is ignored and logged. An empty `title` leaves the title
-  as it is; an empty `preview` removes the preview.
+- an **object**: its `title` and `preview` replace those of the value, and a key it
+  leaves out stays as it was (`{ preview }` changes only the preview, and so does
+  returning the whole value with a new `preview`). `kind` and any other key are ignored. Each of the two must be a
+  string, `title` up to 200 and `preview` up to 4000 characters; otherwise the answer is
+  ignored and logged. An empty `title` leaves the title as it is; an empty `preview`
+  removes the preview. The next mod is asked about the value as changed, with its `kind`.
 - `undefined` (return nothing): the value stays as it is.
 - `false`: the notification is not sent at all (a veto; later mods are not asked).
 
-A title or preview a mod sets shows only on devices the owner set to show previews. A
-title a mod sets does not appear anywhere else, so prefer changing the `preview`.
+**Which notifications a mod is asked about, and what a change does.** Only these four
+kinds pass through the filter. Every one can be suppressed; what a changed text does
+depends on what a device shows for that kind:
 
-**Which notifications a mod is asked about.** Only the informational kinds
-`session-completed`, `session-ended`, `session-message`, `pipeline-completed`,
-`agent-checkin`, `agent-routine` and `update-available`. Approval requests, questions,
-warnings and failures, AgentPier's own notices about mods and notifications a mod sends
-itself with `host.notify` never pass through the filter: a mod cannot hide something that
-waits for the owner or something that went wrong.
+| Kind                 | Can be suppressed | A changed `preview` shows | A changed `title` shows |
+| -------------------- | ----------------- | ------------------------- | ----------------------- |
+| `session-completed`  | yes               | yes                       | no                      |
+| `session-message`    | yes               | yes                       | yes                     |
+| `pipeline-completed` | yes               | no                        | no                      |
+| `update-available`   | yes               | no                        | no                      |
+
+A text that is not shown is simply not sent to the device. Where a text does show, it goes
+through the same steps as AgentPier's own text for that kind, and AgentPier does not show
+more than it showed before:
+
+- A `preview` shows only on devices the owner set to show previews, and only the first 140
+  characters of it (after code, link targets and Markdown marks are removed). A `title`
+  of a `session-message` shows on devices set to show labels or previews, beside the
+  session's name, and only the first 80 characters of it.
+- Control characters become spaces. A text that looks like a path, a link, a mail
+  address, a command or a secret (an access token, a `key=value` assignment, a long
+  string without spaces) is dropped whole, never shown in part. A prefix such as
+  `[repo/app/web]` or `see docs/api.md` makes the whole preview disappear; a plain
+  word such as `[web]` is fine.
+- The data sent to a device is at most 1024 bytes; the preview is the first thing left
+  out when it does not fit.
+- The `session-completed` preview starts with the beginning of the session's last reply,
+  and a `session-message` preview with the message the session wrote (the `notify` tool),
+  at most 4000 characters each.
+
+Approval requests, questions, warnings, failures, a session's end, everything about the
+owner's agents, AgentPier's own notices about mods and notifications a mod sends itself
+with `host.notify` never pass through the filter: a mod cannot hide something that waits
+for the owner or something that went wrong. A `session-message` that a mod suppresses
+tells the session that sent it that a mod suppressed it.
 
 ### Who is told
 

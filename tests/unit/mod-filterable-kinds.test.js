@@ -11,7 +11,12 @@ import {
 // owner (blockingKinds), system warnings (systemKinds), every failure, limit or
 // problem, a due reminder, and the mods' own notices. A new push kind lands in
 // neither list until someone decides, and this test fails until then.
+// A session's end also reports a crash or a kill, an agent's check-in can say that the
+// agent is blocked, and agents are outside the mods' scope: none of them is filtered.
 const neverFiltered = [
+  "session-ended",
+  "agent-checkin",
+  "agent-routine",
   "permission",
   "question",
   "session-waiting",
@@ -35,18 +40,12 @@ const neverFiltered = [
 ];
 
 test("the filterable kinds are pinned: only plain information that went well", () => {
-  assert.deepEqual(
-    [...modFilterableKinds].sort(),
-    [
-      "agent-checkin",
-      "agent-routine",
-      "pipeline-completed",
-      "session-completed",
-      "session-ended",
-      "session-message",
-      "update-available",
-    ].sort(),
-  );
+  assert.deepEqual([...modFilterableKinds].sort(), [
+    "pipeline-completed",
+    "session-completed",
+    "session-message",
+    "update-available",
+  ]);
   assert.ok(Object.isFrozen(modFilterableKinds));
 });
 
