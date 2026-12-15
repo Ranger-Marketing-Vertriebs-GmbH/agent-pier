@@ -1,4 +1,5 @@
 import { blockingKinds } from "./push-preferences.js";
+import { modTitle } from "./push-origin.js";
 
 // What a push notification may say. The server sends data only (kind, link, names,
 // preview, tag, count); the service worker words it in the owner's language
@@ -219,10 +220,12 @@ export function buildPayload(event, preferences, { count } = {}) {
     // A CLI approval names the tool that asks (never its input).
     const toolName = event.kind === "permission" && safeToolName(event.toolName);
     if (toolName) payload.toolName = toolName;
-    // A session message's title stands beside the session's name.
+    // A session message's title stands beside the session's name. A title a mod's
+    // filter chose replaces it, on a device that shows previews only.
     const title =
-      (event.kind === "session-message" || event.kind === "mod") &&
-      safeLabel(event.title, 80);
+      (preferences.level === "preview" && safeLabel(event[modTitle], 80)) ||
+      ((event.kind === "session-message" || event.kind === "mod") &&
+        safeLabel(event.title, 80));
     if (title) payload.title = title;
   }
   if (preferences.level === "preview" && previewAllowed(event)) {

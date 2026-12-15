@@ -10,12 +10,13 @@ import {
   pushSubscription,
   pushEvent,
 } from "./push-validation.js";
-import { modOrigin } from "./push-origin.js";
+import { modOrigin, modTitle } from "./push-origin.js";
 import { buildPayload, pushSource } from "./push-content.js";
 import {
   migrateInformationalDefaults,
   newDevicePreferences,
   normalizePreferences,
+  modFilterableKinds,
   systemKinds,
   updatePreferences,
   validTimeZone,
@@ -460,8 +461,13 @@ export class NotificationService {
     const event = pushEvent(lazy ? { ...input, preview: undefined } : input),
       now = this.clock.now(),
       targets = [];
-    // The mods may change or suppress a notice (never one a mod sent or announces).
-    if (input?.[modOrigin] !== true && event.kind !== "mod") {
+    // The mods may change or suppress an informational notice, and only when a mod
+    // filters: otherwise nothing here differs from before.
+    if (
+      input?.[modOrigin] !== true &&
+      modFilterableKinds.includes(event.kind) &&
+      this.host?.hooks?.has?.("notification.beforeSend")
+    ) {
       const filtered = await this.filterByMods(event, lazy);
       if (filtered.vetoed) return { devices: 0, reason: "mod" };
       if (filtered.resolved) lazy = null;
@@ -533,31 +539,26 @@ export class NotificationService {
         if (typeof preview === "string" && preview.trim())
           event.preview = preview.slice(0, 4000);
       }
+      // A title is the emitter's own only for a session's message; for the other
+      // kinds a device's title is AgentPier's pick, so a mod starts from none.
       const value = {
         kind: event.kind,
-        title: event.title ?? "",
+        title: event.kind === "session-message" ? (event.title ?? "") : "",
         preview: event.preview ?? "",
       };
       const { value: result, vetoedBy } = await hooks.filter(point, value, {
         ...(event.sessionId ? { sessionId: event.sessionId } : {}),
         ...(event.projectId ? { projectId: event.projectId } : {}),
+        label: `"${event.kind}" notification`,
         accept: (candidate) => acceptedNoticeText(candidate),
       });
-      if (vetoedBy) {
-        try {
-          this.host?.mods?.log?.(
-            vetoedBy,
-            `hook ${point}: suppressed a "${event.kind}" notification`,
-          );
-        } catch {
-          // The mod may be gone.
-        }
-        return { vetoed: true, resolved: !!lazy };
+      if (vetoedBy) return { vetoed: true, resolved: !!lazy };
+      if (typeof result?.title === "string" && result.title.trim()) {
+        if (result.title !== value.title) event[modTitle] = result.title;
       }
-      for (const key of ["title", "preview"])
-        if (typeof result?.[key] === "string" && result[key].trim())
-          event[key] = result[key];
-        else delete event[key];
+      if (typeof result?.preview === "string" && result.preview.trim())
+        event.preview = result.preview;
+      else delete event.preview;
       return { vetoed: false, resolved: !!lazy };
     } catch (error) {
       this.logger?.warn?.("A notification filter failed.", error?.message);
