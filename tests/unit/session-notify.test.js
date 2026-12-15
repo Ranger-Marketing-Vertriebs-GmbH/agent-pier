@@ -346,3 +346,29 @@ test("a push every push service refused is reported as failed", async (t) => {
   assert.equal(result.devices, 0);
   assert.match(result.note, /refused it for 2 devices/);
 });
+
+test("a message a mod suppresses tells the session that a mod did, not that nothing was sent for no reason", async (t) => {
+  const f = await service(t);
+  await f.add("owner-phone");
+  const asked = [];
+  f.notifications.host = {
+    hooks: {
+      has: () => true,
+      filter: async (_point, value, options) => {
+        asked.push(options.sessionId);
+        return { value, vetoedBy: "quiet-mod" };
+      },
+    },
+  };
+  const result = await f.messages.send("s1", { title: "Tests finished" });
+  assert.deepEqual(asked, ["s1"]);
+  assert.equal(result.status, "not-sent");
+  assert.equal(result.reason, "mod");
+  assert.equal(
+    result.note,
+    "Not sent: a mod suppressed this notification, so the owner was not notified. Tell the user in the terminal.",
+  );
+  assert.equal(f.sent.length, 0);
+  // The result never names the mod.
+  assert.doesNotMatch(JSON.stringify(result), /quiet-mod/);
+});
