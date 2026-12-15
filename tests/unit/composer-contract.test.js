@@ -138,7 +138,8 @@ test("attachment items carry only id and name; actions reach the hook", () => {
     { id: "b", name: "b.txt", status: "uploading" },
   ]);
   assert.equal(contract.attachments.uploading, true);
-  contract.attachments.add(["f"]);
+  state.attachments.uploading = false;
+  composerContract(state).attachments.add(["f"]);
   contract.attachments.remove("a");
   assert.deepEqual(calls.add, [["f"]]);
   assert.deepEqual(calls.remove, ["a"]);
