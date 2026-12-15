@@ -91,7 +91,7 @@ auch solche mit gleichem Titel, haben jeweils eine eigene Sitzung und Datei.
   `task`, den belegten `status` sowie Referenzen beim zugehörigen Element:
   `tickets` mit `source`, `instance`, `project`, `key`, externer `id` und
   kanonischer `url` (`key` bei GitHub als `owner/repo#nummer`, bei Plane als
-  `KÜRZEL-nummer`), `runs` mit `id`, `pullRequests` mit `source`, `url`
+  `KÜRZEL-nummer`; `id` bei GitHub die Issue-Nummer, bei Plane die UUID), `runs` mit `id`, `pullRequests` mit `source`, `url`
   und zuletzt geprüftem `status`, `findings` mit `title`, `severity`,
   `detail` und Beleg-`url`. Mehrere Läufe, Quellen und PRs sind möglich.
 - Speichere die Startabsicht mit einer stabilen `requestId` und unveränderten

@@ -163,8 +163,11 @@ export function orderSources(ref, services, { remote }) {
         return null;
       }
     });
-    if (!live || (recorded.id && String(live.id) !== recorded.id))
-      return { ...recorded, resolution: "unavailable" };
+    // A GitHub issue is named by its key and URL alone; sessions record its node
+    // ID, number or database ID as `id`. A Plane key can move to another item.
+    const other =
+      recorded.source !== "github" && recorded.id && String(live?.id) !== recorded.id;
+    if (!live || other) return { ...recorded, resolution: "unavailable" };
     return {
       ...recorded,
       id: string(live.id),

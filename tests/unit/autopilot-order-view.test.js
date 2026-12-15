@@ -206,7 +206,8 @@ test("a GitHub issue recorded by its number resolves in this project's repositor
   };
   const document = {
     tickets: [
-      { source: "github", key: "#4", project: "One/Repo", url },
+      // The session recorded the GraphQL node ID, the source answers the number.
+      { source: "github", key: "#4", project: "One/Repo", url, id: "I_kwDOexample" },
       { source: "github", key: "4", url },
       // Another repository's issue is never read through this project's access.
       { source: "github", key: "#4", project: "other/repo", url },
@@ -215,10 +216,10 @@ test("a GitHub issue recorded by its number resolves in this project's repositor
   const view = await orderView({ ref, document }, services, { remote: true });
   assert.deepEqual(reads, ["one/repo#4"]);
   assert.deepEqual(
-    view.tickets.map((t) => [t.key, t.resolution, t.title]),
+    view.tickets.map((t) => [t.key, t.resolution, t.title, t.id]),
     [
-      ["one/repo#4", "live", "Live title"],
-      ["#4", "recorded", null],
+      ["one/repo#4", "live", "Live title", "4"],
+      ["#4", "recorded", null, null],
     ],
   );
 });
