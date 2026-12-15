@@ -6,22 +6,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { SERVED_EXTENSIONS } from "./mod-web-files.js";
 
 const CHECK_TIMEOUT_MS = 10_000;
 const MAX_FILES = 200;
 const MAX_BYTES = 5 * 1024 * 1024;
-// The extensions mod-web-files.js serves.
-export const SERVED_EXTENSIONS = [
-  ".mjs",
-  ".js",
-  ".css",
-  ".json",
-  ".svg",
-  ".png",
-  ".jpg",
-  ".webp",
-  ".woff2",
-];
 const SCRIPT = /\.m?js$/i;
 
 // Before these a "/" starts a regular expression, not a division.

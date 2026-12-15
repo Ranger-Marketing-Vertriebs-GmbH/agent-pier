@@ -90,8 +90,9 @@ function ModLog({ id }) {
  * One mod beside the list (/mods/<id>): its pending request with **Review request**,
  * the Enabled switch (saved at once), what it is (description, author, permissions in
  * plain words, tools), what its web part does in this tab, its settings (ModSettings,
- * saved through the bar), its log and **Roll back** and **Delete**, both confirmed; Delete asks about the mod's data and
- * deletes it by default. Everything the mod names is rendered as plain text.
+ * saved through the bar), its log and **Roll back** and **Delete**, both confirmed;
+ * Delete asks about the mod's data and deletes it by default. Everything the mod names
+ * is rendered as plain text.
  */
 export default function ModDetail({
   mod,
