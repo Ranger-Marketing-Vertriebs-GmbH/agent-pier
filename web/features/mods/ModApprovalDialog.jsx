@@ -135,6 +135,7 @@ export default function ModApprovalDialog({ mod, opened, mods, close }) {
       <div className="mods-approval-statements">
         <p>{copy.statementProcess}</p>
         <p>{copy.statementLimits}</p>
+        {manifest.web && <p>{copy.statementWeb}</p>}
         {manifest.permissions?.includes("sessions.start") && (
           <p className="mods-approval-cost">{copy.statementCost}</p>
         )}

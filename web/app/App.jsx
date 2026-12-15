@@ -43,6 +43,7 @@ import { itemFromRoute, tabOfMode } from "../features/views/click-rule.js";
 import { useViewPreload } from "./view-preload.js";
 import useModsRuntime from "../lib/mods/useModsRuntime.js";
 import ModScreens from "../features/mods/ModScreens.jsx";
+import ModsOffBanner from "../features/mods/ModsOffBanner.jsx";
 const AgentsPage = lazy(() => import("../features/assistants/AgentsPage.jsx"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage.jsx"));
 const CodingPage = lazy(() => import("../features/coding/CodingPage.jsx"));
@@ -272,6 +273,7 @@ function Application() {
               </button>
             </div>
           )}
+          <ModsOffBanner />
           <CrossLinkOrigin.Provider value={address}>
             <Suspense
               fallback={

@@ -46,6 +46,12 @@ export const modsCopy = {
     new: "Neuer Mod",
     permission: (label) => `Neues Recht: ${label}`,
     tool: (name) => `Neues Tool: ${name}`,
+    webNew: "Neu: ein Teil, der in deinem Browser läuft",
+  },
+  // Steht auf jeder Seite der App, solange Mods in diesem Browser-Tab aus sind.
+  banner: {
+    message: "Mods sind in diesem Tab aus.",
+    turnOn: "Mods einschalten",
   },
   files: { added: "Hinzugefügt", changed: "Geändert", removed: "Entfernt" },
   detail: {
@@ -100,6 +106,27 @@ export const modsCopy = {
     removeBody:
       "Der Mod wird entfernt und stoppt sofort. Das lässt sich nicht rückgängig machen.",
     deleteData: "Auch die Daten dieses Mods löschen",
+    // Der Webteil eines Mods, gelesen aus dem Stand dieses Browser-Tabs.
+    app: {
+      title: "In der App",
+      sub: "Der Teil dieses Mods, der in deinem Browser läuft.",
+      loaded: "Geladen",
+      off: "Nicht geladen: Mods sind in diesem Tab aus",
+      disabled: "Nicht geladen: der Mod ist aus",
+      failed: "Fehlgeschlagen",
+      failure: (where, message) => `${where}: ${message}`,
+      nothing: "Nichts registriert.",
+      kinds: {
+        route: "Seiten",
+        menu: "Menüeinträge",
+        search: "Sucheinträge",
+        command: "Befehle",
+        area: "Bereiche",
+        token: "Tokens",
+        icon: "Icons",
+        message: "Texte",
+      },
+    },
   },
   approval: {
     titleNew: (name) => `Mod „${name}“ bestätigen?`,
@@ -116,6 +143,8 @@ export const modsCopy = {
       "Der Serverteil eines Mods läuft als Programm unter deinem Benutzerkonto. Er kann Dateien lesen und das Netz nutzen wie jedes Programm, das du startest.",
     statementLimits:
       "Die Rechte unten begrenzen nur, was der Mod von AgentPier verlangen darf.",
+    statementWeb:
+      "Der Webteil dieses Mods läuft in deinem Browser innerhalb von AgentPier. Er kann dort alles sehen und tun, was du kannst.",
     statementCost:
       "Dieser Mod darf Sessions starten, und Sessions kosten Geld. Die Obergrenze pro Stunde legst du fest.",
     approve: "Bestätigen",

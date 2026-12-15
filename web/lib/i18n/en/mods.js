@@ -4,7 +4,7 @@ export const modsCopy = {
     notAvailableTitle: "This page is not available",
     notAvailable:
       "The mod is off, not running or no longer offers this page. The Mods page shows its state.",
-    toMods: "Go to the Mods page",
+    toMods: "Go to mods",
     failedTitle: "This page crashed",
     failed: (mod) =>
       `The page of the mod “${mod}” could not be shown. The app keeps running.`,
@@ -45,6 +45,12 @@ export const modsCopy = {
     new: "New mod",
     permission: (label) => `New permission: ${label}`,
     tool: (name) => `New tool: ${name}`,
+    webNew: "New: a part that runs in your browser",
+  },
+  // Shown on every page of the app while mods are off in this browser tab.
+  banner: {
+    message: "Mods are off in this tab.",
+    turnOn: "Turn mods on",
   },
   files: { added: "Added", changed: "Changed", removed: "Removed" },
   detail: {
@@ -98,6 +104,27 @@ export const modsCopy = {
     removeTitle: (name) => `Delete mod “${name}”?`,
     removeBody: "The mod is removed and stops at once. This cannot be undone.",
     deleteData: "Also delete this mod’s data",
+    // The web part of a mod, read from this browser tab's own state.
+    app: {
+      title: "In the app",
+      sub: "The part of this mod that runs in your browser.",
+      loaded: "Loaded",
+      off: "Not loaded: mods are off in this tab",
+      disabled: "Not loaded: the mod is off",
+      failed: "Failed",
+      failure: (where, message) => `${where}: ${message}`,
+      nothing: "Nothing registered.",
+      kinds: {
+        route: "Pages",
+        menu: "Menu entries",
+        search: "Search entries",
+        command: "Commands",
+        area: "Areas",
+        token: "Tokens",
+        icon: "Icons",
+        message: "Texts",
+      },
+    },
   },
   approval: {
     titleNew: (name) => `Approve mod “${name}”?`,
@@ -114,6 +141,8 @@ export const modsCopy = {
       "The server part of a mod runs as a program under your user account. It can read files and use the network like any program you start.",
     statementLimits:
       "The permissions below only limit what the mod may ask AgentPier to do.",
+    statementWeb:
+      "The web part of this mod runs in your browser inside AgentPier. It can see and do there whatever you can.",
     statementCost:
       "This mod may start sessions, and sessions cost money. You set the limit per hour.",
     approve: "Approve",
