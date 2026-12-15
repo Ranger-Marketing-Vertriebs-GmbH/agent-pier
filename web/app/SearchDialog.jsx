@@ -3,6 +3,8 @@ import CommandPalette from "../components/CommandPalette.jsx";
 import { getLanguage } from "../lib/i18n/index.js";
 import { searchCopy as copy } from "../lib/i18n/messages/search.js";
 import { buildSearchIndex } from "./search-entries.js";
+import { modSearchEntries } from "../lib/mods/mod-search-entries.js";
+import { useModItems } from "../lib/mods/registry.js";
 import { searchEntries } from "./search-index.js";
 import { workspaceEntries } from "../features/quick-open/workspace-entries.js";
 import useQuickOpenSources from "../features/quick-open/useQuickOpenSources.js";
@@ -45,6 +47,8 @@ export default function SearchDialog({
   // Each browser and its live view, from the owner's browser list.
   const browserList = useLiveTopic("browsers").data;
   const browsers = validBrowsers(browserList) ? browserList.browsers : null;
+  const modItems = useModItems("search");
+  const modCommands = useModItems("command");
   const offeredKey = offered.join();
   const index = useMemo(
     () => [
@@ -76,6 +80,7 @@ export default function SearchDialog({
         },
         { agentsEnabled, devicesAvailable },
       ),
+      ...modSearchEntries(modItems, modCommands),
     ],
     [
       agents,
@@ -92,6 +97,8 @@ export default function SearchDialog({
       workspace,
       views,
       sources,
+      modItems,
+      modCommands,
     ],
   );
   const found = useMemo(

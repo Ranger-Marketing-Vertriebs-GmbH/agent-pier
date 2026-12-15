@@ -12,6 +12,7 @@ import {
   searchEntries,
   termsOf,
 } from "../../web/app/search-index.js";
+import { modSearchEntries } from "../../web/lib/mods/mod-search-entries.js";
 import { getLanguage, setLanguage } from "../../web/lib/i18n/index.js";
 import { buildUserSearchIndex } from "../../web/features/users/user-search-entries.js";
 import { hermesDescriptor } from "../../server/features/assistants/runtimes/hermes/descriptor.js";
@@ -1353,4 +1354,110 @@ test("the Mods page is indexed in both languages beside CLIs and extensions", ()
       query,
     );
   assert.equal(first("mods").id, "page:mods");
+});
+
+// Mods: search entries and commands (owner's search only).
+const modText = (de, en) => ({ de, en });
+const modItem = (modId, id, label, aliases = { de: [], en: [] }) => ({
+  id: `mod:${modId}:${id}`,
+  modId,
+  modName: `Mod ${modId}`,
+  label,
+  aliases,
+  path: id,
+  url: `/m/${modId}/${id}`,
+});
+const modFailures = [];
+const modRegistryStub = { fail: (...args) => modFailures.push(args) };
+
+test("mod search entries and commands are found by label and alias in both languages", () => {
+  const entries = modSearchEntries(
+    [
+      modItem("notes", "board", modText("Notizbrett", "Note board"), {
+        de: ["Zettel"],
+        en: ["sticky"],
+      }),
+    ],
+    [
+      {
+        ...modItem("notes", "sync", modText("Notizen abgleichen", "Sync notes")),
+        run() {},
+      },
+    ],
+    modRegistryStub,
+  );
+  const all = [...index, ...entries];
+  assert.equal(first("Notizbrett", all).id, "mod:notes:board");
+  assert.equal(first("Note board", all).id, "mod:notes:board");
+  assert.equal(first("sticky", all).id, "mod:notes:board");
+  assert.equal(first("Zettel", all).id, "mod:notes:board");
+  assert.deepEqual(first("Notizbrett", all).target.route, {
+    view: "mod-page",
+    modId: "notes",
+    page: "board",
+  });
+  assert.equal(first("Notizen abgleichen", all).id, "mod:notes:sync");
+  assert.equal(first("Sync notes", all).group, "actions");
+  assert.equal(first("Sync notes", all).path.en, "Mod notes");
+  assert.equal(first("Notizbrett", all).path.de, "Mod notes");
+});
+
+test("two mods with the same own id keep unique entry ids", () => {
+  const entries = modSearchEntries(
+    [
+      modItem("one", "home", modText("Start", "Home")),
+      modItem("two", "home", modText("Start", "Home")),
+    ],
+    [],
+    modRegistryStub,
+  );
+  assert.equal(new Set(entries.map((entry) => entry.id)).size, 2);
+});
+
+test("a blank query still shows exactly the pages and actions groups with mod entries", () => {
+  const entries = modSearchEntries(
+    [modItem("notes", "board", "Board")],
+    [{ ...modItem("notes", "sync", "Sync"), run() {} }],
+    modRegistryStub,
+  );
+  const groups = searchEntries([...index, ...entries], "").map((group) => group.group);
+  assert.deepEqual(groups, ["pages", "actions"]);
+});
+
+test("a command's throw or rejection is recorded for its mod and never escapes", async () => {
+  modFailures.length = 0;
+  let ran = 0;
+  const [ok, thrower, rejecter] = modSearchEntries(
+    [],
+    [
+      { ...modItem("m", "ok", "Ok"), run: () => ran++ },
+      {
+        ...modItem("m", "boom", "Boom"),
+        run() {
+          throw new Error("sync boom");
+        },
+      },
+      {
+        ...modItem("m", "late", "Late"),
+        run: async () => Promise.reject(new Error("late")),
+      },
+    ],
+    modRegistryStub,
+  );
+  await ok.target.run();
+  await thrower.target.run();
+  await rejecter.target.run();
+  assert.equal(ran, 1);
+  assert.deepEqual(
+    modFailures.map(([modId, where, error]) => [modId, where, error.message]),
+    [
+      ["m", "command mod:m:boom", "sync boom"],
+      ["m", "command mod:m:late", "late"],
+    ],
+  );
+});
+
+test("the restricted users' search never holds mod entries", () => {
+  const users = buildUserSearchIndex({ agents: [{ id: "lumi", name: "Lumi" }] });
+  assert.ok(!users.some((entry) => entry.id.startsWith("mod:")));
 });
