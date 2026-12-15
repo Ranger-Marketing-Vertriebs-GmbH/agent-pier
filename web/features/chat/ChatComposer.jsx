@@ -6,12 +6,14 @@ import SlashCompletion from "./SlashCompletion.jsx";
 import useSlashCompletion from "./useSlashCompletion.js";
 import ChatAttachments from "./ChatAttachments.jsx";
 import ModArea from "../../lib/mods/ModArea.js";
+import Part from "../../lib/mods/Part.js";
+import { composerCanSend, composerContract } from "./composer-contract.js";
 import DictationButton from "../dictation/DictationButton.jsx";
 import { enterKeyHint, sendHint, shouldSubmitOnEnter } from "./enter-submit.js";
 import useTouchTap, { submitForm as submitByTap } from "../../lib/useTouchTap.js";
 import useNarrow from "../../lib/useNarrow.js";
 import { breakpoints, mediaQueries } from "../../lib/breakpoints.js";
-export default function ChatComposer({
+function DefaultComposer({
   submit,
   session,
   request,
@@ -24,9 +26,8 @@ export default function ChatComposer({
   modelPending,
   requestPending = false,
   deliveryLocked = false,
-  // A hook-blocked text may still be in the CLI prompt: typing stays, sending waits.
-  sendHeld = false,
   attachments,
+  canSend,
 }) {
   const input = useRef(null);
   const sendButton = useRef(null);
@@ -157,17 +158,7 @@ export default function ChatComposer({
           {...sendTap}
           className="button primary chat-send"
           aria-label={busy ? commonCopy.sending : commonCopy.send}
-          disabled={
-            deliveryLocked ||
-            sendHeld ||
-            session.pipeline?.headless ||
-            busy ||
-            modelPending ||
-            attachments.uploading ||
-            attachments.blocked ||
-            (!text.trim() && !attachments.attachments.length) ||
-            session.status !== "running"
-          }
+          disabled={!canSend}
         >
           <span className="chat-send-label">
             {busy ? commonCopy.sending : commonCopy.send}
@@ -176,5 +167,16 @@ export default function ChatComposer({
         </button>
       </div>
     </form>
+  );
+}
+
+// `sendHeld`: a hook-blocked text may still be in the CLI prompt; typing stays, sending waits.
+export default function ChatComposer(props) {
+  const state = { ...props, deliveryLocked: props.deliveryLocked ?? false };
+  const canSend = composerCanSend(state);
+  return (
+    <Part id="chat.composer" session={props.session} contract={composerContract(state)}>
+      <DefaultComposer {...props} canSend={canSend} />
+    </Part>
   );
 }
