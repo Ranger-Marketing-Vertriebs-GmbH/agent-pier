@@ -11,7 +11,7 @@
 //   attachments  { items, add(files), canAdd, remove(id), uploading, error }
 //                items: [{ id, name, status }], status "ready" (saved), "uploading"
 //                (waiting or in progress) or "failed" (remove it and add it again);
-//                canAdd: add() acts only when true; error: the shown text or null
+//                canAdd: true only when add() would be taken (not while loading or uploading); error: the shown text or null
 export const composerPartVersion = 1;
 
 /** Whether files may be added: the default attachments control is enabled then. */
@@ -74,7 +74,13 @@ function attachmentItems(attachments) {
 export function composerContract(state) {
   const { session, attachments } = state;
   const canSend = composerCanSend(state);
-  const canAdd = composerCanAdd(state);
+  // The hook refuses while an upload runs or for an unsupported session, and the default
+  // control stays disabled while it loads: add() is only taken when none of these hold.
+  const canAdd =
+    composerCanAdd(state) &&
+    Boolean(attachments.supported) &&
+    !attachments.loading &&
+    !attachments.uploading;
   return {
     session: { id: session.id, cli: session.tool, status: session.status },
     text: state.text,
