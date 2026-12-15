@@ -47,6 +47,27 @@ export const modsCopy = {
     permission: (label) => `New permission: ${label}`,
     tool: (name) => `New tool: ${name}`,
     webNew: "New: a part that runs in your browser",
+    hook: (label) => `New: “${label}”`,
+  },
+  // What a mod reacts to: each event in plain words, with what the mod gets or may do.
+  hooks: {
+    title: "Reacts to",
+    points: {
+      "session.turnFinished": {
+        label: "A session finishes a turn",
+        sub: "Is told which session.",
+      },
+      "run.finished": {
+        label: "A pipeline run ends",
+        sub: "Is told the run, its pipeline and how it ended.",
+      },
+      "notification.beforeSend": {
+        label: "A notification is about to be sent",
+        sub: "Can change its text or suppress it.",
+      },
+    },
+    needsUpdate: (written, offered) =>
+      `Written for version ${written} of this event; this AgentPier has version ${offered}. The mod needs an update.`,
   },
   // Shown on every page of the app while mods are off in this browser tab.
   banner: {
@@ -147,7 +168,7 @@ export const modsCopy = {
     titleNew: (name) => `Approve mod “${name}”?`,
     titleChange: (name) => `Approve the change to “${name}”?`,
     whatIsNew: "What is new",
-    nothingNew: "No new permission and no new tool.",
+    nothingNew: "No new permission, tool or event.",
     files: "Changed files",
     noFiles: "No file changed.",
     permissions: "Permissions",

@@ -551,3 +551,99 @@ for (const [name, answer, pageShown] of [
     await expect(page.getByRole("heading", { name: "Mods", level: 1 })).toBeVisible();
   });
 }
+
+const hooks = [
+  { point: "session.turnFinished", version: 1 },
+  { point: "notification.beforeSend", version: 1 },
+];
+
+test("an approval lists a new event under what is new and under Reacts to", async ({
+  page,
+}) => {
+  const pending = pendingMod();
+  pending.pending.manifest = manifest({ hooks });
+  pending.pending.widening = ["new", "hook:notification.beforeSend"];
+  await setup(page, { mods: [pending] });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page
+    .locator(".mods-detail")
+    .getByRole("button", { name: /Review request/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+  await expect(
+    dialog.getByText("New: “A notification is about to be sent”"),
+  ).toBeVisible();
+  const reacts = dialog.getByRole("list", { name: "Reacts to" });
+  await expect(reacts.getByText("A session finishes a turn")).toBeVisible();
+  await expect(reacts.getByText("Can change its text or suppress it.")).toBeVisible();
+  // Only the new event carries the mark.
+  await expect(reacts.locator(".mods-new")).toHaveCount(1);
+  await expect(reacts.locator("li", { hasText: "about to be sent" })).toContainText(
+    "New",
+  );
+});
+
+test("a request without events has no Reacts to section", async ({ page }) => {
+  await setup(page, { mods: [pendingMod()] });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page
+    .locator(".mods-detail")
+    .getByRole("button", { name: /Review request/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+  await expect(dialog.getByText("No new permission, tool or event.")).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "Reacts to" })).toHaveCount(0);
+});
+
+test("an update that only adds an event asks for approval", async ({ page }) => {
+  const mod = record({
+    pending: {
+      revision: newer,
+      manifest: manifest({ hooks }),
+      widening: ["hook:notification.beforeSend", "hook:session.turnFinished"],
+      changedFiles: ["changed: server.js"],
+      sessionId: "s-1",
+      createdAt: new Date().toISOString(),
+    },
+  });
+  const state = await setup(page, { mods: [mod] });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page
+    .locator(".mods-detail")
+    .getByRole("button", { name: /Review request/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Approve the change to “Echo”?" });
+  await expect(dialog.getByText("No new permission, tool or event.")).toHaveCount(0);
+  await expect(dialog.getByText("New: “A session finishes a turn”")).toBeVisible();
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.calls.at(-1).body).toEqual({ revision: newer });
+  // Approved, the mod's details list what it reacts to.
+  const reacts = page.getByRole("region", { name: "Reacts to" });
+  await expect(reacts.getByText("A notification is about to be sent")).toBeVisible();
+});
+
+test("the details of a mod list its events and note one written for another version", async ({
+  page,
+}) => {
+  const mod = record({
+    manifest: manifest({ hooks }),
+    hookNotes: [{ point: "session.turnFinished", wanted: 2, offered: 1 }],
+  });
+  await setup(page, { mods: [mod] });
+  await page.goto(`${baseURL}/mods/echo`);
+  const reacts = page.getByRole("region", { name: "Reacts to" });
+  await expect(reacts.getByText("Can change its text or suppress it.")).toBeVisible();
+  await expect(
+    reacts.getByText(
+      "Written for version 2 of this event; this AgentPier has version 1. The mod needs an update.",
+    ),
+  ).toBeVisible();
+});
+
+test("a mod without events has no Reacts to section", async ({ page }) => {
+  await setup(page, { mods: [record()] });
+  await page.goto(`${baseURL}/mods/echo`);
+  await expect(page.getByRole("heading", { name: "Tools" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reacts to" })).toHaveCount(0);
+});
