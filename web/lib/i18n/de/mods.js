@@ -29,6 +29,8 @@ export const modsCopy = {
       "Sessions fortsetzen oder neu starten und bestimmen, wie frei sie handeln",
     storage: "Eigene Daten speichern",
     tools: "Sessions eigene Tools anbieten",
+    routes: "Anfragen seiner eigenen Seiten in AgentPier beantworten",
+    live: "Live-Updates an seine eigenen Seiten schicken",
   },
   widening: {
     new: "Neuer Mod",
