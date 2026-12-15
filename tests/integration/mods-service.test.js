@@ -548,8 +548,9 @@ test("mods: a pending request shows its hooks written for another version", asyn
   });
   await mods.submit({ sessionId: "s1", path: "echo" });
   const view = mods.get("echo");
+  // The same shape as the notes of an installed mod.
   assert.deepEqual(view.pending.hookNotes, [
-    { point: "session.turnFinished", wanted: 2, offered: 1 },
+    { modId: "echo", point: "session.turnFinished", wanted: 2, offered: 1 },
   ]);
   assert.deepEqual(view.hookNotes, []);
 });

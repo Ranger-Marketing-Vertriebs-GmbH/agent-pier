@@ -156,7 +156,11 @@ export function connect({
       }
       if (method === "hook.event" || method === "hook.filter") {
         const point = params?.point;
-        if (typeof point !== "string" || !Object.hasOwn(hooks, point))
+        if (
+          typeof point !== "string" ||
+          !Object.hasOwn(hooks, point) ||
+          typeof hooks[point] !== "function"
+        )
           throw clientError("MOD_HOOK_UNKNOWN", `This mod has no hook ${String(point)}.`);
         const filter = method === "hook.filter";
         const context = {

@@ -132,3 +132,12 @@ test("a point without a handler answers MOD_HOOK_UNKNOWN", async (t) => {
   const inherited = await ask("hook.event", { point: "constructor", version: 1 });
   assert.equal(inherited.error.data.code, "MOD_HOOK_UNKNOWN");
 });
+
+test("a hook entry that is not a function answers MOD_HOOK_UNKNOWN, not a crash", async (t) => {
+  const ask = await startMod(t, `{ "run.finished": 5, "session.turnFinished": null }`);
+  for (const point of ["run.finished", "session.turnFinished"])
+    for (const method of ["hook.event", "hook.filter"]) {
+      const reply = await ask(method, { point, version: 1, payload: {}, value: {} });
+      assert.equal(reply.error.data.code, "MOD_HOOK_UNKNOWN", `${method} ${point}`);
+    }
+});

@@ -482,6 +482,44 @@ test("hooks: a stop by AgentPier is not logged as the mod's failure", async (t) 
   assert.doesNotMatch(logs("hook-slow").join("\n"), /MOD_STOPPED|connection is closed/);
 });
 
+test("hooks: a hook added in development mode waits for approval, and a rollback removes it", async (t) => {
+  const { cwd, mods, hooks, install, seen } = await boot(t);
+  await install("hook-echo", { manifest: { hooks: [{ point: POINT, version: 1 }] } });
+  mods.update("hook-echo", { developmentMode: true });
+  const turn = async () => {
+    const before = (await seen("hook-echo")).length;
+    hooks.emit("session.turnFinished", {}, { sessionId: "s1" });
+    await sleep(250);
+    return (await seen("hook-echo")).length - before;
+  };
+  assert.equal(await turn(), 0, "no hook for turns yet");
+
+  const file = path.join(cwd, "hook-echo", "mod.json");
+  const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+  await fs.writeFile(
+    file,
+    JSON.stringify({
+      ...manifest,
+      hooks: [
+        { point: "session.turnFinished", version: 1 },
+        { point: POINT, version: 1 },
+      ],
+    }),
+  );
+  const answer = await mods.submit({ sessionId: "s1", path: "hook-echo" });
+  assert.equal(answer.outcome, "pending");
+  assert.deepEqual(answer.widening, ["hook:session.turnFinished"]);
+  assert.equal(await turn(), 0, "a pending hook receives nothing");
+
+  await approveShown(mods, "hook-echo");
+  await running(mods, "hook-echo");
+  assert.equal(await turn(), 1, "once approved the hook is called");
+
+  await mods.rollback("hook-echo");
+  await running(mods, "hook-echo");
+  assert.equal(await turn(), 0, "a rollback to a revision without it removes it");
+});
+
 test("hooks: events reach a mod in the order emit was called, with the payload as it was", async (t) => {
   const { f, hooks, install, seen } = await boot(t);
   await install("hook-echo");

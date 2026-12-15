@@ -281,6 +281,35 @@ test("mods: check reports syntax errors and a missing server entry", async (t) =
   });
 });
 
+test("mods: check reports a hook written for another version of its point", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f, author());
+  const call = (name, input) =>
+    callModTool(f.application, name, input, contextOf(issued));
+  await call("mod_create", { id: "old-hook", name: "Old hook", dir: "old-hook" });
+  const file = path.join(f.project, "old-hook", "mod.json");
+  const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+  const write = (version) =>
+    fs.writeFile(
+      file,
+      JSON.stringify({
+        ...manifest,
+        hooks: [{ point: "notification.beforeSend", version }],
+      }),
+    );
+  await write(1);
+  assert.deepEqual(await call("mod_check", { dir: "old-hook" }), {
+    ok: true,
+    issues: [],
+  });
+  await write(2);
+  const result = await call("mod_check", { dir: "old-hook" });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.issues, [
+    "hooks: notification.beforeSend is written for version 2, but this AgentPier offers version 1; the hook would never run",
+  ]);
+});
+
 test("mods: the template checks clean inside a commonjs project", async (t) => {
   const f = await applicationFixture(t);
   const issued = await issue(f, author());

@@ -13,6 +13,7 @@ import { modSessionProjectId } from "./mod-host-api.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { scaffoldFiles } from "./mod-scaffold.js";
 import { checkWebPart } from "./mod-web-check.js";
+import { outdatedHooks } from "./hook-points.js";
 import { createGuideTopics } from "./mod-guide-topics.js";
 import { createGuideChapters } from "./mod-guide-chapters.js";
 
@@ -72,7 +73,7 @@ export const modAuthorTools = {
   },
   mod_check: {
     description:
-      "Check an AgentPier mod folder without running it: parses mod.json, lets Node check the syntax of the server entry and, for a web part, of every script under web/, its imports (relative and inside web/ only), the entry's activate export and the file types served. Returns { ok, issues }. Next: fix the issues, then submit with mod_install (new mod) or mod_reload (installed mod).",
+      "Check an AgentPier mod folder without running it: parses mod.json, lets Node check the syntax of the server entry and, for a web part, of every script under web/, its imports (relative and inside web/ only), the entry's activate export and the file types served. It also reports a hook written for another version of its point than this AgentPier offers (the hook would never run). Returns { ok, issues }. Next: fix the issues, then submit with mod_install (new mod) or mod_reload (installed mod).",
     schema: z.strictObject({ dir }),
     readOnly: true,
   },
@@ -306,6 +307,11 @@ async function checkFolder(folder) {
       if (problem) issues.push(`server: ${problem}`);
     }
   }
+  // A hook written for another version of its point is never called.
+  for (const { point, wanted, offered } of outdatedHooks(manifest))
+    issues.push(
+      `hooks: ${point} is written for version ${wanted}, but this AgentPier offers version ${offered}; the hook would never run`,
+    );
   issues.push(...(await checkWebPart(folder, manifest)));
   return { id: manifest.id, ok: !issues.length, issues };
 }

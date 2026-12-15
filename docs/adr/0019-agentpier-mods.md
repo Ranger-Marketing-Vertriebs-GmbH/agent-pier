@@ -176,8 +176,9 @@ Core calls them through `services.hooks` (late lookup), never by importing mod c
   is added.
 - **Turn tracking apart from notifications.** A finished turn is a working-to-idle
   transition tracked for mods in its own state, independent of whether a push device
-  exists; a mod that starts listening mid-turn misses that turn, and an old turn may be
-  announced once after a pause in listening.
+  exists; a mod that starts listening mid-turn may or may not be told about that turn
+  (it is, unless the turn ends before the next check), and an old turn may be announced
+  once after a pause in listening.
 - **What a change does.** A changed text goes through the same path as AgentPier's own
   text for that kind and shows only where AgentPier shows text for it today: the preview
   of a finished turn and of a session's message, and the title of a session's message.

@@ -279,6 +279,14 @@ urgency.
   open in the background or without focus does not count. Open pages report the view
   they show while visible and focused, and only when at least one device is
   registered; the server keeps this in memory and never stores it.
+- **Mods:** a [mod](mods.md#reacting-to-events-and-notifications) that reacts to
+  notifications may suppress four informational ones (**Response ready**, **Message
+  from a session**, a completed pipeline run and **Update available**) or change their
+  text, before the quiet-hours and device rules above apply. When one of these is
+  missing and you use mods, look at the mods' **Log** on the **Mods** page: a mod that
+  suppresses a notification writes "suppressed a …" there. Approval requests, questions,
+  warnings and failures never pass through a mod, nor does any notice for a restricted
+  user.
 
 ## App badge
 

@@ -310,9 +310,24 @@ test("hooks are refused for unknown points, duplicates, bad versions, too many, 
   );
   for (const version of [0, -1, 1.5, "1"])
     refused([{ point: "run.finished", version }], /hooks\.0\.version/);
+  // Eleven entries are too many by themselves (the repeats add duplicates on top).
   refused(
     Array.from({ length: 11 }, () => ({ point: "run.finished", version: 1 })),
-    /hooks/,
+    /hooks: .*(?:<=\s?10|at most 10|too big)/i,
+  );
+  // The shape of the list and of its entries.
+  refused("run.finished", /hooks/);
+  refused({ point: "run.finished", version: 1 }, /hooks/);
+  refused([{ point: 5, version: 1 }], /hooks\.0\.point/);
+  refused([{ point: "run.finished" }], /hooks\.0\.version/);
+  refused([{ point: "run.finished", version: 1, extra: true }], /hooks\.0/);
+  // The same point twice is a duplicate, whatever its versions.
+  refused(
+    [
+      { point: "run.finished", version: 1 },
+      { point: "run.finished", version: 2 },
+    ],
+    /hooks\.1\.point: duplicate hook point/,
   );
   refused([{ point: "run.finished", version: 1 }], /hooks need a server entry/, {
     server: null,
