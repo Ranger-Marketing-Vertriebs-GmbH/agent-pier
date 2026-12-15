@@ -1,4 +1,5 @@
 import { rmSync } from "node:fs";
+import readline from "node:readline";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -64,4 +65,16 @@ await new Promise((resolve) => {
 for (const entry of await fs.readdir(drafts, { withFileTypes: true }))
   if (entry.isDirectory())
     await application.mods.submit({ sessionId: SEED, path: entry.name });
+// A spec that tests an update asks for a new submission of one draft folder (changed
+// on disk) by writing "submit <folder>" to stdin; the answer is "submitted <folder>".
+readline.createInterface({ input: process.stdin }).on("line", async (line) => {
+  const [command, folder] = line.trim().split(" ");
+  if (command !== "submit" || !folder) return;
+  try {
+    await application.mods.submit({ sessionId: SEED, path: folder });
+    console.log(`submitted ${folder}`);
+  } catch (error) {
+    console.log(`submit failed ${folder}: ${error.message}`);
+  }
+});
 console.log(`Mods web test server: http://127.0.0.1:${port}`);
