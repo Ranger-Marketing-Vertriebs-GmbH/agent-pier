@@ -535,3 +535,21 @@ test("mods: a mod that prints AgentPier's words stays the mod's in its log", asy
     printed.map((text) => ["mod", text]),
   );
 });
+
+test("mods: a pending request shows its hooks written for another version", async (t) => {
+  const { cwd, mods } = await setup(t);
+  await writeDraft(cwd, "echo", {
+    manifest: {
+      hooks: [
+        { point: "session.turnFinished", version: 2 },
+        { point: "run.finished", version: 1 },
+      ],
+    },
+  });
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  const view = mods.get("echo");
+  assert.deepEqual(view.pending.hookNotes, [
+    { point: "session.turnFinished", wanted: 2, offered: 1 },
+  ]);
+  assert.deepEqual(view.hookNotes, []);
+});

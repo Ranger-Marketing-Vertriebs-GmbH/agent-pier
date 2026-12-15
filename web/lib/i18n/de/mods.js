@@ -45,7 +45,7 @@ export const modsCopy = {
   },
   widening: {
     new: "Neuer Mod",
-    permission: (label) => `Neues Recht: ${label}`,
+    permission: (label) => `Neue Berechtigung: ${label}`,
     tool: (name) => `Neues Tool: ${name}`,
     webNew: "Neu: ein Teil, der in deinem Browser läuft",
     hook: (label) => `Neu: „${label}“`,

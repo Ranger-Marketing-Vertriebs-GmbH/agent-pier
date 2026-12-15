@@ -4,6 +4,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { modsChanged } from "./live-topics.js";
 import { exposedToolName } from "./mod-manifest.js";
 import { createModHooks } from "./mod-hooks.js";
+import { outdatedHooks } from "./hook-points.js";
 import { matches } from "./mod-applicability.js";
 import { createModHostApi } from "./mod-host-api.js";
 import { createModLive } from "./mod-live.js";
@@ -212,6 +213,7 @@ export function createModService(
     pending: record.pending && {
       ...record.pending,
       manifest: shownTools(record.pending.manifest),
+      hookNotes: outdatedHooks(record.pending.manifest),
     },
     web: enabledGlobally ? webEntryOf(record) : null,
     status: statusOf(record),
