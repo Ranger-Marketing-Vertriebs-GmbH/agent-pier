@@ -1,5 +1,5 @@
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
-import { HOOK_POINTS, hookPoint, outdatedHooks } from "./hook-points.js";
+import { hookPoint, outdatedHooks } from "./hook-points.js";
 import { matches, selectsProject } from "./mod-applicability.js";
 import { modSessionProjectId } from "./mod-host-api.js";
 
@@ -31,7 +31,9 @@ const plain = (value) =>
 
 /**
  * Delivers AgentPier's hook points to mod processes (docs/mods.md): `emit` for events,
- * `filter` for values a mod may change or veto. Core code reaches it as
+ * `filter` for values a mod may change or veto. `filter(point, value, { sessionId,
+ * projectId, accept, label })`: `accept(candidate, current)` returns the next value or
+ * null to ignore an answer, and `label` names what a veto suppressed, for the log line. Core code reaches it as
  * `services.hooks`. A slow, crashed or misbehaving mod never blocks or changes core
  * behaviour: every delivery is bounded, a failure leaves the value as it was, and
  * nothing here throws into the caller.
@@ -367,6 +369,5 @@ export function createModHooks(
 
     skipped,
     skippedFor,
-    points: Object.keys(HOOK_POINTS),
   };
 }

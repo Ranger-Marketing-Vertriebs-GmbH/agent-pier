@@ -266,6 +266,10 @@ test("end to end: an owner session's turn reaches a mod, a stage session's does 
   assert.equal(after.length, 1);
   assert.equal(seen[0].payload.session.id, "s1");
   assert.equal(seen[0].session.id, "s1");
+  // The payload's session and the context's are the same session and project.
+  assert.equal(seen[0].payload.session.projectId, "p1");
+  assert.equal(seen[0].session.projectId, seen[0].payload.session.projectId);
+  assert.equal(seen[0].session.cli, seen[0].payload.session.cli);
 });
 
 // The notification service over stub hooks, with one device that shows previews.
@@ -657,7 +661,7 @@ async function realMods(t, mods, { grants = { s1: "p1" } } = {}) {
   };
   const n = await notifier(t, service.hooks);
   n.service.host = { hooks: service.hooks, mods: service };
-  return { ...n, mods: service, seen };
+  return { ...n, mods: service, seen, dataDir: f.dataDir };
 }
 
 test("two filtering mods on the real path: the second still gets kind, title and preview", async (t) => {
@@ -727,4 +731,56 @@ test("a filter's partial answer changes only the part it names", async (t) => {
   await g.service.notify(message());
   assert.equal(g.delivered[0].title, "Only title");
   assert.equal(g.delivered[0].preview, "World");
+});
+
+test("a close while a filter is asked does not reach the closed database", async (t) => {
+  let release;
+  const waiting = new Promise((resolve) => {
+    release = resolve;
+  });
+  const f = await notifier(t, {
+    has: () => true,
+    filter: async (_point, value) => {
+      await waiting;
+      return { value, vetoedBy: null };
+    },
+  });
+  const pending = f.service.notify(message());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await f.service.close();
+  release();
+  assert.deepEqual(await pending, { devices: 0, reason: "unavailable" });
+  assert.equal(f.delivered.length, 0);
+});
+
+test("an unreadable mod index leaves notify and collect as they were", async (t) => {
+  const f = await realMods(t, []);
+  await fs.mkdir(path.join(f.dataDir, "mods"), { recursive: true });
+  await fs.writeFile(path.join(f.dataDir, "mods", "index.json"), "{ not json");
+  f.mods.hooks.invalidate();
+  assert.equal(f.mods.hooks.has("notification.beforeSend"), false);
+  const result = await f.service.notify(message());
+  assert.equal(result.sent, 1);
+  assert.equal(f.delivered[0].title, "Hello");
+  // The operations collect asks the same hook service whether a mod listens.
+  const errors = [];
+  const events = new OperationsEvents({
+    audit: { append: () => {} },
+    notifications: {
+      status: () => ({ subscriptions: [{}] }),
+      deviceCount: () => 1,
+      observation: () => undefined,
+      observe: () => {},
+      notify: async () => {},
+    },
+    sessions: { list: async () => [{ id: "s1", tool: "claude", status: "running" }] },
+    activity: { read: async () => ({ state: "idle" }) },
+    pipelines: { store: { all: () => [] } },
+    hooks: f.mods.hooks,
+    onError: (error) => errors.push(error),
+    intervalMs: 0,
+  });
+  t.after(() => events.close());
+  await events.poll();
+  assert.deepEqual(errors, []);
 });

@@ -377,11 +377,16 @@ a session (an update notice, for example).
 | `notification.beforeSend` | filter | 1       | the value `{ kind, title, preview }`                           | an object, `undefined` or `false` (below) |
 
 **`session.turnFinished`**: a coding session went from working to idle: one finished
-turn. A permission prompt in the middle of a turn is not a finished turn. It fires
-whether or not a push device is registered. A mod that starts listening (enabled, or
-started after a restart) while a turn is running is not told about that turn, because it
-missed its start. After a pause in listening (the mod was stopped or disabled during a
-turn and listens again once the session is idle), one old turn may be announced once.
+turn. The payload's `session` and `context.session` name the same session; `context.session`
+is the one AgentPier's rule used to decide that you are told. A permission prompt in the middle of a turn is not a finished turn. It fires
+whether or not a push device is registered. AgentPier sees a turn at its next check of the
+sessions (every few seconds) or when the CLI reports the turn's start; a turn that starts
+and ends between two checks, on a CLI that does not report its turn starts, is not seen.
+A turn a background task started counts like any other. A mod that starts listening
+(enabled, or started after a restart) while a turn is running may or may not be told
+about that turn: it is, unless the turn ends before AgentPier's next check. After a pause
+in listening (the mod was stopped or disabled during a turn and listens again once the
+session is idle), one old turn may be announced once.
 
 **`run.finished`**: a pipeline run ended. `status` is `completed`, `failed` or
 `cancelled`; `pipelineName` and `projectId` may be `null`. The delivery has no session
@@ -441,6 +446,8 @@ owner's agents, AgentPier's own notices about mods and notifications a mod sends
 with `host.notify` never pass through the filter: a mod cannot hide something that waits
 for the owner or something that went wrong. A `session-message` that a mod suppresses
 tells the session that sent it that a mod suppressed it.
+The kind names in the table are part of the point's contract: renaming one raises the
+point's version.
 
 ### Who is told
 

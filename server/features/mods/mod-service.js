@@ -219,7 +219,10 @@ export function createModService(
     pending: record.pending && {
       ...record.pending,
       manifest: shownTools(record.pending.manifest),
-      hookNotes: outdatedHooks(record.pending.manifest),
+      hookNotes: outdatedHooks(record.pending.manifest).map((note) => ({
+        modId: record.id,
+        ...note,
+      })),
     },
     web: enabledGlobally ? webEntryOf(record) : null,
     status: statusOf(record),
