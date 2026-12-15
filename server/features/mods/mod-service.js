@@ -41,23 +41,23 @@ const SETTINGS = {
  */
 export function createModService(
   services,
-  {
-    dataDir,
-    env = process.env,
-    routeTimeoutMs,
-    live = services.live,
-    supervisorOptions = {},
-  } = {},
+  { dataDir, env = process.env, routeTimeoutMs, live, supervisorOptions = {} } = {},
 ) {
   const enabledGlobally = env.AGENTPIER_MODS !== "off";
   let closed = false;
   const announce = () => modsChanged(services.live);
+  // The app attaches its live hub after the services exist: look it up on each use.
+  const hub = {
+    define: (topic) => (live ?? services.live)?.define?.(topic),
+    remove: (name) => (live ?? services.live)?.remove?.(name),
+    invalidate: (name) => (live ?? services.live)?.invalidate?.(name),
+  };
   const store = new ModStore({ dataDir, onChange: announce });
   // AgentPier's own lines; the supervisor marks the mod's output as the mod's.
   const log = (id, line) => store.appendLog(id, line, "agentpier");
   const hostApi = createModHostApi(services, {
     store,
-    signal: (topic) => live?.invalidate(topic),
+    signal: (topic) => hub.invalidate(topic),
   });
   const supervisor = new ModSupervisor({
     ...supervisorOptions,
@@ -81,7 +81,7 @@ export function createModService(
   const webReports = createWebReports({ store, log });
   const liveReads = createModLive({ store, supervisor, timeoutMs: routeTimeoutMs });
   const topics = createModTopics({
-    hub: live,
+    hub,
     store,
     read: (id, name) => liveReads.readLive(id, name),
     log,
