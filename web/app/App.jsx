@@ -41,6 +41,7 @@ import useViewRouting from "../features/views/useViewRouting.js";
 import SingleViewDropTarget from "../features/views/SingleViewDropTarget.jsx";
 import { itemFromRoute, tabOfMode } from "../features/views/click-rule.js";
 import { useViewPreload } from "./view-preload.js";
+import useModsRuntime from "../lib/mods/useModsRuntime.js";
 const AgentsPage = lazy(() => import("../features/assistants/AgentsPage.jsx"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage.jsx"));
 const CodingPage = lazy(() => import("../features/coding/CodingPage.jsx"));
@@ -140,6 +141,7 @@ function Application() {
     setMobileNav,
     setModal,
   });
+  useModsRuntime(navigate);
   // The page that shows the address: new areas render today's pages until they have
   // their own (route-screens.js); cross-links keep the address as their origin.
   const route = screenRoute(address);
