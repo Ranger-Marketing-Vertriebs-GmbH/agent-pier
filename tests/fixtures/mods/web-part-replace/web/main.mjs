@@ -11,7 +11,11 @@ export function activate(api) {
         disabled: !canType,
         onChange: (event) => setText(event.target.value),
       }),
-      h("button", { type: "button", disabled: !canSend, onClick: send }, "Fixture send"),
+      h(
+        "button",
+        { type: "button", disabled: !canSend, onClick: () => send() },
+        "Fixture send",
+      ),
     );
   }
   api.parts.replace("chat.composer", FixtureInput, { version: 1 });
