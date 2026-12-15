@@ -1,8 +1,8 @@
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 
 // No JSX here: the unit tests load this file in plain Node.
 import { AreaBoundary } from "./ModArea.js";
-import { resolvePart } from "./parts.js";
+import { resolvePart, skippedMods } from "./parts.js";
 import { modRegistry, useModItems } from "./registry.js";
 
 /**
@@ -50,14 +50,25 @@ export function partElement(items, id, session, contract, children, registry) {
  * A part of the owner's app that mods may replace or wrap. `children` is the default
  * rendering, `contract` the part's props (an override gets exactly these, a wrapper also
  * `children`). Without an applying override this is `children`, with no extra element.
+ * `notice` is a component the host passes; it gets `{ mods, part }` and renders above
+ * the part for the mods that have an override written for another version of it.
  */
 export default function Part({
   id,
   session = null,
   contract,
   children,
+  notice = null,
   registry = modRegistry,
 }) {
   const items = useModItems("part", registry);
-  return partElement(items, id, session, contract, children, registry);
+  const element = partElement(items, id, session, contract, children, registry);
+  const mods = notice ? skippedMods(items, id, session) : [];
+  if (!mods.length) return element;
+  return createElement(
+    Fragment,
+    null,
+    createElement(notice, { mods, part: id }),
+    element,
+  );
 }

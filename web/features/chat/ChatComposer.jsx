@@ -7,6 +7,7 @@ import useSlashCompletion from "./useSlashCompletion.js";
 import ChatAttachments from "./ChatAttachments.jsx";
 import ModArea from "../../lib/mods/ModArea.js";
 import Part from "../../lib/mods/Part.js";
+import PartUpdateNotice from "../mods/PartUpdateNotice.jsx";
 import {
   composerBusy,
   composerCanAdd,
@@ -177,7 +178,12 @@ export default function ChatComposer(props) {
   const canAdd = composerCanAdd(state);
   const canRemove = composerCanRemove(state);
   return (
-    <Part id="chat.composer" session={props.session} contract={composerContract(state)}>
+    <Part
+      id="chat.composer"
+      session={props.session}
+      contract={composerContract(state)}
+      notice={PartUpdateNotice}
+    >
       <DefaultComposer
         {...props}
         canSend={canSend}

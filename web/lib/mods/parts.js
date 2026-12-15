@@ -38,6 +38,26 @@ export function resolvePart(items, id, session = null) {
   return { replace, wraps, skipped, shadowed };
 }
 
+/**
+ * The mods to name in the "needs an update" line of part `id` for `session`: one
+ * `{ modId, modName, part }` per mod that has an override written for another version
+ * of the part. An override with a CLI condition counts only for a session of that CLI.
+ */
+export function skippedMods(items, id, session = null) {
+  const { skipped } = resolvePart(items, id, session);
+  const mods = new Map();
+  for (const item of skipped) {
+    if (item.cli && !(session != null && item.cli.includes(session.tool))) continue;
+    if (!mods.has(item.modId))
+      mods.set(item.modId, {
+        modId: item.modId,
+        modName: item.modName || item.modId,
+        part: id,
+      });
+  }
+  return [...mods.values()];
+}
+
 const overlaps = (a, b) => !a || !b || a.some((id) => b.includes(id));
 
 /**
