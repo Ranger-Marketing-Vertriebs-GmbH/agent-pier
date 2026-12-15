@@ -20,6 +20,7 @@ export const CHAPTER_OF = {
   Permissions: START,
   "The client library": "server",
   "Host API": "server",
+  "Server hooks": "hooks",
   "Rules of the process": "server",
   Limits: "server",
   "The web part": "web",
@@ -37,6 +38,10 @@ export const CHAPTERS = [
   {
     topic: "server",
     when: "a mod with tools or a background process: the client library, tool handlers, every host API call with its permission, process rules and limits.",
+  },
+  {
+    topic: "hooks",
+    when: "a mod that reacts to a finished session turn or pipeline run, or changes or suppresses notifications: the hook points, what each gets and returns, who is told, timeouts and a complete example.",
   },
   {
     topic: "web",
@@ -162,6 +167,7 @@ export function createGuideChapters({ read } = {}) {
       'Read a chapter with `mod_guide { topic: "<name>" }`. What you need depends on the kind of mod:',
       "",
       "- A mod with tools or a background process (a `server` entry): read `server` before writing the code.",
+      "- A mod that reacts to finished turns or runs, or filters notifications: read `hooks` (and `server`).",
       "- A mod with a web part (`web: true`, a `web` entry): read `web` before writing any code, and `routes-live` if its pages talk to the mod's process.",
       "- A mod that replaces or wraps a built-in part of the app (for example the chat input): read `web` and `parts`.",
       "- Always, before `mod_install`: skim `checking`.",

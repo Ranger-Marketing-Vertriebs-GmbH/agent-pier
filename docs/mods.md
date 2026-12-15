@@ -28,15 +28,16 @@ part** that runs in the owner's AgentPier app in the browser ([The web part](#th
   pages or components beyond that.
 - **Routes only for its own pages.** A mod's routes answer the owner's browser, signed
   in as the owner. They are not public and cannot receive webhooks.
-- **No hooks yet.** A mod cannot intercept or change sessions, messages or other
-  AgentPier events; it acts only when one of its tools is called or on its own timers.
+- **Hooks at three points only.** A mod can be told when a session finishes a turn and
+  when a pipeline run ends, and can change or suppress some notifications before they
+  are sent ([Reacting to events and notifications](#reacting-to-events-and-notifications)).
+  It cannot intercept tool calls, messages or what is typed into a CLI, and it cannot
+  change what a session does.
 - **Your interactive coding sessions only.** Mods are written from, and their tools are
   offered to, owner interactive sessions only, and mods can list, prompt or start only
   these. An owner interactive session is a coding session the owner started: not a shell, a pipeline stage, a sign-in session, a restricted user's session, a session an agent started, a session an Autopilot order holds (also one the owner attached to an order later, for as long as the order holds it) or a work or repair session of an automatic ticket sequence; a session the owner started from a ticket by hand is one.
 - **No package installation.** AgentPier runs no `npm install` and no install scripts
   for a mod; a mod uses Node.js built-ins or ships the files it needs.
-
-A later stage adds server hooks that observe or change AgentPier events.
 
 ## Let a session write a mod
 
@@ -86,6 +87,10 @@ installed mod, not only the session that wrote it. If a session submits a newer 
 not approve the old one: the dialog asks you to review the new version.
 
 ### What approving means
+
+A mod that reacts to events or notifications lists them in the approval under **Reacts
+to**; a hook the mod did not have before is marked **New** and always needs your
+approval, also in development mode.
 
 The approval dialog says, in these words:
 
@@ -139,6 +144,35 @@ the app** while it is enabled (and **Stopped** while it is not), and the **Enabl
 says "Loads the mod's part in the app. It has no server part to run." A web part that
 failed to load shows **Failed**. `mods_list` reports the same state as `app`; a session
 asks for such a mod with `mod_create` and `web: true, server: false`.
+
+## Reacting to events and notifications
+
+A mod may react to three things, listed on its page under **Reacts to**:
+
+- **A session finishes a turn.** The mod is told which session (its id, CLI, project and
+  name). A permission prompt in the middle of a turn is not a finished turn.
+- **A pipeline run ends.** The mod is told the run, its pipeline and whether it
+  completed, failed or was cancelled.
+- **A notification is about to be sent.** The mod may change the text of the
+  notification or suppress it.
+
+Only informational notifications can be changed or suppressed: a session finished a
+turn or ended, a message from a session, a completed pipeline run, an agent's check-in
+or routine result, and an available update. **Approval requests, questions, warnings and
+failures always reach you**, as do AgentPier's own notices about mods and notifications a
+mod sends itself. A changed title or text shows only on devices you set to show
+previews.
+
+A mod is told only about the sessions and projects its own tools are offered for (your
+interactive coding sessions that its CLI and project settings allow); never about
+pipeline stages, shells or other sessions. A mod that is slow or fails never holds
+AgentPier up: a notification filter has one second per mod and three seconds in all, and
+the notification is sent unchanged when it does not answer; a filter that did not answer
+in time is not asked for a minute. Failures appear in the mod's **Log** as
+`hook <point>: …`. When a mod was written for another version of an event than this
+AgentPier offers, its page and its approval say "Written for version … of this event; this
+AgentPier has version …. The mod needs an update.", and the hook does nothing until the
+mod is updated.
 
 ## The web part
 

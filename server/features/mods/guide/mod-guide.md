@@ -8,6 +8,8 @@ wants, a **web part** that runs in the owner's AgentPier app in the browser. A m
 
 - offer **tools** to the owner's coding sessions (they appear as
   `mod__<id>__<tool>`, with `-` in the id written as `_`),
+- react to **events** (a session finished a turn, a pipeline run ended) and change or
+  suppress some notifications with **server hooks** (see [Server hooks](#server-hooks)),
 - run in the **background** (timers, schedules) and use the **host API**: notify the
   owner, list sessions, send text to a session, start or resume a session, and keep
   data in its own storage, and
@@ -29,9 +31,11 @@ Say so plainly to the user instead of trying:
 - **Routes only for its own web part.** A mod's routes answer the owner's browser
   (signed in as the owner); they are not public and cannot receive webhooks from
   other services. (Do not open your own listening port as a workaround.)
-- **No hooks.** A mod cannot intercept or change sessions, tool calls, messages or
-  any AgentPier event. It only acts when one of its tools is called or on its own
-  timers.
+- **Hooks only at three points.** A mod can observe a finished session turn and a
+  finished pipeline run, and change or suppress the informational notifications on the
+  allowlist of [Server hooks](#server-hooks). It cannot hook tool calls, messages or CLI
+  input, cannot change what a session does, and cannot filter approval requests, questions,
+  warnings or failures.
 - No package installation: AgentPier runs no `npm install` and no lifecycle scripts.
   Use Node.js built-ins; if you need a small library, copy (vendor) its file into the
   mod folder.
@@ -123,20 +127,21 @@ is offered.
 }
 ```
 
-| Field         | Required | Meaning                                                                                                                                                                   |
-| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`; stays the same across versions.                                                                                                    |
-| `name`        | yes      | 1–60 characters, shown to the owner.                                                                                                                                      |
-| `version`     | yes      | `major.minor.patch`, for example `1.0.0`.                                                                                                                                 |
-| `apiVersion`  | yes      | Must be `1`.                                                                                                                                                              |
-| `description` | no       | Up to 500 characters, shown to the owner.                                                                                                                                 |
-| `author`      | no       | Up to 100 characters.                                                                                                                                                     |
-| `appliesTo`   | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools.                                                           |
-| `permissions` | no       | What the mod may use; see below. Default `[]`.                                                                                                                            |
-| `server`      | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`.                                                    |
-| `tools`       | no       | Up to 50 tools; requires the `tools` permission and `server`.                                                                                                             |
-| `web`         | no       | Path of the web part's entry inside the `web/` folder, `web/<path>.mjs` or `.js` (subfolders allowed, for example `web/app/main.mjs`); see [The web part](#the-web-part). |
-| `live`        | no       | Up to 10 live topic names, each `^[a-z][a-zA-Z0-9]{0,30}$`; requires the `live` permission and `server`.                                                                  |
+| Field         | Required | Meaning                                                                                                                                                                                                                                                                                                |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`; stays the same across versions.                                                                                                                                                                                                                                 |
+| `name`        | yes      | 1–60 characters, shown to the owner.                                                                                                                                                                                                                                                                   |
+| `version`     | yes      | `major.minor.patch`, for example `1.0.0`.                                                                                                                                                                                                                                                              |
+| `apiVersion`  | yes      | Must be `1`.                                                                                                                                                                                                                                                                                           |
+| `description` | no       | Up to 500 characters, shown to the owner.                                                                                                                                                                                                                                                              |
+| `author`      | no       | Up to 100 characters.                                                                                                                                                                                                                                                                                  |
+| `appliesTo`   | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools.                                                                                                                                                                                        |
+| `permissions` | no       | What the mod may use; see below. Default `[]`.                                                                                                                                                                                                                                                         |
+| `server`      | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`.                                                                                                                                                                                 |
+| `hooks`       | no       | Up to 10 entries `{ "point", "version" }`, one per hook point (`session.turnFinished`, `run.finished`, `notification.beforeSend`), `version` the version of the point it was written for (now 1 for all); requires `server`. A new hook needs the owner's approval; see [Server hooks](#server-hooks). |
+| `tools`       | no       | Up to 50 tools; requires the `tools` permission and `server`.                                                                                                                                                                                                                                          |
+| `web`         | no       | Path of the web part's entry inside the `web/` folder, `web/<path>.mjs` or `.js` (subfolders allowed, for example `web/app/main.mjs`); see [The web part](#the-web-part).                                                                                                                              |
+| `live`        | no       | Up to 10 live topic names, each `^[a-z][a-zA-Z0-9]{0,30}$`; requires the `live` permission and `server`.                                                                                                                                                                                               |
 
 Each tool: `name` (`^[a-z][a-z0-9_]{0,40}$` without `__`, unique), `description` (up to 500
 characters; sessions read it, so say what the tool does and returns), `inputSchema`
@@ -191,8 +196,8 @@ const host = connect({
 });
 ```
 
-`connect({ tools, routes, live, onStart })` answers AgentPier's greeting (`mod.hello`),
-its tool calls (`tool.call`) and, for a web part, its route calls and live reads (see
+`connect({ tools, routes, live, hooks, onStart })` answers AgentPier's greeting (`mod.hello`),
+its tool calls (`tool.call`), its hook deliveries (see [Server hooks](#server-hooks)) and, for a web part, its route calls and live reads (see
 [Routes and live topics](#routes-and-live-topics)) and returns the host API object `host` with `host.modId`,
 `host.storageDir` (a private folder you may also write files to), `host.notify`,
 `host.sessions.*`, `host.live.signal` and `host.storage.*`. Every host method returns a promise and
@@ -333,6 +338,175 @@ const { keys } = await host.storage.list();
 (more than 16 host calls at once), `MOD_INTERNAL` (AgentPier failed),
 `MOD_TIMEOUT`, `MOD_STOPPED` (the connection closed).
 
+## Server hooks
+
+A **hook** is a function of the mod's process that AgentPier calls when something happens
+in AgentPier. There are two kinds:
+
+- An **event** tells the mod that something happened. The mod's result is ignored: an
+  event can never change anything.
+- A **filter** is asked about a value on its way out and may change it or veto it.
+
+A hook needs no permission, but it is listed in `mod.json` `hooks` with the `version` of
+the point it was written for, and the mod needs a `server` entry. Pass the functions to
+`connect({ hooks })`, keyed by the point's name:
+
+```js
+const host = connect({
+  hooks: {
+    async "session.turnFinished"(payload, context) {},
+    async "notification.beforeSend"(value, context) {
+      return undefined;
+    },
+  },
+});
+```
+
+Every handler is `async (payloadOrValue, context) => result` with
+`context = { point, version, session }`. `session` is `{ id, cli, projectId }` of the
+session the delivery is about (`projectId` may be `null`), and `null` when the delivery
+belongs to no session: always for `run.finished`, and for a notification that is not about
+a session (an update notice, for example).
+
+### The points
+
+| Point                     | Kind   | Version | Handler gets                                                   | Result                                    |
+| ------------------------- | ------ | ------- | -------------------------------------------------------------- | ----------------------------------------- |
+| `session.turnFinished`    | event  | 1       | `{ session: { id, cli, projectId, name } }` (`name` or `null`) | ignored                                   |
+| `run.finished`            | event  | 1       | `{ run: { id, projectId, pipelineName, status } }`             | ignored                                   |
+| `notification.beforeSend` | filter | 1       | the value `{ kind, title, preview }`                           | an object, `undefined` or `false` (below) |
+
+**`session.turnFinished`**: a coding session went from working to idle: one finished
+turn. A permission prompt in the middle of a turn is not a finished turn. It fires
+whether or not a push device is registered. A mod that starts listening (enabled, or
+started after a restart) while a turn is running is not told about that turn, because it
+missed its start. After a pause in listening (the mod was stopped or disabled during a
+turn and listens again once the session is idle), one old turn may be announced once.
+
+**`run.finished`**: a pipeline run ended. `status` is `completed`, `failed` or
+`cancelled`; `pipelineName` and `projectId` may be `null`. The delivery has no session
+(`context.session` is `null`).
+
+**`notification.beforeSend`**: AgentPier is about to send a push notification. The value
+is `{ kind, title, preview }`, all strings:
+
+- `kind` is the kind of notification; a mod cannot change it.
+- `title` is `""` wherever AgentPier picks the title itself (every kind but
+  `session-message`, whose title is the session's own).
+- `preview` is the text of the notification, `""` when it has none.
+
+A handler returns one of:
+
+- an **object**: it replaces the value. Return the whole value with your changes
+  (`{ ...value, preview }`): only `title` and `preview` are taken, `kind` and any other key
+  are ignored, and both must be strings, `title` up to 200 and `preview` up to 4000
+  characters. Otherwise the answer is ignored and logged. An empty `title` leaves the title
+  as it is; an empty `preview` removes the preview.
+- `undefined` (return nothing): the value stays as it is.
+- `false`: the notification is not sent at all (a veto; later mods are not asked).
+
+A title or preview a mod sets shows only on devices the owner set to show previews. A
+title a mod sets does not appear anywhere else, so prefer changing the `preview`.
+
+**Which notifications a mod is asked about.** Only the informational kinds
+`session-completed`, `session-ended`, `session-message`, `pipeline-completed`,
+`agent-checkin`, `agent-routine` and `update-available`. Approval requests, questions,
+warnings and failures, AgentPier's own notices about mods and notifications a mod sends
+itself with `host.notify` never pass through the filter: a mod cannot hide something that
+waits for the owner or something that went wrong.
+
+### Who is told
+
+The rule is the one that offers the mod's tools to a session. A delivery about a session
+goes to a mod only when the session is one of the owner's interactive coding sessions
+(not a shell, a pipeline stage, a sign-in session, a restricted user's session, an
+agent's or Autopilot's session), the mod's `appliesTo` includes the session's CLI, and
+the owner has not limited the mod to other projects. A delivery with a project and no
+session (`run.finished`) goes to the mods the owner selected for that project; one with
+neither goes to every mod. Disabled, stopped and unapproved mods receive nothing, and
+mods are asked in the owner's order of mods.
+
+### Time and failure
+
+Hooks never block AgentPier and fail open: whatever goes wrong, the value stays as it was.
+
+- A filter has **1000 ms** per mod and **3000 ms** for one value across all mods. A filter
+  that does not answer in time is skipped for this value and **paused for 60 s**; it is
+  asked again afterwards.
+- An event has **10000 ms**. At most **8** events are in flight per mod; further ones are
+  dropped (the log says how many). AgentPier hands events to one mod in the order they
+  happened, but a handler may still run when the next arrives: change stored state one
+  event at a time, as the example does. No order is promised between an event and a
+  notification about the same turn.
+- A handler that throws, an answer of the wrong shape and a hook written for another
+  version are logged and ignored.
+- A hook that was written for another `version` than this AgentPier offers is skipped,
+  and the owner sees "needs an update" on the Mods page. Raise the hook's `version` in
+  `mod.json` when the point's payload changes in a way the mod can handle: new keys may
+  appear within a version, so ignore keys you do not know.
+- Failures go to the mod's log as `hook <point>: <message>`, at most one line per mod and
+  point per minute (with the count of what was held back). Read it with `mod_logs`.
+- A new hook is a widening: it needs the owner's approval, also in development mode, and
+  the approval dialog lists it under "Reacts to".
+
+### Example: a turn counter
+
+A mod that counts the turns sessions finish today and prefixes the preview of "session
+finished" notifications with that count. It uses one event handler and one filter
+handler and the `storage` permission. The preview shows only on devices that show
+previews.
+
+```json mod.json
+{
+  "id": "turn-counter",
+  "name": "Turn counter",
+  "version": "1.0.0",
+  "description": "Counts the turns finished today and adds the count to their notification.",
+  "apiVersion": 1,
+  "permissions": ["storage"],
+  "server": "server.mjs",
+  "hooks": [
+    { "point": "session.turnFinished", "version": 1 },
+    { "point": "notification.beforeSend", "version": 1 }
+  ]
+}
+```
+
+```js server.mjs
+import { connect } from "./agentpier-mod.mjs";
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+// One count at a time: two events that arrive together must not overwrite each other.
+let counting = Promise.resolve();
+
+const host = connect({
+  hooks: {
+    "session.turnFinished": () => {
+      const run = counting.then(async () => {
+        const { value } = await host.storage.get("turns");
+        const count = value?.day === today() ? value.count : 0;
+        await host.storage.set("turns", { day: today(), count: count + 1 });
+      });
+      counting = run.catch(() => {});
+      return run;
+    },
+    "notification.beforeSend": async (value) => {
+      if (value.kind !== "session-completed") return; // leave every other kind alone
+      const { value: turns } = await host.storage.get("turns");
+      if (turns?.day !== today()) return;
+      return {
+        ...value,
+        preview: `Turns finished today: ${turns.count}. ${value.preview}`.trim(),
+      };
+    },
+  },
+});
+```
+
+What hooks cannot do: there are no hooks on tool calls, on messages or on what is typed
+into a CLI, and approvals cannot be filtered. A mod cannot change what a session does.
+
 ## Rules of the process
 
 - **stdout is the protocol.** Never write to it. The client library redirects
@@ -361,6 +535,7 @@ const { keys } = await host.storage.list();
 - 50 mods, installed or waiting for approval: submitting a new id beyond them fails
   with `MOD_LIMIT` until the owner deletes one. Submitting an existing mod again works.
 - 50 tools; 16 KiB per input schema.
+- Hooks: at most 10 per mod; a filter has 1000 ms per mod and 3000 ms for one value, an event 10000 ms, with at most 8 events in flight per mod (further ones are dropped).
 - 60 seconds per tool call; 16 concurrent host calls (`MOD_BUSY` beyond).
 - Storage: keys up to 200 characters, values up to 256 KiB, 16 MiB in all.
 - Notifications: 30 per hour. Session starts: 6 per hour by default (owner-set).

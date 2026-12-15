@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { approveShown, running, setup, until } from "../helpers/mods.js";
+import { acceptedNoticeText } from "../../server/features/notifications/push-validation.js";
 import { createModService } from "../../server/features/mods/mod-service.js";
 
 const FIXTURES = new URL("../fixtures/mods/", import.meta.url).pathname;
@@ -528,4 +530,57 @@ test("hooks: has() writes no log line; the version mismatch is recorded on deliv
   hooks.emit("session.turnFinished", {}, { sessionId: "s1" });
   await until(() => (noted().length ? true : null));
   assert.equal(noted().length, 1);
+});
+
+// The files of the guide's hooks example: fences tagged with a file name.
+function guideHooksExample() {
+  const guide = readFileSync(
+    new URL("../../server/features/mods/guide/mod-guide.md", import.meta.url),
+    "utf8",
+  );
+  const start = guide.indexOf("### Example: a turn counter");
+  const end = guide.indexOf("\n## ", start);
+  assert.ok(start > 0 && end > start);
+  const files = new Map();
+  for (const match of guide
+    .slice(start, end)
+    .matchAll(/^```(?:json|js) ([\w./-]+)\n([\s\S]*?)^```$/gm))
+    files.set(match[1], match[2]);
+  return files;
+}
+
+test("hooks: the guide's example runs as a real mod", async (t) => {
+  const { cwd, mods, hooks } = await boot(t);
+  const files = guideHooksExample();
+  assert.deepEqual([...files.keys()], ["mod.json", "server.mjs"]);
+  const dir = path.join(cwd, "turn-counter");
+  await fs.mkdir(dir, { recursive: true });
+  for (const [name, text] of files) await fs.writeFile(path.join(dir, name), text);
+  await fs.copyFile(CLIENT, path.join(dir, "agentpier-mod.mjs"));
+  await mods.submit({ sessionId: "s1", path: "turn-counter" });
+  await approveShown(mods, "turn-counter");
+  await mods.setEnabled("turn-counter", true);
+  await running(mods, "turn-counter");
+
+  const ask = (kind) =>
+    hooks.filter(
+      POINT,
+      { kind, title: "", preview: "Done." },
+      { sessionId: "s1", accept: acceptedNoticeText },
+    );
+  // Two turns finish together: both are counted.
+  hooks.emit("session.turnFinished", { session: { id: "s1" } }, { sessionId: "s1" });
+  hooks.emit("session.turnFinished", { session: { id: "s1" } }, { sessionId: "s1" });
+  const counted = await until(async () => {
+    const answer = await ask("session-completed");
+    return answer.value.preview.startsWith("Turns finished today: 2.") && answer;
+  });
+  assert.equal(counted.value.preview, "Turns finished today: 2. Done.");
+  assert.equal(counted.value.title, "");
+  // Another kind is left alone.
+  assert.deepEqual((await ask("session-ended")).value, {
+    kind: "session-ended",
+    title: "",
+    preview: "Done.",
+  });
 });
