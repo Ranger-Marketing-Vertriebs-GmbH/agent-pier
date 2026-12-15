@@ -210,9 +210,10 @@ The sections below are named by the protocol method; the client call is given fi
   is returned to the session as the tool result.
 - A handler has **60 seconds**; after that the call fails with `MOD_TIMEOUT`.
 - Throw an `Error` to fail the call; its message reaches the session.
-- Tool calls can arrive as soon as the process answered the greeting, also while
-  `onStart` still runs. A handler that needs state `onStart` loads must wait for it
-  (for example on a promise `onStart` resolves).
+- Tool calls (and route calls and live reads, see
+  [Routes and live topics](#routes-and-live-topics)) can arrive as soon as the process
+  answered the greeting, also while `onStart` still runs. A handler that needs state
+  `onStart` loads must wait for it (for example on a promise `onStart` resolves).
 
 ## Host API
 
@@ -429,6 +430,7 @@ topic. Create the folder with `mod_create { id, name, dir, web: true }` (it writ
 ```
 
 ```js server.mjs
+import { randomUUID } from "node:crypto";
 import { connect } from "./agentpier-mod.mjs";
 
 async function readNotes() {
@@ -445,7 +447,8 @@ const host = connect({
         throw Object.assign(new Error("A note needs 1 to 500 characters."), {
           status: 400,
         });
-      const notes = [...(await readNotes()), { text, at: new Date().toISOString() }];
+      const note = { id: randomUUID(), text, at: new Date().toISOString() };
+      const notes = [...(await readNotes()), note];
       await host.storage.set("notes", notes.slice(-100));
       await host.live.signal("notes");
       return { ok: true };
@@ -483,6 +486,7 @@ export function activate(api) {
       h("input", {
         value: text,
         "aria-label": "Note",
+        style: { background: "var(--surface-input)", color: "var(--text)" },
         onChange: (event) => setText(event.target.value),
       }),
       h(ui.Button, { variant: "primary", onClick: add, disabled: !text.trim() }, "Add"),
@@ -491,7 +495,7 @@ export function activate(api) {
       h(
         "ul",
         null,
-        notes.map((note) => h("li", { key: note.at }, note.text)),
+        notes.map((note) => h("li", { key: note.id }, note.text)),
       ),
     );
   }
@@ -508,7 +512,8 @@ export function activate(api) {
 ```
 
 Then `mod_check`, `mod_install`, and ask the owner to approve and enable the mod. The
-page is at `/m/quick-notes`; the menu entry "Notes" appears in the sidebar.
+page is at `/m/quick-notes`; the menu entry "Notes" appears in the sidebar's **Menu**,
+in its group **Mods**.
 
 ### `activate(api)`
 
@@ -552,7 +557,8 @@ list of strings, or `{ de, en }` of either.
     `variant` is `"primary"`, `"secondary"` (default), `"danger"` or `"destructive"`,
     `compact` a boolean for dense rows; other props go to the `<button>`.
   - `api.ui.Modal`: a dialog; `{ title, close, footer, wide, children }` (`close` is
-    called on Escape and the close button; render it only while open).
+    called on Escape and the close button; render it only while open). It renders in
+    place, inside whatever surrounds your component (see the areas below).
   - `api.ui.ConfirmDialog`: props `title`, `body`, `confirmLabel`, `onConfirm`,
     `onCancel` and `destructive`; `onConfirm` may be async (the dialog shows busy and
     errors).
@@ -561,7 +567,11 @@ list of strings, or `{ de, en }` of either.
     `waiting`, `ok`, `error`, `idle`, `warning`, `pending`, `unknown`.
   - `api.ui.Icon`: `{ name, size }` (default 18); names as for menu entries below.
 
-For colours and spacing use the app's tokens in styles, for example
+There is no text field component: use `h("input", …)` or `h("textarea", …)` with
+token styles, for example `background: "var(--surface-input)"`,
+`border: "1px solid var(--line)"`, `borderRadius: "var(--radius-md)"`,
+`color: "var(--text)"` and `font: "inherit"`. For colours and spacing use the app's
+tokens in styles, for example
 `style: { color: "var(--accent)", padding: "var(--space-2)" }`.
 
 #### `api.routes.add({ path, component, title? })`
@@ -580,7 +590,8 @@ available" with a link to the Mods page.
 
 #### `api.sidebar.add({ id, label, icon?, path })`
 
-A menu entry in the sidebar's mods group that opens the page `path`. `icon` is one of
+A menu entry that opens the page `path`, in the group **Mods** of the sidebar's
+**Menu**. `icon` is one of
 AgentPier's icon names: `upload`, `download`, `history`, `chats`, `summarise`,
 `refresh`, `plus`, `terminal`, `grid`, `users`, `folder`, `folder-plus`, `arrow`,
 `back`, `up`, `close`, `menu`, `edit`, `stop`, `mic`, `talk`, `trash`, `link`,
@@ -614,7 +625,10 @@ api.search.add({
 #### `api.commands.add({ id, label, aliases?, run })`
 
 An action in the owner's search. `run()` is called after the search closed; an error it
-throws (or a promise it rejects) is caught and shown on the Mods page.
+throws (or a promise it rejects) is caught and shown on the Mods page. `run` is not a
+component and cannot render anything: to open a dialog, give it a page of its own (for
+example `api.routes.add({ path: "new", … })` with a page that shows the dialog) and
+navigate there with `api.navigate("new")`.
 
 ```js
 api.commands.add({
@@ -638,7 +652,16 @@ side, in the owner's order of mods.
 
 The component gets exactly one prop, `session`: `{ id, cli }` of the session it is
 shown for (`cli` is the coding CLI id, for example `"claude"` or `"codex"`), or `null`.
-Keep it small: a compact button, a status dot. Option `cli` (a CLI id or a list) shows
+Keep it small: a compact button, a status dot.
+
+Areas render inside AgentPier's own elements, and so does a dialog your component opens
+(`api.ui.Modal` renders in place). `composer.toolbar` sits inside the chat input's
+`<form>`: use no `<form>` there (a form inside that form submits it and reloads the
+app). Add on a button's `onClick` instead, and keep key presses in your fields from
+reaching the chat input with `event.stopPropagation()` in `onKeyDown` (let Escape
+through: it closes the dialog).
+
+Option `cli` (a CLI id or a list) shows
 the component only for sessions of those CLIs, so it only makes sense in the session
 areas; with `cli` set it never shows in `sidebar` or `settings`.
 
@@ -817,7 +840,8 @@ dispose function, a component that throws while rendering (a page shows "This pa
 crashed" with the message; an area component simply disappears), a command's `run`,
 and text overrides with unknown keys. The owner sees them on the **Mods page**, in the
 mod's details under **In the app** (state "Failed" and each failure with where it
-happened and its message, such as `activate: …` or `area composer.toolbar: …`).
+happened and its message, such as `activate: …` or `area composer.toolbar: …`). That
+list belongs to the browser tab: a reload starts it over, while the log keeps the lines.
 
 The same failures reach the mod's log, so **read `mod_logs` after the owner approved
 and enabled the mod** (and after every `mod_reload`): an AgentPier line
@@ -848,6 +872,9 @@ processes keep running.
 - A live topic used in `api.live.useTopic` but missing in `mod.json` `live`, or `live`
   without the `live` permission.
 - A `cli` condition on `sidebar` or `settings` parts: they then never show.
+- A `<form>` in an area component or its dialog: in `composer.toolbar` it sits inside
+  the chat input's form. Use buttons with `onClick`.
+- Rendering from a command's `run`: navigate to a page that shows the dialog.
 - A token, icon or text name guessed instead of looked up with `mod_guide { topic }`:
   it is refused.
 - Starting timers in `activate` without returning a dispose function that stops them.
