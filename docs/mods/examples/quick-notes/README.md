@@ -48,9 +48,9 @@ without a reload.
   while the mod restarts) next to the last list, and each failed add or delete in place.
 - All texts are in German and English (`{ de, en }` and `api.useLanguage()`); styles use
   AgentPier's components (`api.ui`) and tokens, no colours of their own.
-- The add field is no `<form>`: in the composer toolbar it sits inside the chat input's
-  form. It adds on **Add** and on Ctrl+Enter / Cmd+Enter, and keeps its key presses
-  from the chat input.
+- The add form submits on Enter or **Add**. From the composer toolbar it opens in
+  `api.ui.Modal`, which AgentPier shows outside the chat input, so the form works there
+  and sends nothing to the session.
 
 ## Files
 

@@ -557,8 +557,7 @@ list of strings, or `{ de, en }` of either.
     `variant` is `"primary"`, `"secondary"` (default), `"danger"` or `"destructive"`,
     `compact` a boolean for dense rows; other props go to the `<button>`.
   - `api.ui.Modal`: a dialog; `{ title, close, footer, wide, children }` (`close` is
-    called on Escape and the close button; render it only while open). It renders in
-    place, inside whatever surrounds your component (see the areas below).
+    called on Escape and the close button; render it only while open).
   - `api.ui.ConfirmDialog`: props `title`, `body`, `confirmLabel`, `onConfirm`,
     `onCancel` and `destructive`; `onConfirm` may be async (the dialog shows busy and
     errors).
@@ -654,12 +653,11 @@ The component gets exactly one prop, `session`: `{ id, cli }` of the session it 
 shown for (`cli` is the coding CLI id, for example `"claude"` or `"codex"`), or `null`.
 Keep it small: a compact button, a status dot.
 
-Areas render inside AgentPier's own elements, and so does a dialog your component opens
-(`api.ui.Modal` renders in place). `composer.toolbar` sits inside the chat input's
-`<form>`: use no `<form>` there (a form inside that form submits it and reloads the
-app). Add on a button's `onClick` instead, and keep key presses in your fields from
-reaching the chat input with `event.stopPropagation()` in `onKeyDown` (let Escape
-through: it closes the dialog).
+`api.ui.Modal` and `api.ui.ConfirmDialog` open above the page, outside the markup
+around your component: a `<form>` with Enter to submit works in them, and their keys,
+clicks and submits never reach the chat input or other handlers around the area. The
+area component itself sits inside AgentPier's markup (`composer.toolbar` inside the
+chat input's `<form>`), so put a form into such a dialog, not into the area.
 
 Option `cli` (a CLI id or a list) shows
 the component only for sessions of those CLIs, so it only makes sense in the session
@@ -872,8 +870,8 @@ processes keep running.
 - A live topic used in `api.live.useTopic` but missing in `mod.json` `live`, or `live`
   without the `live` permission.
 - A `cli` condition on `sidebar` or `settings` parts: they then never show.
-- A `<form>` in an area component or its dialog: in `composer.toolbar` it sits inside
-  the chat input's form. Use buttons with `onClick`.
+- A `<form>` directly in a `composer.toolbar` component: it sits inside the chat
+  input's form. Put it into an `api.ui.Modal`.
 - Rendering from a command's `run`: navigate to a page that shows the dialog.
 - A token, icon or text name guessed instead of looked up with `mod_guide { topic }`:
   it is refused.

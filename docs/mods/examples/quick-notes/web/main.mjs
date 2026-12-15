@@ -27,7 +27,6 @@ const fieldStyle = {
   background: "var(--surface-input)",
   color: "var(--text)",
   font: "inherit",
-  resize: "vertical",
 };
 const errorStyle = { color: "var(--error-text)", margin: 0 };
 const mutedStyle = { color: "var(--muted)", margin: 0 };
@@ -35,9 +34,8 @@ const mutedStyle = { color: "var(--muted)", margin: 0 };
 export function activate(api) {
   const { h, React, ui } = api;
 
-  // The add form, on the page and in the dialog. `onAdded` runs after the save. No
-  // <form>: in the composer toolbar this sits inside the chat input's own form, so it
-  // adds on the button's click and on Ctrl+Enter / Cmd+Enter in the text field.
+  // The add form, on the page and in the dialog: Enter or Add submits it. `onAdded`
+  // runs after the save.
   function AddNoteForm({ onAdded, autoFocus = false }) {
     const language = api.useLanguage();
     const [text, setText] = React.useState("");
@@ -45,7 +43,8 @@ export function activate(api) {
     const [error, setError] = React.useState("");
     const trimmed = text.trim();
     const tooLong = trimmed.length > MAX_TEXT;
-    async function submit() {
+    async function submit(event) {
+      event.preventDefault();
       if (!trimmed || tooLong || busy) return;
       setBusy(true);
       setError("");
@@ -60,24 +59,14 @@ export function activate(api) {
       }
     }
     return h(
-      "div",
-      { style: { display: "grid", gap: "var(--space-2)" } },
-      h("textarea", {
+      "form",
+      { onSubmit: submit, style: { display: "grid", gap: "var(--space-2)" } },
+      h("input", {
         value: text,
-        rows: 3,
         autoFocus,
         "aria-label": TEXT.note[language],
         style: fieldStyle,
         onChange: (event) => setText(event.target.value),
-        onKeyDown: (event) => {
-          // Escape closes the dialog; other keys stay with this field, never with the
-          // app around it (the chat input sends on Enter).
-          if (event.key === "Escape") return;
-          event.stopPropagation();
-          if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
-          event.preventDefault();
-          submit();
-        },
       }),
       tooLong
         ? h("p", { role: "alert", style: errorStyle }, TEXT.tooLong[language])
@@ -88,7 +77,7 @@ export function activate(api) {
         null,
         h(
           ui.Button,
-          { variant: "primary", disabled: !trimmed || tooLong || busy, onClick: submit },
+          { type: "submit", variant: "primary", disabled: !trimmed || tooLong || busy },
           busy ? TEXT.adding[language] : TEXT.add[language],
         ),
       ),
@@ -173,7 +162,8 @@ export function activate(api) {
         style: {
           display: "grid",
           gap: "var(--space-4)",
-          maxWidth: "720px",
+          // A readable line length for short notes, in the font's own unit.
+          maxWidth: "60em",
           padding: "var(--space-4)",
         },
       },

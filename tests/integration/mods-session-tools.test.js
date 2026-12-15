@@ -684,10 +684,9 @@ test("mods: the guide's web part chapter names every api member and its example 
     "host.live.signal",
     "connect({",
     ".woff2",
-    // Found by the quick-notes example: areas sit inside the app's own form, a command
-    // cannot render, there is no text field component.
-    "use no `<form>` there",
-    "event.stopPropagation()",
+    // Found by the quick-notes example: mod dialogs open outside the area's markup, a
+    // command cannot render, there is no text field component.
+    "open above the page, outside the markup",
     "cannot render anything",
     "There is no text field component",
   ])
