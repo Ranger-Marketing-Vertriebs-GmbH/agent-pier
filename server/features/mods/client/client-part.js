@@ -74,9 +74,18 @@ function matchRoute(table, method, path) {
  * greeted the mod (restore schedules from storage there). `routes` maps
  * "METHOD /path/:name" to `async ({ query, body, params }) => value` (the web part's
  * HTTP-style calls; a handler may throw an error with a `status`), `live` maps a
- * topic name of mod.json to `async () => value`. Returns the host API.
+ * topic name of mod.json to `async () => value`. `hooks` maps a hook point of
+ * mod.json to `async (payload, { point, version, session }) => result`: an event hook's
+ * result is ignored; a filter hook returns an object to replace the value, undefined
+ * to leave it, or false to veto. Returns the host API.
  */
-export function connect({ tools = {}, routes = {}, live = {}, onStart } = {}) {
+export function connect({
+  tools = {},
+  routes = {},
+  live = {},
+  hooks = {},
+  onStart,
+} = {}) {
   const routeTable = compileRoutes(routes);
   // stdout carries the protocol: everything else a mod prints goes to stderr, which
   // AgentPier writes to the mod log.
@@ -144,6 +153,30 @@ export function connect({ tools = {}, routes = {}, live = {}, onStart } = {}) {
           );
         const value = await live[name]();
         return { value: sendable(value === undefined ? null : value) };
+      }
+      if (method === "hook.event" || method === "hook.filter") {
+        const point = params?.point;
+        if (typeof point !== "string" || !Object.hasOwn(hooks, point))
+          throw clientError("MOD_HOOK_UNKNOWN", `This mod has no hook ${String(point)}.`);
+        const filter = method === "hook.filter";
+        const context = {
+          point,
+          version: params.version,
+          session: params.session ?? null,
+        };
+        const result = await hooks[point](
+          filter ? params.value : params.payload,
+          context,
+        );
+        if (!filter) return {};
+        if (result === undefined) return {};
+        if (result === false) return { veto: true };
+        if (result === null || typeof result !== "object" || Array.isArray(result))
+          throw clientError(
+            "MOD_HOOK_RESULT",
+            "A filter hook returns an object, undefined or false.",
+          );
+        return { value: sendable(result) };
       }
       throw clientError("MOD_METHOD_UNKNOWN", `Unknown method ${String(method)}.`);
     },
