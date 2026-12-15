@@ -134,7 +134,7 @@ test(
     const listedTools = (await client.listTools()).tools;
     const listed = (name) => listedTools.find((tool) => tool.name === name).description;
     const listedCreate = listed("mod_create");
-    const guide = resultOf(await call("mod_guide", {})).guide;
+    const guide = resultOf(await call("mod_guide", { topic: "all" })).guide;
     assert.match(
       guide.split("\n").slice(0, 5).join(" "),
       /not a plugin.*\.claude-plugin.*mod_create/,
@@ -767,7 +767,11 @@ test("mods: mod_guide looks up tokens, icons and texts by topic", async (t) => {
   assert.ok(texts.texts.some((row) => row.key === "modsCopy.title"));
   await assert.rejects(call({ topic: "texts" }), { code: "MOD_INVALID", status: 400 });
   await assert.rejects(call({ query: "x" }), { code: "MOD_INVALID" });
-  await assert.rejects(call({ topic: "colors" }), { code: "MOD_INVALID" });
+  // An unknown topic answers with the topics instead of failing.
+  const unknown = await call({ topic: "colors" });
+  assert.match(unknown.error, /Unknown topic colors/);
+  assert.ok(unknown.topics.some((entry) => entry.topic === "web"));
+  assert.ok(unknown.topics.some((entry) => entry.topic === "tokens"));
   // Without a topic: the guide, which points to the topics.
   const { guide } = await call({});
   for (const word of ['topic: "tokens"', '{ topic: "icons" }', 'topic: "texts", query'])
