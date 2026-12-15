@@ -394,10 +394,10 @@ test("a part written for another version is skipped and named on the Mods page",
     const noticeBox = await notice.boundingBox();
     const composerBox = await original(page).boundingBox();
     expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(composerBox.y);
-    await expect(page.getByRole("link", { name: "Open Mods", exact: true })).toHaveCount(
+    await expect(page.getByRole("link", { name: "Open mods", exact: true })).toHaveCount(
       1,
     );
-    await page.getByRole("link", { name: "Open Mods", exact: true }).click();
+    await page.getByRole("link", { name: "Open mods", exact: true }).click();
     await expect(page).toHaveURL(/\/mods\/web-part-old$/);
     await expect(page.getByText("Fixture old part version").first()).toBeVisible();
     await page.getByRole("button", { name: /Parts session/ }).click();
