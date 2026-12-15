@@ -264,7 +264,9 @@ locked rules live in `web/components/grant-picker.js` (`tests/unit/grant-picker.
 
 Buttons are CSS classes on a native `<button>` (`.button` variants in `web/app/layout.css`;
 `.compact`, `.icon-button`, `.badge`, `.error` and `.loading` in
-`web/components/primitives.css`), no component yet:
+`web/components/primitives.css`). `Button` (`web/components/Button.jsx`) renders the same
+native button with `variant` (`primary`, `secondary`, `danger`, `destructive`) and
+`compact`; existing buttons keep the classes:
 
 | Class                 | Use                                                                            |
 | --------------------- | ------------------------------------------------------------------------------ |
