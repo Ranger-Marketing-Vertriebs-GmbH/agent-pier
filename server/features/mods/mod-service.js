@@ -8,6 +8,7 @@ import { createModLive } from "./mod-live.js";
 import { createModTopics } from "./mod-live-topics.js";
 import { createModRoutes } from "./mod-routes-proxy.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
+import { resolveWebFile, webEntryOf } from "./mod-web-files.js";
 import { ModStore } from "./mod-store.js";
 import { ModSupervisor } from "./mod-supervisor.js";
 
@@ -58,8 +59,8 @@ export function createModService(
     signal: (topic) => live?.invalidate(topic),
   });
   const supervisor = new ModSupervisor({
-    log: (id, line, source) => store.appendLog(id, line, source),
     ...supervisorOptions,
+    log: (id, line, source) => store.appendLog(id, line, source),
     flushLog: (id) => store.flushLog(id),
     // A mod only ever sees MOD_* codes: anything else is an internal error to it.
     onRequest: async (modId, method, params) => {
@@ -172,6 +173,7 @@ export function createModService(
       ...record.pending,
       manifest: shownTools(record.pending.manifest),
     },
+    web: enabledGlobally ? webEntryOf(record) : null,
     status: supervisor.status(record.id).state,
     effectiveAppliesTo:
       record.appliesTo ?? (record.revision && record.manifest?.appliesTo) ?? "all",
@@ -408,6 +410,10 @@ export function createModService(
 
     /** An HTTP-style call to a mod's route handler: `{ status, body }`. */
     callRoute: (id, request) => routes.callRoute(id, request),
+
+    /** A file of the active web folder: `{ path, type }`, else MOD_UNKNOWN (404). */
+    webFile: (id, revision, relativePath) =>
+      resolveWebFile({ store, enabledGlobally }, id, revision, relativePath),
 
     /** The current value of one of the mod's live topics. */
     readLive: (id, name) => liveReads.readLive(id, name),
