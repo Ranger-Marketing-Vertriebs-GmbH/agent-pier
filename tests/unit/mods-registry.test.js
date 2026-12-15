@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { createRegistry } from "../../web/lib/mods/registry.js";
 import { createModApi } from "../../web/lib/mods/mod-api.js";
+import "../../web/lib/i18n/messages/mods.js";
 
 const mod = { id: "quick-notes", version: "1.0.0", name: "Quick notes" };
 const page = () => null;
@@ -65,7 +66,7 @@ test("registering calls refuse bad arguments with a TypeError naming the field",
   assert.throws(() => api.sidebar.add({ id: "Bad", label: "x", path: "" }), /id/);
   assert.throws(() => api.parts.add("nowhere", page), /area/);
   assert.throws(() => api.tokens.set("x"), /tokens\.set/);
-  assert.throws(() => api.icons.replace("edit", 3), /pathData/);
+  assert.throws(() => api.icons.replace("edit", 3), /icons\.replace: edit/);
   assert.throws(() => api.messages.override({ de: 1 }), /de/);
   assert.throws(() => api.commands.add({ id: "x", label: "X", run: 1 }), /run/);
 });
@@ -115,12 +116,12 @@ test("parts, tokens, icons and messages register items of their kind", () => {
   api.parts.add("session.header", page, { cli: ["claude"] });
   api.tokens.set({ "--accent": "red" });
   api.icons.replace("edit", "M0 0h1");
-  api.messages.override({ de: { a: "A" }, en: { a: "A" } });
+  api.messages.override({ de: { "modsCopy.title": "A" }, en: { "modsCopy.title": "A" } });
   assert.equal(registry.list("area")[0].area, "session.header");
   assert.deepEqual(registry.list("area")[0].cli, ["claude"]);
   assert.deepEqual(registry.list("token")[0].values, { "--accent": "red" });
   assert.equal(registry.list("icon")[0].name, "edit");
-  assert.deepEqual(registry.list("message")[0].en, { a: "A" });
+  assert.deepEqual(registry.list("message")[0].en, { "modsCopy.title": "A" });
 });
 
 test("api basics: mod, h, pageUrl, navigate, request, live and language", async () => {
