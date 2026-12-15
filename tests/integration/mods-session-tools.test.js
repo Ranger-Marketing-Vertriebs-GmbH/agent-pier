@@ -18,6 +18,8 @@ import { createModApi } from "../../web/lib/mods/mod-api.js";
 import { createRegistry } from "../../web/lib/mods/registry.js";
 import { iconPaths } from "../../web/components/icon-paths.js";
 import { topicInfo } from "../../web/lib/live/live-topics.js";
+import { modNames } from "../../scripts/build-mod-names.mjs";
+import { createGuideTopics } from "../../server/features/mods/mod-guide-topics.js";
 
 const timeout = 60000;
 const isMod = (name) => /^mods?_/.test(name);
@@ -742,4 +744,33 @@ test("mods: the guide's web part chapter names every api member and its example 
   assert.match(html, /Buy milk/);
   // Without the socket the topic is read from the mod's live address.
   assert.equal(topicInfo(`mod.${id}.notes`).path(), `/mods/${id}/live/notes`);
+});
+
+test("mods: mod_guide looks up tokens, icons and texts by topic", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f, author());
+  const names = await modNames();
+  const services = {
+    ...f.application,
+    modGuideTopics: createGuideTopics({ load: () => names }),
+  };
+  const call = (input) => callModTool(services, "mod_guide", input, contextOf(issued));
+  const tokens = await call({ topic: "tokens" });
+  assert.ok(tokens.tokens.accent.includes("--accent"));
+  assert.deepEqual((await call({ topic: "icons" })).icons, Object.keys(iconPaths));
+  const texts = await call({ topic: "texts", query: "modsCopy.title" });
+  assert.ok(texts.texts.some((row) => row.key === "modsCopy.title"));
+  await assert.rejects(call({ topic: "texts" }), { code: "MOD_INVALID", status: 400 });
+  await assert.rejects(call({ query: "x" }), { code: "MOD_INVALID" });
+  await assert.rejects(call({ topic: "colors" }), { code: "MOD_INVALID" });
+  // Without a topic: the guide, which points to the topics.
+  const { guide } = await call({});
+  for (const word of ['topic: "tokens"', '{ topic: "icons" }', 'topic: "texts", query'])
+    assert.ok(guide.includes(word), word);
+  // The tool lists its arguments.
+  const client = await connect(t, f, issued);
+  const listed = (await client.listTools()).tools.find(
+    (tool) => tool.name === "mod_guide",
+  );
+  assert.deepEqual(Object.keys(listed.inputSchema.properties).sort(), ["query", "topic"]);
 });

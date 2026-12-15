@@ -15,8 +15,18 @@ import { settledWithoutList, syncMods } from "./mod-loader.js";
 import { modsOff } from "./mods-off.js";
 import { modRegistry } from "./registry.js";
 import { applyTokens } from "./tokens.js";
+import { createWebReporter, revisionOf } from "./web-reports.js";
 
 const ui = { Button, Modal, ConfirmDialog, Switch, StatusDot, Icon };
+
+// Failures and loads of web parts go to each mod's log on the server (mod_logs).
+const reporter = createWebReporter({
+  send: (modId, body) =>
+    api(`/mods/${encodeURIComponent(modId)}/web-failures`, "POST", body),
+});
+// mod id -> active revision, from the last `mods` topic data.
+let revisions = new Map();
+const reportFailures = () => reporter.failures(modRegistry.failures(), revisions);
 
 // Applies the mods' tokens, icons and texts now and on every registry change, so
 // clearing a mod (disabled, updated, failed) restores the original look without a reload.
@@ -40,17 +50,29 @@ export default function useModsRuntime(navigate) {
   const { data, error } = useLiveTopic("mods", "/mods");
   useEffect(() => {
     applyOverrides();
-    return modRegistry.subscribe(applyOverrides);
+    const stopOverrides = modRegistry.subscribe(applyOverrides);
+    const stopReports = modRegistry.subscribe(reportFailures);
+    return () => {
+      stopOverrides();
+      stopReports();
+    };
   }, []);
   useEffect(() => {
     if (settledWithoutList({ data, error, off: modsOff() })) modRegistry.markSynced();
     if (!data || !Array.isArray(data.mods)) return;
+    revisions = new Map(
+      data.mods
+        .map((mod) => [mod?.id, revisionOf(mod?.web?.entry)])
+        .filter(([, revision]) => revision),
+    );
+    reportFailures();
     syncMods(data, {
       host: {
         React,
         ui,
         navigate: (route) => navigation.current?.(route),
         request: (path, method, body) => api(path, method, body),
+        onLoaded: (record) => reporter.loaded(record.id, revisionOf(record.web?.entry)),
         language: getLanguage,
         useLanguage,
         useTopic: (topicId) => {

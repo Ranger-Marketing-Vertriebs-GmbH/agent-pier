@@ -5,6 +5,7 @@ import { modsChanged } from "./live-topics.js";
 import { exposedToolName } from "./mod-manifest.js";
 import { createModHostApi } from "./mod-host-api.js";
 import { createModLive } from "./mod-live.js";
+import { createWebReports } from "./mod-web-reports.js";
 import { createModTopics } from "./mod-live-topics.js";
 import { createModRoutes } from "./mod-routes-proxy.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
@@ -77,6 +78,7 @@ export function createModService(
   });
   supervisor.on("status", announce);
   const routes = createModRoutes({ store, supervisor, timeoutMs: routeTimeoutMs });
+  const webReports = createWebReports({ store, log });
   const liveReads = createModLive({ store, supervisor, timeoutMs: routeTimeoutMs });
   const topics = createModTopics({
     hub: live,
@@ -417,6 +419,9 @@ export function createModService(
 
     /** The current value of one of the mod's live topics. */
     readLive: (id, name) => liveReads.readLive(id, name),
+
+    /** A web part's failure or load, reported by the owner's browser, into the log. */
+    webReport: (id, body) => webReports.report(id, body),
 
     async callTool(exposedName, input, { sessionId, cli, projectId }) {
       const found = api
