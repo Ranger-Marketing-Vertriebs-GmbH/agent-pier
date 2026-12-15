@@ -16,6 +16,9 @@ const TYPES = {
   ".woff2": "font/woff2",
 };
 
+/** The extensions served from a mod's web folder (mod_check reports any other). */
+export const SERVED_EXTENSIONS = Object.keys(TYPES);
+
 const unknown = (id) =>
   Object.assign(new Error(serverMessages.mods.modUnknown(id)), {
     code: "MOD_UNKNOWN",
