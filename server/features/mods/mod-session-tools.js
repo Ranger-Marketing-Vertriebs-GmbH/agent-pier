@@ -13,11 +13,13 @@ import { modSessionProjectId } from "./mod-host-api.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { scaffoldFiles } from "./mod-scaffold.js";
 import { checkWebPart } from "./mod-web-check.js";
+import { createGuideTopics } from "./mod-guide-topics.js";
 
 const GUIDE = new URL("./guide/mod-guide.md", import.meta.url);
 const SCOPE = "mods:author";
 const CHECK_TIMEOUT_MS = 10_000;
 const PREFIX = "mod__";
+const guideTopics = createGuideTopics();
 
 const dir = z.string().min(1).max(500);
 const modId = z
@@ -36,8 +38,16 @@ const APPROVAL =
 export const modAuthorTools = {
   mod_guide: {
     description:
-      "Read this before writing an AgentPier mod (a program AgentPier runs, not a plugin or mod for the coding CLI itself). Returns the AgentPier mod guide: the manifest, permissions, host API with examples, tool handler contract, limits, the workflow from mod_create to approval, and what mods cannot do yet.",
-    schema: z.strictObject({}),
+      "Read this before writing an AgentPier mod (a program AgentPier runs, not a plugin or mod for the coding CLI itself). Returns the AgentPier mod guide: the manifest, permissions, host API with examples, tool handler contract, the web part, limits, the workflow from mod_create to approval, and what mods cannot do. With topic it returns names a web part may use instead: tokens (design token names and value rules), icons (icon names), texts (UI texts whose key, German or English text contains query, as { key, de, en }, at most 30).",
+    schema: z
+      .strictObject({
+        topic: z.enum(["tokens", "icons", "texts"]).optional(),
+        query: z.string().trim().min(1).max(100).optional(),
+      })
+      .refine((input) => (input.topic === "texts") === (input.query !== undefined), {
+        message: "query is required with topic texts and allowed only there",
+        path: ["query"],
+      }),
     readOnly: true,
   },
   mod_create: {
@@ -388,7 +398,9 @@ async function authorCall(services, name, input, context) {
   const session = await callerSession(services, context, { author: true });
   switch (name) {
     case "mod_guide":
-      return { guide: fs.readFileSync(GUIDE, "utf8") };
+      return args.topic
+        ? (services.modGuideTopics ?? guideTopics).topic(args.topic, args)
+        : { guide: fs.readFileSync(GUIDE, "utf8") };
     case "mod_create":
       return createMod(session, args);
     case "mod_check": {

@@ -236,3 +236,52 @@ test(
     assert.equal((await listed()).web, null);
   },
 );
+
+test(
+  "the owner's tab writes web part failures and loads to the mod's log",
+  { timeout },
+  async (t) => {
+    const { f, mods, revision, get } = await install(t);
+    const report = (body, options = {}) =>
+      get("/web-failures", { method: "POST", body, ...options });
+    const webLines = () =>
+      mods
+        .logs("web-echo")
+        .filter((line) => line.source === "agentpier" && line.text.startsWith("web: "))
+        .map((line) => line.text);
+
+    const loaded = await report({ revision: revision(), loaded: true });
+    assert.deepEqual(await loaded.json(), { logged: true });
+    const failed = await report({
+      revision: revision(),
+      where: "activate",
+      message: `boom\n${"x".repeat(3000)}`,
+    });
+    assert.deepEqual(await failed.json(), { logged: true });
+    const [first, second] = webLines();
+    assert.equal(first, "web: loaded in the app");
+    assert.match(second, /^web: activate: boom x+$/);
+    assert.equal(second.length, "web: activate: ".length + 2000);
+
+    // Only the active revision; a bad body is refused; a foreign origin too.
+    const stale = await report({ revision: "old", where: "import", message: "x" });
+    assert.deepEqual(await stale.json(), { logged: false });
+    assert.equal((await report({ revision: revision() })).status, 400);
+    assert.equal(
+      (await report({ revision: revision(), loaded: true }, { origin: null })).status,
+      403,
+    );
+    const { cookie } = await signedInUser(f);
+    const user = await f.request("/api/mods/web-echo/web-failures", {
+      method: "POST",
+      headers: { cookie },
+      body: { revision: revision(), loaded: true },
+    });
+    assert.equal(user.status, 404);
+
+    // At most 20 lines per mod and minute.
+    for (let index = 0; index < 25; index += 1)
+      await report({ revision: revision(), where: "page /", message: `m${index}` });
+    assert.equal(webLines().length, 20);
+  },
+);

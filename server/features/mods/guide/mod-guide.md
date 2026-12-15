@@ -37,7 +37,10 @@ Say so plainly to the user instead of trying:
 
 ## Workflow
 
-1. `mod_guide` – read this guide (you are here).
+1. `mod_guide` – read this guide (you are here). For a web part, look names up instead
+   of guessing them: `mod_guide { topic: "tokens" }` lists the design tokens,
+   `{ topic: "icons" }` the icon names, and `{ topic: "texts", query: "…" }` finds UI
+   texts and their keys.
 2. `mod_create { id, name, dir, web? }` – writes a working template into `dir`
    (relative to your working folder; the folder must not exist or be empty):
    `mod.json`, `server.mjs` with one example tool, `agentpier-mod.mjs` (the client
@@ -688,13 +691,15 @@ example `{ "--accent": "#7c3aed" }`. Names must be existing AgentPier tokens (su
 values over 200 characters, and values with `;`, `{`, `}`, `\`, `url(` or `image-set(`
 are refused with a `TypeError`. A value can still break the layout: test it. When two
 mods set the same token, the later in the owner's order wins; a token nobody sets any
-more returns to AgentPier's value.
+more returns to AgentPier's value. `mod_guide { topic: "tokens" }` lists every token
+name, grouped by its first word.
 
 #### `api.icons.replace(name, pathData)`
 
 Replaces the drawing of an AgentPier icon (one of the names under `api.sidebar.add`)
 everywhere in the app. `pathData` is the `d` of an SVG path on a 24×24 grid, at most
-4000 characters of path commands and numbers.
+4000 characters of path commands and numbers. `mod_guide { topic: "icons" }` lists the
+names.
 
 ```js
 api.icons.replace("star", "M12 2l3 7h7l-5.5 4.5L18.5 21 12 16.8 5.5 21l2-7.5L2 9h7z");
@@ -708,7 +713,9 @@ name of one of AgentPier's message modules (`web/lib/i18n/messages/*.js`, for ex
 texts can be replaced, not messages with arguments (functions); values are strings of
 at most 2000 characters. The call checks only the shape: a key that does not name a
 plain text is not applied and shows as a failure on the Mods page, naming the key; the
-mod keeps running. Texts of pages that load later are applied when they load.
+mod keeps running. Texts of pages that load later are applied when they load. Find a
+key with `mod_guide { topic: "texts", query: "…" }`: it returns up to 30 plain texts
+whose key, German or English text contains the query, as `{ key, de, en }`.
 
 ```js
 api.messages.override({
@@ -809,9 +816,17 @@ dispose function, a component that throws while rendering (a page shows "This pa
 crashed" with the message; an area component simply disappears), a command's `run`,
 and text overrides with unknown keys. The owner sees them on the **Mods page**, in the
 mod's details under **In the app** (state "Failed" and each failure with where it
-happened and its message, such as `activate: …` or `area composer.toolbar: …`). Ask the
-owner to read them to you, and use `mod_logs` for the process's side. A failed web
-part loads again after a new version is published or the tab is reloaded.
+happened and its message, such as `activate: …` or `area composer.toolbar: …`).
+
+The same failures reach the mod's log, so **read `mod_logs` after the owner approved
+and enabled the mod** (and after every `mod_reload`): an AgentPier line
+`web: loaded in the app` says an open tab loaded the current version, a line
+`web: <where>: <message>` (for example `web: activate: …`) says what failed. Each
+failure is written once per tab, at most 20 lines per mod and minute, and only for the
+active version. These lines need an AgentPier tab open in the owner's browser: with no
+tab open nothing loads, so the log says nothing about the web part; ask the owner to
+open AgentPier. A failed web part loads again after a new version is published or the
+tab is reloaded.
 
 The owner can start the app without any web part: adding `?mods=off` to the address
 (for example `http://<host>/?mods=off`) turns web parts off for that browser tab, with
@@ -831,5 +846,6 @@ processes keep running.
 - A live topic used in `api.live.useTopic` but missing in `mod.json` `live`, or `live`
   without the `live` permission.
 - A `cli` condition on `sidebar` or `settings` parts: they then never show.
-- A token or text name guessed instead of taken from AgentPier: it is refused.
+- A token, icon or text name guessed instead of looked up with `mod_guide { topic }`:
+  it is refused.
 - Starting timers in `activate` without returning a dispose function that stops them.

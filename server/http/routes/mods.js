@@ -75,6 +75,10 @@ export function modsRoutes({ mods }) {
     });
     res.status(answer.status).json(answer.body);
   });
+  // The owner's tab reports a web part's failures and loads into the mod's log.
+  router.post("/mods/:id/web-failures", (req, res) =>
+    res.json(mods.webReport(req.params.id, req.body)),
+  );
   router.get("/mods/:id/live/:name", async (req, res) =>
     res.json(await mods.readLive(req.params.id, req.params.name)),
   );

@@ -135,6 +135,13 @@ export function createModLoader({
         () => {},
       );
       await within(activation, timeoutMs, "activate");
+      // Loaded: the host may tell the server (web-reports.js); its failure is not ours.
+      if (!current.gone)
+        try {
+          hostDeps.onLoaded?.(record);
+        } catch {
+          // Reporting never fails a load.
+        }
     } catch (error) {
       if (current.gone) return;
       current.gone = true;
