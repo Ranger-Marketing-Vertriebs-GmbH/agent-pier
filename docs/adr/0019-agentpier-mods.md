@@ -116,10 +116,14 @@ logs and the current and previous revision live under `<data dir>/mods/`.
   | --------------- | ------- | ------------------------------------------------ |
   | `chat.composer` | 1       | `web/features/chat/composer-contract.js` (props) |
 
-  An override receives exactly the props of that contract and nothing of the host's
-  internals; the mod guide documents each part and its version, and a unit test fails
+  An override receives the props of that contract and no host internals; the mod guide documents each part and its version, and a unit test fails
   when a part or a raised version has no heading in the guide. A new part is added when
-  a mod needs it, not in advance, and a change of a contract raises its version.
+  a mod needs it, not in advance, and the version rises when a key is removed or the meaning of a key changes. New
+  keys, and new values of `status`, of an item's `status` and of `session.status`,
+  may appear within a version: an override ignores props it does not know and treats an
+  unknown status value as the neutral case (`"idle"`, not ready). Every function in the
+  contract is an input boundary of the host: `setText` ignores a non-string and cuts
+  at `maxLength`, `remove` does nothing while `canRemove` is false.
 
 - **`api.parts.replace` and `api.parts.wrap` name the version they were written for.**
   An unknown part or a malformed version throws in `activate` like an unknown area. A
@@ -135,8 +139,9 @@ logs and the current and previous revision live under `<data dir>/mods/`.
   is replaced by it, a wrapper by its inner rendering, recorded once per mount (an
   updated component is tried again). The state the host owns (the draft, the
   attachments) stays outside the override, so the fallback continues with the user's
-  input. Errors in event handlers and effects are outside React's boundaries and stay
-  the mod's own to catch. No new permission: a web part already runs with the owner's
+  input. An error thrown while rendering or in an effect or its cleanup reaches the
+  boundary too (fallback, logged); errors in event handlers, timers and promises are
+  outside React's boundaries and stay the mod's own to catch. No new permission: a web part already runs with the owner's
   rights.
 
 ### Staged rollout

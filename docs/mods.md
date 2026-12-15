@@ -178,8 +178,9 @@ the buttons other mods add to the toolbar. Prefer a mod that wraps the input or 
 button to the toolbar when it only adds something.
 
 - **Needs an update.** A mod is written for one version of the input's contract. When
-  AgentPier offers another one, the original input stays and the mod's details on the
-  Mods page say that the mod needs an update; ask the session that wrote the mod to
+  AgentPier offers another one, the original input stays, a line above it says "“<mod>”
+  needs an update for the chat input" with a link to the mod's page, and the mod's
+  details on the Mods page say the same; ask the session that wrote the mod to
   adapt it.
 - **Conflict.** When two enabled mods replace the input, the one later in the order
   wins, and the other one's details say that it is not shown. Change the order or

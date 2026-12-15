@@ -692,7 +692,7 @@ api.parts.add(
 `replace` shows `component` instead of the built-in part `id`; `wrap` shows it around
 the built-in part (or around the replacement, when one applies). The parts and their
 props are listed under [Parts](#parts); an override gets exactly the props of its part
-and version, nothing else. Unknown `id` (not one of the parts listed there) and a
+and version and no host internals. Unknown `id` (not one of the parts listed there) and a
 `version` that is missing, not an integer, or below 1 throw a `TypeError` in
 `activate`. `cli` is
 a CLI id or a non-empty list of them, as for `api.parts.add`: the override applies
@@ -713,8 +713,9 @@ update.
 - **Fallback.** An error thrown while the component renders shows what it covered
   instead (the built-in part for a replacement, the inner rendering for a wrapper) and
   is logged once as `web: part chat.composer: <message>`; the component is tried again
-  after the mod is updated. Errors in event handlers, effects and promises are not
-  caught by this: catch them yourself.
+  after the mod is updated. An error thrown in a `useEffect` or
+  `useLayoutEffect` (body or cleanup) is caught in the same way. Errors in event
+  handlers, timers and promises are not: catch them yourself.
 - **Taking effect.** In every open tab as soon as the owner has approved and enabled
   the mod, without a reload; disabling the mod brings the built-in part back at once.
 
@@ -804,20 +805,26 @@ with `label[api.useLanguage()]`.
 
 A **part** is a piece of AgentPier's own app that a mod may replace or wrap with
 `api.parts.replace` and `api.parts.wrap`. AgentPier offers few parts, each with a
-**contract** (its props) and a **version**; a change of the contract raises the
-version. Look a part up here, write the component for the version shown in its heading
+**contract** (its props) and a **version**. The version rises when a key is removed or
+the meaning of a key changes; new keys, and new values of `status`, of an item's
+`status` and of `session.status`, may appear within a version. So ignore props you
+do not know, and treat an unknown status value as the neutral case (`"idle"`, not
+ready). Look a part up here, write the component for the version shown in its heading
 and pass that number as `version`.
 
 #### `chat.composer` – version 1
 
 The input of a session's **Chat** tab: the text field, the attachments, the send
-button. The component gets these props (and nothing else), rebuilt on every render:
+button. The component gets these props (and no host internals), rebuilt on every render:
 
 - `session`: `{ id, cli, status }`: the session's id, its coding CLI id and its status
   (`"running"` while it accepts input).
-- `text`: the draft. `setText(value)` sets it. **The draft lives in AgentPier**: bind
+- `text`: the draft. `setText(value)` sets it; it ignores a value that is not a
+  string and cuts a longer one to `maxLength`. **The draft lives in AgentPier**: bind
   the field to `text` and `setText` and keep no copy of your own. That is why the
   built-in composer can take over with the text intact when your component fails.
+- `maxLength`: the most characters the draft holds (32000, the built-in field's limit).
+  Set it as `maxLength` on your field so that typing and pasting stop there.
 - `canType`: the draft may be typed into (the session is running and not headless).
 - `busy`: a message is being delivered, or delivery is locked: show the field read-only.
 - `canSend`: whether sending is allowed right now; the built-in Send button is disabled
@@ -828,11 +835,13 @@ button. The component gets these props (and nothing else), rebuilt on every rend
   returns nothing.
 - `status`: `"idle"`, `"pending"` (a request of the session is open) or `"sent"` (the
   last message was sent).
-- `attachments`: `{ items, canAdd, add(files), remove(id), uploading, error }`.
-  `items` is a list of `{ id, name, status }` with `status` `"ready"` (saved),
-  `"uploading"` (waiting or in progress) or `"failed"`. `add(files)` takes a `FileList`
+- `attachments`: `{ items, canAdd, add(files), canRemove, remove(id), uploading, error }`.
+  `items` is a list of `{ id, name, status, error }` with `status` `"ready"` (saved),
+  `"uploading"` (waiting or in progress) or `"failed"`; `error` is the reason of a
+  failed upload as text, else `null`: show it beside a failed item. `add(files)` takes a `FileList`
   or an array of `File`s and does **nothing while `canAdd` is `false`**; `remove(id)`
-  removes an item. A `"failed"` item keeps `canSend` `false` until it is removed (add
+  removes an item and does **nothing while `canRemove` is `false`** (a delivery runs, the
+  session cannot take input, or files load or upload): disable your × then. A `"failed"` item keeps `canSend` `false` until it is removed (add
   the file again afterwards). `uploading` is `true` while any item uploads. `error` is
   the text AgentPier shows for the last attachment problem, or `null`: show it when it
   is set.
@@ -856,6 +865,7 @@ export function activate(api) {
   function Composer({
     text,
     setText,
+    maxLength,
     canType,
     busy,
     canSend,
@@ -875,10 +885,12 @@ export function activate(api) {
           "div",
           { key: item.id, style: { display: "flex", gap: "var(--space-2)" } },
           h("span", null, `${item.name} (${item.status})`),
+          item.error && h("span", { role: "alert" }, item.error),
           h(
             ui.Button,
             {
               compact: true,
+              disabled: !attachments.canRemove,
               "aria-label": `Remove ${item.name}`,
               onClick: () => attachments.remove(item.id),
             },
@@ -893,6 +905,7 @@ export function activate(api) {
         onChange: (event) => setText(event.target.value),
         disabled: !canType,
         readOnly: busy,
+        maxLength,
         rows: 2,
         style: {
           background: "var(--surface-input)",
