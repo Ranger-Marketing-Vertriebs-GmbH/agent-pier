@@ -29,6 +29,17 @@ function sendable(value) {
   return value;
 }
 
+// A handler error's status counts for 400-599 except 401 and 407, which would make the
+// browser ask for a sign-in; anything else answers 500.
+const errorStatus = (status) =>
+  Number.isInteger(status) &&
+  status >= 400 &&
+  status <= 599 &&
+  status !== 401 &&
+  status !== 407
+    ? status
+    : 500;
+
 // "GET /items/:id" -> { method, segments }; a ":name" segment captures its value.
 const compileRoutes = (routes) =>
   Object.entries(routes).map(([key, handler]) => {
@@ -120,7 +131,7 @@ export function connect({ tools = {}, routes = {}, live = {}, onStart } = {}) {
           return { status: 200, body: sendable(value === undefined ? null : value) };
         } catch (error) {
           if (error?.code === "MOD_ROUTE_RESULT") throw error;
-          const status = Number.isInteger(error?.status) ? error.status : 500;
+          const status = errorStatus(error?.status);
           return { status, body: { error: String(error?.message ?? error) } };
         }
       }

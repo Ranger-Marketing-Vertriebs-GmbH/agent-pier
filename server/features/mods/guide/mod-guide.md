@@ -114,147 +114,20 @@ is offered.
 }
 ```
 
-| Field         | Required | Meaning                                                                                                                |
-| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`; stays the same across versions.                                                 |
-| `name`        | yes      | 1–60 characters, shown to the owner.                                                                                   |
-| `version`     | yes      | `major.minor.patch`, for example `1.0.0`.                                                                              |
-| `apiVersion`  | yes      | Must be `1`.                                                                                                           |
-| `description` | no       | Up to 500 characters, shown to the owner.                                                                              |
-| `author`      | no       | Up to 100 characters.                                                                                                  |
-| `appliesTo`   | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools.        |
-| `permissions` | no       | What the mod may use; see below. Default `[]`.                                                                         |
-| `server`      | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`. |
-| `tools`       | no       | Up to 50 tools; requires the `tools` permission and `server`.                                                          |
-| `web`         | no       | Path of the web part's entry, `web/<name>.mjs` (or `.js`) inside the `web/` folder; see [The web part](#the-web-part). |
-| `live`        | no       | Up to 10 live topic names (`^[a-z][a-zA-Z0-9]{0,30}# AgentPier mod guide (API version 1)                               |
-
-This is a mod for AgentPier, not a plugin or mod for the coding CLI itself: use no
-plugin-authoring skill and write no `.claude-plugin/`; start with `mod_create`.
-
-A mod is a small Node.js program that AgentPier runs as its own process, plus, if it
-wants, a **web part** that runs in the owner's AgentPier app in the browser. A mod can:
-
-- offer **tools** to the owner's coding sessions (they appear as
-  `mod__<id>__<tool>`, with `-` in the id written as `_`),
-- run in the **background** (timers, schedules) and use the **host API**: notify the
-  owner, list sessions, send text to a session, start or resume a session, and keep
-  data in its own storage, and
-- add to the **app** through its web part: pages, menu entries, search entries and
-  commands, components in named places, design tokens, icons and texts, backed by
-  HTTP-style **routes** and **live topics** of its process (see
-  [The web part](#the-web-part)).
-
-## What mods cannot do in this version
-
-Say so plainly to the user instead of trying:
-
-- **UI only through the web part.** A mod changes the app only with the calls of
-  [The web part](#the-web-part): it cannot replace or restyle AgentPier's own pages
-  or components beyond those calls, and its web part never runs in the restricted
-  users' app, on the login screen or in the artifact viewer.
-- **Routes only for its own web part.** A mod's routes answer the owner's browser
-  (signed in as the owner); they are not public and cannot receive webhooks from
-  other services. (Do not open your own listening port as a workaround.)
-- **No hooks.** A mod cannot intercept or change sessions, tool calls, messages or
-  any AgentPier event. It only acts when one of its tools is called or on its own
-  timers.
-- No package installation: AgentPier runs no `npm install` and no lifecycle scripts.
-  Use Node.js built-ins; if you need a small library, copy (vendor) its file into the
-  mod folder.
-- No access to AgentPier's data, other mods' storage or secrets.
-
-## Workflow
-
-1. `mod_guide` – read this guide (you are here).
-2. `mod_create { id, name, dir, web? }` – writes a working template into `dir`
-   (relative to your working folder; the folder must not exist or be empty):
-   `mod.json`, `server.mjs` with one example tool, `agentpier-mod.mjs` (the client
-   library; never edit it) and `README.md`. With `web: true` it also writes
-   `web/main.mjs`, a web part with one page and one menu entry, and sets `"web"` in
-   `mod.json`.
-   **Where to put it.** `dir` must lie inside your working folder, which is often
-   the owner's repository. The folder is only the draft: `mod_install` copies it into
-   AgentPier's data directory, and AgentPier runs its own copy. Pick a folder whose
-   name says what it is (for example `agentpier-mods/<id>`), do not commit it and do
-   not offer to, unless the owner wants the mod's source versioned in this project;
-   ask the owner when unsure. Because AgentPier runs its own copy, a later edit of the
-   draft takes effect only after `mod_reload`.
-3. Edit `mod.json` and `server.mjs` (and the files under `web/`).
-4. `mod_check { dir }` – parses `mod.json` and syntax-checks the server entry with
-   `node --check`; for a web part it also checks every script under `web/` (see
-   [Checking a web part](#checking-a-web-part)). It never runs your code. Fix every
-   issue it reports.
-5. `mod_install { dir }` – submits the folder. A new mod always waits for the
-   **owner's approval in AgentPier** (Mods page); tell the user to approve it. After
-   approval the owner **enables** it, and the process starts.
-6. The mod's tools appear as `mod__<id>__<tool>` in **new** sessions, and in a
-   running session (this one too) after the owner reloads it with **Reload & resume**
-   in AgentPier; the conversation continues. A running session does not see a changed
-   tool list on its own. Once the owner has approved and enabled the mod, ask the owner
-   to reload this session; do not fall back to another scheduler or tool instead.
-   AgentPier offers sessions no tool to reload themselves.
-7. After changes: `mod_check`, then `mod_reload { dir }`. A change that adds a
-   permission or a tool needs the owner's approval again. Any other change (code, tool
-   descriptions and schemas, `appliesTo`, removed permissions or tools) also waits for
-   approval, unless the owner turned on the mod's **development mode**; then it is
-   published at once and the running process restarts on the new code. Any session
-   that may write mods can submit a new version, not only the one that wrote it.
-   `mod_reload` republishes the mod's files; it does not reload this session. **Reload
-   & resume** is the owner's action on a session in AgentPier.
-8. `mod_logs { id, tail? }` shows the mod's stderr, its `console` output and what
-   AgentPier noticed (crashes, a failed start, unsupported schemas, and each start
-   and stop with its reason). Each line reads `<UTC time> agentpier: <text>` or
-   `<UTC time> mod: <text>`; the field before the colon says who wrote it, whatever the
-   text says. Use it whenever a tool fails or the mod does not reach
-   `running` (see `mods_list`).
-9. `mod_disable { id }` stops a mod whose active version you submitted; only the owner
-   enables it again.
-
-The owner can start AgentPier without any mod with the environment setting
-`AGENTPIER_MODS=off`: then no mod process runs and no mod tool (and no `mod_*` tool)
-is offered.
-
-## The manifest: `mod.json`
-
-```json
-{
-  "id": "standup-reminder",
-  "name": "Standup reminder",
-  "version": "1.0.0",
-  "description": "Reminds the owner of the daily standup and summarizes sessions.",
-  "author": "Jane",
-  "apiVersion": 1,
-  "appliesTo": "all",
-  "permissions": ["tools", "notify", "sessions.read", "storage"],
-  "server": "server.mjs",
-  "tools": [
-    {
-      "name": "set_reminder",
-      "description": "Sets the daily reminder time (HH:MM, 24 h).",
-      "inputSchema": {
-        "type": "object",
-        "properties": { "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" } },
-        "required": ["time"]
-      },
-      "readOnly": false
-    }
-  ]
-}
-```
-
-| Field                                           | Required | Meaning                                                                                                                |
-| ----------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `id`                                            | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`; stays the same across versions.                                                 |
-| `name`                                          | yes      | 1–60 characters, shown to the owner.                                                                                   |
-| `version`                                       | yes      | `major.minor.patch`, for example `1.0.0`.                                                                              |
-| `apiVersion`                                    | yes      | Must be `1`.                                                                                                           |
-| `description`                                   | no       | Up to 500 characters, shown to the owner.                                                                              |
-| `author`                                        | no       | Up to 100 characters.                                                                                                  |
-| `appliesTo`                                     | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools.        |
-| `permissions`                                   | no       | What the mod may use; see below. Default `[]`.                                                                         |
-| `server`                                        | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`. |
-| ); requires the `live` permission and `server`. |
+| Field         | Required | Meaning                                                                                                                                                                   |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`; stays the same across versions.                                                                                                    |
+| `name`        | yes      | 1–60 characters, shown to the owner.                                                                                                                                      |
+| `version`     | yes      | `major.minor.patch`, for example `1.0.0`.                                                                                                                                 |
+| `apiVersion`  | yes      | Must be `1`.                                                                                                                                                              |
+| `description` | no       | Up to 500 characters, shown to the owner.                                                                                                                                 |
+| `author`      | no       | Up to 100 characters.                                                                                                                                                     |
+| `appliesTo`   | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools.                                                           |
+| `permissions` | no       | What the mod may use; see below. Default `[]`.                                                                                                                            |
+| `server`      | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`.                                                    |
+| `tools`       | no       | Up to 50 tools; requires the `tools` permission and `server`.                                                                                                             |
+| `web`         | no       | Path of the web part's entry inside the `web/` folder, `web/<path>.mjs` or `.js` (subfolders allowed, for example `web/app/main.mjs`); see [The web part](#the-web-part). |
+| `live`        | no       | Up to 10 live topic names, each `^[a-z][a-zA-Z0-9]{0,30}$`; requires the `live` permission and `server`.                                                                  |
 
 Each tool: `name` (`^[a-z][a-z0-9_]{0,40}$` without `__`, unique), `description` (up to 500
 characters; sessions read it, so say what the tool does and returns), `inputSchema`
@@ -446,7 +319,7 @@ const { keys } = await host.storage.list();
 `MOD_PERMISSION` (permission missing), `MOD_PARAMS_INVALID` (bad params),
 `MOD_METHOD_UNKNOWN`, `MOD_RATE_LIMIT`, `MOD_SESSION_UNKNOWN`,
 `MOD_SESSION_NOT_RUNNING`, `MOD_DELIVERY_FAILED`, `MOD_LAUNCH_MODE_INVALID`,
-`MOD_STORAGE_LIMIT`, `MOD_BUSY`
+`MOD_STORAGE_LIMIT`, `MOD_LIVE_UNKNOWN` (`live.signal` of a name not in `mod.json` `live`), `MOD_BUSY`
 (more than 16 host calls at once), `MOD_INTERNAL` (AgentPier failed),
 `MOD_TIMEOUT`, `MOD_STOPPED` (the connection closed).
 
@@ -519,8 +392,11 @@ dialog says so, and a new web part always needs the owner's approval.
   CSS) by URL: `new URL("./logo.svg", import.meta.url).href`.
 - **No inline scripts, `eval`, `new Function`, `blob:` or `data:` modules**: the app's
   content security policy blocks them. Inline `style` props are fine.
-- **The entry exports `activate`.** `mod.json` `web` names the entry, for example
-  `"web": "web/main.mjs"`. The app imports it and calls `activate(api)` once.
+- **The entry exports a function `activate`.** `mod.json` `web` names the entry, for
+  example `"web": "web/main.mjs"`. Write `export function activate(api) { … }`
+  (or `async function`, or `export const activate = (api) => { … }`); `mod_check`
+  accepts only such a function declared in the entry itself. The app imports the entry
+  and calls `activate(api)` once.
 - Only these file types are served from `web/`: `.mjs`, `.js` (as JavaScript), `.css`,
   `.json`, `.svg`, `.png`, `.jpg`, `.webp`, `.woff2`. Any other file answers 404, and
   `mod_check` reports it as "will not be served". The 200 files and 5 MiB of a mod
@@ -607,7 +483,7 @@ export function activate(api) {
       }),
       h(ui.Button, { variant: "primary", onClick: add, disabled: !text.trim() }, "Add"),
       error ? h("p", { role: "alert" }, error) : null,
-      live.error ? h("p", { role: "alert" }, live.error.message) : null,
+      live.error ? h("p", { role: "alert" }, live.error) : null,
       h(
         "ul",
         null,
@@ -796,9 +672,13 @@ unloaded it rejects with "no longer active".
 
 A React hook (call it in a component, not in `activate`) that follows the live topic
 `name` of `mod.json` `live`. It returns `{ data, error, loading }`: `data` is the value
-of the process's `live` reader, read when the component mounts and again after every
-`host.live.signal(name)`; `error` is set while the process does not answer (for example
-while it is stopped). Nothing is polled.
+of the process's `live` reader (`null` until the first read), read when the component
+mounts and again after every `host.live.signal(name)`. `error` is a message string,
+`""` while all is well; when a read fails (for example while the process is stopped or
+restarting) `error` holds the reason and `data` keeps the last value. `loading` is
+`true` until the first answer. Changes arrive over AgentPier's live channel; only while
+that connection is down does the tab read the topic itself, every 30 seconds while it is
+visible.
 
 #### `api.tokens.set(values)`
 
@@ -865,10 +745,12 @@ const host = connect({
   `query` holds the first value of each query parameter as a string, `body` the JSON
   request body or `null`. Its return value is the JSON answer (status 200); `undefined`
   becomes `null`. Answers are JSON and at most 512 KiB.
-- **Errors.** Throw an error with a `status` (an integer, 400–599) to answer with it,
-  for example `throw Object.assign(new Error("Not found"), { status: 404 })`; the
-  browser gets `{ error: message }` and `api.request` rejects with that message and
-  status. Any other throw answers 500.
+- **Errors.** Throw an error with a `status` to answer with it, for example
+  `throw Object.assign(new Error("Not found"), { status: 404 })`; the browser gets
+  `{ error: message }` and `api.request` rejects with that message and status. The
+  status counts only if it is an integer from 400 to 599 other than 401 and 407 (those
+  would make the app ask the owner to sign in); any other status, and an error without
+  one, answers 500. A route cannot choose a success status: it always answers 200.
 - **Live topics** need the `live` permission and their names in `mod.json` `live`. A
   reader `async () => value` returns the topic's current JSON value (at most 512 KiB).
   After a change, call `await host.live.signal(name)`: every open component with
@@ -877,15 +759,15 @@ const host = connect({
 
 Statuses the web part can get from `api.request`:
 
-| Status  | Code               | Meaning                                                          |
-| ------- | ------------------ | ---------------------------------------------------------------- |
-| 200     | –                  | The handler returned a value.                                    |
-| 4xx/5xx | –                  | The handler threw an error with that `status` (500 without one). |
-| 404     | –                  | No route matches (also: the mod lacks the `routes` permission).  |
-| 502     | `MOD_ROUTE_RESULT` | The answer is not JSON or larger than 512 KiB.                   |
-| 502     | `MOD_ROUTE_FAILED` | The process failed to answer.                                    |
-| 503     | `MOD_NOT_RUNNING`  | The process is not running (disabled, crashed, restarting).      |
-| 504     | `MOD_TIMEOUT`      | The handler took longer than 30 seconds.                         |
+| Status  | Code               | Meaning                                                         |
+| ------- | ------------------ | --------------------------------------------------------------- |
+| 200     | –                  | The handler returned a value.                                   |
+| 4xx/5xx | –                  | The handler threw an error with that `status` (else 500).       |
+| 404     | –                  | No route matches (also: the mod lacks the `routes` permission). |
+| 502     | `MOD_ROUTE_RESULT` | The answer is not JSON or larger than 512 KiB.                  |
+| 502     | `MOD_ROUTE_FAILED` | The process failed to answer.                                   |
+| 503     | `MOD_NOT_RUNNING`  | The process is not running (disabled, crashed, restarting).     |
+| 504     | `MOD_TIMEOUT`      | The handler took longer than 30 seconds.                        |
 
 Routes and live topics are for the owner's browser only; the addresses are
 `/api/mods/<id>/x/<path>` and `/api/mods/<id>/live/<name>`, and the live channel names
@@ -897,7 +779,8 @@ the topic `mod.<id>.<name>`. You never need these: use `api.request` and
 `mod_check` checks the web part without running it, and reports each problem with the
 file and, for imports, the specifier:
 
-- the entry of `mod.json` `web` exists and exports a function named `activate`;
+- the entry of `mod.json` `web` exists and exports a function named `activate`
+  declared in it;
 - every `.mjs`/`.js` file under `web/` parses as an ES module (`node --check`); JSX
   fails here;
 - every `import … from "…"`, `import "…"`, `export … from "…"` and `import("…")` names a

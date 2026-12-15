@@ -169,22 +169,44 @@ export function importsOf(source) {
   return { specifiers: [...specifiers], computed };
 }
 
-/** Whether a module exports a binding named `activate`. */
+// A function value after "=": function, async function, (…) => or name =>.
+const FUNCTION_VALUE =
+  "=\\s*(?:async\\s+)?(?:function\\b|\\([^()]*\\)\\s*=>|[\\w$]+\\s*=>)";
+
+// Whether `name` is declared in `code` as a function (declaration or const/let/var).
+function functionBinding(code, name) {
+  const word = name.replace(/\$/g, "\\$");
+  return (
+    new RegExp(`${NOT_MEMBER}function\\s*\\*?\\s*${word}(?![\\w$])`).test(code) ||
+    new RegExp(`${NOT_MEMBER}(?:const|let|var)\\s+${word}\\s*${FUNCTION_VALUE}`).test(
+      code,
+    )
+  );
+}
+
+/**
+ * Whether a module exports a function named `activate`: `export (async) function
+ * activate`, `export const activate = (…) => …` / `= function …`, or
+ * `export { name as activate }` of a function declared in the same file.
+ */
 export function exportsActivate(source) {
   const { code } = maskSource(source);
   if (
     new RegExp(
       `${NOT_MEMBER}export\\s+(?:async\\s+)?function\\s*\\*?\\s*activate\\b`,
     ).test(code) ||
-    new RegExp(`${NOT_MEMBER}export\\s+(?:const|let|var)\\s+activate\\b`).test(code)
+    new RegExp(
+      `${NOT_MEMBER}export\\s+(?:const|let|var)\\s+activate\\s*${FUNCTION_VALUE}`,
+    ).test(code)
   )
     return true;
   for (const match of code.matchAll(
-    new RegExp(`${NOT_MEMBER}export\\s*\\{([^}]*)\\}`, "g"),
+    new RegExp(`${NOT_MEMBER}export\\s*\\{([^}]*)\\}(?!\\s*from)`, "g"),
   ))
     for (const part of match[1].split(",")) {
       const words = part.trim().split(/\s+/);
-      if (words[words.length - 1] === "activate") return true;
+      if (words[words.length - 1] === "activate" && functionBinding(code, words[0]))
+        return true;
     }
   return false;
 }
@@ -265,6 +287,7 @@ export async function checkWebPart(folder, manifest) {
   const root = path.join(folder, "web");
   let real;
   try {
+    if (fs.lstatSync(root).isSymbolicLink()) return ["web: web is a symbolic link"];
     real = fs.realpathSync(root);
   } catch {
     return [`web: ${manifest.web} does not exist`];

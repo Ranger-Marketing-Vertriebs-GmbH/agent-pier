@@ -17,6 +17,7 @@ import {
 import { createModApi } from "../../web/lib/mods/mod-api.js";
 import { createRegistry } from "../../web/lib/mods/registry.js";
 import { iconPaths } from "../../web/components/icon-paths.js";
+import { topicInfo } from "../../web/lib/live/live-topics.js";
 
 const timeout = 60000;
 const isMod = (name) => /^mods?_/.test(name);
@@ -616,8 +617,21 @@ test("mods: check refuses package imports, JSX, imports leaving web/, a missing 
   await fs.writeFile(web("main.mjs"), `import "./style.css";\n${scaffold}`);
   await issuesWith(/web\/main\.mjs.*"\.\/style\.css".*import\.meta\.url/);
 
-  await fs.writeFile(web("main.mjs"), "export function start(api) {}\n");
-  await issuesWith(/web\/main\.mjs.*activate/);
+  for (const source of [
+    "export function start(api) {}\n",
+    "export const activate = 5;\n",
+    "const a = 1;\nexport { a as activate };\n",
+  ]) {
+    await fs.writeFile(web("main.mjs"), source);
+    await issuesWith(/web\/main\.mjs.*activate/);
+  }
+  for (const source of [
+    "export const activate = async (api) => {};\n",
+    "function start(api) {}\nexport { start as activate };\n",
+  ]) {
+    await fs.writeFile(web("main.mjs"), source);
+    assert.deepEqual(await check(), { ok: true, issues: [] }, source);
+  }
 
   // Imports inside web/, and the words in strings and comments, pass.
   await fs.writeFile(
@@ -635,11 +649,21 @@ test("mods: check refuses package imports, JSX, imports leaving web/, a missing 
 
   await fs.rm(web("main.mjs"));
   await issuesWith(/^web: web\/main\.mjs does not exist/);
+
+  // web/ itself may not be a symbolic link.
+  await fs.rename(path.join(f.project, "w", "web"), path.join(f.project, "elsewhere"));
+  await fs.symlink(path.join(f.project, "elsewhere"), path.join(f.project, "w", "web"));
+  await issuesWith(/^web: web is a symbolic link/);
 });
 
 test("mods: the guide's web part chapter names every api member and its example works", async (t) => {
   const guide = await fs.readFile(GUIDE_FILE, "utf8");
   const chapter = guide.slice(guide.indexOf("\n## The web part"));
+  // The title and every chapter occur once (no pasted duplicates).
+  const headings = guide.split("\n").filter((line) => /^##? /.test(line));
+  assert.equal(headings[0], "# AgentPier mod guide (API version 1)");
+  assert.deepEqual(headings, [...new Set(headings)], "every heading occurs once");
+  assert.equal(guide.split("# AgentPier mod guide").length, 2);
   assert.ok(guide.includes("\n## The web part\n"), "the chapter exists");
   // Icon names a mod may use (menu entries, api.icons.replace), all listed.
   for (const name of Object.keys(iconPaths))
@@ -708,4 +732,14 @@ test("mods: the guide's web part chapter names every api member and its example 
   renderToString(
     React.createElement(area.component, { session: { id: "s1", cli: "claude" } }),
   );
+  // useTopic's error is a message string; the page shows it next to the kept data.
+  const failed = await activateWeb(path.join(folder, "web/main.mjs"), {
+    topic: { data: live, error: "The mod is not running.", loading: false },
+  });
+  const FailedPage = failed.registry.list("route")[0].component;
+  const html = renderToString(React.createElement(FailedPage, { path: "" }));
+  assert.match(html, /The mod is not running\./);
+  assert.match(html, /Buy milk/);
+  // Without the socket the topic is read from the mod's live address.
+  assert.equal(topicInfo(`mod.${id}.notes`).path(), `/mods/${id}/live/notes`);
 });

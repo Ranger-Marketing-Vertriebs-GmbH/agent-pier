@@ -68,7 +68,14 @@ export function createModRoutes({ store, supervisor, timeoutMs = ROUTE_TIMEOUT_M
       const status = result?.status;
       if (!Number.isInteger(status) || status < 100 || status > 599)
         throw fail("MOD_ROUTE_RESULT", 502, messages().routeResult);
-      return { status, body: checkedResult(result.body ?? null) };
+      // Only 200 and the error statuses a handler may choose (client-part.js); a
+      // status that would ask the browser to sign in (401, 407) or any other is a 500.
+      const honoured =
+        status === 200 || (status >= 400 && status !== 401 && status !== 407);
+      return {
+        status: honoured ? status : 500,
+        body: checkedResult(result.body ?? null),
+      };
     },
   };
 }

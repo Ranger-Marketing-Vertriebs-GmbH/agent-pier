@@ -6,6 +6,7 @@ import { approveShown, running, setup, until } from "../helpers/mods.js";
 import { LiveHub } from "../../server/features/live/live-hub.js";
 import { liveGate } from "../../server/application/live-wiring.js";
 import { createModService } from "../../server/features/mods/mod-service.js";
+import { createModRoutes } from "../../server/features/mods/mod-routes-proxy.js";
 
 const FIXTURE = new URL("../fixtures/mods/web-echo/", import.meta.url).pathname;
 const CLIENT = new URL(
@@ -79,6 +80,42 @@ test("routes: a handler error carries its status and message, else 500", async (
     status: 500,
     body: { error: "boom" },
   });
+});
+
+test("routes: a handler error status counts only for 400-599 without 401 and 407", async (t) => {
+  const { route } = await install(t);
+  for (const [code, status] of [
+    [400, 400],
+    [404, 404],
+    [599, 599],
+    [401, 500],
+    [407, 500],
+    [302, 500],
+    [200, 500],
+    [600, 500],
+  ])
+    assert.equal((await route("GET", `/status/${code}`)).status, status, String(code));
+});
+
+test("routes: the host turns a mod's 401, 407 or other non-error status into 500", async () => {
+  const store = {
+    get: () => ({ revision: "r1", manifest: { permissions: ["routes"] } }),
+  };
+  for (const [sent, status] of [
+    [200, 200],
+    [409, 409],
+    [401, 500],
+    [407, 500],
+    [302, 500],
+    [204, 500],
+  ]) {
+    const routes = createModRoutes({
+      store,
+      supervisor: { call: async () => ({ status: sent, body: { error: "x" } }) },
+    });
+    const answer = await routes.callRoute("m", { method: "GET", path: "/a" });
+    assert.equal(answer.status, status, String(sent));
+  }
 });
 
 test("routes: a handler that never answers ends in MOD_TIMEOUT (504)", async (t) => {
