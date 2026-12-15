@@ -43,7 +43,8 @@ A later stage adds server hooks that observe or change AgentPier events.
 1. Start a coding session with the switch **Write and submit AgentPier mods** on, in the
    session launch dialog ([MCP](mcp.md#writing-and-using-mods-from-sessions) lists the
    tools it gets).
-2. Ask for what you want. The session reads the mod guide (`mod_guide`), creates a
+2. Ask for what you want. The session reads the mod guide (`mod_guide`: a short start page, then only
+   the chapters its kind of mod needs), creates a
    folder in its working directory, checks it and submits it (`mod_install`).
    That folder is only a draft: AgentPier copies it on submission and runs its own
    copy, so a later edit takes effect only after the session submits it again

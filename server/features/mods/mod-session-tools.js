@@ -14,12 +14,13 @@ import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { scaffoldFiles } from "./mod-scaffold.js";
 import { checkWebPart } from "./mod-web-check.js";
 import { createGuideTopics } from "./mod-guide-topics.js";
+import { createGuideChapters } from "./mod-guide-chapters.js";
 
-const GUIDE = new URL("./guide/mod-guide.md", import.meta.url);
 const SCOPE = "mods:author";
 const CHECK_TIMEOUT_MS = 10_000;
 const PREFIX = "mod__";
 const guideTopics = createGuideTopics();
+const guideChapters = createGuideChapters();
 
 const dir = z.string().min(1).max(500);
 const modId = z
@@ -38,10 +39,10 @@ const APPROVAL =
 export const modAuthorTools = {
   mod_guide: {
     description:
-      "Read this before writing an AgentPier mod (a program AgentPier runs, not a plugin or mod for the coding CLI itself). Returns the AgentPier mod guide: the manifest, permissions, host API with examples, tool handler contract, the web part, limits, the workflow from mod_create to approval, and what mods cannot do. With topic it returns names a web part may use instead: tokens (design token names and value rules), icons (icon names), texts (UI texts whose key, German or English text contains query, as { key, de, en }, at most 30).",
+      "Read this before writing an AgentPier mod (a program AgentPier runs, not a plugin or mod for the coding CLI itself). Without topic it returns the start page (about 14 KB): what mods are and cannot do, the workflow from mod_create to approval, the manifest and permissions, and a table of the further chapters. With topic it returns one chapter: server (client library, tool handlers, host API, process rules, limits), web (the web part and its api reference; read it before writing web code), web-example, parts (replacing or wrapping built-in parts such as chat.composer; also read web), routes-live, checking (mod_check, updates, failures, mistakes), or all (the whole guide, about 57 KB). Three more topics return names a web part may use: tokens (design token names and value rules), icons (icon names), texts (UI texts whose key, German or English text contains query, as { key, de, en }, at most 30). An unknown topic answers with the list of topics.",
     schema: z
       .strictObject({
-        topic: z.enum(["tokens", "icons", "texts"]).optional(),
+        topic: z.string().trim().min(1).max(40).optional(),
         query: z.string().trim().min(1).max(100).optional(),
       })
       .refine((input) => (input.topic === "texts") === (input.query !== undefined), {
@@ -302,6 +303,20 @@ async function checkFolder(folder) {
   return { id: manifest.id, ok: !issues.length, issues };
 }
 
+// mod_guide: the start page, a chapter, or a name lookup; an unknown topic lists them.
+function guideAnswer(services, { topic, query }) {
+  if (!topic) return { guide: guideChapters.start() };
+  if (["tokens", "icons", "texts"].includes(topic))
+    return (services.modGuideTopics ?? guideTopics).topic(topic, { query });
+  const guide = guideChapters.chapter(topic);
+  if (guide === null)
+    return {
+      error: `Unknown topic ${topic}.`,
+      topics: guideChapters.topics(),
+    };
+  return { topic, guide };
+}
+
 function createMod(session, { id, name, dir: relative, web = false }) {
   const folder = folderOf(session, relative);
   if (fs.existsSync(folder) && fs.readdirSync(folder).length)
@@ -317,7 +332,7 @@ function createMod(session, { id, name, dir: relative, web = false }) {
     dir: relative,
     files: [...files.keys()],
     next: web
-      ? "Read mod_guide (chapter The web part), edit mod.json, server.mjs and web/main.mjs, then call mod_check and mod_install."
+      ? "Read mod_guide with topic web, edit mod.json, server.mjs and web/main.mjs, then call mod_check and mod_install."
       : "Read mod_guide, edit mod.json and server.mjs, then call mod_check and mod_install.",
   };
 }
@@ -398,9 +413,7 @@ async function authorCall(services, name, input, context) {
   const session = await callerSession(services, context, { author: true });
   switch (name) {
     case "mod_guide":
-      return args.topic
-        ? (services.modGuideTopics ?? guideTopics).topic(args.topic, args)
-        : { guide: fs.readFileSync(GUIDE, "utf8") };
+      return guideAnswer(services, args);
     case "mod_create":
       return createMod(session, args);
     case "mod_check": {

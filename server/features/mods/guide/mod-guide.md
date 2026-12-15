@@ -39,8 +39,9 @@ Say so plainly to the user instead of trying:
 
 ## Workflow
 
-1. `mod_guide` – read this guide (you are here). For a web part, look names up instead
-   of guessing them: `mod_guide { topic: "tokens" }` lists the design tokens,
+1. `mod_guide` – read this start page (you are here), then the chapters for your kind
+   of mod (the table at its end; `mod_guide { topic: "all" }` is the whole guide). For
+   a web part, look names up instead of guessing them: `mod_guide { topic: "tokens" }` lists the design tokens,
    `{ topic: "icons" }` the icon names, and `{ topic: "texts", query: "…" }` finds UI
    texts and their keys.
 2. `mod_create { id, name, dir, web? }` – writes a working template into `dir`
