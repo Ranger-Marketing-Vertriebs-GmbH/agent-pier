@@ -108,6 +108,27 @@ export class OperationsEvents {
         this.onError(error);
       }
   }
+  /** The hook service of the mods, read late: it is set after this object exists. */
+  hookService() {
+    return this.host.hooks;
+  }
+  /** Whether a mod listens for finished turns (tracked even without a push device). */
+  turnsWanted() {
+    try {
+      return !!this.hookService()?.has?.("session.turnFinished");
+    } catch (error) {
+      this.onError(error);
+      return false;
+    }
+  }
+  /** Announce an event to the mods; the hook service never throws, nor waits. */
+  announce(point, payload, target) {
+    try {
+      this.hookService()?.emit(point, payload, target);
+    } catch (error) {
+      this.onError(error);
+    }
+  }
   /** Whether an agent controls the session now (its pushes are the agent's first). */
   controlled(sessionId) {
     try {
@@ -267,7 +288,10 @@ export class OperationsEvents {
     // A turn that finished normally ends the limit: the next one notifies again.
     else if (["Stop", "turn/completed"].includes(event)) this.limits.delete(sessionId);
     try {
-      if (turnStarts.has(event) && this.notifications.deviceCount?.() > 0)
+      if (
+        turnStarts.has(event) &&
+        (this.notifications.deviceCount?.() > 0 || this.turnsWanted())
+      )
         this.transition(`activity:${sessionId}`, "working");
     } catch (error) {
       this.onError(error);
@@ -307,7 +331,7 @@ export class OperationsEvents {
     if (typeof this.sessions.some !== "function") return this.collect();
     const enabled = this.notifications.status().subscriptions.length > 0;
     const sessions = await this.sessions.some(ids);
-    const prefetched = this.prefetch(sessions, enabled);
+    const prefetched = this.prefetch(sessions, enabled || this.turnsWanted());
     if (prefetched) await prefetched;
     for (const session of sessions) await this.observe(session, enabled);
   }
@@ -366,7 +390,7 @@ export class OperationsEvents {
       this.onError(error);
     }
     if (this.held.size) await this.releaseHeld();
-    const prefetched = this.prefetch(sessions, enabled);
+    const prefetched = this.prefetch(sessions, enabled || this.turnsWanted());
     if (prefetched) await prefetched;
     for (const session of sessions) await this.observe(session, enabled);
     for (const run of this.pipelines.store.all()) this.pipeline(run);
@@ -403,7 +427,8 @@ export class OperationsEvents {
       });
     }
     if (session.status !== "running") return;
-    if (!enabled) {
+    const wanted = this.turnsWanted();
+    if (!enabled && !wanted) {
       // Without devices nothing notifies; only a remembered request needs the
       // reading, to forget it once its session no longer waits.
       if (
@@ -414,10 +439,29 @@ export class OperationsEvents {
       return;
     }
     const { state, source } = await this.activity.read(session);
-    await this.waiting(session, state, source);
+    if (enabled) await this.waiting(session, state, source);
+    else if (state !== "waiting") this.requested.delete(session.id);
     if (!["working", "idle"].includes(state)) return;
     const activity = this.transition(`activity:${session.id}`, state);
     if (activity.changed && activity.previous === "working" && state === "idle") {
+      // A turn that finished is announced to the mods once, with or without a device
+      // (the hook service decides which mods may see the session).
+      this.announce(
+        "session.turnFinished",
+        {
+          session: {
+            id: session.id,
+            cli: session.tool,
+            projectId: this.projectOf(session.id),
+            name: session.name ?? null,
+          },
+        },
+        { sessionId: session.id },
+      );
+      if (!enabled) {
+        this.ownerStarted(session.id);
+        return;
+      }
       this.emit({
         action: "session.completed",
         resourceType: "session",
@@ -437,6 +481,14 @@ export class OperationsEvents {
           // Read only when a device shows previews.
           preview: () => replyPreview(this.chat, session),
         });
+    }
+  }
+  /** The project a session's tools are granted for, null without one. */
+  projectOf(sessionId) {
+    try {
+      return this.host.sessionMcp?.grantFor?.(sessionId)?.projectIds?.[0] ?? null;
+    } catch {
+      return null;
     }
   }
   /** A CLI reported that it waits for the owner, outside AgentPier's own requests. */
@@ -499,6 +551,19 @@ export class OperationsEvents {
       outcome: run.status === "failed" ? "failure" : "success",
       details: { kind: ended ? "completion" : "gate" },
     });
+    if (ended)
+      this.announce(
+        "run.finished",
+        {
+          run: {
+            id: run.id,
+            projectId: run.projectId ?? null,
+            pipelineName: run.pipelineName ?? null,
+            status: run.status,
+          },
+        },
+        run.projectId ? { projectId: run.projectId } : {},
+      );
     // A cancelled run was stopped on purpose; it notifies nobody.
     if (run.status === "cancelled") return;
     this.notifications
