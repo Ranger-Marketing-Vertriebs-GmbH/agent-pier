@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import React from "react";
+import { renderToString } from "react-dom/server";
 import { applicationFixture } from "../helpers/application.js";
 import { issue, connect, selection } from "../helpers/session-mcp.js";
 import { approveShown, running, writeDraft } from "../helpers/mods.js";
@@ -11,6 +14,9 @@ import {
   isModTool,
   modAuthorTools,
 } from "../../server/features/mods/mod-session-tools.js";
+import { createModApi } from "../../web/lib/mods/mod-api.js";
+import { createRegistry } from "../../web/lib/mods/registry.js";
+import { iconPaths } from "../../web/components/icon-paths.js";
 
 const timeout = 60000;
 const isMod = (name) => /^mods?_/.test(name);
@@ -458,4 +464,248 @@ test("mods: a pending request under another mod's id does not let a session disa
     status: 403,
   });
   assert.equal(a.mods.get("echo").enabled, true);
+});
+
+// ---- The web part: scaffold, check and the guide's chapter ----
+
+const ROOT = new URL("../../", import.meta.url);
+const GUIDE_FILE = new URL("server/features/mods/guide/mod-guide.md", ROOT);
+
+// The `api` members a web part receives, read from the real object (mod-api.js) with the
+// host's `api.ui` component names (useModsRuntime.js): "api.routes.add", "api.ui.Button", …
+async function apiMembers() {
+  const runtime = await fs.readFile(
+    new URL("web/lib/mods/useModsRuntime.js", ROOT),
+    "utf8",
+  );
+  const uiNames = [...runtime.match(/const ui = \{([^}]*)\}/)[1].matchAll(/\w+/g)].map(
+    (match) => match[0],
+  );
+  assert.ok(uiNames.includes("Button"));
+  const api = createModApi({
+    mod: { id: "x", version: "1.0.0" },
+    registry: createRegistry(),
+    React,
+    navigate() {},
+    request: async () => null,
+    language: () => "en",
+    useLanguage: () => "en",
+    useTopic: () => ({}),
+    ui: Object.fromEntries(uiNames.map((name) => [name, () => null])),
+  });
+  const names = [];
+  const walk = (value, prefix) => {
+    for (const [key, member] of Object.entries(value)) {
+      const name = `${prefix}.${key}`;
+      if (member && typeof member === "object" && key !== "React") walk(member, name);
+      else names.push(name);
+    }
+  };
+  walk(api, "api");
+  return names;
+}
+
+// The files of the guide's complete example: fences tagged with a file name
+// (```json mod.json, ```js server.mjs, ```js web/main.mjs).
+function guideExample(guide) {
+  const files = new Map();
+  for (const match of guide.matchAll(/^```(?:json|js) ([\w./-]+)\n([\s\S]*?)^```$/gm))
+    files.set(match[1], match[2]);
+  return files;
+}
+
+// Activates a web entry in Node with the real api and registry; returns both.
+async function activateWeb(file, { topic = {} } = {}) {
+  const registry = createRegistry();
+  const navigated = [];
+  const api = createModApi({
+    mod: { id: "demo", version: "1.0.0", name: "Demo" },
+    registry,
+    React,
+    navigate: (route) => navigated.push(route),
+    request: async () => null,
+    language: () => "en",
+    useLanguage: () => "en",
+    useTopic: () => topic,
+    ui: { Button: (props) => React.createElement("button", props) },
+  });
+  const module = await import(`${pathToFileURL(file).href}?${Date.now()}`);
+  const dispose = await module.activate(api);
+  return { registry, dispose, navigated };
+}
+
+test("mods: a web scaffold checks clean, imports nothing and adds a page and a menu entry", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f, author());
+  const call = (name, input) =>
+    callModTool(f.application, name, input, contextOf(issued));
+  const created = await call("mod_create", {
+    id: "web-mod",
+    name: 'Web\'s "mod"',
+    dir: "webmod",
+    web: true,
+  });
+  assert.ok(created.files.includes("web/main.mjs"));
+  const folder = path.join(f.project, "webmod");
+  const manifest = JSON.parse(await fs.readFile(path.join(folder, "mod.json"), "utf8"));
+  assert.equal(manifest.web, "web/main.mjs");
+  const source = await fs.readFile(path.join(folder, "web/main.mjs"), "utf8");
+  assert.doesNotMatch(
+    source,
+    /^\s*import\b|\bimport\s*\(/m,
+    "the scaffold imports nothing",
+  );
+  assert.deepEqual(await call("mod_check", { dir: "webmod" }), { ok: true, issues: [] });
+  const { registry } = await activateWeb(path.join(folder, "web/main.mjs"));
+  assert.deepEqual(
+    registry.list("route").map((item) => item.path),
+    [""],
+  );
+  assert.equal(registry.list("menu").length, 1);
+  const Page = registry.list("route")[0].component;
+  assert.match(
+    renderToString(React.createElement(Page, { path: "" })),
+    /Hello from the mod demo/,
+  );
+  // Without `web` the scaffold stays as before.
+  await call("mod_create", { id: "plain-mod", name: "Plain", dir: "plain" });
+  await assert.rejects(fs.stat(path.join(f.project, "plain/web")));
+});
+
+test("mods: check refuses package imports, JSX, imports leaving web/, a missing activate and unserved files", async (t) => {
+  const f = await applicationFixture(t);
+  const issued = await issue(f, author());
+  const call = (name, input) =>
+    callModTool(f.application, name, input, contextOf(issued));
+  await call("mod_create", { id: "web-mod", name: "Web", dir: "w", web: true });
+  const web = (file) => path.join(f.project, "w", "web", file);
+  const scaffold = await fs.readFile(web("main.mjs"), "utf8");
+  const check = () => call("mod_check", { dir: "w" });
+  const issuesWith = async (pattern) => {
+    const result = await check();
+    assert.equal(result.ok, false, JSON.stringify(result));
+    assert.ok(
+      result.issues.some((item) => pattern.test(item)),
+      `${pattern} in ${JSON.stringify(result.issues)}`,
+    );
+  };
+
+  await fs.writeFile(web("main.mjs"), `import React from "react";\n${scaffold}`);
+  await issuesWith(/web\/main\.mjs.*"react"/);
+
+  await fs.writeFile(
+    web("main.mjs"),
+    `${scaffold}\nexport const view = <div>hi</div>;\n`,
+  );
+  await issuesWith(/web\/main\.mjs.*JSX/);
+
+  await fs.writeFile(web("helper.mjs"), `import "../server.mjs";\nexport const a = 1;\n`);
+  await fs.writeFile(web("main.mjs"), `import { a } from "./helper.mjs";\n${scaffold}`);
+  await issuesWith(/web\/helper\.mjs.*"\.\.\/server\.mjs"/);
+  await fs.rm(web("helper.mjs"));
+
+  await fs.writeFile(
+    web("main.mjs"),
+    `${scaffold}\nexport const load = () => import("https://example.com/x.mjs");\n`,
+  );
+  await issuesWith(/web\/main\.mjs.*"https:\/\/example\.com\/x\.mjs"/);
+  await fs.writeFile(web("main.mjs"), `${scaffold}\nexport * from "/api/x.mjs";\n`);
+  await issuesWith(/web\/main\.mjs.*"\/api\/x\.mjs"/);
+
+  await fs.writeFile(web("style.css"), "p { color: red; }\n");
+  await fs.writeFile(web("main.mjs"), `import "./style.css";\n${scaffold}`);
+  await issuesWith(/web\/main\.mjs.*"\.\/style\.css".*import\.meta\.url/);
+
+  await fs.writeFile(web("main.mjs"), "export function start(api) {}\n");
+  await issuesWith(/web\/main\.mjs.*activate/);
+
+  // Imports inside web/, and the words in strings and comments, pass.
+  await fs.writeFile(
+    web("parts.mjs"),
+    "export const label = 'import x from \"react\"';\n",
+  );
+  await fs.writeFile(
+    web("main.mjs"),
+    `// import React from "react";\nimport { label } from "./parts.mjs";\nconst re = /"/;\n${scaffold}`,
+  );
+  await fs.writeFile(web("notes.txt"), "x");
+  await issuesWith(/web\/notes\.txt.*will not be served/);
+  await fs.rm(web("notes.txt"));
+  assert.deepEqual(await check(), { ok: true, issues: [] });
+
+  await fs.rm(web("main.mjs"));
+  await issuesWith(/^web: web\/main\.mjs does not exist/);
+});
+
+test("mods: the guide's web part chapter names every api member and its example works", async (t) => {
+  const guide = await fs.readFile(GUIDE_FILE, "utf8");
+  const chapter = guide.slice(guide.indexOf("\n## The web part"));
+  assert.ok(guide.includes("\n## The web part\n"), "the chapter exists");
+  // Icon names a mod may use (menu entries, api.icons.replace), all listed.
+  for (const name of Object.keys(iconPaths))
+    assert.ok(chapter.includes(`\`${name}\``), `the chapter lists the icon ${name}`);
+  for (const name of await apiMembers())
+    assert.ok(chapter.includes(name), `the web part chapter names ${name}`);
+  for (const word of [
+    "composer.toolbar",
+    "session.header",
+    "sidebar",
+    "settings",
+    "?mods=off",
+    "/m/",
+    "MOD_TIMEOUT",
+    "MOD_NOT_RUNNING",
+    "host.live.signal",
+    "connect({",
+    ".woff2",
+  ])
+    assert.ok(chapter.includes(word), `the chapter names ${word}`);
+
+  // The example: checked, installed, its route and live topic answer, its web part runs.
+  const files = guideExample(chapter);
+  assert.deepEqual([...files.keys()].sort(), ["mod.json", "server.mjs", "web/main.mjs"]);
+  const f = await applicationFixture(t);
+  const a = f.application;
+  const issued = await issue(f, author());
+  const call = (name, input) => callModTool(a, name, input, contextOf(issued));
+  const folder = path.join(f.project, "example");
+  await fs.mkdir(path.join(folder, "web"), { recursive: true });
+  for (const [file, content] of files)
+    await fs.writeFile(path.join(folder, file), content);
+  await fs.copyFile(
+    new URL("server/features/mods/client/agentpier-mod.mjs", ROOT),
+    path.join(folder, "agentpier-mod.mjs"),
+  );
+  assert.deepEqual(await call("mod_check", { dir: "example" }), { ok: true, issues: [] });
+  const { id } = JSON.parse(files.get("mod.json"));
+  await call("mod_install", { dir: "example" });
+  await approveShown(a.mods, id);
+  await a.mods.setEnabled(id, true);
+  await running(a.mods, id);
+  const added = await a.mods.callRoute(id, {
+    method: "POST",
+    path: "/notes",
+    body: { text: "Buy milk" },
+  });
+  assert.equal(added.status, 200, JSON.stringify(added));
+  const empty = await a.mods.callRoute(id, { method: "POST", path: "/notes", body: {} });
+  assert.equal(empty.status, 400);
+  const live = await a.mods.readLive(id, "notes");
+  assert.deepEqual(
+    live.notes.map((note) => note.text),
+    ["Buy milk"],
+  );
+
+  const { registry } = await activateWeb(path.join(folder, "web/main.mjs"), {
+    topic: { data: live, error: null, loading: false },
+  });
+  assert.equal(registry.list("route").length, 1);
+  assert.equal(registry.list("menu").length, 1);
+  const [area] = registry.list("area");
+  assert.equal(area.area, "composer.toolbar");
+  const Page = registry.list("route")[0].component;
+  assert.match(renderToString(React.createElement(Page, { path: "" })), /Buy milk/);
+  renderToString(
+    React.createElement(area.component, { session: { id: "s1", cli: "claude" } }),
+  );
 });

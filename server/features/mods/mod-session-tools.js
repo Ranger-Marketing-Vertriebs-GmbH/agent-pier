@@ -12,6 +12,7 @@ import { exposedToolName, parseManifest } from "./mod-manifest.js";
 import { modSessionProjectId } from "./mod-host-api.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { scaffoldFiles } from "./mod-scaffold.js";
+import { checkWebPart } from "./mod-web-check.js";
 
 const GUIDE = new URL("./guide/mod-guide.md", import.meta.url);
 const SCOPE = "mods:author";
@@ -41,14 +42,19 @@ export const modAuthorTools = {
   },
   mod_create: {
     description:
-      "Create a new AgentPier mod folder from the template (not a CLI plugin): mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md. `dir` is relative to this session's working folder and must not exist or be empty. The folder is only the draft mod_install copies into AgentPier: do not commit it to the project unless the owner wants the mod's source there (ask when unsure). Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
-    schema: z.strictObject({ id: modId, name: z.string().min(1).max(60), dir }),
+      "Create a new AgentPier mod folder from the template (not a CLI plugin): mod.json with one example tool, server.mjs, the client library agentpier-mod.mjs and README.md; with web: true also web/main.mjs, a web part that adds a page and a menu entry to the owner's app. `dir` is relative to this session's working folder and must not exist or be empty. The folder is only the draft mod_install copies into AgentPier: do not commit it to the project unless the owner wants the mod's source there (ask when unsure). Nothing is installed yet. Next: edit mod.json and server.mjs, then call mod_check.",
+    schema: z.strictObject({
+      id: modId,
+      name: z.string().min(1).max(60),
+      dir,
+      web: z.boolean().optional(),
+    }),
     readOnly: false,
     destructive: false,
   },
   mod_check: {
     description:
-      "Check an AgentPier mod folder without running it: parses mod.json and lets Node check the syntax of the server entry. Returns { ok, issues }. Next: fix the issues, then submit with mod_install (new mod) or mod_reload (installed mod).",
+      "Check an AgentPier mod folder without running it: parses mod.json, lets Node check the syntax of the server entry and, for a web part, of every script under web/, its imports (relative and inside web/ only), the entry's activate export and the file types served. Returns { ok, issues }. Next: fix the issues, then submit with mod_install (new mod) or mod_reload (installed mod).",
     schema: z.strictObject({ dir }),
     readOnly: true,
   },
@@ -282,21 +288,27 @@ async function checkFolder(folder) {
       if (problem) issues.push(`server: ${problem}`);
     }
   }
+  issues.push(...(await checkWebPart(folder, manifest)));
   return { id: manifest.id, ok: !issues.length, issues };
 }
 
-function createMod(session, { id, name, dir: relative }) {
+function createMod(session, { id, name, dir: relative, web = false }) {
   const folder = folderOf(session, relative);
   if (fs.existsSync(folder) && fs.readdirSync(folder).length)
     throw fail("MOD_DIR_NOT_EMPTY", 409, `${relative} exists and is not empty.`);
   fs.mkdirSync(folder, { recursive: true });
-  const files = scaffoldFiles({ id, name });
-  for (const [file, content] of files)
-    fs.writeFileSync(path.join(folder, file), content, { flag: "wx" });
+  const files = scaffoldFiles({ id, name, web });
+  for (const [file, content] of files) {
+    const target = path.join(folder, ...file.split("/"));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content, { flag: "wx" });
+  }
   return {
     dir: relative,
     files: [...files.keys()],
-    next: "Read mod_guide, edit mod.json and server.mjs, then call mod_check and mod_install.",
+    next: web
+      ? "Read mod_guide (chapter The web part), edit mod.json, server.mjs and web/main.mjs, then call mod_check and mod_install."
+      : "Read mod_guide, edit mod.json and server.mjs, then call mod_check and mod_install.",
   };
 }
 
