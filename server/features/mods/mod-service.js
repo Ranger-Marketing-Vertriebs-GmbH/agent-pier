@@ -86,9 +86,12 @@ export function createModService(
     read: (id, name) => liveReads.readLive(id, name),
     log,
   });
-  // A mod that stops or stays failed (restart budget used up) has no topics.
+  // A mod that stops or stays failed (restart budget used up) has no topics, except
+  // while reconcile restarts it under a goal: its followers keep their subscription.
+  const restarting = new Set();
   supervisor.on("status", (id, { state }) => {
-    if (state === "stopped" || state === "failed") topics.drop(id);
+    if (state === "failed" || (state === "stopped" && !restarting.has(id)))
+      topics.drop(id);
   });
 
   // One chain of lifecycle steps per mod, so an old and a new process never overlap.
@@ -145,14 +148,19 @@ export function createModService(
         return;
       }
       if (started.get(id) === goal.revision && RUNNING_OR_COMING.includes(state)) return;
-      if (state !== "stopped") {
-        await supervisor.stop(id);
-        note("stopped");
+      restarting.add(id);
+      try {
+        if (state !== "stopped") {
+          await supervisor.stop(id);
+          note("stopped");
+        }
+        await hostApi.releaseStorage(id);
+        started.set(id, goal.revision);
+        note(`started revision ${goal.revision.slice(0, 8)}`);
+        supervisor.start(id, goal.spec);
+      } finally {
+        restarting.delete(id);
       }
-      await hostApi.releaseStorage(id);
-      started.set(id, goal.revision);
-      note(`started revision ${goal.revision.slice(0, 8)}`);
-      supervisor.start(id, goal.spec);
       topics.sync(id);
     });
 

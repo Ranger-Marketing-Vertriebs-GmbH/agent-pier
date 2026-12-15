@@ -18,22 +18,34 @@ export function createModTopics({ hub, store, read, log }) {
   return {
     drop,
     dropAll: () => [...defined.keys()].forEach(drop),
-    /** Defines the topics of the mod's installed manifest, replacing earlier ones. */
+    /**
+     * Brings the mod's topics in line with its installed manifest: a name that is
+     * already defined stays (its followers keep their subscription), one the manifest
+     * no longer declares is removed, a new one is defined.
+     */
     sync(id) {
       if (!usable) return;
-      drop(id);
       let record;
       try {
         record = store.get(id);
       } catch {
+        drop(id);
         return;
       }
       const { permissions = [], live = [] } = record.manifest ?? {};
-      if (!record.revision || !permissions.includes("live")) return;
+      if (!record.revision || !permissions.includes("live")) {
+        drop(id);
+        return;
+      }
+      const wanted = new Map(live.map((d) => [liveTopicName(id, d), d]));
       const names = [];
+      for (const name of defined.get(id) ?? []) {
+        if (wanted.has(name)) names.push(name);
+        else hub.remove(name);
+      }
       defined.set(id, names);
-      for (const declared of live) {
-        const name = liveTopicName(id, declared);
+      for (const [name, declared] of wanted) {
+        if (names.includes(name)) continue;
         try {
           hub.define({
             name,
