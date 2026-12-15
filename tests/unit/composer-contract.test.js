@@ -23,6 +23,8 @@ function make(overrides = {}) {
       attachments: [],
       pending: [],
       uploading: false,
+      loading: false,
+      supported: true,
       blocked: false,
       add: (f) => calls.add.push(f),
       remove: (id) => calls.remove.push(id),
@@ -216,4 +218,15 @@ test("send returns nothing", () => {
 test("canType is false when headless", () => {
   const session = { id: "s", tool: "c", status: "running", pipeline: { headless: true } };
   assert.equal(composerContract(make({ session }).state).canType, false);
+});
+
+test("canAdd and add follow the hook's own gates", () => {
+  for (const patch of [{ supported: false }, { loading: true }, { uploading: true }]) {
+    const { state, calls } = make();
+    Object.assign(state.attachments, patch);
+    const contract = composerContract(state);
+    contract.attachments.add(["f"]);
+    assert.equal(calls.add.length, 0, JSON.stringify(patch));
+    assert.equal(contract.attachments.canAdd, false, JSON.stringify(patch));
+  }
 });
