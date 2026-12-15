@@ -1,5 +1,22 @@
 import { acceptedNoticeText } from "./push-validation.js";
-import { modTitle } from "./push-origin.js";
+import { modOrigin, modTitle } from "./push-origin.js";
+import { modFilterableKinds } from "./push-preferences.js";
+
+const POINT = "notification.beforeSend";
+
+/**
+ * Whether a notice passes through the mods' filters: an informational kind, not sent
+ * by a mod (or announcing one), not addressed to a restricted user (the mods are the
+ * owner's, and see only the owner's notices), and only when a mod filters at all.
+ */
+export function filterableByMods(input, event, hooks) {
+  return (
+    input?.[modOrigin] !== true &&
+    modFilterableKinds.includes(event.kind) &&
+    input?.audience?.kind !== "user" &&
+    !!hooks?.has?.(POINT)
+  );
+}
 
 /** A lookup for a notice, given up (undefined) after a failure or the time limit. */
 export async function bounded(read, ms) {
@@ -25,8 +42,8 @@ export async function bounded(read, ms) {
  * a mod filters; `resolved` then says it was. Never throws: a failure sends the notice
  * unchanged.
  */
-export async function filterByMods({ hooks, logger }, event, lazy) {
-  const point = "notification.beforeSend";
+export async function filterByMods({ hooks, logger }, input, event, lazy) {
+  const point = POINT;
   try {
     if (!hooks?.has?.(point)) return { vetoed: false, resolved: false };
     if (lazy) {
@@ -41,11 +58,16 @@ export async function filterByMods({ hooks, logger }, event, lazy) {
       title: event.kind === "session-message" ? (event.title ?? "") : "",
       preview: event.preview ?? "",
     };
+    // The project a notice belongs to, where it has one: a run's, a ticket's. A notice
+    // with neither a session nor a project goes only to the mods of all projects.
+    const project = [event.projectId, input?.projectId].find(
+      (id) => typeof id === "string" && id,
+    );
     const { value: result, vetoedBy } = await hooks.filter(point, value, {
       ...(event.sessionId ? { sessionId: event.sessionId } : {}),
-      ...(event.projectId ? { projectId: event.projectId } : {}),
+      ...(project ? { projectId: project } : {}),
       label: `"${event.kind}" notification`,
-      accept: (candidate) => acceptedNoticeText(candidate),
+      accept: acceptedNoticeText,
     });
     if (vetoedBy) return { vetoed: true, resolved: !!lazy };
     if (typeof result?.title === "string" && result.title.trim()) {

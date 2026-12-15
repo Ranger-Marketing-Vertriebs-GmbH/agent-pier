@@ -54,13 +54,18 @@ export function requestNotice(event, session, entry) {
   };
 }
 
-/** A run's pipeline, current stage and project; a gate opens its inbox item. */
+/**
+ * A run's pipeline, current stage and project; a gate opens its inbox item. The run's
+ * project id is not part of what a device sees: the mods' notification filter reads it
+ * to know which project a notice belongs to.
+ */
 export function runNotice(run, gate) {
   const node = run.nodes?.find((n) => n.id === run.currentNodeId);
   const stage = node?.profileSnapshot?.name || node?.label || node?.kind || "";
   const project = folder(run.workingDir || run.cwd);
   return {
     runId: run.id,
+    ...(run.projectId ? { projectId: run.projectId } : {}),
     ...(run.pipelineName ? { label: run.pipelineName } : {}),
     ...(stage ? { stage } : {}),
     ...(project ? { project } : {}),

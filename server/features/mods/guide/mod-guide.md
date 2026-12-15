@@ -135,7 +135,7 @@ is offered.
 | `apiVersion`  | yes      | Must be `1`.                                                                                                                                                                                                                                                                                           |
 | `description` | no       | Up to 500 characters, shown to the owner.                                                                                                                                                                                                                                                              |
 | `author`      | no       | Up to 100 characters.                                                                                                                                                                                                                                                                                  |
-| `appliesTo`   | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools.                                                                                                                                                                                        |
+| `appliesTo`   | no       | `"all"` (default) or a list of coding CLI ids (for example `["claude", "codex"]`) whose sessions get the tools and are told of its hooks.                                                                                                                                                              |
 | `permissions` | no       | What the mod may use; see below. Default `[]`.                                                                                                                                                                                                                                                         |
 | `server`      | no       | Relative path of the entry file (`.js` or `.mjs`, no `..`). Without it the mod runs no process. Required with `tools`.                                                                                                                                                                                 |
 | `hooks`       | no       | Up to 10 entries `{ "point", "version" }`, one per hook point (`session.turnFinished`, `run.finished`, `notification.beforeSend`), `version` the version of the point it was written for (now 1 for all); requires `server`. A new hook needs the owner's approval; see [Server hooks](#server-hooks). |
@@ -422,8 +422,10 @@ goes to a mod only when the session is one of the owner's interactive coding ses
 (not a shell, a pipeline stage, a sign-in session, a restricted user's session, an
 agent's or Autopilot's session), the mod's `appliesTo` includes the session's CLI, and
 the owner has not limited the mod to other projects. A delivery with a project and no
-session (`run.finished`) goes to the mods the owner selected for that project; one with
-neither goes to every mod. Disabled, stopped and unapproved mods receive nothing, and
+session goes to the mods the owner selected for that project (`run.finished`, and a
+notification about a pipeline run, with the run's project); one with neither a session nor
+a project goes only to the mods set to all projects. A notification addressed to a
+restricted user never passes through any mod. Disabled, stopped and unapproved mods receive nothing, and
 mods are asked in the owner's order of mods.
 
 ### Time and failure

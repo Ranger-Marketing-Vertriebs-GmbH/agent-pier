@@ -1,5 +1,5 @@
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
-import { HOOK_POINTS, hookPoint } from "./hook-points.js";
+import { HOOK_POINTS, hookPoint, outdatedHooks } from "./hook-points.js";
 import { matches, selectsProject } from "./mod-applicability.js";
 import { modSessionProjectId } from "./mod-host-api.js";
 
@@ -52,9 +52,16 @@ export function createModHooks(
   const inFlight = new Map(); // mod id -> running event deliveries
   const dropped = new Map(); // mod id\npoint -> events dropped since the last log line
   const lastLog = new Map(); // mod id\npoint -> { at, suppressed }
-  const paused = new Map(); // mod id\npoint -> when a filter that did not answer is asked again
+  const paused = new Map(); // mod id\npoint -> { until, revision } of a filter that did not answer
   const versionNotes = new Map(); // mod id -> keys already logged for this activation
   let hostLogAt = -Infinity;
+  // The store's records, read from disk once and kept until the store changes
+  // (`invalidate`): hot paths ask many times a minute.
+  let records = null;
+  const list = () => {
+    if (!records) records = store.list();
+    return records;
+  };
   let chain = Promise.resolve(); // event deliveries start in the order `emit` was called
 
   // At most one line per mod and slot per minute, counting what it held back. `slot`
@@ -98,11 +105,16 @@ export function createModHooks(
   // ends, at the latest after the event timeout.)
   function prune() {
     const live = new Set();
-    for (const record of store.list()) if (active(record)) live.add(record.id);
+    for (const record of list()) if (active(record)) live.add(record.id);
     for (const map of [dropped, lastLog, paused])
       for (const key of map.keys()) if (!live.has(key.split("\n")[0])) map.delete(key);
     for (const id of versionNotes.keys()) if (!live.has(id)) versionNotes.delete(id);
   }
+
+  // AgentPier stopped the mod (disable, update, rollback, shutdown) or it is not running:
+  // not the mod's failure. A crash is logged by the supervisor.
+  const stopped = (error) =>
+    error?.code === "MOD_NOT_RUNNING" || error?.code === "MOD_STOPPED";
 
   const describe = (error) =>
     `${typeof error?.code === "string" ? `${error.code}: ` : ""}${String(
@@ -114,24 +126,14 @@ export function createModHooks(
   const active = (record) =>
     enabledGlobally && record.enabled && record.revision && record.manifest;
 
-  // The hooks of one record that are written for another version than offered.
+  // The hooks of one record that are written for another version than offered (one
+  // rule, hook-points.js), whether or not the mod is enabled.
   function skippedFor(record) {
-    if (!enabledGlobally || !active(record)) return [];
-    const notes = [];
-    for (const hook of record.manifest.hooks ?? []) {
-      const offered = hookPoint(hook.point)?.version;
-      if (offered !== undefined && offered !== hook.version)
-        notes.push({
-          modId: record.id,
-          point: hook.point,
-          wanted: hook.version,
-          offered,
-        });
-    }
-    return notes;
+    if (!enabledGlobally || !record?.revision) return [];
+    return outdatedHooks(record.manifest).map((note) => ({ modId: record.id, ...note }));
   }
 
-  const skipped = () => store.list().flatMap(skippedFor);
+  const skipped = () => list().flatMap(skippedFor);
 
   // The mods that take part at `point`, in the owner's order: enabled, running, with a
   // hook of the current version; `applies(record)` is the session/project rule. Writes
@@ -141,7 +143,7 @@ export function createModHooks(
     const found = [];
     const mismatched = [];
     if (offered === undefined || !enabledGlobally) return { found, mismatched };
-    for (const record of store.list()) {
+    for (const record of list()) {
       if (!active(record)) continue;
       const hook = (record.manifest.hooks ?? []).find((item) => item.point === point);
       if (!hook) continue;
@@ -184,10 +186,9 @@ export function createModHooks(
   async function scope({ sessionId, projectId } = {}, budgetMs = eventTimeoutMs) {
     if (!sessionId) {
       const project = projectId ?? null;
-      return {
-        session: null,
-        applies: (record) => project === null || selectsProject(record, project),
-      };
+      // A notice with neither a session nor a project goes only to the mods that
+      // apply to every project, as a session without a project does.
+      return { session: null, applies: (record) => selectsProject(record, project) };
     }
     let session = null;
     try {
@@ -239,7 +240,7 @@ export function createModHooks(
           eventTimeoutMs,
         )
         .catch((error) => {
-          if (error?.code !== "MOD_NOT_RUNNING") report(id, point, describe(error));
+          if (!stopped(error)) report(id, point, describe(error));
         })
         .finally(() => {
           const left = (inFlight.get(id) ?? 1) - 1;
@@ -265,9 +266,11 @@ export function createModHooks(
     for (const { record, version } of receivers(point, found.applies)) {
       const id = record.id;
       const pause = `${id}\n${point}`;
-      // A mod whose filter did not answer in time is not asked again for a minute.
-      if (paused.has(pause)) {
-        if (now() < paused.get(pause)) continue;
+      // A mod whose filter did not answer in time is not asked again for a minute,
+      // unless it was updated or rolled back since.
+      const held = paused.get(pause);
+      if (held) {
+        if (held.revision === record.revision && now() < held.until) continue;
         paused.delete(pause);
       }
       const remaining = filterTotalMs - (now() - start);
@@ -275,19 +278,25 @@ export function createModHooks(
         report(id, point, `skipped, the filters used up ${filterTotalMs} ms`);
         continue;
       }
+      // What is left of the total may be less than the mod's own time.
+      const timeout = Math.min(filterTimeoutMs, remaining);
       let answer;
       try {
         answer = await supervisor.call(
           id,
           "hook.filter",
           { point, version, value: current, session: found.session },
-          Math.min(filterTimeoutMs, remaining),
+          timeout,
         );
       } catch (error) {
-        if (error?.code === "MOD_TIMEOUT") {
-          paused.set(pause, now() + PAUSE_MS);
+        if (error?.code === "MOD_TIMEOUT" && timeout >= filterTimeoutMs) {
+          // Its own full time ran out: the mod is slow.
+          paused.set(pause, { until: now() + PAUSE_MS, revision: record.revision });
           report(id, point, "no answer in time, paused for 60 s");
-        } else if (error?.code !== "MOD_NOT_RUNNING") report(id, point, describe(error));
+        } else if (error?.code === "MOD_TIMEOUT") {
+          // Only the rest of the total ran out: not the mod's fault, no pause.
+          report(id, point, `skipped, the filters used up ${filterTotalMs} ms`);
+        } else if (!stopped(error)) report(id, point, describe(error));
         continue;
       }
       if (!plain(answer)) {
@@ -349,6 +358,11 @@ export function createModHooks(
       } catch {
         return false;
       }
+    },
+
+    /** The store changed: read its records again. */
+    invalidate() {
+      records = null;
     },
 
     skipped,

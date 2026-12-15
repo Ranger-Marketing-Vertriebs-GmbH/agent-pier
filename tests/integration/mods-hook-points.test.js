@@ -346,7 +346,7 @@ test("a filter answer of the wrong shape or size is refused, the original is sen
     { title: "x".repeat(201), preview: "p" },
     { title: "t", preview: "p".repeat(4001) },
     { title: 5, preview: "p" },
-    { title: "t" },
+    { title: "t", preview: null },
   ]) {
     const f = await notifier(
       t,
@@ -609,4 +609,109 @@ test("a title cannot reach a notice through its input", async (t) => {
   await f.service.notify({ ...notice("session-completed"), modTitle: "x", title: "y" });
   assert.equal(f.delivered[0].title, undefined);
   assert.equal(Object.hasOwn(f.delivered[0], "modTitle"), false);
+});
+
+// A mod service on the fixture application, its mods installed and running, and a
+// notification service filtering through it. `grants` names each session's project.
+async function realMods(t, mods, { grants = { s1: "p1" } } = {}) {
+  const { f, cwd } = await setup(t);
+  const app = f.application;
+  app.sessions.get = async (id) =>
+    grants[id] ? { id, tool: "claude", cwd, status: "running" } : null;
+  app.sessionMcp.grantFor = (id) => ({ projectIds: [grants[id]] });
+  const service = createModService(app, { dataDir: f.dataDir });
+  t.after(() => service.close());
+  for (const [fixture, { id = fixture, ...settings } = {}] of mods) {
+    const dir = path.join(cwd, id);
+    await fs.cp(path.join(FIXTURES, fixture), dir, { recursive: true });
+    await fs.copyFile(CLIENT, path.join(dir, "agentpier-mod.mjs"));
+    const file = path.join(dir, "mod.json");
+    const current = JSON.parse(await fs.readFile(file, "utf8"));
+    await fs.writeFile(file, JSON.stringify({ ...current, id }));
+    await service.submit({ sessionId: "s1", path: id });
+    await approveShown(service, id);
+    await service.setEnabled(id, true);
+    await running(service, id);
+    service.update(id, settings);
+  }
+  const seen = async (id) => {
+    const file = path.join(f.dataDir, "mods", "storage", id, "seen.jsonl");
+    const text = await fs.readFile(file, "utf8").catch(() => "");
+    return text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  };
+  const n = await notifier(t, service.hooks);
+  n.service.host = { hooks: service.hooks, mods: service };
+  return { ...n, mods: service, seen };
+}
+
+test("two filtering mods on the real path: the second still gets kind, title and preview", async (t) => {
+  const f = await realMods(t, [
+    ["hook-echo", { id: "first", order: 1 }],
+    ["hook-partial", { id: "second", order: 2 }],
+  ]);
+  await f.service.notify(message());
+  const [asked] = await f.seen("second");
+  assert.deepEqual(asked.value, {
+    kind: "session-message",
+    title: "Hello [first]",
+    preview: "World",
+  });
+  // A mod that answers only a preview leaves the title of the one before it.
+  assert.equal(f.delivered[0].title, "Hello [first]");
+  assert.equal(f.delivered[0].preview, "World (second)");
+});
+
+test("a notice without a session reaches only the mods whose projects it belongs to", async (t) => {
+  const f = await realMods(t, [
+    ["hook-partial", { id: "only-p1", projectIds: ["p1"], order: 1 }],
+    ["hook-echo", { id: "everywhere", projectIds: "all", order: 2 }],
+  ]);
+  const run = (projectId) => ({
+    ...notice("pipeline-completed"),
+    sessionId: undefined,
+    ...(projectId ? { projectId } : {}),
+  });
+  await f.service.notify(run("p2"));
+  assert.deepEqual(await f.seen("only-p1"), []);
+  assert.equal((await f.seen("everywhere")).length, 1);
+  await f.service.notify(run("p1"));
+  assert.equal((await f.seen("only-p1")).length, 1);
+  // No session and no project: only the mods that apply to every project.
+  await f.service.notify({ ...notice("update-available"), sessionId: undefined });
+  assert.equal((await f.seen("only-p1")).length, 1);
+  assert.equal((await f.seen("everywhere")).length, 3);
+});
+
+test("a notice for a restricted user never passes through the mods", async (t) => {
+  const calls = [];
+  const f = await notifier(
+    t,
+    filtering(async () => ({ veto: true }), calls),
+  );
+  const result = await f.service.notify({
+    ...message({ kind: "session-completed" }),
+    audience: { kind: "user", userId: "u1" },
+  });
+  assert.equal(calls.length, 0);
+  assert.notEqual(result.reason, "mod");
+});
+
+test("a filter's partial answer changes only the part it names", async (t) => {
+  const f = await notifier(
+    t,
+    filtering(async () => ({ preview: "Only this" })),
+  );
+  await f.service.notify(message());
+  assert.equal(f.delivered[0].title, "Hello");
+  assert.equal(f.delivered[0].preview, "Only this");
+  const g = await notifier(
+    t,
+    filtering(async () => ({ title: "Only title" })),
+  );
+  await g.service.notify(message());
+  assert.equal(g.delivered[0].title, "Only title");
+  assert.equal(g.delivered[0].preview, "World");
 });
