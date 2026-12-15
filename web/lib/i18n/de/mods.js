@@ -12,7 +12,7 @@ export const modsCopy = {
   // Der Menüeintrag und die Seite des Owners für die Mods, die Sessions schreiben (/mods).
   title: "Mods",
   intro:
-    "Mods ergänzen AgentPier um Serverfunktionen. Eine Coding-Session schreibt einen Mod, und du entscheidest, ob er laufen darf.",
+    "Mods ergänzen AgentPier um Funktionen, Seiten und Schaltflächen. Eine Coding-Session schreibt einen Mod, und du entscheidest, ob er laufen darf.",
   loading: "Mods werden geladen …",
   backToList: "Mods",
   choose: "Wähle einen Mod, um seine Details zu sehen.",
@@ -60,7 +60,7 @@ export const modsCopy = {
     requestChange: "Eine Änderung an diesem Mod wartet auf deine Bestätigung.",
     review: "Anfrage prüfen",
     enabled: "Aktiv",
-    enabledSub: "Führt den Serverteil des Mods aus.",
+    enabledSub: "Führt den Serverteil des Mods aus und lädt seinen Teil in der App.",
     notInstalled: "Bestätige den Mod, bevor du ihn aktivierst.",
     about: "Über den Mod",
     description: "Beschreibung",
@@ -90,7 +90,7 @@ export const modsCopy = {
     order: "Reihenfolge",
     orderSub: "Mods mit kleinerer Zahl kommen zuerst.",
     log: "Log",
-    logSub: "Die letzten 200 Zeilen des Serverteils.",
+    logSub: "Die letzten 200 Zeilen vom Mod und von AgentPier über ihn.",
     logEmpty: "Noch keine Log-Zeilen.",
     logSource: "AgentPier",
     logLoading: "Log wird geladen …",

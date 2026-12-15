@@ -12,7 +12,7 @@ export const modsCopy = {
   // The menu entry and the owner's page for the mods sessions write (/mods).
   title: "Mods",
   intro:
-    "Mods add server features to AgentPier. A coding session writes a mod, and you decide whether it may run.",
+    "Mods add functions, pages and buttons to AgentPier. A coding session writes a mod, and you decide whether it may run.",
   loading: "Loading mods …",
   backToList: "Mods",
   choose: "Choose a mod to see its details.",
@@ -59,7 +59,7 @@ export const modsCopy = {
     requestChange: "A change to this mod waits for your approval.",
     review: "Review request",
     enabled: "Enabled",
-    enabledSub: "Runs the mod’s server part.",
+    enabledSub: "Runs the mod’s server part and loads its part in the app.",
     notInstalled: "Approve the mod before you enable it.",
     about: "About",
     description: "Description",
@@ -89,7 +89,7 @@ export const modsCopy = {
     order: "Order",
     orderSub: "Mods with a lower number come first.",
     log: "Log",
-    logSub: "The last 200 lines of the mod’s server part.",
+    logSub: "The last 200 lines from the mod and from AgentPier about it.",
     logEmpty: "No log lines yet.",
     logSource: "AgentPier",
     logLoading: "Loading the log …",
