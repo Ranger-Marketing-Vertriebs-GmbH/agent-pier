@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { codingCliIds, isCodingCli } from "../clis/catalog.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
+import { modOrigin } from "../notifications/push-origin.js";
 import { sessionScope } from "../chat/chat-delivery.js";
 import {
   launchDefaults,
@@ -243,6 +244,7 @@ export function createModHostApi(
     try {
       await services.notifications?.notify({
         kind: "mod",
+        [modOrigin]: true,
         eventId: randomUUID(),
         title: manifest.name,
         preview: body,
@@ -349,6 +351,7 @@ export function createModHostApi(
         throw fail("MOD_RATE_LIMIT", 429, "At most 30 notifications per hour.");
       const outcome = await services.notifications?.notify({
         kind: "mod",
+        [modOrigin]: true,
         eventId: randomUUID(),
         title,
         ...(message ? { preview: message } : {}),

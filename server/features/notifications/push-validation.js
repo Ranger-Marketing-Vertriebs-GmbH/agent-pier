@@ -229,6 +229,18 @@ export function pushEvent(input) {
   return event;
 }
 
+/**
+ * What a mod's `notification.beforeSend` filter may answer: an object whose `title` and
+ * `preview` are strings within the limits of an emitter's own (pushEvent); other keys
+ * are ignored. Returns `{ title, preview }`, or null when the answer is not accepted.
+ */
+export function acceptedNoticeText(candidate) {
+  const { title, preview } = candidate ?? {};
+  if (typeof title !== "string" || title.length > textLimits.title) return null;
+  if (typeof preview !== "string" || preview.length > textLimits.preview) return null;
+  return { title, preview };
+}
+
 // A rebuild question's inbox address encodes its ":" (push-content.js pushItem).
 const craftItem =
   /inbox\/craft\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}%3A[A-Za-z0-9][A-Za-z0-9_.-]{0,79}/;
