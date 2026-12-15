@@ -8,3 +8,9 @@
 .part-update-notice p {
   margin: 0;
 }
+.part-update-notice a {
+  color: var(--accent-text);
+}
+.part-update-notice a:hover {
+  text-decoration: underline;
+}

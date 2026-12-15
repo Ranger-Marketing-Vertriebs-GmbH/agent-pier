@@ -182,6 +182,9 @@ button to the toolbar when it only adds something.
   needs an update for the chat input" with a link to the mod's page, and the mod's
   details on the Mods page say the same; ask the session that wrote the mod to
   adapt it.
+
+  ![The line above the chat input when a mod needs an update](screenshots/mods-update-notice.png)
+
 - **Conflict.** When two enabled mods replace the input, the one later in the order
   wins, and the other one's details say that it is not shown. Change the order or
   disable one of them.
