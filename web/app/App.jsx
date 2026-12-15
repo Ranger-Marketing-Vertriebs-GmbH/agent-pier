@@ -42,6 +42,7 @@ import SingleViewDropTarget from "../features/views/SingleViewDropTarget.jsx";
 import { itemFromRoute, tabOfMode } from "../features/views/click-rule.js";
 import { useViewPreload } from "./view-preload.js";
 import useModsRuntime from "../lib/mods/useModsRuntime.js";
+import ModScreens from "../features/mods/ModScreens.jsx";
 const AgentsPage = lazy(() => import("../features/assistants/AgentsPage.jsx"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage.jsx"));
 const CodingPage = lazy(() => import("../features/coding/CodingPage.jsx"));
@@ -53,7 +54,6 @@ const ArtifactsPage = lazy(() => import("../features/artifacts/ArtifactsPage.jsx
 const CraftPage = lazy(() => import("../features/craft/CraftPage.jsx"));
 const DevicesArea = lazy(() => import("../features/devices/DevicesArea.jsx"));
 const BrowsersArea = lazy(() => import("../features/browsers/BrowsersArea.jsx"));
-const ModsPage = lazy(() => import("../features/mods/ModsPage.jsx"));
 const FilesPage = lazy(() => import("../features/files/FilesPage.jsx"));
 const ControlRoom = lazy(() => import("../features/autopilot/ControlRoom.jsx"));
 const InboxPage = lazy(() => import("../features/inbox/InboxPage.jsx"));
@@ -449,22 +449,16 @@ function Application() {
                     navigationOpen={mobileNav}
                   />
                 </Suspense>
-              ) : view === "mods" ? (
-                <Suspense
-                  fallback={
-                    <p className="loading" role="status">
-                      {copy.workspaceLoading}
-                    </p>
-                  }
-                >
-                  <ModsPage
-                    route={route}
-                    navigate={navigate}
-                    tools={state.tools}
-                    openNavigation={openNavigation}
-                    navigationOpen={mobileNav}
-                  />
-                </Suspense>
+              ) : view === "mods" || view === "mod-page" ? (
+                <ModScreens
+                  view={view}
+                  loadingText={copy.workspaceLoading}
+                  route={route}
+                  navigate={navigate}
+                  tools={state.tools}
+                  openNavigation={openNavigation}
+                  navigationOpen={mobileNav}
+                />
               ) : view === "settings" ? (
                 <Settings
                   state={state}

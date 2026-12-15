@@ -52,6 +52,7 @@ export const sidebarCopy = {
   searchRow: "Suchen",
   workGroup: "Arbeiten",
   setupGroup: "Einrichten",
+  modsGroup: "Mods",
   activePipelines: "Aktive Pipelines",
   manageAgents: "Alle Agenten verwalten",
   clisAndExtensions: "CLIs und Erweiterungen",

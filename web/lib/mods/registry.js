@@ -38,6 +38,7 @@ export function createRegistry() {
   const lists = new Map();
   let order = [];
   let failed = [];
+  let synced = false;
   let sequence = 0;
 
   const changed = (kinds = MOD_ITEM_KINDS) => {
@@ -116,6 +117,13 @@ export function createRegistry() {
       changed([]);
     },
     failures: () => failed,
+    /** Says the loader finished its first sync: what mods contribute is now known. */
+    markSynced() {
+      if (synced) return;
+      synced = true;
+      changed([]);
+    },
+    synced: () => synced,
   };
 }
 
@@ -126,6 +134,11 @@ export const modRegistry = createRegistry();
 export function useModItems(kind, registry = modRegistry) {
   const read = useCallback(() => registry.list(kind), [registry, kind]);
   return useSyncExternalStore(registry.subscribe, read, read);
+}
+
+/** Whether the loader finished its first sync (until then pages may still arrive). */
+export function useModsSynced(registry = modRegistry) {
+  return useSyncExternalStore(registry.subscribe, registry.synced, registry.synced);
 }
 
 /** The web failures recorded in `modRegistry`. */

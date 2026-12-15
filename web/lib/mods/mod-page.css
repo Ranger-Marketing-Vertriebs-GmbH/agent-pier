@@ -1,0 +1,21 @@
+/* A page a mod registered (ModPage.jsx). Tokens only. */
+@media (max-width: 700px) {
+  .app:has(.mod-page-shell) .mobile-header {
+    display: none;
+  }
+}
+.mod-page-state {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  min-width: 0;
+}
+.mod-page-state h2,
+.mod-page-state p {
+  margin: 0;
+}
+.mod-page-detail {
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
