@@ -39,6 +39,7 @@ export function createRegistry() {
   let order = [];
   let failed = [];
   let synced = false;
+  const loaded = new Set();
   let sequence = 0;
 
   const changed = (kinds = MOD_ITEM_KINDS) => {
@@ -70,8 +71,16 @@ export function createRegistry() {
         changed([kind]);
       };
     },
-    /** Removes every item of `modId`. */
+    /** Says `modId`'s web part finished activating (loaded in this tab). */
+    markLoaded(modId) {
+      if (loaded.has(modId)) return;
+      loaded.add(modId);
+      changed([]);
+    },
+    isLoaded: (modId) => loaded.has(modId),
+    /** Removes every item of `modId` (it is no longer loaded). */
     clear(modId) {
+      if (loaded.delete(modId)) changed([]);
       const touched = [];
       for (const [kind, list] of entries) {
         const kept = list.filter((entry) => entry.modId !== modId);
@@ -139,6 +148,12 @@ export function useModItems(kind, registry = modRegistry) {
 /** Whether the loader finished its first sync (until then pages may still arrive). */
 export function useModsSynced(registry = modRegistry) {
   return useSyncExternalStore(registry.subscribe, registry.synced, registry.synced);
+}
+
+/** Whether this tab finished loading the web part of `modId`. */
+export function useModLoaded(modId, registry = modRegistry) {
+  const read = () => registry.isLoaded(modId);
+  return useSyncExternalStore(registry.subscribe, read, read);
 }
 
 /** The web failures recorded in `modRegistry`. */

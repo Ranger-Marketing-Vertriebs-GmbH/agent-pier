@@ -139,17 +139,24 @@ function registeredCount(kind, list) {
 /**
  * The "In the app" section of a mod with a web part, from this tab's own state:
  * `enabled` (the mod's switch), `off` (mods off in this tab), `enabledGlobally` (the
- * server switch), `failures` (`{ where, message }` recorded for the mod) and `items`
+ * server switch), `loaded` (the loader finished this mod's activation), `failures` (`{ where, message }` recorded for the mod) and `items`
  * (the mod's registry items per kind). `state` is "failed", "off" (mods off in this
- * tab), "disabled" (the mod or all mods are off on the server) or "loaded"; `text` is
+ * tab), "disabled" (the mod or all mods are off on the server), "loading" (not loaded yet) or "loaded"; `text` is
  * its sentence; `registered` lists `{ key, label, count }` of what it added.
  */
 export function webPartView(
-  { enabled = true, off = false, enabledGlobally = true, failures = [], items = {} },
+  {
+    enabled = true,
+    off = false,
+    enabledGlobally = true,
+    loaded = false,
+    failures = [],
+    items = {},
+  },
   copy,
 ) {
   const words = copy.detail.app;
-  let state = "loaded";
+  let state = loaded ? "loaded" : "loading";
   if (off) state = "off";
   else if (!enabled || enabledGlobally === false) state = "disabled";
   else if (failures.length) state = "failed";
@@ -165,7 +172,7 @@ export function webPartView(
       : [];
   return {
     state,
-    text: words[state],
+    text: state === "loading" ? copy.loading : words[state],
     failures:
       state === "failed"
         ? failures.map(({ where, message }) => ({

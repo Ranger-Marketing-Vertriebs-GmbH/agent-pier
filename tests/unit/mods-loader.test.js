@@ -133,6 +133,37 @@ test("a changed entry disposes the old one and loads the new one once", async ()
   assert.deepEqual(menu(), ["mod:a:home"]);
 });
 
+test("a mod counts as loaded once its activate finished, not while it runs or after a dispose", async () => {
+  const log = [];
+  let release;
+  const slow = {
+    activate: () => new Promise((resolve) => (release = () => resolve(() => {}))),
+  };
+  const { registry, sync } = setup(
+    {
+      "/api/mods/a/web/r1/main.mjs": slow,
+      "/api/mods/b/web/r1/main.mjs": menuModule(log, "b"),
+      "/api/mods/c/web/r1/main.mjs": {
+        activate() {
+          throw new Error("boom");
+        },
+      },
+    },
+    { timeoutMs: 1000 },
+  );
+  const pending = sync(topic(record("a", 0), record("b", 1), record("c", 2)));
+  await tick(10);
+  assert.equal(registry.isLoaded("a"), false);
+  assert.equal(registry.isLoaded("b"), true);
+  assert.equal(registry.isLoaded("c"), false);
+  release();
+  await pending;
+  assert.equal(registry.isLoaded("a"), true);
+  await sync(topic(record("a", 0, null, { enabled: false }), record("b", 1)));
+  assert.equal(registry.isLoaded("a"), false);
+  assert.equal(registry.isLoaded("b"), true);
+});
+
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("a mod removed while it activates refuses late items and is disposed", async () => {

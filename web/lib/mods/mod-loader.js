@@ -135,6 +135,7 @@ export function createModLoader({
         () => {},
       );
       await within(activation, timeoutMs, "activate");
+      if (!current.gone) registry.markLoaded?.(record.id);
       // Loaded: the host may tell the server (web-reports.js); its failure is not ours.
       if (!current.gone)
         try {

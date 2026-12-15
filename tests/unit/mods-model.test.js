@@ -161,6 +161,7 @@ const view = (fields = {}) =>
       enabled: true,
       off: false,
       enabledGlobally: true,
+      loaded: true,
       failures: [],
       items: {},
       ...fields,
@@ -209,6 +210,22 @@ test("webPartView names mods off in this tab, a failure and a mod that is not ru
   );
   assert.equal(view({ enabled: false }).state, "disabled");
   assert.equal(view({ enabledGlobally: false }).state, "disabled");
-  assert.equal(webPartView({ off: false }, de).text, de.detail.app.loaded);
+  assert.equal(webPartView({ loaded: true }, de).text, de.detail.app.loaded);
   assert.deepEqual(view().registered, []);
+});
+
+test("webPartView shows the loading text until the loader marked the mod loaded", () => {
+  for (const [copy, words] of [
+    [en, en],
+    [de, de],
+  ]) {
+    const shown = webPartView({ loaded: false, items: { route: [item("route")] } }, copy);
+    assert.equal(shown.state, "loading");
+    assert.equal(shown.text, words.loading);
+    assert.deepEqual(shown.registered, []);
+  }
+  assert.equal(view({ loaded: false, off: true }).state, "off");
+  assert.equal(view({ loaded: false, enabled: false }).state, "disabled");
+  assert.equal(view({ loaded: false, failures: [{ where: "import" }] }).state, "failed");
+  assert.equal(view({ loaded: true }).state, "loaded");
 });
