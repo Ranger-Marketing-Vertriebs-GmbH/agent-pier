@@ -31,6 +31,16 @@ export function wantedMods(data, off) {
 }
 
 /**
+ * Whether the app knows, without a mod list, that no mod will load: the tab or the
+ * server has mods off, or the `mods` topic failed before any list arrived. A mod page
+ * then shows "not available" instead of loading forever.
+ */
+export function settledWithoutList({ data, error, off }) {
+  if (off || data?.enabledGlobally === false) return true;
+  return Boolean(error) && !Array.isArray(data?.mods);
+}
+
+/**
  * A loader over `registry`. `modsOff()` says whether the tab runs without mods; the
  * rest (`React`, `navigate`, `request`, `language`, `useLanguage`, `useTopic`, `ui`)
  * goes to each mod's api and may be replaced per call through `syncMods`' `host`.
@@ -89,11 +99,19 @@ export function createModLoader({
     const entry = record.web.entry;
     const scope = scoped(record.id);
     // `gone`: unloaded or given up; a dispose that arrives later runs at once.
-    const current = { entry, dispose: null, revoke: scope.revoke, gone: false };
+    const current = {
+      entry,
+      dispose: null,
+      revoke: scope.revoke,
+      gone: false,
+      settled: false,
+    };
     active.set(record.id, current);
     let where = "import";
     try {
       const module = await within(importModule(entry), timeoutMs, "import");
+      // Removed or replaced during its import: never activated.
+      if (current.gone) return;
       if (typeof module?.activate !== "function")
         throw new Error("the web entry does not export activate(api)");
       where = "activate";
@@ -122,7 +140,16 @@ export function createModLoader({
       current.gone = true;
       scope.revoke();
       registry.fail(record.id, where, error);
+    } finally {
+      current.settled = true;
+      markIfSettled();
     }
+  }
+
+  // Synced once every load still wanted has settled (loaded, failed or given up).
+  function markIfSettled() {
+    for (const current of active.values()) if (!current.settled) return;
+    registry.markSynced?.();
   }
 
   function apply({ data, importModule }) {
@@ -132,15 +159,20 @@ export function createModLoader({
     // while unloading its previous entry stays visible.
     for (const mod of mods)
       if (active.get(mod.id)?.entry !== mod.web.entry) registry.clearFailures(mod.id);
-    for (const [modId, current] of [...active])
-      if (entries.get(modId) !== current.entry) unload(modId);
+    for (const [modId, current] of [...active]) {
+      if (entries.get(modId) === current.entry) continue;
+      unload(modId);
+      // Gone from the list for good: its failures go with it.
+      if (!entries.has(modId)) registry.clearFailures(modId);
+    }
     registry.setOrder(mods.map((mod) => mod.id));
     // In parallel and not awaited by the next update: a hung mod holds up neither the
     // others nor its own removal; the registry keeps the owner's order.
     const started = mods
       .filter((mod) => !active.has(mod.id))
       .map((mod) => load(mod, importModule));
-    return Promise.all(started).then(() => registry.markSynced?.());
+    markIfSettled();
+    return Promise.all(started);
   }
 
   return {

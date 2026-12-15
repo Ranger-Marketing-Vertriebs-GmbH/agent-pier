@@ -9,7 +9,9 @@ import api from "../api.js";
 import { getLanguage } from "../i18n/index.js";
 import useLanguage from "../i18n/useLanguage.js";
 import useLiveTopic from "../live/useLiveTopic.js";
-import { syncMods } from "./mod-loader.js";
+import { settledWithoutList, syncMods } from "./mod-loader.js";
+import { modsOff } from "./mods-off.js";
+import { modRegistry } from "./registry.js";
 
 const ui = { Button, Modal, ConfirmDialog, Switch, StatusDot, Icon };
 
@@ -22,8 +24,9 @@ const ui = { Button, Modal, ConfirmDialog, Switch, StatusDot, Icon };
 export default function useModsRuntime(navigate) {
   const navigation = useRef(navigate);
   navigation.current = navigate;
-  const { data } = useLiveTopic("mods", "/mods");
+  const { data, error } = useLiveTopic("mods", "/mods");
   useEffect(() => {
+    if (settledWithoutList({ data, error, off: modsOff() })) modRegistry.markSynced();
     if (!data || !Array.isArray(data.mods)) return;
     syncMods(data, {
       host: {
@@ -39,5 +42,5 @@ export default function useModsRuntime(navigate) {
         },
       },
     });
-  }, [data]);
+  }, [data, error]);
 }
