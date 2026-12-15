@@ -165,6 +165,8 @@ test("api.request keeps its path below the mod's routes", async () => {
     "a\\b",
     "a#b",
     "./a",
+    ".\t./.\t./other/approve",
+    ".\n./.\n./other/approve",
   ];
   for (const path of escapes)
     assert.throws(
