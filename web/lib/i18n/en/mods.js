@@ -28,6 +28,8 @@ export const modsCopy = {
     "sessions.start": "Resume or start sessions and choose how freely they act",
     storage: "Store its own data",
     tools: "Offer its own tools to sessions",
+    routes: "Answer requests from its own pages in AgentPier",
+    live: "Push live updates to its own pages",
   },
   widening: {
     new: "New mod",

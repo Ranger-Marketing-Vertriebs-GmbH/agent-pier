@@ -35,6 +35,14 @@ test("permissionItems returns one entry per permission in plain words, de and en
     permissionItems({ permissions: ["sessions.start"] }, de)[0].label,
     "Sessions fortsetzen oder neu starten und bestimmen, wie frei sie handeln",
   );
+  assert.equal(
+    permissionItems({ permissions: ["routes"] }, en)[0].label,
+    "Answer requests from its own pages in AgentPier",
+  );
+  assert.equal(
+    permissionItems({ permissions: ["live"] }, en)[0].label,
+    "Push live updates to its own pages",
+  );
   // The new ones of a pending request are marked.
   const marked = permissionItems({ permissions: ["notify", "storage"] }, en, [
     "permission:storage",
