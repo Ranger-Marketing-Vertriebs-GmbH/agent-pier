@@ -17,6 +17,7 @@ import React, { lazy, Suspense, useRef, useState } from "react";
 import api from "../../lib/api.js";
 import { routePath } from "../../app/routes.js";
 import { names, statusLabels } from "../../lib/providers.js";
+import ModArea from "../../lib/mods/ModArea.js";
 import Icon from "../../components/Icon.jsx";
 import useMediaQuery from "../../lib/useMediaQuery.js";
 import { mediaQueries } from "../../lib/breakpoints.js";
@@ -244,6 +245,7 @@ export default function SessionWorkspace({
               actions.items
                 .filter((item) => item !== reloadItem)
                 .map((item) => <ActionButton key={item.id} item={item} />)}
+            <ModArea name="session.header" session={session} />
             {phone && (
               <>
                 <button

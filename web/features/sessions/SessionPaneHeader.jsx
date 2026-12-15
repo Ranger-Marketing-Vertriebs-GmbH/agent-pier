@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useState } from "react";
+import ModArea from "../../lib/mods/ModArea.js";
 import Icon from "../../components/Icon.jsx";
 import ProviderMark from "../../components/ProviderMark.jsx";
 import Sheet from "../../components/Sheet.jsx";
@@ -131,6 +132,7 @@ export default function SessionPaneHeader({
               <SessionDeviceStrip sessionId={session.id} navigate={navigate} />
             </Suspense>
           )}
+          <ModArea name="session.header" session={session} />
           <button
             type="button"
             className="icon-button"

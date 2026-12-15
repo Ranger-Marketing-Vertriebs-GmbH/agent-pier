@@ -23,6 +23,7 @@ import useUnsavedChangesGuard from "../../lib/settings/useUnsavedChangesGuard.js
 import useAssistantFeature from "../assistants/useAssistantFeature.js";
 import { agentsHubRoute } from "../assistants/hub-routes.js";
 import { agentsHubCopy as hubCopy } from "../../lib/i18n/messages/agents-hub.js";
+import ModSettingsArea from "../../lib/mods/ModSettingsArea.jsx";
 import DirectoryRow from "./DirectoryRow.jsx";
 import McpDirectoryRow, { officialRegistry } from "./McpDirectoryRow.jsx";
 import { TabFrame } from "./SettingsFrame.jsx";
@@ -164,6 +165,7 @@ export default function WorkspaceTab({ frame, state, refresh, ready }) {
         disabled={locked}
       />
       <MovedGroup frame={frame} />
+      <ModSettingsArea />
       {saved && !draft.dirty && (
         <p className="field-description" role="status">
           {settingsPageCopy.settingsSaved}

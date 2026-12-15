@@ -5,6 +5,7 @@ import React, { useEffect, useLayoutEffect, useRef } from "react";
 import SlashCompletion from "./SlashCompletion.jsx";
 import useSlashCompletion from "./useSlashCompletion.js";
 import ChatAttachments from "./ChatAttachments.jsx";
+import ModArea from "../../lib/mods/ModArea.js";
 import DictationButton from "../dictation/DictationButton.jsx";
 import { enterKeyHint, sendHint, shouldSubmitOnEnter } from "./enter-submit.js";
 import useTouchTap, { submitForm as submitByTap } from "../../lib/useTouchTap.js";
@@ -136,6 +137,7 @@ export default function ChatComposer({
               ? copy.messageSent
               : sendHint(touchInput)}
         </span>
+        <ModArea name="composer.toolbar" session={session} />
         <DictationButton
           text={text}
           onText={(value) => {

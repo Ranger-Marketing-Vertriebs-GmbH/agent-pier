@@ -3,6 +3,7 @@ import { commonCopy } from "../lib/i18n/messages/common.js";
 import { sidebarCopy as copy } from "../lib/i18n/messages/app.js";
 import React, { lazy, Suspense, useCallback, useRef } from "react";
 import Icon from "../components/Icon.jsx";
+import ModArea from "../lib/mods/ModArea.js";
 import { isPlainClick } from "../components/link-click.js";
 import { names } from "../lib/providers.js";
 const AssistantSidebar = lazy(
@@ -237,6 +238,7 @@ export default function Sidebar({
             )}
           </div>
         </SidebarGroup>
+        <ModArea name="sidebar" />
       </div>
     </aside>
   );

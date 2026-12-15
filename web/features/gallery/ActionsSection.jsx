@@ -1,5 +1,7 @@
 import React from "react";
 import Button from "../../components/Button.jsx";
+import ModArea from "../../lib/mods/ModArea.js";
+import { createRegistry } from "../../lib/mods/registry.js";
 import Icon, { iconNames } from "../../components/Icon.jsx";
 import ProviderMark from "../../components/ProviderMark.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
@@ -8,6 +10,14 @@ import { GallerySection, Specimen } from "./GallerySection.jsx";
 import { cliDefinition, codingCliIds } from "../../../server/features/clis/catalog.js";
 
 const variants = ["primary", "secondary", "danger", "destructive", "text"];
+
+// A registry of its own: the specimen shows one contribution without a mod running.
+const specimenRegistry = createRegistry();
+specimenRegistry.add("area", "gallery", {
+  area: "sidebar",
+  cli: null,
+  component: () => <Button compact>{copy.variants.secondary}</Button>,
+});
 
 export default function ActionsSection() {
   return (
@@ -31,6 +41,9 @@ export default function ActionsSection() {
             {copy.variants[variant]}
           </Button>
         ))}
+      </Specimen>
+      <Specimen label="ModArea · session.header, composer.toolbar, sidebar, settings">
+        <ModArea name="sidebar" registry={specimenRegistry} />
       </Specimen>
       <Specimen label={`.icon-button · ${copy.variants.iconButton}`}>
         <button type="button" className="icon-button" aria-label={commonCopy.closeDialog}>
