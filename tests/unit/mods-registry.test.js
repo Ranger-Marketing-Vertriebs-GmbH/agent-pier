@@ -151,6 +151,46 @@ test("api basics: mod, h, pageUrl, navigate, request, live and language", async 
   assert.throws(() => api.navigate("a/b/c/d"), /path/);
 });
 
+test("api.request keeps its path below the mod's routes", async () => {
+  const seen = [];
+  const api = apiFor(createRegistry(), { request: async (path) => seen.push(path) });
+  const escapes = [
+    "../b/x/y",
+    "%2e%2e/b",
+    "a/../../b",
+    "https://x",
+    "//x",
+    "a%2fb",
+    "a\\b",
+    "a#b",
+    "./a",
+  ];
+  for (const path of escapes)
+    assert.throws(
+      () => api.request(path),
+      (error) => error instanceof TypeError && /api\.request: path/.test(error.message),
+      path,
+    );
+  await api.request("notes/1?full=1&x=../y");
+  assert.deepEqual(seen, ["/mods/quick-notes/x/notes/1?full=1&x=../y"]);
+});
+
+test("an inactive api refuses requests and navigation; parts.add takes null options", async () => {
+  let active = true;
+  const navigated = [];
+  const registry = createRegistry();
+  const api = apiFor(registry, {
+    isActive: () => active,
+    navigate: (route) => navigated.push(route),
+  });
+  api.parts.add("sidebar", page, null);
+  assert.equal(registry.list("area")[0].cli, null);
+  active = false;
+  api.navigate("");
+  assert.deepEqual(navigated, []);
+  await assert.rejects(api.request("x"), /no longer active/);
+});
+
 test("the registry knows when the loader finished its first sync", () => {
   const registry = createRegistry();
   let notified = 0;

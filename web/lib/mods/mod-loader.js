@@ -45,12 +45,13 @@ export function createModLoader({
   const active = new Map();
   let hostDeps = host;
   let wanted = null;
-  let running = null;
+  let scheduled = null;
 
   // A registry view that stops taking items once its activation is revoked.
   function scoped(modId) {
     let live = true;
     return {
+      isLive: () => live,
       registry: {
         ...registry,
         add(kind, id, item) {
@@ -65,25 +66,31 @@ export function createModLoader({
     };
   }
 
-  function unload(modId) {
-    const current = active.get(modId);
-    active.delete(modId);
-    current.revoke();
-    if (typeof current.dispose !== "function") return;
+  const runDispose = (modId, dispose) => {
+    if (typeof dispose !== "function") return;
     try {
-      current.dispose();
+      dispose();
     } catch (error) {
       registry.fail(modId, "dispose", error);
     }
+  };
+
+  function unload(modId) {
+    const current = active.get(modId);
+    active.delete(modId);
+    current.gone = true;
+    current.revoke();
+    runDispose(modId, current.dispose);
+    // Items a dispose added on its way out go too.
     registry.clear(modId);
   }
 
   async function load(record, importModule) {
     const entry = record.web.entry;
     const scope = scoped(record.id);
-    const current = { entry, dispose: null, revoke: scope.revoke };
+    // `gone`: unloaded or given up; a dispose that arrives later runs at once.
+    const current = { entry, dispose: null, revoke: scope.revoke, gone: false };
     active.set(record.id, current);
-    registry.clearFailures(record.id);
     let where = "import";
     try {
       const module = await within(importModule(entry), timeoutMs, "import");
@@ -98,55 +105,61 @@ export function createModLoader({
           name: record.manifest?.name || record.id,
         },
         registry: scope.registry,
+        isActive: () => scope.isLive() && !current.gone,
       });
       const activation = Promise.resolve().then(() => module.activate(api));
-      // A late dispose of an activation that timed out still runs.
+      // A dispose that arrives after the load was given up or unloaded still runs.
       activation.then(
         (dispose) => {
-          if (active.get(record.id) !== current && typeof dispose === "function")
-            dispose();
+          if (current.gone) runDispose(record.id, dispose);
+          else current.dispose = dispose;
         },
         () => {},
       );
-      const dispose = await within(activation, timeoutMs, "activate");
-      if (active.get(record.id) !== current) return;
-      current.dispose = dispose;
+      await within(activation, timeoutMs, "activate");
     } catch (error) {
+      if (current.gone) return;
+      current.gone = true;
       scope.revoke();
       registry.fail(record.id, where, error);
     }
   }
 
-  async function apply({ data, importModule }) {
+  function apply({ data, importModule }) {
     const mods = wantedMods(data, modsOff());
     const entries = new Map(mods.map((mod) => [mod.id, mod.web.entry]));
+    // Failures of a mod about to load anew go first, so a dispose failure recorded
+    // while unloading its previous entry stays visible.
+    for (const mod of mods)
+      if (active.get(mod.id)?.entry !== mod.web.entry) registry.clearFailures(mod.id);
     for (const [modId, current] of [...active])
       if (entries.get(modId) !== current.entry) unload(modId);
     registry.setOrder(mods.map((mod) => mod.id));
-    for (const mod of mods) if (!active.has(mod.id)) await load(mod, importModule);
-    registry.markSynced?.();
-  }
-
-  async function drain() {
-    try {
-      while (wanted) {
-        const next = wanted;
-        wanted = null;
-        await apply(next);
-      }
-    } finally {
-      running = null;
-    }
+    // In parallel and not awaited by the next update: a hung mod holds up neither the
+    // others nor its own removal; the registry keeps the owner's order.
+    const started = mods
+      .filter((mod) => !active.has(mod.id))
+      .map((mod) => load(mod, importModule));
+    return Promise.all(started).then(() => registry.markSynced?.());
   }
 
   return {
-    /** Brings the loaded mods in line with the `mods` topic `data`. */
+    /**
+     * Brings the loaded mods in line with the `mods` topic `data`; resolves when the
+     * loads this update started have settled.
+     */
     syncMods(data, { importModule = defaultImport, host: replaced } = {}) {
       if (replaced) hostDeps = { ...hostDeps, ...replaced };
       wanted = { data, importModule };
-      // Started on a microtask so calls of the same tick coalesce into one.
-      if (!running) running = Promise.resolve().then(drain);
-      return running;
+      // Applied on a microtask so calls of the same tick coalesce into one.
+      if (!scheduled)
+        scheduled = Promise.resolve().then(() => {
+          scheduled = null;
+          const next = wanted;
+          wanted = null;
+          return apply(next);
+        });
+      return scheduled;
     },
   };
 }
