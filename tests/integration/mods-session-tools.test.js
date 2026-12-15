@@ -684,6 +684,12 @@ test("mods: the guide's web part chapter names every api member and its example 
     "host.live.signal",
     "connect({",
     ".woff2",
+    // Found by the quick-notes example: areas sit inside the app's own form, a command
+    // cannot render, there is no text field component.
+    "use no `<form>` there",
+    "event.stopPropagation()",
+    "cannot render anything",
+    "There is no text field component",
   ])
     assert.ok(chapter.includes(word), `the chapter names ${word}`);
 
