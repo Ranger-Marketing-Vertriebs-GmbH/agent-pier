@@ -25,6 +25,7 @@ import { agentsHubQuery, readAgentsHubQuery } from "../features/assistants/hub-r
 import { craftRoutePath, readCraftRoute } from "../features/craft/routes.js";
 import { devicesRoutePath, readDevicesRoute } from "../features/devices/routes.js";
 import { browsersRoutePath, readBrowsersRoute } from "../features/browsers/routes.js";
+import { isModPageAddress } from "../lib/mods/mod-paths.js";
 import { canonicalRoute, movedRoute } from "./route-redirects.js";
 import { screenRoute } from "./route-screens.js";
 export { canonicalRoute } from "./route-redirects.js";
@@ -237,6 +238,14 @@ export function readRoute(location) {
       : /^[a-z][a-z0-9-]{1,30}$/.test(mods[1])
         ? { view: "mods", modId: mods[1] }
         : { view: "missing" };
+  // A page a mod registered: /m/<id> and /m/<id>/<up to three segments>.
+  const modPage = /^\/m\/([^/]+)((?:\/[^/]+)*)$/.exec(pathname);
+  if (modPage) {
+    const page = modPage[2].slice(1);
+    return isModPageAddress(modPage[1], page)
+      ? { view: "mod-page", modId: modPage[1], page }
+      : { view: "missing" };
+  }
   const split = /^\/views\/([^/]+)$/.exec(pathname);
   if (split)
     return idPattern.test(split[1])
@@ -489,6 +498,8 @@ function basePath(route) {
   if (route.view === "browsers") return browsersRoutePath(route);
   if (route.view === "mods")
     return route.modId ? `/mods/${encodeURIComponent(route.modId)}` : "/mods";
+  if (route.view === "mod-page")
+    return `/m/${route.modId}${route.page ? `/${route.page}` : ""}`;
   return `/${route.view}`;
 }
 export function defaultSessionMode(session, mobile) {

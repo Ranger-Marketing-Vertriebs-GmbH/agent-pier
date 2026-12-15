@@ -1,4 +1,14 @@
 export const modsCopy = {
+  // Eine Seite, die ein Mod in der App anbietet (/m/<id>/…).
+  page: {
+    notAvailableTitle: "Diese Seite ist nicht verfügbar",
+    notAvailable:
+      "Der Mod ist aus, läuft nicht oder bietet diese Seite nicht (mehr) an. Auf der Mods-Seite siehst du den Stand.",
+    toMods: "Zur Mods-Seite",
+    failedTitle: "Diese Seite ist abgestürzt",
+    failed: (mod) =>
+      `Die Seite des Mods „${mod}“ konnte nicht angezeigt werden. Die App läuft weiter.`,
+  },
   // Der Menüeintrag und die Seite des Owners für die Mods, die Sessions schreiben (/mods).
   title: "Mods",
   intro:

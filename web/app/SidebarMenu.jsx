@@ -21,7 +21,16 @@ import { sidebarCopy as copy } from "../lib/i18n/messages/app.js";
 import useMobileLayout from "../lib/useMobileLayout.js";
 import { codingRoute } from "../features/coding/routes.js";
 import { connectionsRoute } from "../features/connections/routes.js";
-import { hintText, hintTone, menuArea, menuGroups } from "./sidebar-menu-model.js";
+import {
+  hintText,
+  hintTone,
+  menuArea,
+  menuGroupsWithMods,
+  modEntryActive,
+} from "./sidebar-menu-model.js";
+import { modText } from "../lib/mods/mod-text.js";
+import { useModItems } from "../lib/mods/registry.js";
+import useLanguage from "../lib/i18n/useLanguage.js";
 import useMenuHints from "./useMenuHints.js";
 import { routePath } from "./routes.js";
 import useSearchDialog from "./search-dialog.js";
@@ -41,7 +50,11 @@ const labels = {
   connections: () => connectionsAreaCopy.title,
   settings: () => commonCopy.settings,
 };
-const groupLabels = { work: () => copy.workGroup, setup: () => copy.setupGroup };
+const groupLabels = {
+  work: () => copy.workGroup,
+  setup: () => copy.setupGroup,
+  modPages: () => copy.modsGroup,
+};
 
 // The landmark wraps the trigger, so "Hauptnavigation" exists while the list is closed.
 // Menü variant A (handoff §5.1): Arbeiten and Einrichten with status hints.
@@ -64,6 +77,8 @@ export default function SidebarMenu({
   const id = useId();
   const hints = useMenuHints(open, state, ready && !error);
   const area = menuArea(address, selected);
+  const language = useLanguage();
+  const groups = menuGroupsWithMods(useModItems("menu"));
   const location = address ? routePath(address) : "";
   const root = useRef(null),
     trigger = useRef(null),
@@ -112,11 +127,11 @@ export default function SidebarMenu({
     connections: () => navigate(connectionsRoute()),
     settings: () => page("settings"),
   };
-  const entry = ({ id: key, icon }) => {
-    const hint = hints[key];
+  const entry = ({ id: key, icon, mod }) => {
+    const hint = mod ? null : hints[key];
     const hintId = `${id}-${key}-hint`;
     const labelId = `${id}-${key}-label`;
-    const active = area === key;
+    const active = mod ? modEntryActive(mod, address) : area === key;
     return (
       <button
         key={key}
@@ -128,12 +143,13 @@ export default function SidebarMenu({
         aria-describedby={hint ? hintId : undefined}
         onClick={() => {
           close();
-          go[key]();
+          if (mod) navigate({ view: "mod-page", modId: mod.modId, page: mod.path });
+          else go[key]();
         }}
       >
         <Icon name={icon} size={17} />
         <span className="sidebar-menu-entry" id={labelId}>
-          {labels[key]()}
+          {mod ? modText(mod.label, language) : labels[key]()}
         </span>
         {hint && (
           <span id={hintId} className={`sidebar-menu-hint ${hintTone(hint)}`}>
@@ -182,7 +198,7 @@ export default function SidebarMenu({
             {copy.searchRow}
           </button>
         )}
-        {menuGroups.map((group) => (
+        {groups.map((group) => (
           <div
             key={group.id}
             role="group"

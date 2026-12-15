@@ -49,6 +49,8 @@ const addresses = [
   "/browsers/b-0123456789ab/live",
   "/mods",
   "/mods/echo-mod",
+  "/m/echo-mod",
+  "/m/echo-mod/a/b/c",
   "/pipelines",
   ...["runs", "definitions", "profiles", "verification", "queue"].flatMap((tab) => [
     `/pipelines/${tab}`,

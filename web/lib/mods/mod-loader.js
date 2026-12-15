@@ -124,6 +124,7 @@ export function createModLoader({
       if (entries.get(modId) !== current.entry) unload(modId);
     registry.setOrder(mods.map((mod) => mod.id));
     for (const mod of mods) if (!active.has(mod.id)) await load(mod, importModule);
+    registry.markSynced?.();
   }
 
   async function drain() {

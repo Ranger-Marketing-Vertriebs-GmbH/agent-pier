@@ -150,3 +150,14 @@ test("api basics: mod, h, pageUrl, navigate, request, live and language", async 
   assert.equal(api.language(), "en");
   assert.throws(() => api.navigate("a/b/c/d"), /path/);
 });
+
+test("the registry knows when the loader finished its first sync", () => {
+  const registry = createRegistry();
+  let notified = 0;
+  registry.subscribe(() => notified++);
+  assert.equal(registry.synced(), false);
+  registry.markSynced();
+  registry.markSynced();
+  assert.equal(registry.synced(), true);
+  assert.equal(notified, 1);
+});

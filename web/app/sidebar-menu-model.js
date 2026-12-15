@@ -39,6 +39,28 @@ export const menuGroups = [
   },
 ];
 
+/**
+ * The groups with a third one, "Mods", below Set up: one entry per menu item the
+ * running mods registered, in the owner order (`items` of useModItems("menu")). No
+ * items, no group. Each entry carries its item as `mod`.
+ */
+export function menuGroupsWithMods(items) {
+  if (!items?.length) return menuGroups;
+  return [
+    ...menuGroups,
+    {
+      id: "modPages",
+      entries: items.map((item) => ({ id: item.id, icon: item.icon, mod: item })),
+    },
+  ];
+}
+
+/** Whether `route` is the page a mod menu `item` leads to. */
+export const modEntryActive = (item, route) =>
+  route?.view === "mod-page" &&
+  route.modId === item.modId &&
+  (route.page ?? "") === item.path;
+
 const areaViews = {
   projects: "projects",
   craft: "craft",
