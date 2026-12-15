@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const pipelineQueueCopy = localizedCopy(
   de.pipelineQueueCopy,
   en.pipelineQueueCopy,
+  "pipelineQueueCopy",
 );

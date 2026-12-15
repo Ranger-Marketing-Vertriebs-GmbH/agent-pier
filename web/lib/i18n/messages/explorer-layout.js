@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const explorerLayoutCopy = localizedCopy(
   de.explorerLayoutCopy,
   en.explorerLayoutCopy,
+  "explorerLayoutCopy",
 );

@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const activityGroupCopy = localizedCopy(
   de.activityGroupCopy,
   en.activityGroupCopy,
+  "activityGroupCopy",
 );

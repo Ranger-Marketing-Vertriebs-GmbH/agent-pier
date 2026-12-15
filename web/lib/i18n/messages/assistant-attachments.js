@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantAttachmentsCopy = localizedCopy(
   de.assistantAttachmentsCopy,
   en.assistantAttachmentsCopy,
+  "assistantAttachmentsCopy",
 );

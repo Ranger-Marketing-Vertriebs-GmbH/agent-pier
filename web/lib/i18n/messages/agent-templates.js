@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const agentTemplateCopy = localizedCopy(
   de.agentTemplateCopy,
   en.agentTemplateCopy,
+  "agentTemplateCopy",
 );

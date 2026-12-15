@@ -4,10 +4,20 @@ import { localizedCopy } from "../index.js";
 export const planeConnectionsCopy = localizedCopy(
   de.planeConnectionsCopy,
   en.planeConnectionsCopy,
+  "planeConnectionsCopy",
 );
-export const ticketErrorCopy = localizedCopy(de.ticketErrorCopy, en.ticketErrorCopy);
+export const ticketErrorCopy = localizedCopy(
+  de.ticketErrorCopy,
+  en.ticketErrorCopy,
+  "ticketErrorCopy",
+);
 export const projectTicketsCopy = localizedCopy(
   de.projectTicketsCopy,
   en.projectTicketsCopy,
+  "projectTicketsCopy",
 );
-export const ticketStartCopy = localizedCopy(de.ticketStartCopy, en.ticketStartCopy);
+export const ticketStartCopy = localizedCopy(
+  de.ticketStartCopy,
+  en.ticketStartCopy,
+  "ticketStartCopy",
+);

@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const connectionsAreaCopy = localizedCopy(
   de.connectionsAreaCopy,
   en.connectionsAreaCopy,
+  "connectionsAreaCopy",
 );

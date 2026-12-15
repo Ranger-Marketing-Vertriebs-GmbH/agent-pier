@@ -4,6 +4,15 @@ import { localizedCopy } from "../index.js";
 export const accountDialogCopy = localizedCopy(
   de.accountDialogCopy,
   en.accountDialogCopy,
+  "accountDialogCopy",
 );
-export const accountsPageCopy = localizedCopy(de.accountsPageCopy, en.accountsPageCopy);
-export const accountsHubCopy = localizedCopy(de.accountsHubCopy, en.accountsHubCopy);
+export const accountsPageCopy = localizedCopy(
+  de.accountsPageCopy,
+  en.accountsPageCopy,
+  "accountsPageCopy",
+);
+export const accountsHubCopy = localizedCopy(
+  de.accountsHubCopy,
+  en.accountsHubCopy,
+  "accountsHubCopy",
+);

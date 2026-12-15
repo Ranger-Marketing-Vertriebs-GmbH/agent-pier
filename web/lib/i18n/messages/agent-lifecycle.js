@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const agentLifecycleCopy = localizedCopy(
   de.agentLifecycleCopy,
   en.agentLifecycleCopy,
+  "agentLifecycleCopy",
 );

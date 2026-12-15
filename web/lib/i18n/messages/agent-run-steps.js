@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const agentRunStepsCopy = localizedCopy(
   de.agentRunStepsCopy,
   en.agentRunStepsCopy,
+  "agentRunStepsCopy",
 );

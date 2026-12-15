@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantGithubCopy = localizedCopy(
   de.assistantGithubCopy,
   en.assistantGithubCopy,
+  "assistantGithubCopy",
 );

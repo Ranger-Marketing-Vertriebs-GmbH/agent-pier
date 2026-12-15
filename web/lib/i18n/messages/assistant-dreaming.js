@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantDreamingCopy = localizedCopy(
   de.assistantDreamingCopy,
   en.assistantDreamingCopy,
+  "assistantDreamingCopy",
 );

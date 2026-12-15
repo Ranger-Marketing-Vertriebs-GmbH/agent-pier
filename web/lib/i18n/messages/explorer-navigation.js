@@ -5,4 +5,5 @@ import { localizedCopy } from "../index.js";
 export const explorerNavigationCopy = localizedCopy(
   de.explorerNavigationCopy,
   en.explorerNavigationCopy,
+  "explorerNavigationCopy",
 );

@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const directoryPickerCopy = localizedCopy(
   de.directoryPickerCopy,
   en.directoryPickerCopy,
+  "directoryPickerCopy",
 );

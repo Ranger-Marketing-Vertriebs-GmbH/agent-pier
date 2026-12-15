@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const assistantWorkflowCopy = localizedCopy(
   de.assistantWorkflowCopy,
   en.assistantWorkflowCopy,
+  "assistantWorkflowCopy",
 );

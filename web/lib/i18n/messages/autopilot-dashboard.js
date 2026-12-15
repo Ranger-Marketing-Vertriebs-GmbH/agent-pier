@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const autopilotDashboardCopy = localizedCopy(
   de.autopilotDashboardCopy,
   en.autopilotDashboardCopy,
+  "autopilotDashboardCopy",
 );

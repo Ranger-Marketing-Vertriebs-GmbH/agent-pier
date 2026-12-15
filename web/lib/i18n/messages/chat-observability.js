@@ -4,4 +4,5 @@ import { localizedCopy } from "../index.js";
 export const chatObservabilityCopy = localizedCopy(
   de.chatObservabilityCopy,
   en.chatObservabilityCopy,
+  "chatObservabilityCopy",
 );
