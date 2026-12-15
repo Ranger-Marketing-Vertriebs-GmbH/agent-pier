@@ -1,4 +1,5 @@
 import { emptyInbox } from "./empty-inbox.js";
+import { isModsRead, noMods } from "./mods-stub.js";
 import { fulfillDormantAssistantRequest } from "./assistant-browser-fixture.js";
 import { expect } from "@playwright/test";
 import { navigateTo } from "./navigation.js";
@@ -153,6 +154,8 @@ export async function fixture(page) {
         createdAt: stamp,
       };
       state.sessions.push(result);
+    } else if (isModsRead(method, path)) {
+      result = noMods;
     } else {
       await route.fulfill({
         status: 500,

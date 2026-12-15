@@ -1,4 +1,5 @@
 import { emptyInbox } from "../helpers/empty-inbox.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
 import { operationState, operationResponse } from "./operations-http-fixture.js";
 import { mockChatStream } from "../helpers/chat-stream-fixture.js";
@@ -269,9 +270,8 @@ export async function operationsFixture(page, { tool = "codex", session = {} } =
     // SSH keys look as without a vault; tests/browser/ssh-vault.spec.js answers it.
     else if (path === "/ssh-vault" && method === "GET")
       return route.fulfill({ status: 404, json: { error: "Not in this fixture" } });
-    // The mods list (the live topic `mods`, read by the web part loader): no mods.
-    else if (path === "/mods" && method === "GET")
-      result = { enabledGlobally: true, mods: [] };
+    // The mods list (the live topic `mods`, followed by the app's web part loader).
+    else if (isModsRead(method, path)) result = noMods;
     else throw Error(`Unexpected operations fixture request ${method} ${path}`);
     await route.fulfill({ json: result });
   });

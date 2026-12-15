@@ -1,4 +1,5 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 import { runCountsAnswer } from "../helpers/run-counts.js";
@@ -51,7 +52,8 @@ async function fixture(page, state) {
       const archived = url.searchParams.get("archived") === "true";
       const items = state.items.filter((item) => item.archived === archived);
       data = { projectId: project.id, items, page: 1, pageSize: 20, total: items.length };
-    } else throw new Error(`Unexpected request: ${url.pathname}`);
+    } else if (isModsRead("GET", url.pathname)) data = noMods;
+    else throw new Error(`Unexpected request: ${url.pathname}`);
     await route.fulfill({ json: data });
   });
   return reads;

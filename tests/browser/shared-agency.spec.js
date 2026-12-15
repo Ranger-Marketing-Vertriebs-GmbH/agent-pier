@@ -2,6 +2,7 @@ import {
   fulfillDormantAssistantRequest,
   fulfillEnabledAssistantFeature,
 } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 import {
@@ -102,6 +103,7 @@ async function fixture(page, { agents = false } = {}) {
       };
     } else if (endpoint.includes("/agency/") && request.method() === "DELETE")
       installed.length = 0;
+    else if (isModsRead(request.method(), endpoint)) result = noMods;
     else throw Error("Unexpected fixture route: " + endpoint);
     await route.fulfill({ json: result });
   });

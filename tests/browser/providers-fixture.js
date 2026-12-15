@@ -1,4 +1,5 @@
 import { emptyInbox } from "../helpers/empty-inbox.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { installation, notInstalledView } from "../helpers/devices-fixture.js";
 import { systemStatusAnswer } from "../helpers/system-status-fixture.js";
 import { baseURL } from "../helpers/browser.js";
@@ -549,6 +550,7 @@ export async function fixture(page, { account, session } = {}) {
     // ... and follow the browsers for coding sessions; fixtures have none.
     if (path === "/api/browsers" && method === "GET")
       return route.fulfill({ json: noBrowsers });
+    if (isModsRead(method, path)) return route.fulfill({ json: noMods });
     throw new Error(`Unexpected provider fixture request: ${method} ${path}`);
   });
   await page.routeWebSocket("**/terminal", (socket) =>

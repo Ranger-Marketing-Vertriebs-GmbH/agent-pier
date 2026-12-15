@@ -1,4 +1,5 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { expect } from "@playwright/test";
 import { baseURL } from "../helpers/browser.js";
 import { listedRows } from "../../server/features/memory/project-duplicates.js";
@@ -273,6 +274,7 @@ export async function pipelinesFixture(page) {
     else if (/\/sessions\/[^/]+\/github$/.test(path))
       result = { configured: true, hosts: [], remote: null };
     else if (isChangesRead(path)) result = noChanges;
+    else if (isModsRead(method, path)) result = noMods;
     else throw Error(`Unexpected pipeline fixture request ${method} ${path}`);
     await route.fulfill({ json: result });
   });

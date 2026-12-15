@@ -1,4 +1,5 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { expect } from "@playwright/test";
 import { mockChatStream } from "../helpers/chat-stream-fixture.js";
 import { baseURL } from "../helpers/browser.js";
@@ -143,6 +144,8 @@ export async function subagentFixture(page, { older = false } = {}) {
     if (/\/sessions\/[^/]+\/github$/.test(path))
       return route.fulfill({ json: { configured: true, hosts: [], remote: null } });
     if (isChangesRead(path)) return route.fulfill({ json: noChanges });
+    if (isModsRead(route.request().method(), path))
+      return route.fulfill({ json: noMods });
     throw new Error(`Unexpected subagent fixture request: ${path}`);
   });
   await page.goto(baseURL + "/sessions/subagents/chat");

@@ -1,4 +1,5 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { readFileSync } from "node:fs";
 import { test, expect } from "../helpers/browser-test.js";
 import { parseSessionActivity } from "../../server/features/sessions/session-activity.js";
@@ -57,6 +58,8 @@ test("Claude native activity drives English session and chat indicators through 
     if (/\/sessions\/[^/]+\/github$/.test(path))
       return route.fulfill({ json: { configured: true, hosts: [], remote: null } });
     if (isChangesRead(path)) return route.fulfill({ json: noChanges });
+    if (isModsRead(route.request().method(), path))
+      return route.fulfill({ json: noMods });
     throw new Error(`Unexpected Claude activity request: ${path}`);
   });
   await page.goto("/sessions/claude-activity/chat");

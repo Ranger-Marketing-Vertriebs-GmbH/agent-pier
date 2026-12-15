@@ -1,4 +1,5 @@
 import { fulfillDormantAssistantRequest } from "../helpers/assistant-browser-fixture.js";
+import { isModsRead, noMods } from "../helpers/mods-stub.js";
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 import { runCountsAnswer } from "../helpers/run-counts.js";
@@ -62,7 +63,8 @@ async function fixture(page, { backups = 2, purged = true } = {}) {
         pageSize: 20,
         total: visible ? 1 : 0,
       };
-    } else throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+    } else if (isModsRead(method, url.pathname)) data = noMods;
+    else throw new Error(`Unexpected request: ${method} ${url.pathname}`);
     await route.fulfill({ status: 200, json: data });
   });
   return { deletes };
