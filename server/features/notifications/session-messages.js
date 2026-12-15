@@ -22,6 +22,7 @@ const notes = {
   off: 'Not sent: "Message from a session" is switched off, or in quiet hours, on every device. Tell the user in the terminal.',
   watching:
     "Not sent: the user has this session open in AgentPier right now and sees this call there.",
+  mod: "Not sent: a mod suppressed this notification, so the owner was not notified. Tell the user in the terminal.",
   unavailable: "Not sent: notifications are unavailable right now.",
 };
 

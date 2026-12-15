@@ -312,7 +312,7 @@ and it sends you a push notification when they are.
 - The result tells the session what happened: `status` `sent` with the number of
   devices, `not-sent` with `reason` `no-device` (no device registered), `off` (the event
   is switched off, or in quiet hours, on every device), `watching` (you have the session
-  open) or `unavailable`, or `failed` when every push service refused it. It never names
+  open), `mod` (a mod suppressed it; the result does not name the mod) or `unavailable`, or `failed` when every push service refused it. It never names
   a device. The call and its result stay in the session's chat as a tool row.
 - At most one call per 30 seconds and 20 per hour for each session, also for calls
   sent side by side; a call over the limit fails with `NOTIFY_RATE_LIMITED` (status 429) and the seconds to wait, and sends
