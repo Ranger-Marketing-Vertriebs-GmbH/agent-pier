@@ -9,6 +9,7 @@ import {
   launchDefaults,
   launchModes,
 } from "../assistants/coding-sessions/session-options.js";
+import { signalLive } from "./mod-live.js";
 import { privateDirectory, readJSON } from "../../lib/storage.js";
 
 /*
@@ -50,6 +51,7 @@ const schemas = {
     .refine((p) => p.sessionId !== undefined || p.projectId !== undefined, {
       message: "sessionId or projectId is required",
     }),
+  "live.signal": z.strictObject({ name: z.string().regex(/^[a-z][a-zA-Z0-9]{0,30}$/) }),
   "storage.get": z.strictObject({ key: text(KEY_MAX) }),
   "storage.set": z.strictObject({
     key: text(KEY_MAX),
@@ -61,7 +63,7 @@ const schemas = {
 const permissionOf = (method) => {
   if (method === "sessions.list") return "sessions.read";
   const group = method.split(".")[0];
-  return group === "storage" || group === "notify" ? group : method;
+  return ["storage", "notify", "live"].includes(group) ? group : method;
 };
 
 function parseParams(method, params) {
@@ -99,7 +101,13 @@ export const modSessionProjectId = (services, sessionId) =>
 
 export function createModHostApi(
   services,
-  { store, now = Date.now, pollMs = RESUME_POLL_MS, writeText = writeAtomic } = {},
+  {
+    store,
+    now = Date.now,
+    pollMs = RESUME_POLL_MS,
+    writeText = writeAtomic,
+    signal,
+  } = {},
 ) {
   // Sliding one-hour windows, in memory: a restart of AgentPier resets them.
   const windows = new Map();
@@ -368,6 +376,7 @@ export function createModHostApi(
       return { delivered: true };
     },
     "sessions.start": startSession,
+    "live.signal": (modId, record, { name }) => signalLive(signal, modId, record, name),
     async "storage.get"(modId, _record, { key }) {
       const { data } = await kvReady(modId);
       // A copy, so the caller never holds the stored object.

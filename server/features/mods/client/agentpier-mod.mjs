@@ -219,12 +219,44 @@ const START_TIMEOUT_MS = 180_000;
 
 const clientError = (code, message) => Object.assign(new Error(message), { code });
 
+// "GET /items/:id" -> { method, segments }; a ":name" segment captures its value.
+const compileRoutes = (routes) =>
+  Object.entries(routes).map(([key, handler]) => {
+    const [method, pattern = ""] = key.split(" ");
+    return { method, segments: pattern.split("/").filter(Boolean), handler };
+  });
+const decode = (part) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+function matchRoute(table, method, path) {
+  const parts = String(path).split("/").filter(Boolean);
+  for (const route of table) {
+    if (route.method !== method || route.segments.length !== parts.length) continue;
+    const params = {};
+    const fits = route.segments.every((segment, index) => {
+      if (!segment.startsWith(":")) return segment === parts[index];
+      params[segment.slice(1)] = decode(parts[index]);
+      return true;
+    });
+    if (fits) return { handler: route.handler, params };
+  }
+  return null;
+}
+
 /**
  * Connects this process to AgentPier. `tools` maps each tool name of mod.json to
  * `async (input, session) => result`; `onStart(host)` runs once AgentPier has
- * greeted the mod (restore schedules from storage there). Returns the host API.
+ * greeted the mod (restore schedules from storage there). `routes` maps
+ * "METHOD /path/:name" to `async ({ query, body, params }) => value` (the web part's
+ * HTTP-style calls; a handler may throw an error with a `status`), `live` maps a
+ * topic name of mod.json to `async () => value`. Returns the host API.
  */
-export function connect({ tools = {}, onStart } = {}) {
+export function connect({ tools = {}, routes = {}, live = {}, onStart } = {}) {
+  const routeTable = compileRoutes(routes);
   // stdout carries the protocol: everything else a mod prints goes to stderr, which
   // AgentPier writes to the mod log.
   const toLog = (...args) => process.stderr.write(`${format(...args)}\n`);
@@ -262,6 +294,35 @@ export function connect({ tools = {}, onStart } = {}) {
         const result = await tools[name](params.input ?? {}, params.session ?? {});
         return result === undefined ? null : result;
       }
+      if (method === "route.call") {
+        const found = matchRoute(routeTable, params?.method, params?.path);
+        if (!found)
+          return {
+            status: 404,
+            body: { error: `No route ${params?.method} ${params?.path}` },
+          };
+        try {
+          const value = await found.handler({
+            query: params.query ?? {},
+            body: params.body ?? null,
+            params: found.params,
+          });
+          return { status: 200, body: value === undefined ? null : value };
+        } catch (error) {
+          const status = Number.isInteger(error?.status) ? error.status : 500;
+          return { status, body: { error: String(error?.message ?? error) } };
+        }
+      }
+      if (method === "live.read") {
+        const name = params?.name;
+        if (typeof name !== "string" || !Object.hasOwn(live, name))
+          throw clientError(
+            "MOD_LIVE_UNKNOWN",
+            `This mod has no live topic ${String(name)}.`,
+          );
+        const value = await live[name]();
+        return { value: value === undefined ? null : value };
+      }
       throw clientError("MOD_METHOD_UNKNOWN", `Unknown method ${String(method)}.`);
     },
   });
@@ -284,6 +345,7 @@ export function connect({ tools = {}, onStart } = {}) {
       send: (sessionId, text) => call("sessions.send", { sessionId, text }),
       start: (params) => call("sessions.start", params, START_TIMEOUT_MS),
     },
+    live: { signal: (name) => call("live.signal", { name }) },
     storage: {
       get: (key) => call("storage.get", { key }),
       set: (key, value) => call("storage.set", { key, value }),
