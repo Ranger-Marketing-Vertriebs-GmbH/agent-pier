@@ -17,7 +17,7 @@ function fixture(t, { devices = 0, listening = true } = {}) {
   const sent = [];
   const emitted = [];
   const store = new Map();
-  const state = { devices, activity: "idle", status: "running", listening };
+  const state = { devices, activity: "idle", status: "running", listening, asked: 0 };
   const session = { id: "s1", tool: "claude", name: "Work", status: "running" };
   const run = { id: "r1", projectId: "p1", pipelineName: "Ship", status: "running" };
   const services = {
@@ -38,11 +38,14 @@ function fixture(t, { devices = 0, listening = true } = {}) {
   const events = new OperationsEvents(services);
   // Late: the hook service appears after the events were built.
   services.hooks = {
-    has: (point) => state.listening && point === "session.turnFinished",
+    has: (point) => {
+      state.asked += 1;
+      return state.listening && point === "session.turnFinished";
+    },
     emit: (...args) => emitted.push(args),
   };
   t.after(() => events.close());
-  return { events, sent, emitted, state, run };
+  return { events, sent, emitted, state, run, store };
 }
 
 const turn = async ({ events, state }, to) => {
@@ -74,6 +77,88 @@ for (const devices of [0, 1]) {
     assert.equal(f.emitted.length, 2);
   });
 }
+
+test("a mod never touches the notifications' mark: a stale one sends nothing later", async (t) => {
+  const f = fixture(t);
+  await turn(f, "idle");
+  await turn(f, "working");
+  assert.equal(f.store.has("activity:s1"), false);
+  f.state.listening = false;
+  await turn(f, "idle");
+  f.state.devices = 1;
+  await turn(f, "idle");
+  await turn(f, "idle");
+  assert.deepEqual(f.sent, []);
+});
+
+test("a device and a listening mod: one notification, one event", async (t) => {
+  const f = fixture(t, { devices: 1 });
+  await turn(f, "idle");
+  await turn(f, "working");
+  await turn(f, "idle");
+  await turn(f, "idle");
+  assert.deepEqual(f.sent, ["session-completed"]);
+  assert.equal(f.emitted.length, 1);
+});
+
+test("working, waiting, working, idle fires one event", async (t) => {
+  const f = fixture(t);
+  await turn(f, "idle");
+  await turn(f, "working");
+  await turn(f, "waiting");
+  await turn(f, "working");
+  assert.equal(f.emitted.length, 0);
+  await turn(f, "idle");
+  assert.equal(f.emitted.length, 1);
+});
+
+test("a restart while a turn works still fires once at the first idle", async (t) => {
+  const f = fixture(t);
+  await turn(f, "idle");
+  await turn(f, "working");
+  const again = new OperationsEvents({
+    audit: { append: () => {} },
+    notifications: {
+      status: () => ({ subscriptions: [] }),
+      deviceCount: () => 0,
+      observation: (key) => f.store.get(key),
+      observe: (key, value) => f.store.set(key, value),
+      notify: async () => {},
+    },
+    sessions: { list: async () => [{ id: "s1", tool: "claude", status: "running" }] },
+    activity: { read: async () => ({ state: f.state.activity }) },
+    pipelines: { store: { all: () => [] } },
+    hooks: { has: () => true, emit: (...args) => f.emitted.push(args) },
+    intervalMs: 0,
+  });
+  t.after(() => again.close());
+  await again.poll();
+  f.state.activity = "idle";
+  await again.poll();
+  await again.poll();
+  assert.equal(f.emitted.length, 1);
+});
+
+test("the listener check runs once per collect, not once per session", async (t) => {
+  const f = fixture(t);
+  await f.events.poll();
+  assert.equal(f.state.asked, 1);
+});
+
+test("a run without a project is delivered with a null projectId", async (t) => {
+  const f = fixture(t);
+  f.run.projectId = undefined;
+  f.events.pipeline(f.run);
+  f.run.status = "completed";
+  f.events.pipeline(f.run);
+  assert.deepEqual(f.emitted, [
+    [
+      "run.finished",
+      { run: { id: "r1", projectId: null, pipelineName: "Ship", status: "completed" } },
+      {},
+    ],
+  ]);
+});
 
 test("a session that stops mid-turn fires nothing; no listener means no tracking", async (t) => {
   const f = fixture(t);

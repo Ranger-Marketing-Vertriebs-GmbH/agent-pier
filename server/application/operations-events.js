@@ -288,11 +288,12 @@ export class OperationsEvents {
     // A turn that finished normally ends the limit: the next one notifies again.
     else if (["Stop", "turn/completed"].includes(event)) this.limits.delete(sessionId);
     try {
-      if (
-        turnStarts.has(event) &&
-        (this.notifications.deviceCount?.() > 0 || this.turnsWanted())
-      )
-        this.transition(`activity:${sessionId}`, "working");
+      if (turnStarts.has(event)) {
+        if (this.notifications.deviceCount?.() > 0)
+          this.transition(`activity:${sessionId}`, "working");
+        // The mods' own turn mark, apart from the notifications' mark above.
+        if (this.turnsWanted()) this.transition(`turn:${sessionId}`, "working");
+      }
     } catch (error) {
       this.onError(error);
     }
@@ -331,9 +332,10 @@ export class OperationsEvents {
     if (typeof this.sessions.some !== "function") return this.collect();
     const enabled = this.notifications.status().subscriptions.length > 0;
     const sessions = await this.sessions.some(ids);
-    const prefetched = this.prefetch(sessions, enabled || this.turnsWanted());
+    const wanted = this.turnsWanted();
+    const prefetched = this.prefetch(sessions, enabled || wanted);
     if (prefetched) await prefetched;
-    for (const session of sessions) await this.observe(session, enabled);
+    for (const session of sessions) await this.observe(session, enabled, wanted);
   }
   /**
    * Reads together the activity observe() reads one by one below, so the screens
@@ -390,9 +392,10 @@ export class OperationsEvents {
       this.onError(error);
     }
     if (this.held.size) await this.releaseHeld();
-    const prefetched = this.prefetch(sessions, enabled || this.turnsWanted());
+    const wanted = this.turnsWanted();
+    const prefetched = this.prefetch(sessions, enabled || wanted);
     if (prefetched) await prefetched;
-    for (const session of sessions) await this.observe(session, enabled);
+    for (const session of sessions) await this.observe(session, enabled, wanted);
     for (const run of this.pipelines.store.all()) this.pipeline(run);
     await this.agentApprovals.poll();
     try {
@@ -402,7 +405,7 @@ export class OperationsEvents {
     }
   }
   /** One session's end, wait and finished turn, notified once each. */
-  async observe(session, enabled) {
+  async observe(session, enabled, wanted = false) {
     if (
       session.imported?.historyOnly ||
       session.purpose === "login" ||
@@ -427,7 +430,6 @@ export class OperationsEvents {
       });
     }
     if (session.status !== "running") return;
-    const wanted = this.turnsWanted();
     if (!enabled && !wanted) {
       // Without devices nothing notifies; only a remembered request needs the
       // reading, to forget it once its session no longer waits.
@@ -442,26 +444,11 @@ export class OperationsEvents {
     if (enabled) await this.waiting(session, state, source);
     else if (state !== "waiting") this.requested.delete(session.id);
     if (!["working", "idle"].includes(state)) return;
+    if (wanted) this.trackTurn(session, state);
+    // Without a device nothing below runs: the notifications' own mark stays untouched.
+    if (!enabled) return;
     const activity = this.transition(`activity:${session.id}`, state);
     if (activity.changed && activity.previous === "working" && state === "idle") {
-      // A turn that finished is announced to the mods once, with or without a device
-      // (the hook service decides which mods may see the session).
-      this.announce(
-        "session.turnFinished",
-        {
-          session: {
-            id: session.id,
-            cli: session.tool,
-            projectId: this.projectOf(session.id),
-            name: session.name ?? null,
-          },
-        },
-        { sessionId: session.id },
-      );
-      if (!enabled) {
-        this.ownerStarted(session.id);
-        return;
-      }
       this.emit({
         action: "session.completed",
         resourceType: "session",
@@ -483,11 +470,35 @@ export class OperationsEvents {
         });
     }
   }
+  /**
+   * The mods' view of a session's turns, in its own persisted mark (`turn:<id>`) so
+   * the notifications' mark never depends on a mod. A finished turn is announced to
+   * the mods once, with or without a device (the hook service decides who may see it).
+   */
+  trackTurn(session, state) {
+    const turn = this.transition(`turn:${session.id}`, state);
+    if (!(turn.changed && turn.previous === "working" && state === "idle")) return;
+    this.announce(
+      "session.turnFinished",
+      {
+        session: {
+          id: session.id,
+          cli: session.tool,
+          projectId: this.projectOf(session.id),
+          name: session.name ?? null,
+        },
+      },
+      { sessionId: session.id },
+    );
+  }
   /** The project a session's tools are granted for, null without one. */
   projectOf(sessionId) {
+    // Mirrors modSessionProjectId (server/features/mods/mod-host-api.js), which core
+    // must not import.
     try {
       return this.host.sessionMcp?.grantFor?.(sessionId)?.projectIds?.[0] ?? null;
-    } catch {
+    } catch (error) {
+      this.onError(error);
       return null;
     }
   }
