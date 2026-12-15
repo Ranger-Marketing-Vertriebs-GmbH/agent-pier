@@ -401,7 +401,11 @@ dialog says so, and a new web part always needs the owner's approval.
   example `"web": "web/main.mjs"`. Write `export function activate(api) { … }`
   (or `async function`, or `export const activate = (api) => { … }`); `mod_check`
   accepts only such a function declared in the entry itself. The app imports the entry
-  and calls `activate(api)` once.
+  and calls `activate(api)`. It may call `activate` again on the same module in one
+  tab (disable then enable, a rollback to a revision the tab already loaded), and the
+  browser then returns the cached module with its module-level state from the earlier
+  run. Keep state (a registered flag, a cache, a listener set) inside `activate`, and
+  undo it in the function `activate` returns, which the app calls on dispose.
 - Only these file types are served from `web/`: `.mjs`, `.js` (as JavaScript), `.css`,
   `.json`, `.svg`, `.png`, `.jpg`, `.webp`, `.woff2`. Any other file answers 404, and
   `mod_check` reports it as "will not be served". The 200 files and 5 MiB of a mod
@@ -713,7 +717,8 @@ example `{ "--accent": "#7c3aed" }`. Names must be existing AgentPier tokens (su
 values over 200 characters, and values with `;`, `{`, `}`, `\`, `url(` or `image-set(`
 are refused with a `TypeError`. A value can still break the layout: test it. When two
 mods set the same token, the later in the owner's order wins; a token nobody sets any
-more returns to AgentPier's value. `mod_guide { topic: "tokens" }` lists every token
+more returns to AgentPier's value. A value applies in both the light and the dark
+theme: it does not follow the theme. `mod_guide { topic: "tokens" }` lists every token
 name, grouped by its first word.
 
 #### `api.icons.replace(name, pathData)`
