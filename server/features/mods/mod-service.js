@@ -176,15 +176,27 @@ export function createModService(
   // `manifest` is the installed one only: a mod never approved has none (the store
   // keeps its first request's), so a request is never read as the installed version;
   // a request's manifest is under `pending`.
+  // A mod without a `server` entry runs no process: the supervisor calls it stopped
+  // for good, so once enabled (and mods are on) it reads "app" (its web part is what
+  // runs), and only while disabled "stopped".
+  const statusOf = (record) => {
+    const state = supervisor.status(record.id).state;
+    const serverless = Boolean(record.revision) && !record.manifest?.server;
+    return serverless && record.enabled && enabledGlobally && state === "stopped"
+      ? "app"
+      : state;
+  };
   const view = (record) => ({
     ...record,
+    // Whether the installed version has a process; true until a version is approved.
+    hasServer: record.revision ? Boolean(record.manifest?.server) : true,
     manifest: record.revision ? shownTools(record.manifest) : null,
     pending: record.pending && {
       ...record.pending,
       manifest: shownTools(record.pending.manifest),
     },
     web: enabledGlobally ? webEntryOf(record) : null,
-    status: supervisor.status(record.id).state,
+    status: statusOf(record),
     effectiveAppliesTo:
       record.appliesTo ?? (record.revision && record.manifest?.appliesTo) ?? "all",
   });

@@ -28,6 +28,7 @@ export const modsCopy = {
     restarting: "Startet neu",
     failed: "Fehlgeschlagen",
     stopped: "Gestoppt",
+    app: "In der App",
     pending: "Wartet auf Bestätigung",
   },
   // Jedes Recht in einfachen Worten; der technische Name steht daneben.
@@ -67,6 +68,8 @@ export const modsCopy = {
     review: "Anfrage prüfen",
     enabled: "Aktiv",
     enabledSub: "Führt den Serverteil des Mods aus und lädt seinen Teil in der App.",
+    enabledSubWebOnly:
+      "Lädt den Teil des Mods in der App. Er hat keinen Serverteil, der laufen müsste.",
     notInstalled: "Bestätige den Mod, bevor du ihn aktivierst.",
     about: "Über den Mod",
     description: "Beschreibung",

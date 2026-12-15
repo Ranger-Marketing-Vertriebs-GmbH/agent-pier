@@ -7,10 +7,12 @@ import ListRow, { CheckboxRow, ToggleRow } from "../../components/ListRow.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
 import api from "../../lib/api.js";
 import { modsCopy } from "../../lib/i18n/messages/mods.js";
+import { useModFailures } from "../../lib/mods/registry.js";
 import ModSettings from "./ModSettings.jsx";
 import ModWebPart from "./ModWebPart.jsx";
 import {
   logLine,
+  isWebOnly,
   modName,
   modState,
   permissionItems,
@@ -110,7 +112,8 @@ export default function ModDetail({
     [error, setError] = useState("");
   const manifest = shownManifest(mod);
   const name = modName(mod);
-  const status = statusLabel(modState(mod), modsCopy);
+  const webFailed = useModFailures().some((failure) => failure.modId === mod.id);
+  const status = statusLabel(modState(mod, { webFailed }), modsCopy);
   const permissions = permissionItems(manifest, modsCopy);
   const tools = Array.isArray(manifest.tools) ? manifest.tools : [];
   const installed = Boolean(mod.revision);
@@ -157,7 +160,13 @@ export default function ModDetail({
       <ListCard label={copy.enabled}>
         <ToggleRow
           label={copy.enabled}
-          sub={installed ? copy.enabledSub : copy.notInstalled}
+          sub={
+            !installed
+              ? copy.notInstalled
+              : isWebOnly(mod)
+                ? copy.enabledSubWebOnly
+                : copy.enabledSub
+          }
           checked={enabling ?? Boolean(mod.enabled)}
           disabled={!installed || enabling !== null}
           onChange={switchEnabled}

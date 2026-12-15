@@ -90,7 +90,7 @@ export const modAuthorTools = {
   },
   mods_list: {
     description:
-      "List the mods in AgentPier: id, name, version, process status, enabled, whether a request waits for the owner, and the tool names they expose.",
+      "List the mods in AgentPier: id, name, version, status (the process: running, starting, restarting, failed, stopped; app for an enabled mod without a server part, which has no process and is fine), enabled, whether a request waits for the owner, and the tool names they expose.",
     schema: z.strictObject({}),
     readOnly: true,
   },

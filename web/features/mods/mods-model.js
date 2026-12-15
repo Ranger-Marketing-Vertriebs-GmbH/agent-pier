@@ -34,6 +34,7 @@ const states = {
   backoff: ["restarting", "warning"],
   failed: ["failed", "error"],
   stopped: ["stopped", "idle"],
+  app: ["app", "ok"],
   pending: ["pending", "waiting"],
 };
 
@@ -47,11 +48,21 @@ export function statusLabel(status, copy) {
   return { text: copy.status[key], tone };
 }
 
-/** The state a mod's row shows: "pending" for a mod not installed yet, else its process. */
-export function modState(mod) {
+/**
+ * The state a mod's row shows: "pending" for a mod not installed yet, else its process
+ * (a mod without a server part is "app" while enabled, see mod-service.js). `webFailed`
+ * (this tab recorded a failure of the mod's web part) turns "app" into "failed": for
+ * a mod that is only a web part nothing else could fail.
+ */
+export function modState(mod, { webFailed = false } = {}) {
   if (mod?.pending && !mod.revision) return "pending";
-  return typeof mod?.status === "string" ? mod.status : (mod?.status?.state ?? "stopped");
+  const state =
+    typeof mod?.status === "string" ? mod.status : (mod?.status?.state ?? "stopped");
+  return state === "app" && webFailed ? "failed" : state;
 }
+
+/** Whether the installed version of `mod` has no server part (so nothing to run). */
+export const isWebOnly = (mod) => Boolean(mod?.revision) && mod?.hasServer === false;
 
 /** What a pending request adds, one sentence per `widening` entry. */
 export function wideningItems(pending, copy) {
