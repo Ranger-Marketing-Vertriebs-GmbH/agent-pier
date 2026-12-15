@@ -287,10 +287,54 @@ test(
       webLines().filter((line) => line !== "web: loaded in the app").length,
       20,
     );
-    // A load still reaches the log after a burst of failures.
-    const after = await report({ revision: revision(), loaded: true });
-    assert.deepEqual(await after.json(), { logged: true });
-    assert.equal(webLines().at(-1), "web: loaded in the app");
+    // A second load of the same revision (another page load) writes no second line.
+    const again = await report({ revision: revision(), loaded: true });
+    assert.deepEqual(await again.json(), { logged: false });
+    assert.equal(
+      webLines().filter((line) => line === "web: loaded in the app").length,
+      1,
+    );
+  },
+);
+
+test(
+  "a load line is written once per revision, also after a burst of failures",
+  { timeout },
+  async (t) => {
+    const { mods, revision, get, dir } = await install(t);
+    const report = (body) => get("/web-failures", { method: "POST", body });
+    const loadLines = () =>
+      mods
+        .logs("web-echo")
+        .filter(
+          (line) => line.source === "agentpier" && line.text === "web: loaded in the app",
+        ).length;
+    for (let index = 0; index < 25; index += 1)
+      await report({ revision: revision(), where: "page /", message: `m${index}` });
+    assert.deepEqual(
+      await (await report({ revision: revision(), loaded: true })).json(),
+      {
+        logged: true,
+      },
+    );
+    assert.deepEqual(
+      await (await report({ revision: revision(), loaded: true })).json(),
+      {
+        logged: false,
+      },
+    );
+    assert.equal(loadLines(), 1);
+    // A new revision writes one again.
+    await fs.appendFile(path.join(dir, "web", "main.mjs"), "\n// changed\n");
+    await mods.submit({ sessionId: "s1", path: "web-echo" });
+    await approveShown(mods, "web-echo");
+    assert.deepEqual(
+      await (await report({ revision: revision(), loaded: true })).json(),
+      {
+        logged: true,
+      },
+    );
+    assert.equal(loadLines(), 2);
   },
 );
 
