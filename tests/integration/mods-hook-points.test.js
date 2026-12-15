@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { createECDH, randomBytes, randomUUID } from "node:crypto";
+import { NotificationService } from "../../server/features/notifications/notification-service.js";
+import { modOrigin } from "../../server/features/notifications/push-origin.js";
 import { OperationsEvents } from "../../server/application/operations-events.js";
 import { createModService } from "../../server/features/mods/mod-service.js";
 import { approveShown, running, setup, until } from "../helpers/mods.js";
@@ -261,4 +265,222 @@ test("end to end: an owner session's turn reaches a mod, a stage session's does 
   assert.equal(after.length, 1);
   assert.equal(seen[0].payload.session.id, "s1");
   assert.equal(seen[0].session.id, "s1");
+});
+
+// The notification service over stub hooks, with one device that shows previews.
+async function notifier(t, hooks) {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-filter-"));
+  const delivered = [];
+  const service = new NotificationService({
+    dataDir,
+    send: async (_subscription, payload) => delivered.push(payload),
+  });
+  service.host = { hooks, mods: { log: (id, line) => logged.push([id, line]) } };
+  const logged = [];
+  t.after(async () => {
+    await service.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const { subscription } = await service.subscribe({
+    deviceId: "device-one",
+    label: "Phone",
+    subscription: {
+      endpoint: "https://push.example.com/send/fixture",
+      keys: {
+        p256dh: ecdh.getPublicKey().toString("base64url"),
+        auth: randomBytes(16).toString("base64url"),
+      },
+    },
+  });
+  await service.setPreferences(subscription.id, {
+    level: "preview",
+    events: { "session-message": true, "session-completed": true },
+  });
+  return { service, delivered, logged };
+}
+
+const message = (extra = {}) => ({
+  kind: "session-message",
+  eventId: randomUUID(),
+  sessionId: "s1",
+  title: "Hello",
+  preview: "World",
+  ...extra,
+});
+
+// A stub hook service that runs `answer` as the filter, with the real accept rule.
+const filtering = (answer, calls = []) => ({
+  has: () => true,
+  filter: async (point, value, options) => {
+    calls.push({ point, value, options });
+    const out = await answer(value);
+    if (out.veto) return { value, vetoedBy: "mod-x" };
+    const next = options.accept(out, value);
+    return { value: next ?? value, vetoedBy: null };
+  },
+});
+
+test("a filter's changed title and preview reach the device", async (t) => {
+  const calls = [];
+  const f = await notifier(
+    t,
+    filtering(async () => ({ title: "Changed", preview: "New text" }), calls),
+  );
+  const result = await f.service.notify(message());
+  assert.equal(result.sent, 1);
+  assert.equal(f.delivered[0].title, "Changed");
+  assert.equal(f.delivered[0].preview, "New text");
+  assert.deepEqual(calls[0].value, {
+    kind: "session-message",
+    title: "Hello",
+    preview: "World",
+  });
+  assert.equal(calls[0].options.sessionId, "s1");
+  assert.equal(Object.hasOwn(f.delivered[0], "origin"), false);
+});
+
+test("a filter answer of the wrong shape or size is refused, the original is sent", async (t) => {
+  for (const answer of [
+    { title: "x".repeat(201), preview: "p" },
+    { title: "t", preview: "p".repeat(4001) },
+    { title: 5, preview: "p" },
+    { title: "t" },
+  ]) {
+    const f = await notifier(
+      t,
+      filtering(async () => answer),
+    );
+    await f.service.notify(message());
+    assert.equal(f.delivered[0].title, "Hello");
+    assert.equal(f.delivered[0].preview, "World");
+  }
+});
+
+test("a veto sends nothing, says why and names the mod in its log", async (t) => {
+  const f = await notifier(
+    t,
+    filtering(async () => ({ veto: true })),
+  );
+  const result = await f.service.notify(message());
+  assert.deepEqual(result, { devices: 0, reason: "mod" });
+  assert.equal(f.delivered.length, 0);
+  assert.deepEqual(f.logged, [
+    [
+      "mod-x",
+      'hook notification.beforeSend: suppressed a "session-message" notification',
+    ],
+  ]);
+});
+
+test("a mod's own notices and AgentPier's approval notices skip the filter", async (t) => {
+  const calls = [];
+  const f = await notifier(
+    t,
+    filtering(async () => ({ veto: true }), calls),
+  );
+  await f.service.notify({ ...message({ kind: "mod" }), eventId: "a" });
+  await f.service.notify({ ...message(), eventId: "b", [modOrigin]: true });
+  assert.equal(calls.length, 0);
+  assert.equal(f.delivered.length, 2);
+  // The marker is a symbol: a plain `origin` key (as a mod's JSON could carry) counts for nothing.
+  const forged = await f.service.notify({ ...message(), eventId: "c", origin: "mod" });
+  assert.equal(forged.reason, "mod");
+});
+
+test("without a filtering mod the lazy preview is read only for preview devices, as before", async (t) => {
+  const f = await notifier(t, { has: () => false });
+  let reads = 0;
+  await f.service.notify(
+    message({
+      preview: () => {
+        reads += 1;
+        return "Lazy";
+      },
+    }),
+  );
+  assert.equal(reads, 1);
+  assert.equal(f.delivered[0].preview, "Lazy");
+  const none = await notifier(t, undefined);
+  await none.service.notify(message({ preview: () => "Lazy" }));
+  assert.equal(none.delivered[0].preview, "Lazy");
+});
+
+test("with a filtering mod the lazy preview is resolved first and handed over", async (t) => {
+  const calls = [];
+  const f = await notifier(
+    t,
+    filtering(async (value) => value, calls),
+  );
+  await f.service.notify(message({ preview: () => "Lazy" }));
+  assert.equal(calls[0].value.preview, "Lazy");
+  assert.equal(f.delivered[0].preview, "Lazy");
+});
+
+test("a filter that fails to answer in time sends the notice unchanged", async (t) => {
+  const { f, cwd } = await setup(t);
+  const app = f.application;
+  app.sessions.get = async (id) =>
+    id === "s1" ? { id: "s1", tool: "claude", cwd, status: "running" } : null;
+  app.sessionMcp.grantFor = () => ({ projectIds: ["p1"] });
+  const mods = createModService(app, {
+    dataDir: f.dataDir,
+    hookOptions: { filterTimeoutMs: 300, filterTotalMs: 600 },
+  });
+  t.after(() => mods.close());
+  const dir = path.join(cwd, "hook-slow");
+  await fs.cp(path.join(FIXTURES, "hook-slow"), dir, { recursive: true });
+  await fs.copyFile(CLIENT, path.join(dir, "agentpier-mod.mjs"));
+  await mods.submit({ sessionId: "s1", path: "hook-slow" });
+  await approveShown(mods, "hook-slow");
+  await mods.setEnabled("hook-slow", true);
+  await running(mods, "hook-slow");
+  const n = await notifier(t, mods.hooks);
+  n.service.host = { hooks: mods.hooks, mods };
+  const started = Date.now();
+  const result = await n.service.notify(message());
+  const took = Date.now() - started;
+  assert.equal(result.sent, 1);
+  assert.equal(n.delivered[0].title, "Hello");
+  assert.ok(took >= 250 && took < 1500, `took ${took} ms`);
+});
+
+test("end to end: hook-echo changes a title, hook-veto suppresses and logs, a mod notice passes", async (t) => {
+  const { f, cwd } = await setup(t);
+  const app = f.application;
+  app.sessions.get = async (id) =>
+    id === "s1" ? { id: "s1", tool: "claude", cwd, status: "running" } : null;
+  app.sessionMcp.grantFor = () => ({ projectIds: ["p1"] });
+  const mods = createModService(app, { dataDir: f.dataDir });
+  t.after(() => mods.close());
+  const install = async (fixture) => {
+    const dir = path.join(cwd, fixture);
+    await fs.cp(path.join(FIXTURES, fixture), dir, { recursive: true });
+    await fs.copyFile(CLIENT, path.join(dir, "agentpier-mod.mjs"));
+    await mods.submit({ sessionId: "s1", path: fixture });
+    await approveShown(mods, fixture);
+    await mods.setEnabled(fixture, true);
+    await running(mods, fixture);
+  };
+  await install("hook-echo");
+  const n = await notifier(t, mods.hooks);
+  n.service.host = { hooks: mods.hooks, mods };
+  await n.service.notify(message({ kind: "session-message" }));
+  assert.equal(n.delivered[0].title, "Hello [hook-echo]");
+  await install("hook-veto");
+  const vetoed = await n.service.notify(message());
+  assert.deepEqual(vetoed, { devices: 0, reason: "mod" });
+  const line = mods
+    .logs("hook-veto")
+    .map((entry) => entry.text)
+    .find((text) => text.includes("suppressed"));
+  assert.equal(
+    line,
+    'hook notification.beforeSend: suppressed a "session-message" notification',
+  );
+  assert.equal(n.delivered.length, 1);
+  // The notice a mod sends itself is not filtered.
+  await n.service.notify({ ...message({ kind: "mod" }), eventId: "m" });
+  assert.equal(n.delivered.length, 2);
 });

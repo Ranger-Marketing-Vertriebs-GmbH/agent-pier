@@ -4,7 +4,13 @@ import { randomUUID } from "node:crypto";
 import { generateVAPIDKeys } from "web-push";
 import { privateDatabase } from "../../lib/private-database.js";
 import { problem, nameValue } from "../../lib/storage.js";
-import { pushId, pushSubscription, pushEvent } from "./push-validation.js";
+import {
+  acceptedNoticeText,
+  pushId,
+  pushSubscription,
+  pushEvent,
+} from "./push-validation.js";
+import { modOrigin } from "./push-origin.js";
 import { buildPayload, pushSource } from "./push-content.js";
 import {
   migrateInformationalDefaults,
@@ -99,6 +105,8 @@ export class NotificationService {
     // Devices AgentPier removes on its own are audited and logged, never silently lost.
     this.audit = audit;
     this.logger = logger;
+    // The services, set after construction and read late: the mods' hook service.
+    this.host = null;
     // The number of inbox items, for the app badge (set once the inbox exists).
     this.inboxCount = inboxCount;
     this.presence = new PushPresence({ now: () => this.clock.now() });
@@ -448,10 +456,16 @@ export class NotificationService {
     if (this.closed) return { devices: 0, reason: "unavailable" };
     // An emitter may pass the preview as a function: it is read only for devices
     // that show previews (a reply's start needs the session's chat).
-    const lazy = typeof input?.preview === "function" ? input.preview : null;
+    let lazy = typeof input?.preview === "function" ? input.preview : null;
     const event = pushEvent(lazy ? { ...input, preview: undefined } : input),
       now = this.clock.now(),
       targets = [];
+    // The mods may change or suppress a notice (never one a mod sent or announces).
+    if (input?.[modOrigin] !== true && event.kind !== "mod") {
+      const filtered = await this.filterByMods(event, lazy);
+      if (filtered.vetoed) return { devices: 0, reason: "mod" };
+      if (filtered.resolved) lazy = null;
+    }
     // Whose devices: a user's for her own agents and chats; the owner's otherwise.
     // System notices are always the owner's alone.
     const userId =
@@ -502,6 +516,53 @@ export class NotificationService {
       return { devices: targets.length, sent };
     })();
     return this.track(work);
+  }
+  /**
+   * Hands `{ kind, title, preview }` to the mods' `notification.beforeSend` filters and
+   * applies what they accepted to `event`. A lazy preview is read (within 2 s) only when
+   * a mod filters; `resolved` then says it was. Never throws: a failure sends the notice
+   * unchanged.
+   */
+  async filterByMods(event, lazy) {
+    const point = "notification.beforeSend";
+    try {
+      const hooks = this.host?.hooks;
+      if (!hooks?.has?.(point)) return { vetoed: false, resolved: false };
+      if (lazy) {
+        const preview = await bounded(lazy, 2000);
+        if (typeof preview === "string" && preview.trim())
+          event.preview = preview.slice(0, 4000);
+      }
+      const value = {
+        kind: event.kind,
+        title: event.title ?? "",
+        preview: event.preview ?? "",
+      };
+      const { value: result, vetoedBy } = await hooks.filter(point, value, {
+        ...(event.sessionId ? { sessionId: event.sessionId } : {}),
+        ...(event.projectId ? { projectId: event.projectId } : {}),
+        accept: (candidate) => acceptedNoticeText(candidate),
+      });
+      if (vetoedBy) {
+        try {
+          this.host?.mods?.log?.(
+            vetoedBy,
+            `hook ${point}: suppressed a "${event.kind}" notification`,
+          );
+        } catch {
+          // The mod may be gone.
+        }
+        return { vetoed: true, resolved: !!lazy };
+      }
+      for (const key of ["title", "preview"])
+        if (typeof result?.[key] === "string" && result[key].trim())
+          event[key] = result[key];
+        else delete event[key];
+      return { vetoed: false, resolved: !!lazy };
+    } catch (error) {
+      this.logger?.warn?.("A notification filter failed.", error?.message);
+      return { vetoed: false, resolved: false };
+    }
   }
   observation(id) {
     return this.db.prepare("SELECT value FROM observations WHERE id=?").get(id)?.value;

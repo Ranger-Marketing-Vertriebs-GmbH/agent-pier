@@ -11,6 +11,7 @@ import { createWebReports } from "./mod-web-reports.js";
 import { createModTopics } from "./mod-live-topics.js";
 import { createModRoutes } from "./mod-routes-proxy.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
+import { modOrigin } from "../notifications/push-origin.js";
 import { resolveWebFile, webEntryOf } from "./mod-web-files.js";
 import { ModStore } from "./mod-store.js";
 import { ModSupervisor } from "./mod-supervisor.js";
@@ -236,6 +237,7 @@ export function createModService(
     try {
       await services.notifications?.notify({
         kind: "mod",
+        [modOrigin]: true,
         eventId: `mod-pending-${manifest.id}-${Date.now()}`,
         title: (isNew ? pendingNewTitle : pendingChangeTitle)(manifest.name),
         preview: pendingPreview,
