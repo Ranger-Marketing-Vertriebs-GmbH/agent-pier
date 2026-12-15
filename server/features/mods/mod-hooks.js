@@ -8,6 +8,7 @@ const FILTER_TOTAL_MS = 3000;
 const EVENT_TIMEOUT_MS = 10_000;
 const MAX_IN_FLIGHT = 8;
 const LOG_INTERVAL_MS = 60_000;
+const PAUSE_MS = 60_000;
 
 const TIMED_OUT = Symbol("timed out");
 
@@ -51,14 +52,17 @@ export function createModHooks(
   const inFlight = new Map(); // mod id -> running event deliveries
   const dropped = new Map(); // mod id\npoint -> events dropped since the last log line
   const lastLog = new Map(); // mod id\npoint -> { at, suppressed }
+  const paused = new Map(); // mod id\npoint -> when a filter that did not answer is asked again
   const versionNotes = new Map(); // mod id -> keys already logged for this activation
   let hostLogAt = -Infinity;
   let chain = Promise.resolve(); // event deliveries start in the order `emit` was called
 
   // At most one line per mod and slot per minute, counting what it held back. `slot`
   // is the point unless a kind of line needs a limit of its own. `message` may be a
-  // function, called only when the line is written. Returns whether a line was written.
-  function report(modId, point, message, slot = point) {
+  // function, called only when the line is written. `counted: false` leaves out the
+  // "more not logged" suffix (a line that carries its own count). Returns whether a line
+  // was written.
+  function report(modId, point, message, slot = point, counted = true) {
     const key = `${modId}\n${slot}`;
     const entry = lastLog.get(key);
     const time = now();
@@ -66,9 +70,10 @@ export function createModHooks(
       entry.suppressed += 1;
       return false;
     }
-    const more = entry?.suppressed
-      ? ` (${entry.suppressed} more in the last minute not logged)`
-      : "";
+    const more =
+      counted && entry?.suppressed
+        ? ` (${entry.suppressed} more in the last minute not logged)`
+        : "";
     lastLog.set(key, { at: time, suppressed: 0 });
     const text = typeof message === "function" ? message() : message;
     try {
@@ -94,7 +99,7 @@ export function createModHooks(
   function prune() {
     const live = new Set();
     for (const record of store.list()) if (active(record)) live.add(record.id);
-    for (const map of [dropped, lastLog])
+    for (const map of [dropped, lastLog, paused])
       for (const key of map.keys()) if (!live.has(key.split("\n")[0])) map.delete(key);
     for (const id of versionNotes.keys()) if (!live.has(id)) versionNotes.delete(id);
   }
@@ -215,8 +220,12 @@ export function createModHooks(
         const written = report(
           id,
           point,
-          () => `${dropped.get(key)} deliveries dropped, too many in flight`,
+          () => {
+            const count = dropped.get(key);
+            return `${count} deliver${count === 1 ? "y" : "ies"} dropped, too many in flight`;
+          },
           `${point}\ndropped`,
+          false,
         );
         if (written) dropped.delete(key);
         continue;
@@ -247,9 +256,20 @@ export function createModHooks(
     const found = await scope(options, filterTotalMs);
     if (!found) return unchanged;
     const accept = options.accept ?? ((candidate) => candidate);
+    // What a veto suppressed, as the caller names it, for the log line.
+    const label =
+      typeof options.label === "string" && options.label.trim()
+        ? options.label.replace(/\s+/g, " ").trim().slice(0, 80)
+        : "value";
     let current = value;
     for (const { record, version } of receivers(point, found.applies)) {
       const id = record.id;
+      const pause = `${id}\n${point}`;
+      // A mod whose filter did not answer in time is not asked again for a minute.
+      if (paused.has(pause)) {
+        if (now() < paused.get(pause)) continue;
+        paused.delete(pause);
+      }
       const remaining = filterTotalMs - (now() - start);
       if (remaining <= 0) {
         report(id, point, `skipped, the filters used up ${filterTotalMs} ms`);
@@ -264,14 +284,20 @@ export function createModHooks(
           Math.min(filterTimeoutMs, remaining),
         );
       } catch (error) {
-        if (error?.code !== "MOD_NOT_RUNNING") report(id, point, describe(error));
+        if (error?.code === "MOD_TIMEOUT") {
+          paused.set(pause, now() + PAUSE_MS);
+          report(id, point, "no answer in time, paused for 60 s");
+        } else if (error?.code !== "MOD_NOT_RUNNING") report(id, point, describe(error));
         continue;
       }
       if (!plain(answer)) {
         report(id, point, "the answer is not an object, ignored");
         continue;
       }
-      if (answer.veto === true) return { value: current, vetoedBy: id };
+      if (answer.veto === true) {
+        report(id, point, `suppressed a ${label}`, `${point}\nveto`);
+        return { value: current, vetoedBy: id };
+      }
       if (!Object.hasOwn(answer, "value")) continue;
       let next = null;
       try {

@@ -150,7 +150,58 @@ test("hooks: a hanging filter times out, later mods still run, the total is boun
   const took = Date.now() - started;
   assert.deepEqual(result, { value: { title: "t [after]" }, vetoedBy: null });
   assert.ok(took >= 230 && took < 400, `took ${took} ms`);
-  assert.match(logs("slow1").join("\n"), /hook notification\.beforeSend: .*MOD_TIMEOUT/);
+  assert.match(
+    logs("slow1").join("\n"),
+    /hook notification\.beforeSend: no answer in time, paused for 60 s/,
+  );
+});
+
+test("hooks: a mod that did not answer in time is paused for a minute and then asked again", async (t) => {
+  let clock = 1_000_000;
+  const { hooks, install, logs } = await boot(t, {
+    hookOptions: { filterTimeoutMs: 150, filterTotalMs: 400, now: () => clock },
+  });
+  await install("hook-slow");
+  const first = Date.now();
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.ok(Date.now() - first >= 120);
+  const second = Date.now();
+  const result = await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.ok(Date.now() - second < 100, "the paused mod is skipped without waiting");
+  assert.deepEqual(result, { value: { title: "t" }, vetoedBy: null });
+  // The mod still has the hook while it is paused.
+  assert.equal(hooks.has(POINT), true);
+  const pauses = () =>
+    logs("hook-slow").filter((text) => text.includes("no answer in time"));
+  assert.deepEqual(pauses(), [
+    "hook notification.beforeSend: no answer in time, paused for 60 s",
+  ]);
+  clock += 61_000;
+  const third = Date.now();
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.ok(Date.now() - third >= 120, "after the pause the mod is asked again");
+  assert.equal(pauses().length, 2);
+});
+
+test("hooks: a veto is logged with what was suppressed, once a minute", async (t) => {
+  let clock = 1_000_000;
+  const { hooks, install, logs } = await boot(t, { hookOptions: { now: () => clock } });
+  await install("hook-veto");
+  const label = '"session-completed" notification';
+  const lines = () => logs("hook-veto").filter((text) => text.includes("suppressed"));
+  const options = { accept, label };
+  assert.equal(
+    (await hooks.filter(POINT, { title: "t" }, options)).vetoedBy,
+    "hook-veto",
+  );
+  await hooks.filter(POINT, { title: "t" }, options);
+  assert.deepEqual(lines(), [
+    'hook notification.beforeSend: suppressed a "session-completed" notification',
+  ]);
+  clock += 61_000;
+  await hooks.filter(POINT, { title: "t" }, { accept });
+  assert.equal(lines().length, 2);
+  assert.match(lines()[1], /suppressed a value \(1 more in the last minute/);
 });
 
 test("hooks: once the total budget is used the remaining mods are skipped and logged", async (t) => {
@@ -320,7 +371,7 @@ test("hooks: at most 8 event deliveries are in flight per mod, the rest are drop
   for (let i = 0; i < 12; i += 1) hooks.emit("session.turnFinished", { i });
   await until(() =>
     logs("hook-slow").some((text) =>
-      /hook session\.turnFinished: 1 deliveries dropped/.test(text),
+      /hook session\.turnFinished: 1 delivery dropped/.test(text),
     ),
   );
   // The 8 deliveries in flight time out; the failure is logged, and the mod takes
@@ -431,15 +482,15 @@ test("hooks: a drop line has its own limit and counts the drops since the last d
   });
   await install("hook-slow");
   const drops = () =>
-    logs("hook-slow").filter((text) => text.includes("deliveries dropped"));
+    logs("hook-slow").filter((text) => text.includes("dropped, too many"));
   for (let i = 0; i < 12; i += 1) hooks.emit("session.turnFinished", { i });
   await until(() => drops().length === 1);
-  assert.match(drops()[0], /: 1 deliveries dropped/);
+  assert.match(drops()[0], /: 1 delivery dropped, too many in flight$/);
   clock += 61_000;
   hooks.emit("session.turnFinished", {});
   await until(() => drops().length === 2);
   // 3 dropped without a line, plus this one.
-  assert.match(drops()[1], /: 4 deliveries dropped/);
+  assert.match(drops()[1], /: 4 deliveries dropped, too many in flight$/);
   // The failure line of the same point is not hidden by the drop lines.
   await until(() => logs("hook-slow").some((text) => text.includes("MOD_TIMEOUT")));
 });

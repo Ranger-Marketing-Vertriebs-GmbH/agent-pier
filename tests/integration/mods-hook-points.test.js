@@ -6,6 +6,7 @@ import path from "node:path";
 import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import { NotificationService } from "../../server/features/notifications/notification-service.js";
 import { modOrigin } from "../../server/features/notifications/push-origin.js";
+import { pushEvents } from "../../server/features/notifications/push-preferences.js";
 import { OperationsEvents } from "../../server/application/operations-events.js";
 import { createModService } from "../../server/features/mods/mod-service.js";
 import { approveShown, running, setup, until } from "../helpers/mods.js";
@@ -268,15 +269,14 @@ test("end to end: an owner session's turn reaches a mod, a stage session's does 
 });
 
 // The notification service over stub hooks, with one device that shows previews.
-async function notifier(t, hooks) {
+async function notifier(t, hooks, { level = "preview" } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-filter-"));
   const delivered = [];
   const service = new NotificationService({
     dataDir,
     send: async (_subscription, payload) => delivered.push(payload),
   });
-  service.host = { hooks, mods: { log: (id, line) => logged.push([id, line]) } };
-  const logged = [];
+  service.host = { hooks };
   t.after(async () => {
     await service.close();
     await fs.rm(dataDir, { recursive: true, force: true });
@@ -295,10 +295,10 @@ async function notifier(t, hooks) {
     },
   });
   await service.setPreferences(subscription.id, {
-    level: "preview",
-    events: { "session-message": true, "session-completed": true },
+    level,
+    events: Object.fromEntries(pushEvents.map((kind) => [kind, true])),
   });
-  return { service, delivered, logged };
+  return { service, delivered };
 }
 
 const message = (extra = {}) => ({
@@ -358,20 +358,16 @@ test("a filter answer of the wrong shape or size is refused, the original is sen
   }
 });
 
-test("a veto sends nothing, says why and names the mod in its log", async (t) => {
+test("a veto sends nothing and tells the hook service what was suppressed", async (t) => {
+  const calls = [];
   const f = await notifier(
     t,
-    filtering(async () => ({ veto: true })),
+    filtering(async () => ({ veto: true }), calls),
   );
   const result = await f.service.notify(message());
   assert.deepEqual(result, { devices: 0, reason: "mod" });
   assert.equal(f.delivered.length, 0);
-  assert.deepEqual(f.logged, [
-    [
-      "mod-x",
-      'hook notification.beforeSend: suppressed a "session-message" notification',
-    ],
-  ]);
+  assert.equal(calls[0].options.label, '"session-message" notification');
 });
 
 test("a mod's own notices and AgentPier's approval notices skip the filter", async (t) => {
@@ -483,4 +479,134 @@ test("end to end: hook-echo changes a title, hook-veto suppresses and logs, a mo
   // The notice a mod sends itself is not filtered.
   await n.service.notify({ ...message({ kind: "mod" }), eventId: "m" });
   assert.equal(n.delivered.length, 2);
+});
+
+// One valid input per push kind that needs more than its kind and id.
+const inputs = {
+  "pipeline-gate": { runId: "r1" },
+  "pipeline-failed": { runId: "r1" },
+  "pipeline-completed": { runId: "r1" },
+  "agent-approval": { assistantId: "a1", subject: "exec" },
+  "agent-checkin": { assistantId: "a1" },
+  "github-token": {},
+  "disk-space": {},
+  "update-available": {},
+};
+const notice = (kind) => ({
+  kind,
+  eventId: randomUUID(),
+  sessionId: "s1",
+  ...inputs[kind],
+});
+
+test("a mod that vetoes everything never stops approvals, warnings or failures", async (t) => {
+  const calls = [];
+  const f = await notifier(
+    t,
+    filtering(async () => ({ veto: true }), calls),
+  );
+  const kept = [
+    "permission",
+    "question",
+    "session-waiting",
+    "agent-approval",
+    "pipeline-gate",
+    "github-token",
+    "disk-space",
+    "pipeline-failed",
+    "session-limited",
+    "session-resume-failed",
+    "update-failed",
+  ];
+  for (const kind of kept) {
+    const result = await f.service.notify(notice(kind));
+    assert.equal(result.sent, 1, kind);
+  }
+  assert.equal(calls.length, 0);
+  assert.deepEqual(
+    f.delivered.map((payload) => payload.kind),
+    kept,
+  );
+  const gone = await f.service.notify(notice("session-completed"));
+  assert.deepEqual(gone, { devices: 0, reason: "mod" });
+  assert.equal(calls.length, 1);
+});
+
+test("a notice that cannot be filtered reads its lazy preview where it always did", async (t) => {
+  const order = [];
+  const hooks = {
+    has: () => {
+      order.push("has");
+      return true;
+    },
+    filter: async (_point, value) => ({ value, vetoedBy: null }),
+  };
+  const f = await notifier(t, hooks);
+  await f.service.notify({
+    ...notice("question"),
+    preview: () => {
+      order.push("read");
+      return "Lazy";
+    },
+  });
+  assert.deepEqual(order, ["read"]);
+  assert.equal(f.delivered[0].preview, "Lazy");
+});
+
+test("without a filtering mod the lazy preview is not read when no device wants it", async (t) => {
+  let reads = 0;
+  const f = await notifier(t, { has: () => false });
+  await f.service.setPreferences((await f.service.status()).subscriptions[0].id, {
+    level: "label",
+    events: {},
+  });
+  await f.service.notify(
+    message({
+      kind: "session-completed",
+      preview: () => {
+        reads += 1;
+        return "Lazy";
+      },
+    }),
+  );
+  assert.equal(reads, 0);
+});
+
+test("a filter's title is shown only where previews are shown", async (t) => {
+  const answer = async (value) => ({ ...value, title: "Mod title" });
+  for (const [level, shown] of [
+    ["type", false],
+    ["label", false],
+    ["preview", true],
+  ]) {
+    const f = await notifier(t, filtering(answer), { level });
+    await f.service.notify(notice("session-completed"));
+    assert.equal(f.delivered[0].title, shown ? "Mod title" : undefined, level);
+    // A session message names its own title at every level but "type".
+    const g = await notifier(t, filtering(answer), { level });
+    await g.service.notify(message());
+    assert.equal(
+      g.delivered[0].title,
+      shown ? "Mod title" : level === "label" ? "Hello" : undefined,
+      level,
+    );
+  }
+});
+
+test("the title handed to a filter is empty where AgentPier picks it", async (t) => {
+  const calls = [];
+  const f = await notifier(
+    t,
+    filtering(async (value) => value, calls),
+  );
+  await f.service.notify({ ...notice("session-completed"), title: "From the emitter" });
+  assert.equal(calls[0].value.title, "");
+  assert.equal(f.delivered[0].title, undefined);
+});
+
+test("a title cannot reach a notice through its input", async (t) => {
+  const f = await notifier(t, { has: () => false });
+  await f.service.notify({ ...notice("session-completed"), modTitle: "x", title: "y" });
+  assert.equal(f.delivered[0].title, undefined);
+  assert.equal(Object.hasOwn(f.delivered[0], "modTitle"), false);
 });
