@@ -145,7 +145,10 @@ for (const language of ["en", "de"])
     await expect(checkbox).not.toBeChecked();
     await page.keyboard.press("Space");
     await page.keyboard.press("ControlOrMeta+c");
-    await expect(page.getByRole("status")).toContainText(/clipboard|Zwischenablage/i);
+    // The listing's own "Loading files …" status may still be on the page.
+    await expect(
+      page.getByRole("status").filter({ hasText: /clipboard|Zwischenablage/i }),
+    ).toBeVisible();
     await page.keyboard.press("ControlOrMeta+x");
     await page.keyboard.press("ControlOrMeta+v");
     await expect(

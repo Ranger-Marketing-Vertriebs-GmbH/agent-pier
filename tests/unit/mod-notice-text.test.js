@@ -25,6 +25,10 @@ test("a missing part is left as it was; an empty preview removes the preview", (
     ...current,
     preview: "",
   });
+  assert.deepEqual(acceptedNoticeText({ title: "", preview: "P" }, current), {
+    ...current,
+    preview: "P",
+  });
   assert.deepEqual(acceptedNoticeText({}, current), current);
 });
 

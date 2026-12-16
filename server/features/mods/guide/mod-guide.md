@@ -458,7 +458,7 @@ agent's or Autopilot's session), the mod's `appliesTo` includes the session's CL
 the owner has not limited the mod to other projects. A delivery with a project and no
 session goes to the mods the owner selected for that project (`run.finished`, and a
 notification about a pipeline run, with the run's project); one with neither a session nor
-a project goes only to the mods set to all projects. A notification addressed to a
+a project (`update-available`) goes only to the mods set to all projects. A notification addressed to a
 restricted user never passes through any mod. Disabled, stopped and unapproved mods receive nothing, and
 mods are asked in the owner's order of mods.
 

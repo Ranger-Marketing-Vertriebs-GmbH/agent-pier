@@ -234,7 +234,7 @@ export function pushEvent(input) {
  * `preview`, where present, are strings within the limits of an emitter's own
  * (pushEvent); other keys are ignored. The text is merged onto `current`, so a part the
  * answer does not name (and every other key, `kind` among them) stays as it was; an
- * empty `preview` removes the preview. Returns the merged value, or null when the
+ * empty `title` leaves the title as it was, an empty `preview` removes the preview. Returns the merged value, or null when the
  * answer is not accepted.
  */
 export function acceptedNoticeText(candidate, current = {}) {
@@ -245,6 +245,8 @@ export function acceptedNoticeText(candidate, current = {}) {
     if (!Object.hasOwn(candidate, key)) continue;
     const text = candidate[key];
     if (typeof text !== "string" || text.length > textLimits[key]) return null;
+    // An empty title is no title of the mod's: the next mod still sees the current one.
+    if (key === "title" && !text) continue;
     merged[key] = text;
   }
   return merged;
