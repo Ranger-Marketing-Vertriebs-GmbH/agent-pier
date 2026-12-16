@@ -93,6 +93,8 @@ A mod that reacts to events or notifications lists them in the approval under **
 to**; a hook the mod did not have before is marked **New** and always needs your
 approval, also in development mode.
 
+![The approval dialog with the events a mod reacts to](screenshots/mods-approval-events.png)
+
 The approval dialog says, in these words:
 
 - "The server part of a mod runs as a program under your user account. It can read

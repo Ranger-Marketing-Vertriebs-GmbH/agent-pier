@@ -8,7 +8,7 @@ import { operationsFixture } from "./operations-fixture.js";
 // The Mods page (/mods) on stubbed routes: GET /api/mods (the live topic `mods` is
 // answered by the live stub from it), the decisions on a mod and its log. English UI.
 // Set AGENTPIER_SCREENSHOT_DIR to keep screenshots; AGENTPIER_MODS_SCREENSHOT=1
-// rewrites docs/screenshots/mods-page.png.
+// rewrites docs/screenshots/mods-page.png and mods-approval-events.png.
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("agentpier-language", "en"));
@@ -585,6 +585,8 @@ test("an approval lists a new event under what is new and under Reacts to", asyn
   await expect(reacts.locator("li", { hasText: "about to be sent" })).toContainText(
     "New",
   );
+  if (process.env.AGENTPIER_MODS_SCREENSHOT === "1")
+    await dialog.screenshot({ path: "docs/screenshots/mods-approval-events.png" });
 });
 
 test("a request without events has no Reacts to section", async ({ page }) => {
