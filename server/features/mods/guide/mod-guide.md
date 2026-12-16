@@ -392,8 +392,11 @@ session is idle), one old turn may be announced once.
 `cancelled`; `pipelineName` and `projectId` may be `null`. The delivery has no session
 (`context.session` is `null`).
 
-**`notification.beforeSend`**: AgentPier is about to send a push notification. The value
-is `{ kind, title, preview }`, all strings:
+**`notification.beforeSend`**: AgentPier is about to send a push notification. The filter
+is asked only when there is a notification to send: not while the owner has no device
+registered for notifications, and not for a kind the owner switched off. Use an event,
+not the filter, to observe or count what happens. The value is
+`{ kind, title, preview }`, all strings:
 
 - `kind` is the kind of notification; a mod cannot change it.
 - `title` is `""` wherever AgentPier picks the title itself (every kind but
@@ -427,7 +430,9 @@ through the same steps as AgentPier's own text for that kind, and AgentPier does
 more than it showed before:
 
 - A `preview` shows only on devices the owner set to show previews, and only the first 140
-  characters of it (after code, link targets and Markdown marks are removed). A `title`
+  characters of it (after code, link targets and Markdown marks are removed). Put what
+  you add at the start of the preview: at the end it is cut off on a longer text. Leave
+  the shortening to AgentPier. A `title`
   of a `session-message` shows on devices set to show labels or previews, beside the
   session's name, and only the first 80 characters of it.
 - Control characters become spaces. A text that looks like a path, a link, a mail
@@ -473,7 +478,8 @@ Hooks never block AgentPier and fail open: whatever goes wrong, the value stays 
   dropped (the log says how many). AgentPier hands events to one mod in the order they
   happened, but a handler may still run when the next arrives: change stored state one
   event at a time, as the example does. No order is promised between an event and a
-  notification about the same turn.
+  notification about the same turn: a filter works with the state it finds and does not
+  wait for the event.
 - A handler that throws, an answer of the wrong shape and a hook written for another
   version are logged and ignored.
 - A hook that was written for another `version` than this AgentPier offers is skipped,
@@ -511,7 +517,8 @@ previews.
 ```js server.mjs
 import { connect } from "./agentpier-mod.mjs";
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The owner's day, not the UTC day: the process runs in the host's time zone.
+const today = () => new Date().toLocaleDateString("sv-SE"); // "2026-12-16"
 
 // One count at a time: two events that arrive together must not overwrite each other.
 let counting = Promise.resolve();
@@ -539,6 +546,14 @@ const host = connect({
   },
 });
 ```
+
+**Trying hooks out.** `mod_check` checks the manifest and the syntax of the server
+entry; it does not call a hook. A hook is delivered only to an approved, enabled mod. After the owner
+enabled the mod, finish a turn in a session and read `mod_logs`: write a line to stderr
+in each handler while you develop, and look for `hook <point>: …` lines, which report
+what went wrong. The filter also needs a device registered for notifications. To try a
+handler before submitting, export it from a module of its own and call it with a sample
+payload, as you would test any function.
 
 What hooks cannot do: there are no hooks on tool calls, on messages or on what is typed
 into a CLI, and approvals cannot be filtered. A mod cannot change what a session does.
