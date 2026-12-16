@@ -24,5 +24,6 @@ export const mods = Object.freeze({
   routeTimeout: "The mod did not answer in time.",
   routeResult: "The mod answered with something that is not JSON or is too large.",
   routeFailed: "The mod could not answer the request.",
+  docsMissing: "This documentation is not available in this installation.",
   liveUnknown: "This mod has no such live topic.",
 });

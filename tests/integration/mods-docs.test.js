@@ -4,7 +4,10 @@ import fs from "node:fs/promises";
 import { applicationFixture } from "../helpers/application.js";
 import { issue, connect, selection } from "../helpers/session-mcp.js";
 import { signedInUser } from "../helpers/users.js";
+import os from "node:os";
+import path from "node:path";
 import { CHAPTERS } from "../../server/features/mods/mod-guide-chapters.js";
+import { createModDocs } from "../../server/features/mods/mod-docs.js";
 
 const timeout = 60000;
 const author = {
@@ -38,19 +41,28 @@ test(
     assert.equal(docs.author[0].markdown, guideOf(await call({})));
     for (const chapter of docs.author.slice(1))
       assert.equal(chapter.markdown, guideOf(await call({ topic: chapter.id })));
-    for (const chapter of docs.author) assert.ok(chapter.title, chapter.id);
-    assert.equal(docs.author[0].title, "AgentPier mod guide (API version 1)");
+    assert.deepEqual(
+      docs.author.map((chapter) => chapter.label),
+      [
+        "Start here: workflow, manifest, permissions",
+        ...CHAPTERS.filter((entry) => entry.topic !== "all").map((entry) => entry.label),
+      ],
+    );
     assert.equal(
-      docs.author.find((chapter) => chapter.id === "hooks").title,
+      docs.author.find((chapter) => chapter.id === "hooks").label,
       "Server hooks",
     );
+    // The labels are the page's: mod_guide lists topics without them.
+    const unknown = await call({ topic: "nope" });
+    const listed = (unknown.structuredContent ?? JSON.parse(unknown.content[0].text))
+      .topics;
+    assert.ok(listed.every((entry) => !("label" in entry)));
 
     const owner = await fs.readFile(
       new URL("../../docs/mods.md", import.meta.url),
       "utf8",
     );
     assert.equal(docs.owner.markdown, owner);
-    assert.equal(docs.owner.title, "Mods");
     assert.ok(docs.owner.images.includes("screenshots/mods-page.png"));
   },
 );
@@ -84,3 +96,22 @@ test(
     }
   },
 );
+
+test("an installation without the owner's guide still shows the author guide", async (t) => {
+  const empty = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-mod-docs-"));
+  t.after(() => fs.rm(empty, { recursive: true, force: true }));
+  const docs = createModDocs({ docsDir: empty });
+  const read = docs.read();
+  assert.equal(read.owner, null);
+  assert.equal(read.author[0].id, "start");
+  assert.throws(() => docs.image("mods-page.png"), {
+    code: "MOD_DOCS_MISSING",
+    status: 404,
+  });
+  // Referenced but not shipped: the same 404, never the server path.
+  await fs.writeFile(path.join(empty, "mods.md"), "![a](screenshots/mods-page.png)\n");
+  assert.throws(
+    () => docs.image("mods-page.png"),
+    (error) => error.code === "MOD_DOCS_MISSING" && !error.message.includes(empty),
+  );
+});
