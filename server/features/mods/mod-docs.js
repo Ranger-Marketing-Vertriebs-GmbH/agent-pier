@@ -38,9 +38,9 @@ const missing = () =>
 const readOrNull = (file) => {
   try {
     return fs.readFileSync(file, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
+  } catch {
+    // Unreadable is missing to the owner; the reason and the path stay on the server.
+    return null;
   }
 };
 

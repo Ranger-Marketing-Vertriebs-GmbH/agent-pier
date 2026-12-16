@@ -474,3 +474,9 @@ test("modItem is one approval item per pending revision", () => {
   });
   assert.equal(modItem({ ...mod, revision: "fedcba9876543210" }).kind, "mod-change");
 });
+
+test("a mod that has the id docs from before links past the documentation page", () => {
+  const pending = { revision: "0123456789abcdef", manifest: {}, createdAt: at(-1000) };
+  assert.equal(modItem({ id: "docs", revision: null, pending }).link, "/mods/docs?mod=1");
+  assert.equal(modItem({ id: "docs-x", revision: null, pending }).link, "/mods/docs-x");
+});

@@ -115,3 +115,13 @@ test("an installation without the owner's guide still shows the author guide", a
     (error) => error.code === "MOD_DOCS_MISSING" && !error.message.includes(empty),
   );
 });
+
+test("an owner's guide that cannot be read counts as missing", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-mod-docs-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  // A folder where the file should be: reading fails with EISDIR, not ENOENT.
+  await fs.mkdir(path.join(dir, "mods.md"));
+  const read = createModDocs({ docsDir: dir }).read();
+  assert.equal(read.owner, null);
+  assert.equal(read.author[0].id, "start");
+});

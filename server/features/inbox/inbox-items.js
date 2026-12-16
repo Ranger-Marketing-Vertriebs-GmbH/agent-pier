@@ -241,7 +241,8 @@ export function modItem(mod) {
     title: serverMessages.mods.inboxTitle(name),
     createdAt: pending.createdAt,
     expiresAt: null,
-    link: `/mods/${segment(mod.id)}`,
+    // /mods/docs is the documentation; a mod that has that id from before is told apart.
+    link: `/mods/${segment(mod.id)}${mod.id === "docs" ? "?mod=1" : ""}`,
   });
 }
 
