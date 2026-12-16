@@ -11,7 +11,9 @@ places, and its own look.
 ![The Mods page with a mod's permissions, settings and log](screenshots/mods-page.png)
 
 The design is recorded in [ADR 0019](adr/0019-agentpier-mods.md); the technical
-overview is in [Architecture](architecture.md#mods).
+overview is in [Architecture](architecture.md#mods). AgentPier shows this guide, and the
+guide sessions read when they write a mod, under **Mods › Documentation**
+(`/mods/docs`).
 
 <a id="what-stage-1-can-and-cannot-do"></a>
 
