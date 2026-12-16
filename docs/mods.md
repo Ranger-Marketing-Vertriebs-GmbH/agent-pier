@@ -181,11 +181,11 @@ asks for such a mod with `mod_create` and `web: true, server: false`.
 A mod may react to three things, listed on its **Overview** under **What this mod may
 do**:
 
-- **A session finishes a turn.** The mod is told which session (its id, CLI, project and
+- **Learns when a session finishes a turn.** The mod is told which session (its id, CLI, project and
   name). A permission prompt in the middle of a turn is not a finished turn.
-- **A pipeline run ends.** The mod is told the run, its pipeline and whether it
+- **Learns when a pipeline run ends.** The mod is told the run, its pipeline and whether it
   completed, failed or was cancelled.
-- **A notification is about to be sent.** The mod may change the text of the
+- **Reads and changes informational notifications.** The mod may change the text of the
   notification or suppress it.
 
 Only four informational notifications can be changed or suppressed: a session
