@@ -119,6 +119,18 @@ export function areaPageEntries() {
         ),
       },
     ),
+    // Mods › Documentation: the owner's guide and the guide sessions read (/mods/docs).
+    pageEntry(
+      "mods-docs",
+      () => modsCopy.docs.title,
+      [bilingual(text.menu), bilingual(text.setup), bilingual(() => modsCopy.title)],
+      { route: { view: "mods", docs: true } },
+      {
+        extra: ["de", "en"].flatMap((language) =>
+          withLanguage(language, () => Object.values({ ...modsCopy.docs.searchWords })),
+        ),
+      },
+    ),
     ...Object.keys(projectTabLabels).map((tab) =>
       pageEntry(
         `projects-${tab}`,

@@ -1356,6 +1356,21 @@ test("the Mods page is indexed in both languages beside CLIs and extensions", ()
   assert.equal(first("mods").id, "page:mods");
 });
 
+test("Mods › Documentation is indexed in both languages under the Mods page", () => {
+  const page = index.find((entry) => entry.id === "page:mods-docs");
+  assert.ok(page);
+  assert.deepEqual(page.label, { de: "Dokumentation", en: "Documentation" });
+  assert.equal(page.path.en, "Menu › Set up › Mods › Documentation");
+  assert.equal(page.path.de, "Menü › Einrichten › Mods › Dokumentation");
+  assert.equal(pathOf(page), "/mods/docs");
+  for (const query of ["Mod guide", "Mod-Anleitung", "Mod schreiben", "Write a mod"])
+    assert.ok(
+      results(query).some((item) => item.id === "page:mods-docs"),
+      query,
+    );
+  assert.equal(first("mods").id, "page:mods");
+});
+
 // Mods: search entries and commands (owner's search only).
 const modText = (de, en) => ({ de, en });
 const modItem = (modId, id, label, aliases = { de: [], en: [] }) => ({
