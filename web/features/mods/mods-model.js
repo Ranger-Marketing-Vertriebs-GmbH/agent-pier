@@ -263,3 +263,60 @@ function partRows(own, all, words) {
     };
   });
 }
+
+// The permissions and events that can cost money or change what reaches the owner:
+// listed first and toned as a warning wherever a mod's rights are shown.
+const sensitivePermissions = new Set(["sessions.start", "sessions.send"]);
+const sensitiveHooks = new Set(["notification.beforeSend"]);
+
+/**
+ * What a mod may do, its permissions and the events it reacts to in one list:
+ * `{ key, kind, label, detail, note, isNew, sensitive }`, the sensitive entries first
+ * (each kind in manifest order otherwise). `detail` of a permission is its technical
+ * name, of an event the sentence on what the mod is told; `note` is an event's
+ * needs-an-update note or null.
+ */
+export function capabilityItems(manifest, copy, widening = [], hookNotes = []) {
+  const items = [
+    ...permissionItems(manifest, copy, widening).map((item) => ({
+      ...item,
+      key: `permission:${item.key}`,
+      kind: "permission",
+      note: null,
+      sensitive: sensitivePermissions.has(item.detail),
+    })),
+    ...hookItems(manifest, copy, widening, hookNotes).map((item) => ({
+      ...item,
+      key: `hook:${item.key}`,
+      kind: "hook",
+      sensitive: sensitiveHooks.has(item.key),
+    })),
+  ];
+  return [
+    ...items.filter((item) => item.sensitive),
+    ...items.filter((i) => !i.sensitive),
+  ];
+}
+
+/** Whether `mod` is a request for a mod that is not installed yet. */
+export const isNewRequest = (mod) => Boolean(mod?.pending) && !mod?.revision;
+
+/**
+ * The Mods list in its groups, in this order and without empty ones: "waiting" (a
+ * pending request, new mod or change), "active" (enabled) and "off". A failed mod
+ * stays in the group its switch puts it in; its row shows the failure.
+ */
+export function modGroups(mods) {
+  const list = Array.isArray(mods) ? mods : [];
+  const waiting = list.filter((mod) => mod?.pending);
+  const active = list.filter((mod) => !mod?.pending && mod?.enabled);
+  const off = list.filter((mod) => !mod?.pending && !mod?.enabled);
+  return [
+    { id: "waiting", items: waiting },
+    { id: "active", items: active },
+    { id: "off", items: off },
+  ].filter((group) => group.items.length);
+}
+
+/** The mod a desktop shows when none is chosen: the first waiting one, else the first. */
+export const firstShownMod = (mods) => modGroups(mods)[0]?.items[0] ?? null;

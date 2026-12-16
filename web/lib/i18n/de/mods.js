@@ -11,14 +11,26 @@ export const modsCopy = {
   },
   // Der Menüeintrag und die Seite des Owners für die Mods, die Sessions schreiben (/mods).
   title: "Mods",
-  intro:
-    "Mods ergänzen AgentPier um Funktionen, Seiten und Schaltflächen. Eine Coding-Session schreibt einen Mod, und du entscheidest, ob er laufen darf.",
+  writeMod: "Mod schreiben",
+  // Andere Wörter, die Leute in der Suche für Mod schreiben tippen.
+  writeModWords: { create: "Mod erstellen", newMod: "Neuer Mod" },
   loading: "Mods werden geladen …",
   backToList: "Mods",
-  choose: "Wähle einen Mod, um seine Details zu sehen.",
+  groups: { waiting: "Wartet auf dich", active: "Aktiv", off: "Aus" },
   notFound: "Diesen Mod gibt es nicht mehr.",
-  empty:
-    "Noch keine Mods. Eine Session schreibt einen, wenn du sie mit der Startoption „AgentPier-Mods schreiben und einreichen“ startest.",
+  // Die Seite ohne Mods: was ein Mod sein kann, mit Ideen, die eine Session starten.
+  empty: {
+    title: "Was soll AgentPier für dich können?",
+    text: "Beschreib es in einem Satz. Eine Session schreibt den Mod, und du bestätigst ihn, bevor er läuft.",
+    examplesLabel: "Ideen",
+    examples: {
+      reminder: "Erinnere mich um 17 Uhr an offene Reviews",
+      quiet: "Keine „Session fertig“-Nachrichten nach 22 Uhr",
+      notes: "Eine Seite für meine schnellen Notizen",
+    },
+    // Landet in der Chat-Eingabe der neuen Session; abschicken tut der Owner.
+    draft: (idea) => `Schreib einen AgentPier-Mod: ${idea}`,
+  },
   switchedOff:
     "Mods sind auf diesem Computer ausgeschaltet (AGENTPIER_MODS=off). Kein Mod läuft, und Sessions bekommen keine Mod-Tools.",
   version: (version) => `Version ${version}`,
@@ -43,6 +55,8 @@ export const modsCopy = {
     routes: "Anfragen seiner eigenen Seiten in AgentPier beantworten",
     live: "Live-Updates an seine eigenen Seiten schicken",
   },
+  // Neben einem Recht oder Ereignis, das Geld kosten oder ändern kann, was dich erreicht.
+  sensitive: "Heikel",
   widening: {
     new: "Neuer Mod",
     permission: (label) => `Neues Recht: ${label}`,
@@ -52,7 +66,6 @@ export const modsCopy = {
   },
   // Worauf ein Mod reagiert: jedes Ereignis in einfachen Worten, mit dem, was der Mod erfährt oder darf.
   hooks: {
-    title: "Reagiert auf",
     points: {
       "session.turnFinished": {
         label: "Eine Session beendet einen Zug",
@@ -83,7 +96,6 @@ export const modsCopy = {
   },
   files: { added: "Hinzugefügt", changed: "Geändert", removed: "Entfernt" },
   detail: {
-    request: "Anfrage",
     requestNew: "Dieser Mod wartet auf deine Bestätigung, bevor er laufen kann.",
     requestChange: "Eine Änderung an diesem Mod wartet auf deine Bestätigung.",
     review: "Anfrage prüfen",
@@ -91,12 +103,12 @@ export const modsCopy = {
     enabledSub: "Führt den Serverteil des Mods aus und lädt seinen Teil in der App.",
     enabledSubWebOnly:
       "Lädt den Teil des Mods in der App. Er hat keinen Serverteil, der laufen müsste.",
-    notInstalled: "Bestätige den Mod, bevor du ihn aktivierst.",
-    about: "Über den Mod",
-    description: "Beschreibung",
-    noDescription: "Keine Beschreibung.",
-    author: "Autor",
-    unknownAuthor: "Nicht angegeben",
+    by: (author) => `von ${author}`,
+    tabs: "Bereiche des Mods",
+    overview: "Überblick",
+    mayDo: "Das darf der Mod",
+    latest: "Zuletzt",
+    openLog: "Log öffnen",
     settings: "Einstellungen",
     appliesTo: "Gilt für",
     allClis: "Alle CLIs",
@@ -108,8 +120,7 @@ export const modsCopy = {
       "Sessions in jedem Projekt dürfen die Tools des Mods nutzen, und der Mod erfährt von ihren Zügen, Läufen und Benachrichtigungen.",
     noProjectsYet: "Noch keine Projekte.",
     unknownProject: "Entferntes Projekt",
-    permissions: "Rechte",
-    noPermissions: "Keine Rechte.",
+    noPermissions: "Nichts über seine eigenen Tools und Seiten hinaus.",
     tools: "Tools",
     noTools: "Keine Tools.",
     toolsReload:
@@ -178,19 +189,24 @@ export const modsCopy = {
     nothingNew: "Kein neues Recht, kein neues Tool und kein neues Ereignis.",
     files: "Geänderte Dateien",
     noFiles: "Keine Datei geändert.",
-    permissions: "Rechte",
+    modSays: "Der Mod sagt:",
+    noDescription: "Der Mod beschreibt sich nicht.",
     newMark: "Neu",
     tools: "Tools",
     noTools: "Keine Tools.",
     statementProcess:
       "Der Serverteil eines Mods läuft als Programm unter deinem Benutzerkonto. Er kann Dateien lesen und das Netz nutzen wie jedes Programm, das du startest.",
     statementLimits:
-      "Die Rechte unten begrenzen nur, was der Mod von AgentPier verlangen darf.",
+      "Die Rechte oben begrenzen nur, was der Mod von AgentPier verlangen darf.",
     statementWeb:
       "Der Webteil dieses Mods läuft in deinem Browser innerhalb von AgentPier. Er kann dort alles sehen und tun, was du kannst.",
     statementCost:
       "Dieser Mod darf Sessions starten, und Sessions kosten Geld. Die Obergrenze pro Stunde legst du fest.",
     approve: "Bestätigen",
+    approveEnable: "Bestätigen und aktivieren",
+    approveOnly: "Nur bestätigen",
+    enableFailed: (message) =>
+      `Der Mod ist bestätigt, ließ sich aber nicht aktivieren: ${message} Versuch es noch einmal mit dem Schalter „Aktiv“.`,
     newVersion:
       "Die Session hat inzwischen eine neue Fassung eingereicht. Sieh dir die Anfrage noch einmal an.",
     reviewNew: "Neue Fassung prüfen",
@@ -204,8 +220,6 @@ export const modsCopy = {
   // Mods › Dokumentation (/mods/docs): die Anleitungen selbst bleiben englisch.
   docs: {
     entry: "Dokumentation",
-    entrySub:
-      "Wie Mods für dich funktionieren, und die Anleitung, die Sessions beim Schreiben eines Mods lesen.",
     title: "Dokumentation",
     backToMods: "Mods",
     backToList: "Dokumentation",
@@ -218,7 +232,7 @@ export const modsCopy = {
     copy: "Kapitel kopieren",
     aboutEvents: "Über Ereignisse",
     aboutParts: "Über Teile der App",
-    searchWords: { guide: "Mod-Anleitung", authors: "Mod schreiben" },
+    searchWords: { guide: "Mod-Anleitung" },
   },
   // Wörter, die Leute für die Seite tippen; keine alten Namen.
   searchWords: {

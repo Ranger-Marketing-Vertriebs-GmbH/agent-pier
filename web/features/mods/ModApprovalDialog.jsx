@@ -2,29 +2,39 @@ import React, { useId, useRef, useState } from "react";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import GroupLabel from "../../components/GroupLabel.jsx";
 import Modal from "../../components/Modal.jsx";
-import PermissionList from "../../components/PermissionList.jsx";
 import api from "../../lib/api.js";
 import { modsCopy } from "../../lib/i18n/messages/mods.js";
 import {
+  capabilityItems,
   changedFileItems,
-  hookItems,
   modName,
-  permissionItems,
   wideningItems,
 } from "./mods-model.js";
 
 const one = (id) => `/mods/${encodeURIComponent(id)}`;
 
 /**
- * The owner's decision on a mod's pending request: what is new (the widening in
- * words, the changed files), the fixed statements on what a mod's server part can do,
- * the requested permissions in plain words with the new ones marked, the tools, and
- * **Reject** and **Approve**. Approve names the revision shown here; when the request
- * changed meanwhile (MOD_PENDING_CHANGED) the dialog says so and shows the new
- * request, which `mod` (from the live list) already holds once the list is read again.
- * Everything the mod names is plain text.
+ * The owner's decision on a mod's pending request, in this order: what the mod says
+ * about itself (its description, labelled as the mod's words), the cost warning of a
+ * mod that may start sessions, for a change what is new, then what it may do
+ * (permissions and events in plain words, sensitive ones first, the new ones marked),
+ * its tools, the changed files and AgentPier's standing statements on what a mod's
+ * server part and web part can do. **Reject**, and for a new mod **Approve and turn
+ * on** (approve, then enable; a failed enable leaves the approval standing and is
+ * reported by `enableFailed`) beside the quieter **Approve only**; a change has
+ * **Approve**. Approve names the revision shown here; when the request changed
+ * meanwhile (MOD_PENDING_CHANGED) the dialog says so and shows the new request, which
+ * `mod` (from the live list) already holds once the list is read again. Everything
+ * the mod names is plain text.
  */
-export default function ModApprovalDialog({ mod, opened, mods, close, openDocs }) {
+export default function ModApprovalDialog({
+  mod,
+  opened,
+  mods,
+  close,
+  openDocs,
+  enableFailed,
+}) {
   const copy = modsCopy.approval;
   const id = useId();
   const top = useRef(null);
@@ -55,20 +65,25 @@ export default function ModApprovalDialog({ mod, opened, mods, close, openDocs }
     setCaptured(pending.revision);
     top.current?.closest(".dialog-body")?.scrollTo?.({ top: 0 });
   };
+  const isNew = !mod.revision;
   const manifest = pending.manifest ?? {};
   const name = modName({ ...mod, manifest });
-  const widening = wideningItems(pending, modsCopy);
+  const description = String(manifest.description || "");
+  // "New mod" says nothing the title does not; only what comes with it is listed.
+  const widening = wideningItems(
+    { widening: (pending.widening ?? []).filter((entry) => entry !== "new") },
+    modsCopy,
+  );
   const files = changedFileItems(pending, modsCopy);
-  const permissions = permissionItems(manifest, modsCopy, pending.widening);
-  const hooks = hookItems(manifest, modsCopy, pending.widening, pending.hookNotes);
+  const items = capabilityItems(manifest, modsCopy, pending.widening, pending.hookNotes);
   const tools = Array.isArray(manifest.tools) ? manifest.tools : [];
   const newTools = new Set(
     (pending.widening ?? [])
       .filter((entry) => String(entry).startsWith("tool:"))
       .map((entry) => String(entry).slice("tool:".length)),
   );
-  const decide = async (verb) => {
-    setBusy(verb);
+  const decide = async (verb, { enable = false } = {}) => {
+    setBusy(enable ? "approve-enable" : verb);
     setError("");
     try {
       await mods.act(`${verb}:${mod.id}`, () =>
@@ -78,7 +93,6 @@ export default function ModApprovalDialog({ mod, opened, mods, close, openDocs }
           verb === "approve" ? { revision: captured } : undefined,
         ),
       );
-      close();
     } catch (failure) {
       if (failure.code === "MOD_PENDING_CHANGED") {
         // The newer request shows with the notice once the list is read again; the
@@ -87,13 +101,27 @@ export default function ModApprovalDialog({ mod, opened, mods, close, openDocs }
         const now = fresh?.mods?.find?.((one) => one.id === mod.id)?.pending?.revision;
         if (!now || now === captured) setError(copy.changed);
       } else setError(failure.message);
-    } finally {
       setBusy("");
+      return;
     }
+    // Approved: the decision stands whatever enabling does.
+    if (enable)
+      try {
+        await mods.act(`enable:${mod.id}`, () => api(`${one(mod.id)}/enable`, "POST"));
+      } catch (failure) {
+        enableFailed?.(mod.id, copy.enableFailed(failure.message));
+      }
+    setBusy("");
+    close();
   };
+  const heading = (key, label, action) => (
+    <GroupLabel id={`${id}-${key}`} as="h3" action={action}>
+      {label}
+    </GroupLabel>
+  );
   return (
     <Modal
-      title={mod.revision ? copy.titleChange(name) : copy.titleNew(name)}
+      title={isNew ? copy.titleNew(name) : copy.titleChange(name)}
       close={close}
       closeDisabled={Boolean(busy)}
       className="mods-approval"
@@ -116,6 +144,25 @@ export default function ModApprovalDialog({ mod, opened, mods, close, openDocs }
             >
               {copy.reviewNew}
             </button>
+          ) : isNew ? (
+            <>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={Boolean(busy)}
+                onClick={() => decide("approve")}
+              >
+                {copy.approveOnly}
+              </button>
+              <button
+                type="button"
+                className="button primary"
+                disabled={Boolean(busy)}
+                onClick={() => decide("approve", { enable: true })}
+              >
+                {copy.approveEnable}
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -135,97 +182,94 @@ export default function ModApprovalDialog({ mod, opened, mods, close, openDocs }
           {copy.newVersion}
         </p>
       )}
+      {/* The mod's claim about itself, never AgentPier's: labelled and plain text. */}
+      <figure className="mods-approval-claim">
+        <figcaption>{copy.modSays}</figcaption>
+        <blockquote>{description || copy.noDescription}</blockquote>
+      </figure>
+      {manifest.permissions?.includes("sessions.start") && (
+        <p className="mods-approval-cost">{copy.statementCost}</p>
+      )}
+      {(!isNew || widening.length > 0) && (
+        <section aria-labelledby={`${id}-new`}>
+          {heading("new", copy.whatIsNew)}
+          {widening.length ? (
+            <ul className="mods-approval-list" aria-labelledby={`${id}-new`}>
+              {widening.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mods-muted">{copy.nothingNew}</p>
+          )}
+        </section>
+      )}
+      <section aria-labelledby={`${id}-may`}>
+        {heading(
+          "may",
+          modsCopy.detail.mayDo,
+          items.some((item) => item.kind === "hook") &&
+            openDocs && {
+              label: modsCopy.docs.aboutEvents,
+              onClick: () => openDocs("hooks"),
+            },
+        )}
+        {items.length ? (
+          <ul className="mods-approval-list" aria-labelledby={`${id}-may`}>
+            {items.map((item) => (
+              <li key={item.key} className={item.sensitive ? "mods-sensitive" : ""}>
+                <span>{item.label}</span>
+                {item.sensitive && (
+                  <span className="mods-sensitive-mark">{modsCopy.sensitive}</span>
+                )}
+                {item.isNew && <span className="mods-new">{copy.newMark}</span>}
+                {item.detail ? <small>{item.detail}</small> : null}
+                {item.note ? <small>{item.note}</small> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mods-muted">{modsCopy.detail.noPermissions}</p>
+        )}
+      </section>
+      <section aria-labelledby={`${id}-tools`}>
+        {heading("tools", copy.tools)}
+        {tools.length ? (
+          <ul className="mods-approval-list" aria-labelledby={`${id}-tools`}>
+            {tools.map((tool) => (
+              <li key={String(tool.name)}>
+                <span>{String(tool.name)}</span>
+                {newTools.has(String(tool.name)) && (
+                  <span className="mods-new">{copy.newMark}</span>
+                )}
+                {tool.description ? <small>{String(tool.description)}</small> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mods-muted">{copy.noTools}</p>
+        )}
+      </section>
+      <section aria-labelledby={`${id}-files`}>
+        {heading("files", copy.files)}
+        {files.length ? (
+          <ul className="mods-approval-list mods-files" aria-labelledby={`${id}-files`}>
+            {files.map((file) => (
+              <li key={`${file.kind}:${file.path}`}>
+                {file.kind && <small>{file.kind}</small>}
+                <code>{file.path}</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mods-muted">{copy.noFiles}</p>
+        )}
+      </section>
       <div className="mods-approval-statements">
         <p>{copy.statementProcess}</p>
         <p>{copy.statementLimits}</p>
         {manifest.web && <p>{copy.statementWeb}</p>}
-        {manifest.permissions?.includes("sessions.start") && (
-          <p className="mods-approval-cost">{copy.statementCost}</p>
-        )}
       </div>
-      <h3 id={`${id}-new`}>{copy.whatIsNew}</h3>
-      {widening.length ? (
-        <ul className="mods-approval-list" aria-labelledby={`${id}-new`}>
-          {widening.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mods-muted">{copy.nothingNew}</p>
-      )}
-      <h3 id={`${id}-permissions`}>{copy.permissions}</h3>
-      {permissions.length ? (
-        <div className="mods-approval-permissions">
-          <PermissionList
-            labelledBy={`${id}-permissions`}
-            items={permissions.map((item) => [
-              item.key,
-              <span key={item.key} className="mods-permission">
-                <span>{item.label}</span>
-                <small>{item.detail}</small>
-                {item.isNew && <span className="mods-new">{copy.newMark}</span>}
-              </span>,
-            ])}
-          />
-        </div>
-      ) : (
-        <p className="mods-muted">{modsCopy.detail.noPermissions}</p>
-      )}
-      <h3 id={`${id}-tools`}>{copy.tools}</h3>
-      {tools.length ? (
-        <ul className="mods-approval-list" aria-labelledby={`${id}-tools`}>
-          {tools.map((tool) => (
-            <li key={String(tool.name)}>
-              <span>{String(tool.name)}</span>
-              {tool.description ? <small>{String(tool.description)}</small> : null}
-              {newTools.has(String(tool.name)) && (
-                <span className="mods-new">{copy.newMark}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mods-muted">{copy.noTools}</p>
-      )}
-      {hooks.length > 0 && (
-        <>
-          <GroupLabel
-            id={`${id}-hooks`}
-            as="h3"
-            action={
-              openDocs && {
-                label: modsCopy.docs.aboutEvents,
-                onClick: () => openDocs("hooks"),
-              }
-            }
-          >
-            {modsCopy.hooks.title}
-          </GroupLabel>
-          <ul className="mods-approval-list" aria-labelledby={`${id}-hooks`}>
-            {hooks.map((item) => (
-              <li key={item.key}>
-                <span>{item.label}</span>
-                {item.detail ? <small>{item.detail}</small> : null}
-                {item.note ? <small>{item.note}</small> : null}
-                {item.isNew && <span className="mods-new">{copy.newMark}</span>}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <h3 id={`${id}-files`}>{copy.files}</h3>
-      {files.length ? (
-        <ul className="mods-approval-list mods-files" aria-labelledby={`${id}-files`}>
-          {files.map((file) => (
-            <li key={`${file.kind}:${file.path}`}>
-              {file.kind && <small>{file.kind}</small>}
-              <code>{file.path}</code>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mods-muted">{copy.noFiles}</p>
-      )}
       <ErrorMessage error={error} />
     </Modal>
   );

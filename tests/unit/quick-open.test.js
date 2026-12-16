@@ -919,6 +919,20 @@ test("Mods are the owner's: the page opens /mods, a user's search has none", () 
   );
 });
 
+test("Write a mod is the owner's: it opens the launch dialog, a user's search has none", () => {
+  const owners = buildSearchIndex({ agentsEnabled: false });
+  for (const query of ["Write a mod", "Mod schreiben"]) {
+    const hit = find(query, owners)[0];
+    assert.equal(hit.id, "action:write-mod", query);
+    assert.deepEqual(hit.target, { action: "write-mod" }, query);
+  }
+  const users = buildUserSearchIndex({ agents: [] });
+  assert.equal(
+    users.some((entry) => entry.id.includes("write-mod")),
+    false,
+  );
+});
+
 // Mods in the owner's index and what choosing their entries does.
 const modPieces = (registry) => ({
   built: { agents: [], connections: null, agentsEnabled: true },

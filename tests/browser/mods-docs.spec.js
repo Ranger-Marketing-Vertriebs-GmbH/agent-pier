@@ -123,10 +123,12 @@ test("the owner opens the documentation, switches chapters and copies one", asyn
     await page.screenshot({ path: "docs/screenshots/mods-docs-page.png" });
 });
 
-test("About events in a mod's Reacts to opens the hooks chapter", async ({ page }) => {
+test("About events beside what a mod may do opens the hooks chapter", async ({
+  page,
+}) => {
   await setup(page);
   await page.goto(`${baseURL}/mods/echo`);
-  const reacts = page.getByRole("region", { name: "Reacts to" });
+  const reacts = page.getByRole("region", { name: "What this mod may do" });
   await reacts.getByRole("button", { name: "About events" }).click();
   await expect(page).toHaveURL(`${baseURL}/mods/docs/hooks`);
   await expect(page.getByRole("article", { name: "Server hooks" })).toBeVisible();

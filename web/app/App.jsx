@@ -187,6 +187,12 @@ function Application() {
       tool,
     });
   };
+  // Mods › Write a mod and its ideas: the launch dialog with writing mods on, and an
+  // idea for the new session's chat input (AppDialogs.jsx), never sent by itself.
+  const writeMod = (draft = "") => {
+    setMobileNav(false);
+    setModal({ type: "launch", modsAuthor: true, draft });
+  };
   const update = (tool) => setModal({ type: "update", tool });
   const newItems = useNewMenuItems({ launch, navigate });
   const availableTools = [...state.tools, ...(state.utilities || [])];
@@ -208,6 +214,7 @@ function Application() {
       select={openSession}
       workspace={ready ? state : null}
       launch={launch}
+      writeMod={writeMod}
       route={route}
       extensionProfileId={extensionProfileId}
       providerConnections={ready ? state.providerConnections : null}
@@ -458,6 +465,7 @@ function Application() {
                   route={route}
                   navigate={navigate}
                   tools={state.tools}
+                  writeMod={writeMod}
                   openNavigation={openNavigation}
                   navigationOpen={mobileNav}
                 />
