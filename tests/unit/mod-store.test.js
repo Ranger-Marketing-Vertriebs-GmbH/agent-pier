@@ -350,3 +350,42 @@ test("at most 50 mods: a 51st is refused before anything is written", async () =
   await add("one-more");
   assert.equal(store.list().length, 50);
 });
+
+test("the reserved id docs: a new mod is refused, one that already has it keeps working", async () => {
+  await assert.rejects(store.intake(args(draft("n", {}, manifest({ id: "docs" })))), {
+    code: "MOD_MANIFEST_INVALID",
+    issues: ["id: is reserved"],
+  });
+  assert.deepEqual(folders("docs"), []);
+  // A mod installed as "docs" before the id was reserved.
+  const first = await store.intake(args(draft("d", { "a.js": "1" })));
+  store.setPending("demo", { ...first, sessionId: "s1", createdAt: "t" });
+  store.activate("demo", first.revision);
+  const modsDir = path.join(dataDir, "mods");
+  const index = JSON.parse(fs.readFileSync(path.join(modsDir, "index.json"), "utf8"));
+  index.mods.docs = {
+    ...index.mods.demo,
+    id: "docs",
+    manifest: { ...index.mods.demo.manifest, id: "docs" },
+  };
+  delete index.mods.demo;
+  fs.writeFileSync(path.join(modsDir, "index.json"), JSON.stringify(index));
+  fs.renameSync(path.join(installedDir(), "demo"), path.join(installedDir(), "docs"));
+  const stored = path.join(installedDir(), "docs", first.revision, "mod.json");
+  fs.writeFileSync(stored, JSON.stringify(manifest({ id: "docs" })));
+  const legacy = new ModStore({ dataDir, onChange: () => {} });
+  assert.deepEqual(
+    legacy.list().map((record) => record.id),
+    ["docs"],
+  );
+  assert.equal(legacy.get("docs").manifest.id, "docs");
+  const update = await legacy.intake(
+    args(draft("u", { "a.js": "2" }, manifest({ id: "docs" }))),
+  );
+  legacy.setPending("docs", { ...update, sessionId: "s1", createdAt: "t" });
+  legacy.activate("docs", update.revision);
+  legacy.rollback("docs");
+  assert.equal(legacy.get("docs").revision, first.revision);
+  legacy.remove("docs", { deleteData: true });
+  assert.deepEqual(legacy.list(), []);
+});
