@@ -109,7 +109,7 @@ test("a pending mod is approved only in its dialog, then enabled and running", a
   await expect(page.getByRole("navigation", { name: "Mods" })).toContainText("Echo");
   // Not installed: no switch yet, and only the Overview tab.
   await expect(detail.getByRole("switch", { name: "Enabled" })).toHaveCount(0);
-  await expect(detail.getByRole("tab")).toHaveText(["Overview"]);
+  await expect(detail.getByRole("tablist")).toHaveCount(0);
   await detail.getByRole("button", { name: /Review request/ }).click();
   const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
   await expect(dialog).toBeVisible();
@@ -607,29 +607,29 @@ test("an approval lists a new event under what is new and what the mod may do", 
     .click();
   const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
   await expect(
-    dialog.getByText("New: “An informational notification is about to be sent”"),
+    dialog.getByText("New: “Reads and changes informational notifications”"),
   ).toBeVisible();
   const reacts = dialog.getByRole("list", { name: "What this mod may do" });
-  await expect(reacts.getByText("A session finishes a turn")).toBeVisible();
+  await expect(reacts.getByText("Learns when a session finishes a turn")).toBeVisible();
   await expect(
     reacts.getByText(
-      "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
+      "Can also suppress them. Approval requests and warnings always reach you.",
     ),
   ).toBeVisible();
   // The notification filter is sensitive: among the first, with starting sessions,
   // and marked.
   await expect(reacts.getByRole("listitem").nth(1)).toContainText(
-    "An informational notification is about to be sent",
+    "Reads and changes informational notifications",
   );
   await expect(reacts.getByRole("listitem").nth(1)).toContainText("Sensitive");
   await expect(
-    reacts.locator("li", { hasText: "A session finishes a turn" }),
+    reacts.locator("li", { hasText: "Learns when a session finishes a turn" }),
   ).not.toContainText("Sensitive");
   // Only the new event carries the mark.
   await expect(reacts.locator(".mods-new")).toHaveCount(1);
-  await expect(reacts.locator("li", { hasText: "about to be sent" })).toContainText(
-    "New",
-  );
+  await expect(
+    reacts.locator("li", { hasText: "Reads and changes informational" }),
+  ).toContainText("New");
   if (process.env.AGENTPIER_MODS_SCREENSHOT === "1")
     await dialog.screenshot({ path: "docs/screenshots/mods-approval-events.png" });
   // About events opens the hooks chapter of Mods › Documentation; the dialog closes,
@@ -696,14 +696,16 @@ test("an update that only adds an event asks for approval", async ({ page }) => 
     .click();
   const dialog = page.getByRole("dialog", { name: "Approve the change to “Echo”?" });
   await expect(dialog.getByText("No new permission, tool or event.")).toHaveCount(0);
-  await expect(dialog.getByText("New: “A session finishes a turn”")).toBeVisible();
+  await expect(
+    dialog.getByText("New: “Learns when a session finishes a turn”"),
+  ).toBeVisible();
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.calls.at(-1).body).toEqual({ revision: newer });
   // Approved, the mod's details list what it reacts to.
   const reacts = page.getByRole("region", { name: "What this mod may do" });
   await expect(
-    reacts.getByText("An informational notification is about to be sent"),
+    reacts.getByText("Reads and changes informational notifications"),
   ).toBeVisible();
 });
 
@@ -719,7 +721,7 @@ test("the details of a mod list its events and note one written for another vers
   const reacts = page.getByRole("region", { name: "What this mod may do" });
   await expect(
     reacts.getByText(
-      "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
+      "Can also suppress them. Approval requests and warnings always reach you.",
     ),
   ).toBeVisible();
   await expect(
@@ -898,48 +900,93 @@ async function launchable(page) {
   return fixture;
 }
 
-test("Write a mod opens the new-session dialog with writing mods on", async ({
+const writer = {
+  id: "mod-writer",
+  name: "Claude · fixture",
+  tool: "claude",
+  accountId: "local-codex",
+  status: "running",
+  cwd: "/fixture",
+  createdAt: "2026-12-16T09:00:00.000Z",
+  nativeRequests: { enabled: true, version: 1 },
+};
+const modsAuthor = { allResources: true, scopes: ["mods:author"] };
+
+/** Answers POST /api/sessions with `writer`, which the next /state then lists. */
+async function stubLaunch(page, fixture) {
+  const bodies = [];
+  await page.route(/\/api\/sessions$/, (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    bodies.push(route.request().postDataJSON());
+    fixture.preferences = { sessions: [writer] };
+    return route.fulfill({ status: 201, json: writer });
+  });
+  return bodies;
+}
+const authorSwitch = async (dialog) => {
+  await dialog.locator(".launch-extensions > summary").click();
+  return dialog.getByRole("switch", { name: "Write and submit AgentPier mods" });
+};
+
+test("Write a mod opens the new-session dialog with writing mods on, once", async ({
   page,
 }) => {
-  await launchable(page);
+  const bodies = await stubLaunch(page, await launchable(page));
   await page.goto(`${baseURL}/mods`);
-  await page.getByRole("button", { name: "Write a mod" }).first().click();
+  await page.getByRole("button", { name: "Write a mod" }).click();
   const dialog = page.getByRole("dialog", { name: "New session" });
-  await dialog.locator(".launch-extensions > summary").click();
-  await expect(
-    dialog.getByRole("switch", { name: "Write and submit AgentPier mods" }),
-  ).toBeChecked();
-  // Only this dialog: the next one starts with the option off again.
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(await authorSwitch(dialog)).toBeChecked();
+  await dialog.getByRole("button", { name: "Start session" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(bodies[0].agentpierTools).toEqual(modsAuthor);
+  // An ordinary launch afterwards starts with the option off again.
   await openNewSession(page);
   const next = page.getByRole("dialog", { name: "New session" });
-  await next.locator(".launch-extensions > summary").click();
-  await expect(
-    next.getByRole("switch", { name: "Write and submit AgentPier mods" }),
-  ).not.toBeChecked();
+  await expect(await authorSwitch(next)).not.toBeChecked();
+});
+
+test("a task profile chosen after Write a mod keeps writing mods", async ({ page }) => {
+  await launchable(page);
+  await page.route("**/api/pipeline-profiles", (route) =>
+    route.fulfill({
+      json: {
+        profiles: [
+          {
+            id: "review",
+            name: "Review",
+            enabled: true,
+            config: {
+              accountId: "local-codex",
+              cliTool: "claude",
+              models: { available: [""], default: "" },
+              prompts: { params: [] },
+              permissions: { mode: "plan" },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  const launches = [];
+  await page.route("**/api/pipeline-profiles/review/launch", (route) => {
+    launches.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { error: "Profile launch captured" } });
+  });
+  await page.goto(`${baseURL}/mods`);
+  await page.getByRole("button", { name: "Write a mod" }).click();
+  const dialog = page.getByRole("dialog", { name: "New session" });
+  await dialog.getByLabel("Task profile", { exact: true }).selectOption("review");
+  await expect(await authorSwitch(dialog)).toBeChecked();
+  await dialog.getByRole("button", { name: "Start session" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Profile launch captured");
+  expect(launches[0].agentpierTools).toEqual(modsAuthor);
 });
 
 test("an idea lands in the new session's chat input and is not sent", async ({
   page,
 }) => {
   const fixture = await launchable(page);
-  const started = {
-    id: "mod-writer",
-    name: "Claude · fixture",
-    tool: "claude",
-    accountId: "local-codex",
-    status: "running",
-    cwd: "/fixture",
-    createdAt: "2026-12-16T09:00:00.000Z",
-    nativeRequests: { enabled: true, version: 1 },
-  };
-  let body = null;
-  await page.route(/\/api\/sessions$/, (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    body = route.request().postDataJSON();
-    fixture.preferences = { sessions: [started] };
-    return route.fulfill({ status: 201, json: started });
-  });
+  const bodies = await stubLaunch(page, fixture);
   await page.goto(`${baseURL}/mods`);
   const idea = "Remind me of open reviews at 5 pm";
   await page.getByRole("button", { name: idea }).click();
@@ -952,20 +999,10 @@ test("an idea lands in the new session's chat input and is not sent", async ({
   ).toEqual([]);
   await dialog.getByRole("button", { name: "Start session" }).click();
   await expect(dialog).toHaveCount(0);
-  expect(body.agentpierTools).toBeTruthy();
+  expect(bodies[0].agentpierTools).toEqual(modsAuthor);
+  // The new session's chat shows it in its input.
   const text = `Write an AgentPier mod: ${idea}`;
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (id) =>
-          Object.keys(localStorage)
-            .filter((key) => key.startsWith("agentpier.chat.v1:") && key.includes(id))
-            .map((key) => localStorage.getItem(key))
-            .join("\n"),
-        started.id,
-      ),
-    )
-    .toContain(text);
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(text);
   // Never sent behind the owner's back.
   expect(
     fixture.calls.filter(
@@ -1019,7 +1056,115 @@ test.describe("in German", () => {
       "Keine „Session fertig“-Nachrichten nach 22 Uhr",
       "Eine Seite für meine schnellen Notizen",
     ]);
-    await expect(page.getByRole("button", { name: "Mod schreiben" })).toHaveCount(2);
+    // Only in the body while there are no mods.
+    await expect(page.getByRole("button", { name: "Mod schreiben" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Dokumentation" })).toBeVisible();
   });
+});
+
+test("Approve and turn on keeps showing the request until enabling ends", async ({
+  page,
+}) => {
+  const state = await setup(page, { mods: [pendingMod()] });
+  let release;
+  await page.route(/\/api\/mods\/echo\/enable$/, async (route) => {
+    await new Promise((resolve) => (release = resolve));
+    return route.fallback();
+  });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page.evaluate(() => {
+    window.__closedSeen = false;
+    new MutationObserver(() => {
+      if (document.body.textContent.includes("This request is no longer open."))
+        window.__closedSeen = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await page.getByRole("button", { name: "Review request" }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+  await dialog.getByRole("button", { name: "Approve and turn on" }).click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  // Approved, enabling still runs: the same request, busy and not closable.
+  await expect(
+    dialog.getByRole("button", { name: "Approve and turn on" }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.__closedSeen)).toBe(false);
+  expect(state.calls.map((call) => call.path)).toEqual([
+    "/api/mods/echo/approve",
+    "/api/mods/echo/enable",
+  ]);
+});
+
+test("a long description stays one low paragraph below AgentPier's statements", async ({
+  page,
+}) => {
+  const long = Array.from({ length: 25 }, (_, i) => `Line ${i} of the claim.\n\n`)
+    .join("")
+    .slice(0, 500);
+  const pending = pendingMod();
+  pending.pending.manifest = manifest({ description: long });
+  await setup(page, { mods: [pending] });
+  for (const size of [
+    { width: 1440, height: 1000 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto(`${baseURL}/mods/echo`);
+    await page.getByRole("button", { name: "Review request" }).click();
+    const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+    await expect(dialog.getByText(/^The server part of a mod runs/)).toBeInViewport();
+    const claim = dialog.locator(".mods-approval-claim blockquote");
+    expect(await claim.evaluate((node) => node.textContent.includes("\n"))).toBe(false);
+    // The rest of it is reachable by scrolling the claim itself.
+    expect(await claim.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(
+      true,
+    );
+  }
+});
+
+test.describe("a pinned automatic choice", () => {
+  test.use({ live: "manual" });
+
+  test("a pushed waiting mod does not replace the shown mod or its draft", async ({
+    page,
+    liveStub,
+  }) => {
+    const state = await setup(page, { mods: threeMods().slice(0, 2) });
+    await page.goto(`${baseURL}/mods`);
+    await liveStub.pushRest("mods");
+    const detail = page.locator(".mods-detail");
+    await expect(detail.getByRole("heading", { name: "On mod" })).toBeVisible();
+    await detail.getByRole("tab", { name: "Settings" }).click();
+    const development = detail.getByRole("switch", { name: /Development mode/ });
+    await development.click();
+    state.mods.push(threeMods()[2]);
+    await liveStub.pushRest("mods");
+    await expect(page.getByRole("navigation", { name: "Mods" })).toContainText(
+      "Asking mod",
+    );
+    await expect(detail.getByRole("heading", { name: "On mod" })).toBeVisible();
+    await expect(development).toBeChecked();
+    await expect(page).toHaveURL(`${baseURL}/mods`);
+  });
+});
+
+test("approving the automatically shown mod keeps it shown, with a failed enable's error", async ({
+  page,
+}) => {
+  await setup(page, { mods: [threeMods()[2], threeMods()[0]] });
+  await page.route(/\/api\/mods\/asks\/enable$/, (route) =>
+    route.fulfill({ status: 500, json: { error: "Port in use." } }),
+  );
+  await page.goto(`${baseURL}/mods`);
+  const detail = page.locator(".mods-detail");
+  await expect(detail.getByRole("heading", { name: "Asking mod" })).toBeVisible();
+  await detail.getByRole("button", { name: "Review request" }).click();
+  await page.getByRole("button", { name: "Approve and turn on" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(detail.getByRole("heading", { name: "Asking mod" })).toBeVisible();
+  await expect(detail.getByRole("alert")).toContainText("Port in use.");
+  await expect(page).toHaveURL(`${baseURL}/mods`);
 });

@@ -215,11 +215,15 @@ export default function ModDetail({
           {description && <p className="mods-detail-description">{description}</p>}
           <p className="mods-detail-status" role="status">
             <StatusDot tone={status.tone} />
-            {status.text}
-            {manifest.version ? (
-              <span>· {modsCopy.version(String(manifest.version))}</span>
-            ) : null}
-            {author ? <span>· {copy.by(author)}</span> : null}
+            <span>
+              {[
+                status.text,
+                manifest.version ? modsCopy.version(String(manifest.version)) : "",
+                author ? copy.by(author) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
           </p>
         </div>
         {installed && (
@@ -246,14 +250,19 @@ export default function ModDetail({
           </button>
         </div>
       )}
-      <UnderlineTabs
-        label={copy.tabs}
-        idPrefix={id}
-        tabs={tabs}
-        selected={tab}
-        onSelect={setTab}
-      />
-      <div role="tabpanel" className="mods-tab" {...panel("overview")}>
+      {tabs.length > 1 && (
+        <UnderlineTabs
+          label={copy.tabs}
+          idPrefix={id}
+          tabs={tabs}
+          selected={tab}
+          onSelect={setTab}
+        />
+      )}
+      <div
+        className="mods-tab"
+        {...(tabs.length > 1 ? { role: "tabpanel", ...panel("overview") } : {})}
+      >
         <MayDo manifest={manifest} hookNotes={mod.hookNotes} openDocs={openDocs} />
         <section aria-labelledby={`${id}-tools`}>
           <GroupLabel id={`${id}-tools`} as="h3">
@@ -274,7 +283,7 @@ export default function ModDetail({
           )}
           {/* A running session keeps the tool list it started with (stateless MCP). */}
           {tools.length > 0 && installed && (
-            <p className="mods-muted">{copy.toolsReload}</p>
+            <p className="mods-muted mods-tools-reload">{copy.toolsReload}</p>
           )}
         </section>
         {installed && manifest.web && (

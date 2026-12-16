@@ -1,4 +1,4 @@
-import React, { useCallback, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import ListDetail from "../../components/ListDetail.jsx";
 import SettingsShell from "../../components/SettingsShell.jsx";
@@ -105,7 +105,18 @@ export default function ModsPage({
   const failures = useModFailures();
   const list = view?.mods ?? [];
   const chosenId = route.modId || "";
-  const shownId = chosenId || (phone ? "" : (firstShownMod(list)?.id ?? ""));
+  // The mod a desktop shows without a choice: pinned once shown, so a pushed list
+  // never swaps it (and an open draft or error with it); it changes when the owner
+  // chooses another one or it is gone.
+  const [pinned, setPinned] = useState("");
+  const autoId = list.some((mod) => mod.id === pinned)
+    ? pinned
+    : (firstShownMod(list)?.id ?? "");
+  useEffect(() => {
+    if (chosenId) setPinned(chosenId);
+    else if (!phone && autoId !== pinned) setPinned(autoId);
+  }, [chosenId, phone, autoId, pinned]);
+  const shownId = chosenId || (phone ? "" : autoId);
   const selected = list.find((mod) => mod.id === shownId) ?? null;
   const groups = modGroups(list).map((group) => ({
     ...group,
@@ -146,9 +157,16 @@ export default function ModsPage({
             <button type="button" className="button secondary" onClick={() => openDocs()}>
               {copy.docs.entry}
             </button>
-            <button type="button" className="button primary" onClick={() => writeMod?.()}>
-              {copy.writeMod}
-            </button>
+            {/* Without mods the page body offers it. */}
+            {!(view && !list.length) && (
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => writeMod?.()}
+              >
+                {copy.writeMod}
+              </button>
+            )}
           </>
         )
       }

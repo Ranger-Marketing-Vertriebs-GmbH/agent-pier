@@ -15,11 +15,13 @@ const one = (id) => `/mods/${encodeURIComponent(id)}`;
 
 /**
  * The owner's decision on a mod's pending request, in this order: what the mod says
- * about itself (its description, labelled as the mod's words), the cost warning of a
- * mod that may start sessions, for a change what is new, then what it may do
- * (permissions and events in plain words, sensitive ones first, the new ones marked),
- * its tools, the changed files and AgentPier's standing statements on what a mod's
- * server part and web part can do. **Reject**, and for a new mod **Approve and turn
+ * about itself (its description in one low, scrolling paragraph, labelled as the mod's
+ * words), AgentPier's statements on what its server part and web part can do and the
+ * cost warning of a mod that may start sessions, for a change what is new, then what
+ * it may do (permissions and events in plain words, sensitive ones first, the new ones
+ * marked) with the note that permissions only limit requests to AgentPier, its tools
+ * and the changed files. While a decision runs, the dialog keeps showing the request
+ * it decides on and cannot be closed. **Reject**, and for a new mod **Approve and turn
  * on** (approve, then enable; a failed enable leaves the approval standing and is
  * reported by `enableFailed`) beside the quieter **Approve only**; a change has
  * **Approve**. Approve names the revision shown here; when the request changed
@@ -28,7 +30,7 @@ const one = (id) => `/mods/${encodeURIComponent(id)}`;
  * the mod names is plain text.
  */
 export default function ModApprovalDialog({
-  mod,
+  mod: live,
   opened,
   mods,
   close,
@@ -42,7 +44,11 @@ export default function ModApprovalDialog({
   // only when the owner chooses Review new version. Approve sends this one.
   const [captured, setCaptured] = useState(opened),
     [busy, setBusy] = useState(""),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    // The mod as it was when the owner decided: shown until the decision has run
+    // through, so an approval that empties the request does not read as closed.
+    [held, setHeld] = useState(null);
+  const mod = held ?? live;
   const pending = mod?.pending ?? null;
   if (!pending)
     return (
@@ -68,7 +74,10 @@ export default function ModApprovalDialog({
   const isNew = !mod.revision;
   const manifest = pending.manifest ?? {};
   const name = modName({ ...mod, manifest });
-  const description = String(manifest.description || "");
+  // One paragraph, however the mod lays it out; long ones scroll in a low box.
+  const description = String(manifest.description || "")
+    .replace(/\s+/g, " ")
+    .trim();
   // "New mod" says nothing the title does not; only what comes with it is listed.
   const widening = wideningItems(
     { widening: (pending.widening ?? []).filter((entry) => entry !== "new") },
@@ -83,6 +92,7 @@ export default function ModApprovalDialog({
       .map((entry) => String(entry).slice("tool:".length)),
   );
   const decide = async (verb, { enable = false } = {}) => {
+    setHeld(live);
     setBusy(enable ? "approve-enable" : verb);
     setError("");
     try {
@@ -101,6 +111,7 @@ export default function ModApprovalDialog({
         const now = fresh?.mods?.find?.((one) => one.id === mod.id)?.pending?.revision;
         if (!now || now === captured) setError(copy.changed);
       } else setError(failure.message);
+      setHeld(null);
       setBusy("");
       return;
     }
@@ -185,11 +196,16 @@ export default function ModApprovalDialog({
       {/* The mod's claim about itself, never AgentPier's: labelled and plain text. */}
       <figure className="mods-approval-claim">
         <figcaption>{copy.modSays}</figcaption>
-        <blockquote>{description || copy.noDescription}</blockquote>
+        <blockquote tabIndex={0}>{description || copy.noDescription}</blockquote>
       </figure>
-      {manifest.permissions?.includes("sessions.start") && (
-        <p className="mods-approval-cost">{copy.statementCost}</p>
-      )}
+      {/* AgentPier's own statements, right below the claim so it cannot push them away. */}
+      <div className="mods-approval-statements">
+        <p>{copy.statementProcess}</p>
+        {manifest.web && <p>{copy.statementWeb}</p>}
+        {manifest.permissions?.includes("sessions.start") && (
+          <p className="mods-approval-cost">{copy.statementCost}</p>
+        )}
+      </div>
       {(!isNew || widening.length > 0) && (
         <section aria-labelledby={`${id}-new`}>
           {heading("new", copy.whatIsNew)}
@@ -231,6 +247,7 @@ export default function ModApprovalDialog({
         ) : (
           <p className="mods-muted">{modsCopy.detail.noPermissions}</p>
         )}
+        <p className="mods-approval-limits">{copy.statementLimits}</p>
       </section>
       <section aria-labelledby={`${id}-tools`}>
         {heading("tools", copy.tools)}
@@ -265,11 +282,6 @@ export default function ModApprovalDialog({
           <p className="mods-muted">{copy.noFiles}</p>
         )}
       </section>
-      <div className="mods-approval-statements">
-        <p>{copy.statementProcess}</p>
-        <p>{copy.statementLimits}</p>
-        {manifest.web && <p>{copy.statementWeb}</p>}
-      </div>
       <ErrorMessage error={error} />
     </Modal>
   );
