@@ -217,11 +217,18 @@ test(
       for (let n = 0; n < 10; n++) {
         const { hash } = await client.call("config.get", {});
         // 2026.11.6 may answer such an early write as persisted but not yet applied.
+        // Its answer waits for the Gateway's start: longer than the client's 10 s on a
+        // macOS runner (2026-12-16). AgentPier's own writes await a late answer instead
+        // (live-patch.js).
         await client
-          .call("config.patch", {
-            baseHash: hash,
-            raw: JSON.stringify({ agents: { defaults: { maxConcurrent: 30 + n } } }),
-          })
+          .call(
+            "config.patch",
+            {
+              baseHash: hash,
+              raw: JSON.stringify({ agents: { defaults: { maxConcurrent: 30 + n } } }),
+            },
+            { timeoutMs: contractTimeout(60000) },
+          )
           .catch((error) => {
             if (error.persisted?.outcome !== "unclaimed") throw error;
           });

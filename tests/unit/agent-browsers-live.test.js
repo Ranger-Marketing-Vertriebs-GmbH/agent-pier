@@ -71,11 +71,19 @@ function fixture(t, profiles) {
       visibleBrowser: true,
     },
   };
-  const keeper = () => ({
-    start: async () => true,
-    close() {},
-    inUse: async () => false,
-  });
+  const keepers = [];
+  const keeper = () => {
+    const made = {
+      closed: false,
+      start: async () => true,
+      close() {
+        made.closed = true;
+      },
+      inUse: async () => false,
+    };
+    keepers.push(made);
+    return made;
+  };
   const browsers = new AgentBrowsers({ store, runtime, now: () => clock, keeper });
   const live = new BrowserLiveView({
     browsers,
@@ -89,6 +97,8 @@ function fixture(t, profiles) {
     live,
     viewer,
     requests,
+    client,
+    keepers,
     tick: (ms) => (clock += ms),
     stops: () => requests.filter((p) => p.path === "/stop").map((p) => p.query.profile),
   };
@@ -119,6 +129,40 @@ test("ownerStart respects the visible limit and starts the agent's own profile",
     true,
   );
 });
+
+// OpenClaw's answer when a browser it just launched was too busy to say it owns its port.
+const refusedStart = (remoteMessage) =>
+  Object.assign(Error("refused"), {
+    code: "INVALID_REQUEST",
+    answered: true,
+    remoteMessage,
+  });
+const unanswered = 'Managed Chrome for profile "agent-a" did not own its CDP endpoint.';
+
+for (const { title, refusals, starts, fails } of [
+  { title: "starts once more", refusals: [unanswered], starts: 2 },
+  { title: "fails after two", refusals: [unanswered, unanswered], starts: 2, fails: 1 },
+  { title: "repeats no other refusal", refusals: ["busy"], starts: 1, fails: 1 },
+])
+  test(`ownerStart after a browser OpenClaw gave up on: ${title}`, async (t) => {
+    const f = fixture(t, [agent("a")]);
+    const { request } = f.client;
+    const left = [...refusals];
+    f.client.request = async (method, params) => {
+      const answer = await request(method, params);
+      if (params.path === "/start" && left.length) throw refusedStart(left.shift());
+      return answer;
+    };
+    const started = f.browsers.ownerStart("a");
+    if (fails) await assert.rejects(started, { code: "INVALID_REQUEST" });
+    else assert.deepEqual(await started, { profile: "agent-a" });
+    assert.equal(f.requests.filter((p) => p.path === "/start").length, starts);
+    // Each launch has its own window keeper; the stopped browser's is closed.
+    assert.deepEqual(
+      f.keepers.map((k) => k.closed),
+      starts === 2 ? [true, false] : [false],
+    );
+  });
 
 test("ownerStop stops the profile the live view shows and forgets it", async (t) => {
   const f = fixture(t, [agent("a"), agent("lead"), member("m1", "lead")]);

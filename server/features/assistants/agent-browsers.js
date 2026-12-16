@@ -38,6 +38,12 @@ export const browserIdleCapMs = 60 * 60 * 1000;
 export const browserBusyMs = 5 * 60 * 1000;
 // OpenClaw's own budget for a browser start is 15 s.
 const startTimeoutMs = 30000;
+// OpenClaw (2026.11.13) asks a browser it just launched once, for 1.5 s, whether it
+// owns its port. One too busy to answer is stopped again and the start refused so;
+// nothing is left running, and the next start usually succeeds.
+const unansweredLaunch = (error) =>
+  error?.answered === true &&
+  / did not own its CDP endpoint\.$/.test(error.remoteMessage || "");
 const slotPattern = /^member(-visible)?-\d+$/;
 // Actions that read OpenClaw's state and never launch a browser (OpenClaw 2026.10.3).
 const nonLaunching = new Set(["status", "profiles", "stop", "doctor"]);
@@ -295,15 +301,25 @@ export class AgentBrowsers {
     if (!personalCapabilities(assistant).browser) throw assistantProblem("invalid");
     const name = this.profileOf(assistant);
     if (!name) throw assistantProblem("browserUnavailable", 409);
-    const reason = await this.admit(name, this.profiles()[name], id);
-    if (reason) throw assistantProblem("browserVisibleLimit", 409);
-    // A cold launch takes about ten seconds, beyond the client's default budget.
-    await this.port(assistant).request({
-      method: "POST",
-      path: "/start",
-      query: { profile: name },
-      timeoutMs: startTimeoutMs,
-    });
+    const start = async () => {
+      const reason = await this.admit(name, this.profiles()[name], id);
+      if (reason) throw assistantProblem("browserVisibleLimit", 409);
+      // A cold launch takes about ten seconds, beyond the client's default budget.
+      await this.port(assistant).request({
+        method: "POST",
+        path: "/start",
+        query: { profile: name },
+        timeoutMs: startTimeoutMs,
+      });
+    };
+    try {
+      await start();
+    } catch (error) {
+      if (!unansweredLaunch(error)) throw error;
+      // Once more, with a new window keeper: the old one followed the stopped browser.
+      this.release(name);
+      await start();
+    }
     return { profile: name };
   }
   /**
