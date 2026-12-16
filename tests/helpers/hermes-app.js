@@ -40,28 +40,34 @@ export async function json(response, status = 200) {
   return text ? JSON.parse(text) : null;
 }
 
-// A request that confirms a restart (`confirmRestart`) answers only after the agent's
-// process set stopped and started again (hermes-runtime.js awaits the supervisor's
-// restart), about 6 s on a hosted arm64 runner. The fixture gives a request 10 s,
-// and the image contract once ended there with that bare TimeoutError, in a job no
-// slower than others (2026-12-06). Such a request gets the time a set may take to
-// stop and get ready; a set that does not get ready answers with its own error.
-const restartMs = 240000;
-function patientWithRestarts(f) {
+// Requests here answer when the real Hermes has: one that confirms a restart after
+// the agent's process set stopped and started again (about 6 s on a hosted arm64
+// runner), one that opens a chat after `session.create`, for which the server itself
+// allows 60 s (hermes-sessions.js createBudgetMs). The fixture's 10 s ended the image
+// contract (2026-12-06, arm64) and the teams contract (2026-12-16, macOS) with a bare
+// TimeoutError. So every request gets the time a set may take to stop and get ready;
+// the server's own limits answer first, and a request that hangs is named.
+const requestMs = 240000;
+function patientRequests(f) {
   const { request } = f;
-  f.request = (endpoint, options = {}) =>
-    request(
-      endpoint,
-      options.body?.confirmRestart === true
-        ? { signal: AbortSignal.timeout(contractTimeout(restartMs)), ...options }
-        : options,
-    );
+  f.request = async (endpoint, options = {}) => {
+    try {
+      return await request(endpoint, {
+        signal: AbortSignal.timeout(contractTimeout(requestMs)),
+        ...options,
+      });
+    } catch (error) {
+      throw new Error(`${options.method || "GET"} ${endpoint} got no answer`, {
+        cause: error,
+      });
+    }
+  };
   return f;
 }
 
 /** The app with its Hermes fleet on the contract installation; `model`: startFakeModel's. */
 export async function hermesFleetApp(t, model, overrides = {}) {
-  const f = patientWithRestarts(
+  const f = patientRequests(
     await applicationFixture(t, { ...enabledAssistants, ...overrides }),
   );
   await eventually(() => !!f.application.assistants, 30000, "the agent services");
