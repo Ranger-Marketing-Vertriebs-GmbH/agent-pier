@@ -65,7 +65,14 @@ export async function shellGateway(
       await runtime.close();
       await model.close();
     } finally {
-      fs.rmSync(dataDir, { recursive: true, force: true });
+      // A process of the stopped Gateway may still write its last file (ENOTEMPTY on a
+      // macOS runner, 2026-12-16).
+      fs.rmSync(dataDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 200,
+      });
     }
   });
   await runtime.start();
