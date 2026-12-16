@@ -15,6 +15,8 @@ overview is in [Architecture](architecture.md#mods). AgentPier shows this guide,
 guide sessions read when they write a mod, under **Mods › Documentation**
 (`/mods/docs`).
 
+![Mods › Documentation with a chapter of the author guide beside the list of guides](screenshots/mods-docs-page.png)
+
 <a id="what-stage-1-can-and-cannot-do"></a>
 
 ## What mods can and cannot do

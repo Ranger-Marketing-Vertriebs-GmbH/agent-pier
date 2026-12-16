@@ -587,6 +587,11 @@ test("an approval lists a new event under what is new and under Reacts to", asyn
   );
   if (process.env.AGENTPIER_MODS_SCREENSHOT === "1")
     await dialog.screenshot({ path: "docs/screenshots/mods-approval-events.png" });
+  // About events opens the hooks chapter of Mods › Documentation; the dialog closes,
+  // and the request stays open on the Mods page.
+  await dialog.getByRole("button", { name: "About events" }).click();
+  await expect(page).toHaveURL(`${baseURL}/mods/docs/hooks`);
+  await expect(dialog).toHaveCount(0);
 });
 
 test("a request without events has no Reacts to section", async ({ page }) => {
