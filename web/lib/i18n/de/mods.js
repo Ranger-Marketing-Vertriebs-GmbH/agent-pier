@@ -68,16 +68,16 @@ export const modsCopy = {
   hooks: {
     points: {
       "session.turnFinished": {
-        label: "Eine Session beendet einen Zug",
-        sub: "Erfährt, welche Session, ihre CLI, ihr Projekt und ihren Namen.",
+        label: "Erfährt, wenn eine Session einen Zug beendet",
+        sub: "Welche Session, ihre CLI, ihr Projekt und ihren Namen.",
       },
       "run.finished": {
-        label: "Ein Pipeline-Lauf endet",
-        sub: "Erfährt den Lauf, sein Projekt, seine Pipeline und wie er endete.",
+        label: "Erfährt, wenn ein Pipeline-Lauf endet",
+        sub: "Den Lauf, sein Projekt, seine Pipeline und wie er endete.",
       },
       "notification.beforeSend": {
-        label: "Eine informative Benachrichtigung wird gleich gesendet",
-        sub: "Liest den Text informativer Benachrichtigungen und kann sie ändern oder unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
+        label: "Liest und ändert informative Benachrichtigungen",
+        sub: "Kann sie auch unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
       },
     },
     needsUpdate: (written, offered) =>
@@ -120,7 +120,7 @@ export const modsCopy = {
       "Sessions in jedem Projekt dürfen die Tools des Mods nutzen, und der Mod erfährt von ihren Zügen, Läufen und Benachrichtigungen.",
     noProjectsYet: "Noch keine Projekte.",
     unknownProject: "Entferntes Projekt",
-    noPermissions: "Nichts über seine eigenen Tools und Seiten hinaus.",
+    noPermissions: "Er verlangt von AgentPier keine Rechte.",
     tools: "Tools",
     noTools: "Keine Tools.",
     toolsReload:

@@ -391,22 +391,22 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
     [
       [
         "session.turnFinished",
-        "A session finishes a turn",
-        "Is told which session, its CLI, its project and its name.",
+        "Learns when a session finishes a turn",
+        "Which session, its CLI, its project and its name.",
         false,
         null,
       ],
       [
         "run.finished",
-        "A pipeline run ends",
-        "Is told the run, its project, its pipeline and how it ended.",
+        "Learns when a pipeline run ends",
+        "The run, its project, its pipeline and how it ended.",
         false,
         null,
       ],
       [
         "notification.beforeSend",
-        "An informational notification is about to be sent",
-        "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
+        "Reads and changes informational notifications",
+        "Can also suppress them. Approval requests and warnings always reach you.",
         false,
         null,
       ],
@@ -414,10 +414,10 @@ test("hookItems words the events a mod reacts to, in both languages", () => {
     ],
   );
   const german = hookItems(manifest, de);
-  assert.equal(german[0].label, "Eine Session beendet einen Zug");
+  assert.equal(german[0].label, "Erfährt, wenn eine Session einen Zug beendet");
   assert.equal(
     german[2].detail,
-    "Liest den Text informativer Benachrichtigungen und kann sie ändern oder unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
+    "Kann sie auch unterdrücken. Freigabe-Anfragen und Warnungen erreichen dich immer.",
   );
   assert.equal(german[3].label, "future.point");
   assert.deepEqual(hookItems({}, en), []);
@@ -462,22 +462,19 @@ test("hookItems takes the notes of a pending request like those of an installed 
     [{ point: "session.turnFinished", wanted: 2, offered: 1 }],
   );
   assert.equal(items[0].isNew, true);
-  assert.equal(
-    items[0].detail,
-    "Is told which session, its CLI, its project and its name.",
-  );
+  assert.equal(items[0].detail, "Which session, its CLI, its project and its name.");
   assert.match(items[0].note, /^Written for version 2 /);
 });
 
 test("wideningItems words a new hook and shows an unknown entry as it is", () => {
   const pending = { widening: ["hook:notification.beforeSend", "hook:odd.point"] };
   assert.deepEqual(wideningItems(pending, en), [
-    "New: “An informational notification is about to be sent”",
+    "New: “Reads and changes informational notifications”",
     "New: “odd.point”",
   ]);
   assert.equal(
     wideningItems(pending, de)[0],
-    "Neu: „Eine informative Benachrichtigung wird gleich gesendet“",
+    "Neu: „Liest und ändert informative Benachrichtigungen“",
   );
   assert.deepEqual(wideningItems({ widening: ["mystery:thing", 5] }, en), [
     "mystery:thing",

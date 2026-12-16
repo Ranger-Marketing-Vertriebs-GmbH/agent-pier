@@ -67,16 +67,16 @@ export const modsCopy = {
   hooks: {
     points: {
       "session.turnFinished": {
-        label: "A session finishes a turn",
-        sub: "Is told which session, its CLI, its project and its name.",
+        label: "Learns when a session finishes a turn",
+        sub: "Which session, its CLI, its project and its name.",
       },
       "run.finished": {
-        label: "A pipeline run ends",
-        sub: "Is told the run, its project, its pipeline and how it ended.",
+        label: "Learns when a pipeline run ends",
+        sub: "The run, its project, its pipeline and how it ended.",
       },
       "notification.beforeSend": {
-        label: "An informational notification is about to be sent",
-        sub: "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
+        label: "Reads and changes informational notifications",
+        sub: "Can also suppress them. Approval requests and warnings always reach you.",
       },
     },
     needsUpdate: (written, offered) =>
@@ -118,7 +118,7 @@ export const modsCopy = {
       "Sessions in every project may use the mod’s tools, and the mod is told about their turns, runs and notifications.",
     noProjectsYet: "No projects yet.",
     unknownProject: "Removed project",
-    noPermissions: "Nothing beyond its own tools and pages.",
+    noPermissions: "It asks AgentPier for no permissions.",
     tools: "Tools",
     noTools: "No tools.",
     toolsReload:
