@@ -1363,12 +1363,31 @@ test("Mods › Documentation is indexed in both languages under the Mods page", 
   assert.equal(page.path.en, "Menu › Set up › Mods › Documentation");
   assert.equal(page.path.de, "Menü › Einrichten › Mods › Dokumentation");
   assert.equal(pathOf(page), "/mods/docs");
-  for (const query of ["Mod guide", "Mod-Anleitung", "Mod schreiben", "Write a mod"])
+  for (const query of ["Mod guide", "Mod-Anleitung"])
     assert.ok(
       results(query).some((item) => item.id === "page:mods-docs"),
       query,
     );
   assert.equal(first("mods").id, "page:mods");
+});
+
+test("Write a mod is an action under Mods in both languages, with its other words", () => {
+  const action = index.find((entry) => entry.id === "action:write-mod");
+  assert.ok(action);
+  assert.equal(action.group, "actions");
+  assert.deepEqual(action.label, { de: "Mod schreiben", en: "Write a mod" });
+  assert.equal(action.path.en, "Menu › Set up › Mods");
+  assert.equal(action.path.de, "Menü › Einrichten › Mods");
+  assert.deepEqual(action.target, { action: "write-mod" });
+  for (const query of [
+    "Write a mod",
+    "Mod schreiben",
+    "Create a mod",
+    "Mod erstellen",
+    "New mod",
+    "Neuer Mod",
+  ])
+    assert.equal(first(query).id, "action:write-mod", query);
 });
 
 // Mods: search entries and commands (owner's search only).

@@ -48,6 +48,7 @@ export default function LaunchDialog({
   initialCwd,
   initialProfile,
   initialAccess,
+  initialModsAuthor = false,
   close,
   created,
   update,
@@ -126,7 +127,8 @@ export default function LaunchDialog({
     ),
     [busEnabled, setBusEnabled] = useState(true),
     [agentpierTools, setAgentpierTools] = useState(true),
-    [modsAuthor, setModsAuthor] = useState(false),
+    // Off unless the Mods page's Write a mod opened the dialog; never remembered.
+    [modsAuthor, setModsAuthor] = useState(initialModsAuthor),
     [sshAccessIds, setSshAccessIds] = useState([]),
     // Secrets beyond the session project's own; a task-profile launch takes none.
     [secretIds, setSecretIds] = useState([]),

@@ -11,14 +11,26 @@ export const modsCopy = {
   },
   // The menu entry and the owner's page for the mods sessions write (/mods).
   title: "Mods",
-  intro:
-    "Mods add functions, pages and buttons to AgentPier. A coding session writes a mod, and you decide whether it may run.",
+  writeMod: "Write a mod",
+  // Other words people type for Write a mod in the search.
+  writeModWords: { create: "Create a mod", newMod: "New mod" },
   loading: "Loading mods …",
   backToList: "Mods",
-  choose: "Choose a mod to see its details.",
+  groups: { waiting: "Waiting for you", active: "Active", off: "Off" },
   notFound: "This mod does not exist any more.",
-  empty:
-    "No mods yet. A session writes one when you start it with the launch option “Write and submit AgentPier mods” on.",
+  // The page without mods: what a mod can be, with ideas that start a session.
+  empty: {
+    title: "What should AgentPier do for you?",
+    text: "Describe it in a sentence. A session writes the mod, and you approve it before it runs.",
+    examplesLabel: "Ideas",
+    examples: {
+      reminder: "Remind me of open reviews at 5 pm",
+      quiet: "No “session finished” notifications after 10 pm",
+      notes: "A page for my quick notes",
+    },
+    // Put into the new session's chat input; the owner sends it.
+    draft: (idea) => `Write an AgentPier mod: ${idea}`,
+  },
   switchedOff:
     "Mods are switched off on this computer (AGENTPIER_MODS=off). No mod runs, and sessions get no mod tools.",
   version: (version) => `Version ${version}`,
@@ -42,6 +54,8 @@ export const modsCopy = {
     routes: "Answer requests from its own pages in AgentPier",
     live: "Push live updates to its own pages",
   },
+  // Shown beside a permission or event that can cost money or change what reaches you.
+  sensitive: "Sensitive",
   widening: {
     new: "New mod",
     permission: (label) => `New permission: ${label}`,
@@ -51,7 +65,6 @@ export const modsCopy = {
   },
   // What a mod reacts to: each event in plain words, with what the mod gets or may do.
   hooks: {
-    title: "Reacts to",
     points: {
       "session.turnFinished": {
         label: "A session finishes a turn",
@@ -82,19 +95,18 @@ export const modsCopy = {
   },
   files: { added: "Added", changed: "Changed", removed: "Removed" },
   detail: {
-    request: "Request",
     requestNew: "This mod waits for your approval before it can run.",
     requestChange: "A change to this mod waits for your approval.",
     review: "Review request",
     enabled: "Enabled",
     enabledSub: "Runs the mod’s server part and loads its part in the app.",
     enabledSubWebOnly: "Loads the mod’s part in the app. It has no server part to run.",
-    notInstalled: "Approve the mod before you enable it.",
-    about: "About",
-    description: "Description",
-    noDescription: "No description.",
-    author: "Author",
-    unknownAuthor: "Not given",
+    by: (author) => `by ${author}`,
+    tabs: "Mod sections",
+    overview: "Overview",
+    mayDo: "What this mod may do",
+    latest: "Latest",
+    openLog: "Open log",
     settings: "Settings",
     appliesTo: "Applies to",
     allClis: "All CLIs",
@@ -106,8 +118,7 @@ export const modsCopy = {
       "Sessions in every project may use the mod’s tools, and the mod is told about their turns, runs and notifications.",
     noProjectsYet: "No projects yet.",
     unknownProject: "Removed project",
-    permissions: "Permissions",
-    noPermissions: "No permissions.",
+    noPermissions: "Nothing beyond its own tools and pages.",
     tools: "Tools",
     noTools: "No tools.",
     toolsReload:
@@ -173,19 +184,24 @@ export const modsCopy = {
     nothingNew: "No new permission, tool or event.",
     files: "Changed files",
     noFiles: "No file changed.",
-    permissions: "Permissions",
+    modSays: "The mod says:",
+    noDescription: "The mod does not describe itself.",
     newMark: "New",
     tools: "Tools",
     noTools: "No tools.",
     statementProcess:
       "The server part of a mod runs as a program under your user account. It can read files and use the network like any program you start.",
     statementLimits:
-      "The permissions below only limit what the mod may ask AgentPier to do.",
+      "The permissions above only limit what the mod may ask AgentPier to do.",
     statementWeb:
       "The web part of this mod runs in your browser inside AgentPier. It can see and do there whatever you can.",
     statementCost:
       "This mod may start sessions, and sessions cost money. You set the limit per hour.",
     approve: "Approve",
+    approveEnable: "Approve and turn on",
+    approveOnly: "Approve only",
+    enableFailed: (message) =>
+      `The mod is approved, but it could not be turned on: ${message} Try the Enabled switch again.`,
     newVersion:
       "The session has submitted a new version meanwhile. Review the request again.",
     reviewNew: "Review new version",
@@ -199,7 +215,6 @@ export const modsCopy = {
   // Mods › Documentation (/mods/docs): the guides themselves stay English.
   docs: {
     entry: "Documentation",
-    entrySub: "How mods work for you, and the guide sessions read when they write one.",
     title: "Documentation",
     backToMods: "Mods",
     backToList: "Documentation",
@@ -212,7 +227,7 @@ export const modsCopy = {
     copy: "Copy chapter",
     aboutEvents: "About events",
     aboutParts: "About parts",
-    searchWords: { guide: "Mod guide", authors: "Write a mod" },
+    searchWords: { guide: "Mod guide" },
   },
   // Words people type for the page; not old names.
   searchWords: {

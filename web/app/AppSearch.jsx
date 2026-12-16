@@ -44,6 +44,7 @@ export default function AppSearch({
   select,
   workspace,
   launch,
+  writeMod,
   route,
   extensionProfileId,
   providerConnections,
@@ -116,6 +117,7 @@ export default function AppSearch({
       return navigate({ view: "workspace", sessionId: target.session, mode: null });
     }
     if (target.action === "launch") return launch();
+    if (target.action === "write-mod") return writeMod();
     // Signing out leaves the workspace: unsaved changes ask first, as the menu's button.
     if (target.action === "sign-out")
       return requestNavigation({ reason: "logout", commit: auth.logout }).catch(

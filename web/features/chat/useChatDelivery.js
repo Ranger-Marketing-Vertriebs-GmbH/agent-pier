@@ -6,7 +6,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ChatDraft, deliveryScope } from "./chat-draft.js";
+import { deliveryScope } from "./chat-draft.js";
+import { localChatDraft } from "./chat-draft-seed.js";
 import { awaitsConfirmation, rereadable, sendHeld } from "./delivery-confirmation.js";
 import { registerComposer } from "./composer-registry.js";
 import { liveClient } from "../../lib/live/live-client.js";
@@ -32,26 +33,7 @@ const receiptStatuses = [
 
 export default function useChatDelivery({ session, request, active }) {
   const scope = deliveryScope(session);
-  const draft = useMemo(
-    () =>
-      new ChatDraft(
-        {
-          getItem: (key) => window.localStorage.getItem(key),
-          setItem: (key, value) => window.localStorage.setItem(key, value),
-          removeItem: (key) => window.localStorage.removeItem(key),
-          key: (index) => window.localStorage.key(index),
-          get length() {
-            return window.localStorage.length;
-          },
-        },
-        scope,
-        (name, operation) =>
-          navigator.locks
-            ? navigator.locks.request(name, operation)
-            : Promise.reject(new Error(copy.lockUnavailable)),
-      ),
-    [scope],
-  );
+  const draft = useMemo(() => localChatDraft(scope), [scope]);
   const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
   const [sending, setSending] = useState(false);
   const [recovering, setRecovering] = useState(null);

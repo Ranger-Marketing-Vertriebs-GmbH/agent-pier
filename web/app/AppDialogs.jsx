@@ -8,6 +8,7 @@ import AsyncForm from "../components/AsyncForm.jsx";
 import LaunchDialog from "../features/sessions/LaunchDialog.jsx";
 import { leavesAfterRemoval } from "./removed-session.js";
 import { forgetCachedChat } from "../features/chat/chat-session-cache.js";
+import { seedChatDraft } from "../features/chat/chat-draft-seed.js";
 import ToolInstaller from "../features/tools/ToolInstaller.jsx";
 import ReaDialog from "../features/tools/ReaDialog.jsx";
 import CraftAnythingDialog from "../features/tools/CraftAnythingDialog.jsx";
@@ -35,9 +36,18 @@ export default function AppDialogs({
           initialCwd={modal.cwd}
           initialProfile={modal.profile}
           initialAccess={modal.accessId}
+          initialModsAuthor={Boolean(modal.modsAuthor)}
           ticket={modal.ticket}
           close={close}
-          created={created}
+          created={
+            modal.draft
+              ? async (session) => {
+                  // Only a started session gets the idea, as a draft the owner sends.
+                  await seedChatDraft(session, modal.draft);
+                  return created(session);
+                }
+              : created
+          }
           update={update}
         />
       )}

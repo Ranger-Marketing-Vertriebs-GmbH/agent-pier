@@ -247,6 +247,24 @@ export function areaActionEntries(action) {
     bilingual(() => codingPageCopy.tabs.install),
   );
   return [
+    // Mods › Write a mod: the new-session dialog with writing mods on (owner only).
+    action(
+      "write-mod",
+      () => modsCopy.writeMod,
+      join(
+        bilingual(text.menu),
+        bilingual(text.setup),
+        bilingual(() => modsCopy.title),
+      ),
+      { action: "write-mod" },
+      {
+        suggested: false,
+        aliases: [
+          () => modsCopy.writeModWords.create,
+          () => modsCopy.writeModWords.newMod,
+        ].map(bilingual),
+      },
+    ),
     action(
       "add-mail",
       () => mailCopy.add,

@@ -5,9 +5,13 @@ import assert from "node:assert/strict";
 import { modsCopy as de } from "../../web/lib/i18n/de/mods.js";
 import { modsCopy as en } from "../../web/lib/i18n/en/mods.js";
 import {
+  capabilityItems,
   changedFileItems,
+  firstShownMod,
   hookItems,
+  isNewRequest,
   isWebOnly,
+  modGroups,
   logLine,
   modName,
   modState,
@@ -479,4 +483,78 @@ test("wideningItems words a new hook and shows an unknown entry as it is", () =>
     "mystery:thing",
     "5",
   ]);
+});
+
+test("capabilityItems merges permissions and events, sensitive first, new ones marked", () => {
+  const manifest = {
+    permissions: ["notify", "sessions.start", "storage"],
+    hooks: [
+      { point: "session.turnFinished", version: 1 },
+      { point: "notification.beforeSend", version: 1 },
+    ],
+  };
+  const items = capabilityItems(
+    manifest,
+    en,
+    ["permission:storage", "hook:notification.beforeSend"],
+    [{ point: "session.turnFinished", wanted: 2, offered: 1 }],
+  );
+  assert.deepEqual(
+    items.map((item) => [item.key, item.sensitive, item.isNew]),
+    [
+      ["permission:sessions.start", true, false],
+      ["hook:notification.beforeSend", true, true],
+      ["permission:notify", false, false],
+      ["permission:storage", false, true],
+      ["hook:session.turnFinished", false, false],
+    ],
+  );
+  // The technical name of a permission stays as its detail; an event keeps its note.
+  assert.equal(items[0].detail, "sessions.start");
+  assert.equal(items[0].label, en.permissions["sessions.start"]);
+  assert.equal(items[0].kind, "permission");
+  assert.equal(items[1].kind, "hook");
+  assert.match(items[4].note, /needs an update/);
+  assert.equal(items[2].note, null);
+  assert.deepEqual(capabilityItems({}, de), []);
+});
+
+test("modGroups orders waiting, active and off, leaves out empty groups", () => {
+  const mods = [
+    { id: "a", enabled: true, revision: "r" },
+    { id: "b", enabled: false, revision: "r" },
+    { id: "c", enabled: true, revision: "r", pending: { revision: "s" } },
+    { id: "d", enabled: false, revision: null, pending: { revision: "t" } },
+    // Failed but on: it stays with the active ones; its row shows the failure.
+    { id: "e", enabled: true, revision: "r", status: "failed" },
+  ];
+  assert.deepEqual(
+    modGroups(mods).map((group) => [group.id, group.items.map((mod) => mod.id)]),
+    [
+      ["waiting", ["c", "d"]],
+      ["active", ["a", "e"]],
+      ["off", ["b"]],
+    ],
+  );
+  assert.deepEqual(
+    modGroups([{ id: "x", enabled: false }]).map((group) => group.id),
+    ["off"],
+  );
+  assert.deepEqual(modGroups(null), []);
+});
+
+test("firstShownMod picks the first waiting mod, else the first the grouped list shows", () => {
+  const on = { id: "on", enabled: true, revision: "r" };
+  const off = { id: "off", enabled: false, revision: "r" };
+  const waiting = { id: "w", enabled: false, revision: null, pending: { revision: "t" } };
+  assert.equal(firstShownMod([off, on, waiting]).id, "w");
+  assert.equal(firstShownMod([off, on]).id, "on");
+  assert.equal(firstShownMod([off]).id, "off");
+  assert.equal(firstShownMod([]), null);
+});
+
+test("isNewRequest is true only for a request of a mod not installed yet", () => {
+  assert.equal(isNewRequest({ revision: null, pending: { revision: "a" } }), true);
+  assert.equal(isNewRequest({ revision: "b", pending: { revision: "a" } }), false);
+  assert.equal(isNewRequest({ revision: "b", pending: null }), false);
 });

@@ -97,7 +97,7 @@ async function setup(page, { mods = [], enabledGlobally = true, logs = {} } = {}
   return state;
 }
 
-test("a pending mod is approved in its dialog, then enabled and running", async ({
+test("a pending mod is approved only in its dialog, then enabled and running", async ({
   page,
 }) => {
   const state = await setup(page, { mods: [pendingMod()] });
@@ -107,10 +107,16 @@ test("a pending mod is approved in its dialog, then enabled and running", async 
   await expect(detail.getByText("Waiting for approval").first()).toBeVisible();
   // Named by its request in the list too, though it has no installed manifest.
   await expect(page.getByRole("navigation", { name: "Mods" })).toContainText("Echo");
-  await expect(detail.getByRole("switch", { name: "Enabled" })).toBeDisabled();
+  // Not installed: no switch yet, and only the Overview tab.
+  await expect(detail.getByRole("switch", { name: "Enabled" })).toHaveCount(0);
+  await expect(detail.getByRole("tab")).toHaveText(["Overview"]);
   await detail.getByRole("button", { name: /Review request/ }).click();
   const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
   await expect(dialog).toBeVisible();
+  // The mod's own words come first, labelled as its claim.
+  await expect(dialog.locator(".mods-approval-claim")).toHaveText(
+    "The mod says:Repeats what a session says.",
+  );
   await expect(
     dialog.getByText(
       "The server part of a mod runs as a program under your user account. It can read files and use the network like any program you start.",
@@ -118,7 +124,7 @@ test("a pending mod is approved in its dialog, then enabled and running", async 
   ).toBeVisible();
   await expect(
     dialog.getByText(
-      "The permissions below only limit what the mod may ask AgentPier to do.",
+      "The permissions above only limit what the mod may ask AgentPier to do.",
     ),
   ).toBeVisible();
   await expect(
@@ -126,24 +132,33 @@ test("a pending mod is approved in its dialog, then enabled and running", async 
       "This mod may start sessions, and sessions cost money. You set the limit per hour.",
     ),
   ).toBeVisible();
-  const permissions = dialog.getByRole("list", { name: "Permissions" });
+  const permissions = dialog.getByRole("list", { name: "What this mod may do" });
   await expect(permissions.getByRole("listitem")).toHaveCount(3);
+  // Starting sessions costs money: first, and marked.
+  await expect(permissions.getByRole("listitem").first()).toContainText(
+    "Resume or start sessions and choose how freely they act",
+  );
+  await expect(permissions.getByRole("listitem").first()).toContainText("Sensitive");
   for (const label of [
     "Send you notifications",
     "Resume or start sessions and choose how freely they act",
     "Offer its own tools to sessions",
   ])
     await expect(permissions.getByText(label)).toBeVisible();
-  await expect(dialog.getByText("New mod")).toBeVisible();
+  // A new mod has no section that only says so.
+  await expect(dialog.getByText("New mod")).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "What is new" })).toHaveCount(0);
   await expect(dialog.getByText("server.js", { exact: true })).toBeVisible();
   await expect(dialog.getByText("echo_back")).toBeVisible();
-  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  // Every section heading looks the same.
+  await expect(dialog.locator("h3")).toHaveCount(3);
+  await expect(dialog.locator(".group-label h3")).toHaveCount(3);
+  await dialog.getByRole("button", { name: "Approve only" }).click();
   await expect(dialog).toHaveCount(0);
-  expect(state.calls[0]).toEqual({
-    method: "POST",
-    path: "/api/mods/echo/approve",
-    body: { revision },
-  });
+  // Approved without turning it on.
+  expect(state.calls).toEqual([
+    { method: "POST", path: "/api/mods/echo/approve", body: { revision } },
+  ]);
   const enabled = detail.getByRole("switch", { name: "Enabled" });
   await expect(enabled).toBeEnabled();
   await enabled.check();
@@ -172,16 +187,17 @@ const replacePending = (state) => {
 const notice =
   "The session has submitted a new version meanwhile. Review the request again.";
 
+// Every button that approves (a new mod: Approve only, Approve and turn on).
+const approveButtons = (dialog) => dialog.getByRole("button", { name: /^Approve/ });
+
 /** Approve absent until Review new version; then Approve sends the newer revision. */
 async function reviewNewVersion(dialog, state) {
   await expect(dialog.getByText(notice)).toBeVisible();
   await expect(dialog.getByText("Store its own data")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Approve", exact: true })).toHaveCount(
-    0,
-  );
+  await expect(approveButtons(dialog)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Review new version" }).click();
   await expect(dialog.getByText(notice)).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await dialog.getByRole("button", { name: "Approve only" }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.calls.at(-1)).toEqual({
     method: "POST",
@@ -207,7 +223,7 @@ test("a request refused as changed asks for a new look before Approve", async ({
   await page.goto(`${baseURL}/mods/echo`);
   await page.getByRole("button", { name: /Review request/ }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await dialog.getByRole("button", { name: "Approve only" }).click();
   await expect(dialog.getByText(/sessions cost money/)).toHaveCount(0);
   await reviewNewVersion(dialog, state);
 });
@@ -228,9 +244,7 @@ test.describe("pushed changes while the dialog is open", () => {
   }) => {
     const state = await setup(page, { mods: [pendingMod()] });
     const dialog = await open(page, liveStub);
-    await expect(
-      dialog.getByRole("button", { name: "Approve", exact: true }),
-    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Approve only" })).toBeVisible();
     replacePending(state);
     await liveStub.pushRest("mods");
     await reviewNewVersion(dialog, state);
@@ -331,6 +345,15 @@ test.describe("in UTC", () => {
     await expect(page).toHaveURL(`${baseURL}/mods/echo`);
     const detail = page.locator(".mods-detail");
     await expect(detail.getByRole("status").getByText("Failed")).toBeVisible();
+    // Overview shows the latest line, plain text; Open log shows the rest.
+    await expect(detail.locator(".mods-latest")).toHaveText(
+      "2026-12-14 20:12:11 Error: <b>boom</b>",
+    );
+    await detail.getByRole("button", { name: "Open log" }).click();
+    await expect(detail.getByRole("tab", { name: "Log" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     // Log lines are plain text, never markup.
     // A stored time shows in local time (here UTC); an older line without one as is.
     const log = detail.locator(".mods-log");
@@ -340,6 +363,7 @@ test.describe("in UTC", () => {
     // Only the line AgentPier wrote carries its label.
     await expect(log.locator(".mods-log-source")).toHaveCount(1);
     await expect(log.locator(".mods-log-source")).toHaveText("AgentPier");
+    await detail.getByRole("tab", { name: "Settings" }).click();
     await detail.getByRole("button", { name: /^Delete/ }).click();
     const confirm = page.getByRole("dialog", { name: "Delete mod “Echo”?" });
     const data = confirm.getByRole("checkbox", { name: "Also delete this mod’s data" });
@@ -360,7 +384,18 @@ test("mods switched off and no mods: the banner and the empty state", async ({
   await setup(page, { enabledGlobally: false });
   await page.goto(`${baseURL}/mods`);
   await expect(page.getByText(/AGENTPIER_MODS=off/)).toBeVisible();
-  await expect(page.getByText(/Write and submit AgentPier mods/)).toBeVisible();
+  const empty = page.getByRole("region", { name: "What should AgentPier do for you?" });
+  await expect(empty).toBeVisible();
+  await expect(empty.getByRole("list", { name: "Ideas" }).getByRole("button")).toHaveText(
+    [
+      "Remind me of open reviews at 5 pm",
+      "No “session finished” notifications after 10 pm",
+      "A page for my quick notes",
+    ],
+  );
+  await expect(empty.getByRole("button", { name: "Write a mod" })).toBeVisible();
+  // No list, and no empty half beside it.
+  await expect(page.getByRole("navigation", { name: "Mods" })).toHaveCount(0);
 });
 
 test("the page screenshot: one running mod and one pending request", async ({ page }) => {
@@ -465,7 +500,8 @@ test("a request without a web part makes no statement about one", async ({ page 
     .getByRole("button", { name: /Review request/ })
     .click();
   const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
-  await expect(dialog.getByText("New mod")).toBeVisible();
+  await expect(dialog.getByText("Store its own data")).toHaveCount(0);
+  await expect(dialog.getByText(/^The server part of a mod runs/)).toBeVisible();
   await expect(dialog.getByText(webStatement)).toHaveCount(0);
 });
 
@@ -557,7 +593,7 @@ const hooks = [
   { point: "notification.beforeSend", version: 1 },
 ];
 
-test("an approval lists a new event under what is new and under Reacts to", async ({
+test("an approval lists a new event under what is new and what the mod may do", async ({
   page,
 }) => {
   const pending = pendingMod();
@@ -573,13 +609,22 @@ test("an approval lists a new event under what is new and under Reacts to", asyn
   await expect(
     dialog.getByText("New: “An informational notification is about to be sent”"),
   ).toBeVisible();
-  const reacts = dialog.getByRole("list", { name: "Reacts to" });
+  const reacts = dialog.getByRole("list", { name: "What this mod may do" });
   await expect(reacts.getByText("A session finishes a turn")).toBeVisible();
   await expect(
     reacts.getByText(
       "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
     ),
   ).toBeVisible();
+  // The notification filter is sensitive: among the first, with starting sessions,
+  // and marked.
+  await expect(reacts.getByRole("listitem").nth(1)).toContainText(
+    "An informational notification is about to be sent",
+  );
+  await expect(reacts.getByRole("listitem").nth(1)).toContainText("Sensitive");
+  await expect(
+    reacts.locator("li", { hasText: "A session finishes a turn" }),
+  ).not.toContainText("Sensitive");
   // Only the new event carries the mark.
   await expect(reacts.locator(".mods-new")).toHaveCount(1);
   await expect(reacts.locator("li", { hasText: "about to be sent" })).toContainText(
@@ -594,7 +639,7 @@ test("an approval lists a new event under what is new and under Reacts to", asyn
   await expect(dialog).toHaveCount(0);
 });
 
-test("a request without events has no Reacts to section", async ({ page }) => {
+test("a request without events links no events chapter", async ({ page }) => {
   await setup(page, { mods: [pendingMod()] });
   await page.goto(`${baseURL}/mods/echo`);
   await page
@@ -603,7 +648,7 @@ test("a request without events has no Reacts to section", async ({ page }) => {
     .click();
   const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
   await expect(dialog.getByText("No new permission, tool or event.")).toHaveCount(0);
-  await expect(dialog.getByRole("heading", { name: "Reacts to" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "About events" })).toHaveCount(0);
 });
 
 test("the approval notes an event written for another version", async ({ page }) => {
@@ -656,7 +701,7 @@ test("an update that only adds an event asks for approval", async ({ page }) => 
   await expect(dialog).toHaveCount(0);
   expect(state.calls.at(-1).body).toEqual({ revision: newer });
   // Approved, the mod's details list what it reacts to.
-  const reacts = page.getByRole("region", { name: "Reacts to" });
+  const reacts = page.getByRole("region", { name: "What this mod may do" });
   await expect(
     reacts.getByText("An informational notification is about to be sent"),
   ).toBeVisible();
@@ -671,7 +716,7 @@ test("the details of a mod list its events and note one written for another vers
   });
   await setup(page, { mods: [mod] });
   await page.goto(`${baseURL}/mods/echo`);
-  const reacts = page.getByRole("region", { name: "Reacts to" });
+  const reacts = page.getByRole("region", { name: "What this mod may do" });
   await expect(
     reacts.getByText(
       "Reads the text of informational notifications and can change or suppress them. Approval requests and warnings always reach you.",
@@ -684,9 +729,297 @@ test("the details of a mod list its events and note one written for another vers
   ).toBeVisible();
 });
 
-test("a mod without events has no Reacts to section", async ({ page }) => {
+test("a mod without events links no events chapter", async ({ page }) => {
   await setup(page, { mods: [record()] });
   await page.goto(`${baseURL}/mods/echo`);
   await expect(page.getByRole("heading", { name: "Tools" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Reacts to" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "About events" })).toHaveCount(0);
+});
+
+// Three mods for the grouped list: one on, one off, one waiting for approval.
+const threeMods = () => [
+  record({
+    id: "on",
+    manifest: manifest({ id: "on", name: "On mod" }),
+    enabled: true,
+    status: "running",
+  }),
+  record({ id: "off", manifest: manifest({ id: "off", name: "Off mod" }) }),
+  {
+    ...pendingMod(),
+    id: "asks",
+    pending: {
+      ...pendingMod().pending,
+      manifest: manifest({ id: "asks", name: "Asking mod" }),
+    },
+  },
+];
+
+test("the list groups Waiting for you, Active and Off, and shows the waiting mod first", async ({
+  page,
+}) => {
+  await setup(page, {
+    mods: [
+      ...threeMods(),
+      // Failed while on: with the active ones, its failure in view.
+      record({
+        id: "broken",
+        manifest: manifest({ id: "broken", name: "Broken mod" }),
+        enabled: true,
+        status: "failed",
+      }),
+    ],
+  });
+  await page.goto(`${baseURL}/mods`);
+  const list = page.getByRole("navigation", { name: "Mods" });
+  const groups = list.getByRole("group");
+  await expect(groups).toHaveCount(3);
+  await expect(groups.nth(0)).toHaveAccessibleName("Waiting for you · 1");
+  await expect(groups.nth(1)).toHaveAccessibleName("Active · 2");
+  await expect(groups.nth(2)).toHaveAccessibleName("Off · 1");
+  await expect(groups.nth(0).getByRole("button")).toHaveText([/Asking mod/]);
+  await expect(groups.nth(1).getByRole("button")).toHaveText([/On mod/, /Broken mod/]);
+  await expect(groups.nth(2).getByRole("button")).toHaveText([/Off mod/]);
+  await expect(groups.nth(1).locator(".mods-item-failed")).toContainText("Failed");
+  // Nothing chosen: the waiting mod shows, the address and the history stay.
+  const detail = page.locator(".mods-detail");
+  await expect(detail.getByRole("heading", { name: "Asking mod" })).toBeVisible();
+  await expect(groups.nth(0).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await expect(page).toHaveURL(`${baseURL}/mods`);
+  // As many entries as a load of a mod's own address leaves.
+  const auto = await page.evaluate(() => history.length);
+  await page.goto(`${baseURL}/mods/asks`);
+  await expect(detail.getByRole("heading", { name: "Asking mod" })).toBeVisible();
+  expect(await page.evaluate(() => history.length)).toBe(auto + 1);
+  // Without a waiting mod, the first one the list shows.
+  await setup(page, { mods: threeMods().slice(0, 2).reverse() });
+  await page.goto(`${baseURL}/mods`);
+  await expect(detail.getByRole("heading", { name: "On mod" })).toBeVisible();
+});
+
+test("unsaved settings survive switching tabs, and the save bar stays in view", async ({
+  page,
+}) => {
+  const state = await setup(page, { mods: [record()] });
+  await page.goto(`${baseURL}/mods/echo`);
+  const detail = page.locator(".mods-detail");
+  await expect(detail.getByRole("tab")).toHaveText(["Overview", "Settings", "Log"]);
+  await detail.getByRole("tab", { name: "Settings" }).click();
+  const development = detail.getByRole("switch", { name: /Development mode/ });
+  await development.click();
+  await expect(development).toBeChecked();
+  const bar = page.getByRole("region", { name: /unsaved/i });
+  await expect(bar).toBeVisible();
+  await detail.getByRole("tab", { name: "Overview" }).click();
+  await expect(
+    detail.getByRole("heading", { name: "What this mod may do" }),
+  ).toBeVisible();
+  await expect(development).toBeHidden();
+  await expect(bar).toBeVisible();
+  await detail.getByRole("tab", { name: "Settings" }).click();
+  await expect(development).toBeChecked();
+  await bar.getByRole("button", { name: "Save" }).click();
+  await expect(bar).toHaveCount(0);
+  expect(state.calls).toEqual([
+    { method: "PATCH", path: "/api/mods/echo", body: { developmentMode: true } },
+  ]);
+});
+
+test("Approve and turn on approves, then enables; a failed enable keeps the approval", async ({
+  page,
+}) => {
+  const state = await setup(page, { mods: [pendingMod()] });
+  await page.goto(`${baseURL}/mods/echo`);
+  const detail = page.locator(".mods-detail");
+  await detail.getByRole("button", { name: "Review request" }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve mod “Echo”?" });
+  await dialog.getByRole("button", { name: "Approve and turn on" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.calls.map((call) => call.path)).toEqual([
+    "/api/mods/echo/approve",
+    "/api/mods/echo/enable",
+  ]);
+  expect(state.calls[0].body).toEqual({ revision });
+  await expect(detail.getByRole("switch", { name: "Enabled" })).toBeChecked();
+  await expect(detail.getByRole("status").getByText("Running")).toBeVisible();
+
+  // Again, with an enable that fails.
+  const failing = await setup(page, { mods: [pendingMod()] });
+  await page.route(/\/api\/mods\/echo\/enable$/, (route) =>
+    route.fulfill({ status: 500, json: { error: "Port in use." } }),
+  );
+  await page.goto(`${baseURL}/mods/echo`);
+  await detail.getByRole("button", { name: "Review request" }).click();
+  await dialog.getByRole("button", { name: "Approve and turn on" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(failing.calls.map((call) => call.path)).toEqual(["/api/mods/echo/approve"]);
+  await expect(detail.getByRole("alert")).toContainText(
+    "The mod is approved, but it could not be turned on: Port in use.",
+  );
+  await expect(detail.getByRole("switch", { name: "Enabled" })).not.toBeChecked();
+  await expect(detail.getByRole("button", { name: "Review request" })).toHaveCount(0);
+});
+
+test("a change to a mod is approved with Approve, nothing else", async ({ page }) => {
+  const state = await setup(page, {
+    mods: [
+      record({
+        pending: {
+          revision: newer,
+          manifest: manifest({
+            permissions: ["notify", "sessions.start", "tools", "storage"],
+          }),
+          widening: ["permission:storage"],
+          changedFiles: ["changed: server.js"],
+          sessionId: "s-1",
+          createdAt: new Date().toISOString(),
+        },
+      }),
+    ],
+  });
+  await page.goto(`${baseURL}/mods/echo`);
+  await page.getByRole("button", { name: "Review request" }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve the change to “Echo”?" });
+  await expect(dialog.getByText("New permission: Store its own data")).toBeVisible();
+  await expect(approveButtons(dialog)).toHaveText(["Approve"]);
+  await approveButtons(dialog).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.calls).toEqual([
+    { method: "POST", path: "/api/mods/echo/approve", body: { revision: newer } },
+  ]);
+});
+
+/** The Mods page without mods over the operations fixture, which has one coding CLI. */
+async function launchable(page) {
+  const fixture = await operationsFixture(page, { tool: "claude" });
+  await page.route("**/api/ssh-accesses", (route) =>
+    route.fulfill({ json: { accesses: [] } }),
+  );
+  return fixture;
+}
+
+test("Write a mod opens the new-session dialog with writing mods on", async ({
+  page,
+}) => {
+  await launchable(page);
+  await page.goto(`${baseURL}/mods`);
+  await page.getByRole("button", { name: "Write a mod" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New session" });
+  await dialog.locator(".launch-extensions > summary").click();
+  await expect(
+    dialog.getByRole("switch", { name: "Write and submit AgentPier mods" }),
+  ).toBeChecked();
+  // Only this dialog: the next one starts with the option off again.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await openNewSession(page);
+  const next = page.getByRole("dialog", { name: "New session" });
+  await next.locator(".launch-extensions > summary").click();
+  await expect(
+    next.getByRole("switch", { name: "Write and submit AgentPier mods" }),
+  ).not.toBeChecked();
+});
+
+test("an idea lands in the new session's chat input and is not sent", async ({
+  page,
+}) => {
+  const fixture = await launchable(page);
+  const started = {
+    id: "mod-writer",
+    name: "Claude · fixture",
+    tool: "claude",
+    accountId: "local-codex",
+    status: "running",
+    cwd: "/fixture",
+    createdAt: "2026-12-16T09:00:00.000Z",
+    nativeRequests: { enabled: true, version: 1 },
+  };
+  let body = null;
+  await page.route(/\/api\/sessions$/, (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    body = route.request().postDataJSON();
+    fixture.preferences = { sessions: [started] };
+    return route.fulfill({ status: 201, json: started });
+  });
+  await page.goto(`${baseURL}/mods`);
+  const idea = "Remind me of open reviews at 5 pm";
+  await page.getByRole("button", { name: idea }).click();
+  const dialog = page.getByRole("dialog", { name: "New session" });
+  // Nothing is written before the session starts.
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith("agentpier.chat.v1:")),
+    ),
+  ).toEqual([]);
+  await dialog.getByRole("button", { name: "Start session" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(body.agentpierTools).toBeTruthy();
+  const text = `Write an AgentPier mod: ${idea}`;
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id) =>
+          Object.keys(localStorage)
+            .filter((key) => key.startsWith("agentpier.chat.v1:") && key.includes(id))
+            .map((key) => localStorage.getItem(key))
+            .join("\n"),
+        started.id,
+      ),
+    )
+    .toContain(text);
+  // Never sent behind the owner's back.
+  expect(
+    fixture.calls.filter(
+      (call) => call.method === "POST" && JSON.stringify(call.body ?? "").includes(idea),
+    ),
+  ).toEqual([]);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the list is the start view; a mod opens on its own with Back", async ({
+    page,
+  }) => {
+    await setup(page, { mods: threeMods() });
+    await page.goto(`${baseURL}/mods`);
+    const list = page.getByRole("navigation", { name: "Mods" });
+    await expect(list).toBeVisible();
+    await expect(page.locator(".mods-detail")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Write a mod" })).toBeVisible();
+    await list.getByRole("button", { name: /Off mod/ }).click();
+    await expect(page).toHaveURL(`${baseURL}/mods/off`);
+    await expect(list).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Off mod", level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Write a mod" })).toHaveCount(0);
+    const tab = page.getByRole("tab", { name: "Settings" });
+    expect((await tab.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await page.getByRole("button", { name: "Mods", exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}/mods`);
+    await expect(list).toBeVisible();
+  });
+});
+
+test.describe("in German", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("agentpier-language", "de"));
+  });
+
+  test("the empty page asks what AgentPier should do, with Mod schreiben", async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.goto(`${baseURL}/mods`);
+    const empty = page.getByRole("region", {
+      name: "Was soll AgentPier für dich können?",
+    });
+    await expect(
+      empty.getByRole("list", { name: "Ideen" }).getByRole("button"),
+    ).toHaveText([
+      "Erinnere mich um 17 Uhr an offene Reviews",
+      "Keine „Session fertig“-Nachrichten nach 22 Uhr",
+      "Eine Seite für meine schnellen Notizen",
+    ]);
+    await expect(page.getByRole("button", { name: "Mod schreiben" })).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Dokumentation" })).toBeVisible();
+  });
 });

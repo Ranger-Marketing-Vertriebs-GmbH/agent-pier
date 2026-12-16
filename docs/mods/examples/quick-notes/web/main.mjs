@@ -220,16 +220,10 @@ export function activate(api) {
     run: () => api.navigate("new"),
   });
   api.parts.add("composer.toolbar", ComposerButton);
-  // A demonstration of a text override, harmless on purpose: the hint of the Mods page
-  // when no mod is selected (found with mod_guide { topic: "texts", query: "choose" }).
+  // A demonstration of a text override, harmless on purpose: the heading of the latest
+  // log line on a mod's Mods page (found with mod_guide { topic: "texts", query: "latest" }).
   api.messages.override({
-    de: {
-      "modsCopy.choose":
-        "Wähle einen Mod, um seine Details zu sehen. (Text von Kurznotizen geändert.)",
-    },
-    en: {
-      "modsCopy.choose":
-        "Choose a mod to see its details. (Text changed by Quick notes.)",
-    },
+    de: { "modsCopy.detail.latest": "Zuletzt (Text von Kurznotizen geändert)" },
+    en: { "modsCopy.detail.latest": "Latest (text changed by Quick notes)" },
   });
 }

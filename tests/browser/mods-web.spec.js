@@ -202,7 +202,7 @@ test("the menu opens the notes page, and added notes appear there", async ({
     // The demonstration text override, on the Mods page.
     await page.goto("/mods");
     await expect(
-      page.getByText("Choose a mod to see its details. (Text changed by Quick notes.)"),
+      page.getByRole("heading", { name: "Latest (text changed by Quick notes)" }),
     ).toBeVisible();
     // The author's loop: the open tab wrote its load into the mod's log.
     await expect
