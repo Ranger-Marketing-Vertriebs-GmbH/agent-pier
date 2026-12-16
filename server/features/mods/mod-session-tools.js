@@ -283,7 +283,7 @@ function syntaxCheck(file) {
   });
 }
 
-async function checkFolder(folder) {
+async function checkFolder(folder, installed = () => false) {
   let manifest;
   try {
     manifest = readManifest(folder);
@@ -307,8 +307,8 @@ async function checkFolder(folder) {
       if (problem) issues.push(`server: ${problem}`);
     }
   }
-  // Only a new mod is refused the id; mod_check warns either way.
-  const reserved = reservedIdIssue(manifest.id);
+  // Only a new mod is refused the id, as on submit.
+  const reserved = !installed(manifest.id) && reservedIdIssue(manifest.id);
   if (reserved) issues.push(reserved);
   // A hook written for another version of its point is never called.
   for (const { point, wanted, offered } of outdatedHooks(manifest))
@@ -439,7 +439,13 @@ async function authorCall(services, name, input, context) {
     case "mod_create":
       return createMod(session, args);
     case "mod_check": {
-      const { ok, issues } = await checkFolder(folderOf(session, args.dir));
+      const { ok, issues } = await checkFolder(folderOf(session, args.dir), (id) => {
+        try {
+          return !!services.mods.get(id);
+        } catch {
+          return false;
+        }
+      });
       return { ok, issues };
     }
     case "mod_install":

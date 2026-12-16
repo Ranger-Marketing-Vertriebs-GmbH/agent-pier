@@ -37,15 +37,15 @@
   border-radius: var(--radius-md);
 }
 /* Document headings sit one level below the page's h1 (h2–h6); sizes keep their rank. */
-.mods-doc-body h2 {
+.mods-docs .mods-doc-body h2 {
   font-size: var(--font-size-xl);
 }
-.mods-doc-body h3 {
+.mods-docs .mods-doc-body h3 {
   font-size: var(--font-size-lg);
 }
-.mods-doc-body h4,
-.mods-doc-body h5,
-.mods-doc-body h6 {
+.mods-docs .mods-doc-body h4,
+.mods-docs .mods-doc-body h5,
+.mods-docs .mods-doc-body h6 {
   font-size: var(--font-size-md);
   line-height: 1.4;
   margin: 18px 0 8px;
