@@ -120,3 +120,58 @@ test("an accepted message with no later user row stays visible until its row arr
   );
   assert.deepEqual(deliveryNotices(draft.getSnapshot(), [...page, userRow(send)]), []);
 });
+
+test("an accepted message is not pinned when a long turn filled the newest page with later rows", async () => {
+  const scope = deliveryScope({ id: "long-turn", accountId: "local", tool: "codex" });
+  const draft = new ChatDraft(memoryStorage(), scope, async (_name, fn) => fn());
+  const send = { id: "start", text: "Fix the bridges", sent: 1_000_000, row: 1_000_500 };
+  await accepted(draft, [send]);
+  // Fifty tool rows of the same turn, all after the acceptance, no user row.
+  const page = Array.from({ length: 50 }, (_, i) => ({
+    id: `tool-${i}`,
+    role: "tool",
+    text: "ls",
+    timestamp: 2_000_000 + i,
+  }));
+  const ids = (earlier) =>
+    deliveryNotices(draft.getSnapshot(), page, "current", earlier).map((item) => item.id);
+  assert.deepEqual(ids(true), []);
+  // Without older history the window is the whole conversation: keep the notice.
+  assert.deepEqual(ids(false), ["start"]);
+  // A row without a time proves nothing.
+  page.push({ id: "untimed", role: "assistant", text: "Working" });
+  assert.deepEqual(ids(true), ["start"]);
+});
+
+test("Codex app-server rows carry their start time", async () => {
+  const { normalizeCodex } =
+    await import("../../server/features/chat/history-parsers.js");
+  const { messages } = normalizeCodex({
+    turns: [
+      {
+        id: "turn",
+        items: [
+          {
+            type: "agentMessage",
+            id: "a",
+            text: "On it",
+            startedAtMs: 1_797_452_277_666,
+          },
+          {
+            type: "commandExecution",
+            id: "c",
+            command: "ls",
+            aggregatedOutput: "",
+            status: "completed",
+            exitCode: 0,
+            startedAtMs: 1_797_452_281_284,
+          },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(
+    messages.map((message) => message.timestamp),
+    [1_797_452_277_666, 1_797_452_281_284],
+  );
+});

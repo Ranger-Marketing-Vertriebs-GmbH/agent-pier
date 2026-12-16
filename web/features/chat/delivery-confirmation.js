@@ -176,18 +176,23 @@ const rowTime = (message) =>
 // A message the CLI accepted whose own row is not among the loaded ones, while a later
 // user row is: its row lies further back in the history (this browser never saw it
 // in the newest page), so it is not shown again below the newest turn.
-export function supersededByHistory(item, messages) {
+// The same holds when older history exists (`earlier`) and every loaded row is later:
+// a long turn can fill the newest page with tool rows and no user row at all.
+export function supersededByHistory(item, messages, earlier = false) {
   if (item.status !== "accepted") return false;
   const since = Number.isFinite(item.acceptedAt)
     ? item.acceptedAt
     : item.observation?.startedAt;
   return (
     Number.isFinite(since) &&
-    messages.some(
+    (messages.some(
       (message) =>
         message.role === "user" &&
         !item.baselineIds.includes(message.id) &&
         rowTime(message) > since,
-    )
+    ) ||
+      (earlier &&
+        messages.length > 0 &&
+        messages.every((message) => rowTime(message) > since)))
   );
 }
