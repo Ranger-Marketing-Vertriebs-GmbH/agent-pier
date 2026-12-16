@@ -563,6 +563,13 @@ write, a server part and an optional web part ([mods](mods.md), [ADR 0019](adr/0
   the same JSON-RPC connection (`mod-routes-proxy.js`): no port per mod, 30 s timeout,
   512 KiB JSON answers, owner only. The mod service looks the app's live hub up on each
   use, because the app attaches the hub after the services exist.
+- **Documentation.** `GET /api/mods/docs` (owner only, `mod-docs.js`) returns
+  `docs/mods.md` and the author guide's start page and chapters from the same functions
+  `mod_guide` uses, so the page Mods › Documentation (`/mods/docs`,
+  `web/features/mods/ModsDocs.jsx`) shows them byte for byte. Its screenshots come from
+  `/api/mods/docs/images/<name>`, which serves only the `screenshots/mods-*.png` files
+  `docs/mods.md` references; the release package ships that document and those files.
+  The mod id `docs` is reserved for the page.
 
 - **Hooks.** `mod-hooks.js` (`services.hooks`, built by the mod service) delivers the
   points of `hook-points.js` to mod processes over the same JSON-RPC connection: `emit`
