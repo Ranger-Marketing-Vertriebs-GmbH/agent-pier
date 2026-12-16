@@ -312,7 +312,9 @@ export function normalizeCodex(thread) {
       if (!item) return;
       const id =
         identifier(item.id) || `codex:${identifier(turn?.id) || turnIndex}:${index}`;
-      const timestamp = stamp(item.timestamp);
+      // App-server items carry their start time; a row's time places paged-out
+      // deliveries (deliveryNotices).
+      const timestamp = stamp(item.timestamp ?? item.startedAtMs);
       const add = (role, value, extra = {}) => {
         if (value || role === "tool")
           messages.set(id, { id, role, text: value, ...extra, ...timestamp });

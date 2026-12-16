@@ -271,6 +271,7 @@ export default function ChatView({
               openTerminal={openTerminal}
               delivery={delivery}
               messages={data?.messages || []}
+              earlier={Boolean(data?.history?.cursor)}
               session={session}
               blocked={
                 requestPending ||
@@ -311,6 +312,7 @@ export default function ChatView({
             openTerminal={openTerminal}
             delivery={delivery}
             messages={data?.messages || []}
+            earlier={Boolean(data?.history?.cursor)}
             session={session}
             blocked={
               requestPending ||

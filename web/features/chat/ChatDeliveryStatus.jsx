@@ -16,10 +16,11 @@ export default function ChatDeliveryStatus({
   openFile,
   openTerminal,
   position = "current",
+  earlier = false,
 }) {
   const items = [...delivery.recent, ...(delivery.outbox ? [delivery.outbox] : [])];
   const visible = new Set(visibleDeliveries(items, messages).map((item) => item.id));
-  const listed = deliveryNotices(delivery, messages, position);
+  const listed = deliveryNotices(delivery, messages, position, earlier);
   const now = useDeliveryClock(listed);
   // A handed-over command leaves once its notice ended (retiredCommand).
   const notices = listed.filter((item) => !retiredCommand(item, now));
