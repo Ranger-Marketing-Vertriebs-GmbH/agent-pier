@@ -21,11 +21,13 @@ const MAX_TOOLS = 50;
 const MAX_SCHEMA_BYTES = 16 * 1024;
 
 // "--" in an id and "__" in a tool name are refused: both become "__" in the exposed
-// name, so "foo--bar" + "baz" and "foo" + "bar__baz" would clash.
+// name, so "foo--bar" + "baz" and "foo" + "bar__baz" would clash. "docs" is the Mods
+// page's documentation (/mods/docs), so no mod may take it.
 const modId = z
   .string()
   .regex(/^[a-z][a-z0-9-]{1,30}$/)
-  .refine((id) => !id.includes("--"), "must not contain --");
+  .refine((id) => !id.includes("--"), "must not contain --")
+  .refine((id) => id !== "docs", "is reserved");
 const toolName = z
   .string()
   .regex(/^[a-z][a-z0-9_]{0,40}$/)

@@ -11,6 +11,7 @@ import {
 } from "../server/features/operations/release-archive.js";
 import { readFile } from "../server/features/operations/files.js";
 import { prepareReleaseRuntime } from "../server/features/operations/release-runtime.js";
+import { ownerGuideFiles } from "../server/features/mods/mod-docs.js";
 
 /**
  * Removes the packages from a staged `node_modules` that npm installs but nothing in
@@ -122,6 +123,8 @@ export async function buildRelease({
       "package-lock.json",
       "LICENSE",
       "THIRD_PARTY_NOTICES.md",
+      // Mods › Documentation reads the owner's guide and the screenshots it shows.
+      ...ownerGuideFiles(source),
     ])
       fs.cpSync(path.join(source, name), path.join(stage, name), { recursive: true });
     // allowScripts keeps the install scripts it disables from running only where this

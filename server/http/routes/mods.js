@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { serverMessages } from "../../lib/i18n/de.js";
+import { createModDocs } from "../../features/mods/mod-docs.js";
 
 const MAX_TAIL = 2000;
 const flag = (value) => {
@@ -13,7 +14,7 @@ const flag = (value) => {
 };
 
 /** The owner's mods: the list with each mod's state, and every decision about one. */
-export function modsRoutes({ mods }) {
+export function modsRoutes({ mods, modDocs = createModDocs() }) {
   const router = Router();
   router.use("/mods", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -22,6 +23,16 @@ export function modsRoutes({ mods }) {
   router.get("/mods", (_req, res) =>
     res.json({ enabledGlobally: mods.enabledGlobally, mods: mods.list() }),
   );
+  // Mods › Documentation: both guides, and the screenshots the owner's guide shows
+  // (only those it references). "docs" is no mod id (mod-manifest.js).
+  router.get("/mods/docs", (_req, res) => res.json(modDocs.read()));
+  router.get("/mods/docs/images/:name", (req, res) => {
+    const file = modDocs.image(req.params.name);
+    if (!file) return res.status(404).end();
+    res.set("X-Content-Type-Options", "nosniff");
+    // The folder may lie under a dot folder; the name itself comes from the allowlist.
+    res.type("png").sendFile(file, { dotfiles: "allow" });
+  });
   router.get("/mods/:id/logs", (req, res) => {
     const tail = Number(req.query.tail);
     res.json({

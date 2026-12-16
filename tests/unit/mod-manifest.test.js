@@ -139,6 +139,13 @@ test("widening lists only what was added", () => {
   );
 });
 
+test("the id docs is reserved for the Mods page's documentation", () => {
+  assert.throws(() => parseManifest({ ...valid, id: "docs" }), {
+    code: "MOD_MANIFEST_INVALID",
+  });
+  assert.equal(parseManifest({ ...valid, id: "docs-helper" }).id, "docs-helper");
+});
+
 test("exposed tool names", () =>
   assert.equal(exposedToolName("web-watch", "add_page"), "mod__web_watch__add_page"));
 
