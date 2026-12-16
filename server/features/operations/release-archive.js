@@ -294,6 +294,9 @@ export function packageRelease({
     "node_modules",
     "scripts",
     "vault",
+    // The owner's mod guide and its screenshots (Mods › Documentation); the packager
+    // stages only those files of docs/.
+    "docs",
     "package.json",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",

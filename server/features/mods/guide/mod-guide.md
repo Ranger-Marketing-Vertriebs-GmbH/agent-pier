@@ -47,7 +47,8 @@ Say so plainly to the user instead of trying:
    of mod (the table at its end; `mod_guide { topic: "all" }` is the whole guide). For
    a web part, look names up instead of guessing them: `mod_guide { topic: "tokens" }` lists the design tokens,
    `{ topic: "icons" }` the icon names, and `{ topic: "texts", query: "…" }` finds UI
-   texts and their keys.
+   texts and their keys. The owner can read this same guide in AgentPier under
+   Mods › Documentation.
 2. `mod_create { id, name, dir, web?, server? }` – writes a working template into `dir`
    (relative to your working folder; the folder must not exist or be empty):
    `mod.json`, `server.mjs` with one example tool, `agentpier-mod.mjs` (the client
@@ -129,7 +130,7 @@ is offered.
 
 | Field         | Required | Meaning                                                                                                                                                                                                                                                                                                |
 | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`; stays the same across versions.                                                                                                                                                                                                                                 |
+| `id`          | yes      | `^[a-z][a-z0-9-]{1,30}$` without `--`, not `docs`; stays the same across versions.                                                                                                                                                                                                                                 |
 | `name`        | yes      | 1–60 characters, shown to the owner.                                                                                                                                                                                                                                                                   |
 | `version`     | yes      | `major.minor.patch`, for example `1.0.0`.                                                                                                                                                                                                                                                              |
 | `apiVersion`  | yes      | Must be `1`.                                                                                                                                                                                                                                                                                           |

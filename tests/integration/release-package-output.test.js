@@ -26,6 +26,7 @@ async function fixture(t, exitCode = 0) {
     "scripts",
     "vault",
     "node_modules/node-pty",
+    "docs/screenshots",
   ])
     await fs.mkdir(path.join(source, name), { recursive: true });
   await fs.mkdir(parent, { mode: 0o755 });
@@ -40,6 +41,10 @@ async function fixture(t, exitCode = 0) {
     "server/app.js": "",
     "vault/main.mjs": "// vault fixture",
     "dist/index.html": "fixture",
+    "docs/mods.md": "# Mods\n\n![The page](screenshots/mods-page.png)\n",
+    "docs/screenshots/mods-page.png": "png fixture",
+    "docs/screenshots/other.png": "not referenced",
+    "docs/other.md": "not shipped",
     "node_modules/node-pty/package.json": "{}",
   }))
     await fs.writeFile(path.join(source, name), value);
@@ -87,6 +92,9 @@ test("release builder accepts a declared output parent alias without changing it
     "third-party/node-LICENSE.txt": "Node license fixture",
     // The key vault's setup command copies its runtime from the installed release.
     "vault/main.mjs": "// vault fixture",
+    // Mods › Documentation: the owner's guide and the screenshots it references.
+    "docs/mods.md": "# Mods\n\n![The page](screenshots/mods-page.png)\n",
+    "docs/screenshots/mods-page.png": "png fixture",
   })) {
     assert.equal(await fs.readFile(path.join(unpacked, name), "utf8"), expected);
   }
@@ -107,6 +115,8 @@ test("release builder accepts a declared output parent alias without changing it
       .version,
     "3.3.1",
   );
+  for (const name of ["docs/other.md", "docs/screenshots/other.png"])
+    await assert.rejects(fs.access(path.join(unpacked, name)), { code: "ENOENT" });
   await assert.rejects(fs.access(path.join(unpacked, "node_modules/@napi-rs")), {
     code: "ENOENT",
   });

@@ -34,6 +34,7 @@ async function fixture(t) {
     "scripts",
     "vault",
     "node_modules",
+    "docs",
   ])
     await fs.mkdir(path.join(source, name), { recursive: true });
   for (const name of ["koffi", platformPackage, "node-pty"])
@@ -72,6 +73,7 @@ async function fixture(t) {
     "dist/index.html": "fixture",
     LICENSE: "Project license fixture",
     "THIRD_PARTY_NOTICES.md": "Fixture notices",
+    "docs/mods.md": "# Mods\n",
   }))
     await fs.writeFile(path.join(source, name), text);
   const nodeLicense = path.join(root, "node-LICENSE.txt");
