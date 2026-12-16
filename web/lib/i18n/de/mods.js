@@ -201,6 +201,23 @@ export const modsCopy = {
     changed:
       "Die Anfrage hat sich geändert, während du sie gelesen hast. Prüfe die neue Anfrage, bevor du sie bestätigst.",
   },
+  // Mods › Dokumentation (/mods/docs): die Anleitungen selbst bleiben englisch.
+  docs: {
+    entry: "Dokumentation",
+    entrySub:
+      "Wie Mods für dich funktionieren, und die Anleitung, die Sessions beim Schreiben eines Mods lesen.",
+    title: "Dokumentation",
+    backToMods: "Mods",
+    backToList: "Dokumentation",
+    forYou: "Für dich",
+    forAuthors: "Für Mod-Autoren",
+    loading: "Dokumentation wird geladen …",
+    notFound: "Dieses Dokument gibt es nicht.",
+    copy: "Kapitel kopieren",
+    aboutEvents: "Über Ereignisse",
+    aboutParts: "Über Teile der App",
+    searchWords: { guide: "Mod-Anleitung", authors: "Mod schreiben" },
+  },
   // Wörter, die Leute für die Seite tippen; keine alten Namen.
   searchWords: {
     plugins: "Plugins",

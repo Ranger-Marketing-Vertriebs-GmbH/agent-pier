@@ -1,0 +1,38 @@
+/* Mods › Documentation (ModsDocs.jsx): the guides beside their list. Tokens only. */
+.mods-docs .list-detail-caps + .list-detail-items {
+  margin-bottom: var(--space-3);
+}
+.mods-doc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+.mods-doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+/* Long words, tables and code scroll or wrap inside the document, never the page. */
+.mods-doc-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.mods-doc-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.mods-doc-body [id^="mods-doc-"] {
+  scroll-margin-top: var(--space-4);
+}
+.mods-doc-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}

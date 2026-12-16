@@ -230,6 +230,15 @@ export function readRoute(location) {
       extensionTab:
         profile[1] === "plugins" ? "plugins" : readExtensionTab(location.search),
     });
+  // Mods › Documentation and one of its documents (web/features/mods/ModsDocs.jsx);
+  // "docs" is no mod id (server/features/mods/mod-manifest.js).
+  const modsDocs = /^\/mods\/docs(?:\/([^/]+))?$/.exec(pathname);
+  if (modsDocs)
+    return !modsDocs[1]
+      ? { view: "mods", docs: true }
+      : /^[a-z][a-z0-9-]{1,30}$/.test(modsDocs[1])
+        ? { view: "mods", docs: true, docsTopic: modsDocs[1] }
+        : { view: "missing" };
   // The Mods page and one mod beside the list (web/features/mods/ModsPage.jsx).
   const mods = /^\/mods(?:\/([^/]+))?$/.exec(pathname);
   if (mods)
@@ -496,6 +505,8 @@ function basePath(route) {
   if (route.view === "craft") return craftRoutePath(route);
   if (route.view === "devices") return devicesRoutePath(route);
   if (route.view === "browsers") return browsersRoutePath(route);
+  if (route.view === "mods" && route.docs)
+    return `/mods/docs${route.docsTopic ? `/${route.docsTopic}` : ""}`;
   if (route.view === "mods")
     return route.modId ? `/mods/${encodeURIComponent(route.modId)}` : "/mods";
   if (route.view === "mod-page")
