@@ -28,10 +28,12 @@ export function modsRoutes({ mods, modDocs = createModDocs() }) {
   router.get("/mods/docs", (_req, res) => res.json(modDocs.read()));
   router.get("/mods/docs/images/:name", (req, res) => {
     const file = modDocs.image(req.params.name);
-    if (!file) return res.status(404).end();
     res.set("X-Content-Type-Options", "nosniff");
     // The folder may lie under a dot folder; the name itself comes from the allowlist.
-    res.type("png").sendFile(file, { dotfiles: "allow" });
+    // A file that goes between the check and the read is a 404 too, without its path.
+    res.type("png").sendFile(file, { dotfiles: "allow" }, (error) => {
+      if (error && !res.headersSent) res.status(404).end();
+    });
   });
   router.get("/mods/:id/logs", (req, res) => {
     const tail = Number(req.query.tail);

@@ -10,6 +10,8 @@ const GUIDE = new URL("./guide/mod-guide.md", import.meta.url);
 
 /** The start page's own chapter name; not a topic of `mod_guide { topic }`. */
 export const START = "start";
+/** The start page's name in Mods › Documentation (mod-docs.js); mod_guide does not show it. */
+export const START_LABEL = "Start here: workflow, manifest, permissions";
 
 /** Heading text -> chapter. Unlisted headings inherit the chapter of the heading above. */
 export const CHAPTER_OF = {
@@ -33,38 +35,49 @@ export const CHAPTER_OF = {
   "Web part mistakes": "checking",
 };
 
-/** The chapters after the start page: name and when to read it (the start page's table). */
+/**
+ * The chapters after the start page: name, when to read it (the start page's table) and
+ * the label Mods › Documentation lists it by (not part of mod_guide's answers).
+ */
 export const CHAPTERS = [
   {
     topic: "server",
+    label: "Server part and client library",
     when: "a mod with tools or a background process: the client library, tool handlers, every host API call with its permission, process rules and limits.",
   },
   {
     topic: "hooks",
+    label: "Server hooks",
     when: "a mod that reacts to a finished session turn or pipeline run, or changes or suppresses notifications: the hook points, what each gets and returns, who is told, timeouts and a complete example.",
   },
   {
     topic: "web",
+    label: "Web part",
     when: "a mod with a web part: its rules and the whole `api` object (pages, menu, search, commands, tokens, icons, texts). Read it before writing web code.",
   },
   {
     topic: "web-example",
+    label: "A complete web example",
     when: "a complete, working web part with its server routes, to copy from.",
   },
   {
     topic: "parts",
+    label: "Replacing parts of the app",
     when: "a mod that replaces or wraps a built-in part of the app (today the chat input, `chat.composer`) or adds to a named place; also read `web`.",
   },
   {
     topic: "routes-live",
+    label: "Routes and live topics",
     when: "a web part that talks to its own process: routes, live topics and what the page reads.",
   },
   {
     topic: "checking",
+    label: "Checking and common mistakes",
     when: "after the first draft: what `mod_check` verifies, updates, failures and the common mistakes in a web part.",
   },
   {
     topic: "all",
+    label: "The whole guide",
     when: "the whole guide in one answer (large; the start page and the chapters above are smaller).",
   },
 ];
@@ -192,6 +205,7 @@ export function createGuideChapters({ read } = {}) {
       return join(topic);
     },
     sections: () => load(),
-    topics: () => [...CHAPTERS, ...LOOKUPS],
+    // Labels are the page's; mod_guide lists topics with when to read them.
+    topics: () => [...CHAPTERS, ...LOOKUPS].map(({ topic, when }) => ({ topic, when })),
   };
 }

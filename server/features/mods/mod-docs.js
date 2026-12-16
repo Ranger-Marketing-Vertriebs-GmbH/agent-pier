@@ -5,7 +5,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHAPTERS, START, createGuideChapters } from "./mod-guide-chapters.js";
+import { problem } from "../../lib/storage.js";
+import { serverMessages } from "../../lib/i18n/de.js";
+import {
+  CHAPTERS,
+  START,
+  START_LABEL,
+  createGuideChapters,
+} from "./mod-guide-chapters.js";
 
 const DOCS = fileURLToPath(new URL("../../../docs/", import.meta.url));
 /** The owner's guide and its images, relative to the repository (the release ships them). */
@@ -23,38 +30,54 @@ export const ownerGuideFiles = (root) => {
   return [OWNER_GUIDE, ...guideImages(markdown).map((image) => `docs/${image}`)];
 };
 
-const firstHeading = (markdown) => /^#{1,3} (.+)$/m.exec(markdown)?.[1] ?? "";
+// A file of the documentation this installation lacks: a 404 without its path.
+const missing = () =>
+  Object.assign(problem(serverMessages.mods.docsMissing, 404), {
+    code: "MOD_DOCS_MISSING",
+  });
+const readOrNull = (file) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+};
 
 export function createModDocs({ docsDir = DOCS, chapters = createGuideChapters() } = {}) {
-  const ownerMarkdown = () => fs.readFileSync(path.join(docsDir, "mods.md"), "utf8");
-  const titleOf = (chapter) =>
-    chapters.sections().find((section) => section.chapter === chapter)?.title ?? chapter;
+  const ownerMarkdown = () => readOrNull(path.join(docsDir, "mods.md"));
   return {
-    /** Both guides: the owner's and the author's start page with every chapter. */
+    /**
+     * Both guides: the owner's (null when this installation lacks it) and the author's
+     * start page with every chapter, which ships with the server code.
+     */
     read() {
       const markdown = ownerMarkdown();
       return {
-        owner: {
-          id: "owner",
-          title: firstHeading(markdown),
-          markdown,
-          images: guideImages(markdown),
-        },
+        owner:
+          markdown === null
+            ? null
+            : { id: "owner", markdown, images: guideImages(markdown) },
         author: [
-          { id: START, title: titleOf(START), markdown: chapters.start() },
-          ...CHAPTERS.filter((entry) => entry.topic !== "all").map(({ topic }) => ({
-            id: topic,
-            title: titleOf(topic),
-            markdown: chapters.chapter(topic),
-          })),
+          { id: START, label: START_LABEL, markdown: chapters.start() },
+          ...CHAPTERS.filter((entry) => entry.topic !== "all").map(
+            ({ topic, label }) => ({
+              id: topic,
+              label,
+              markdown: chapters.chapter(topic),
+            }),
+          ),
         ],
       };
     },
-    /** The file of a screenshot the owner's guide references, or null. */
+    /** The file of a screenshot the owner's guide references; MOD_DOCS_MISSING if none. */
     image(name) {
       const image = `screenshots/${name}`;
-      if (!guideImages(ownerMarkdown()).includes(image)) return null;
-      return path.join(docsDir, image);
+      const markdown = ownerMarkdown();
+      if (markdown === null || !guideImages(markdown).includes(image)) throw missing();
+      const file = path.join(docsDir, image);
+      if (!fs.existsSync(file)) throw missing();
+      return file;
     },
   };
 }
