@@ -8,7 +8,9 @@ import {
   docImage,
   docLink,
   docsView,
+  headingAnchors,
   headingSlug,
+  shownLevel,
   textOf,
 } from "../../web/features/mods/mods-docs-model.js";
 import { createGuideChapters } from "../../server/features/mods/mod-guide-chapters.js";
@@ -65,18 +67,23 @@ test("images: only the screenshots the guide lists are shown", () => {
 
 test("the route's topic picks the document; unknown topics find none", () => {
   const view = docsView({
-    owner: { id: "owner", title: "Mods", markdown: "# Mods", images: ["a"] },
+    owner: { id: "owner", markdown: "# Mods", images: ["a"] },
     author: [
-      { id: "start", title: "Guide", markdown: "# Guide" },
-      { id: "hooks", title: "Server hooks", markdown: "## Server hooks" },
+      { id: "start", label: "Start here", markdown: "# Guide" },
+      { id: "hooks", label: "Server hooks", markdown: "## Server hooks" },
       { id: "broken" },
+      { id: "unlabelled", markdown: "x" },
     ],
   });
   assert.deepEqual(
-    view.author.map((doc) => doc.id),
-    ["start", "hooks"],
+    view.author.map((doc) => [doc.id, doc.title]),
+    [
+      ["start", "Start here"],
+      ["hooks", "Server hooks"],
+    ],
   );
-  assert.equal(chosenDoc(view, undefined).id, OWNER);
+  assert.equal(chosenDoc(view, undefined, "How mods work").id, OWNER);
+  assert.equal(chosenDoc(view, OWNER, "How mods work").title, "How mods work");
   assert.equal(chosenDoc(view, OWNER).author, false);
   assert.deepEqual(chosenDoc(view, OWNER).images, ["a"]);
   const hooks = chosenDoc(view, "hooks");
@@ -84,6 +91,45 @@ test("the route's topic picks the document; unknown topics find none", () => {
   assert.deepEqual(hooks.images, []);
   assert.equal(chosenDoc(view, "nope"), null);
   assert.equal(chosenDoc(null, "hooks"), null);
-  assert.equal(docsView({ owner: null, author: [] }), null);
   assert.equal(docsView(null), null);
+  assert.equal(docsView({ owner: null }), null);
+});
+
+test("without the owner's guide the author chapters still show", () => {
+  const view = docsView({
+    owner: null,
+    author: [{ id: "start", label: "Start here", markdown: "# Guide" }],
+  });
+  assert.equal(view.owner, null);
+  assert.deepEqual(chosenDoc(view, undefined, "How mods work"), {
+    id: OWNER,
+    title: "How mods work",
+    missing: true,
+  });
+  assert.equal(chosenDoc(view, "start").title, "Start here");
+});
+
+test("headings sit one level down and repeated ones get their own anchor", () => {
+  assert.deepEqual([1, 2, 5, 6].map(shownLevel), [2, 3, 6, 6]);
+  const anchors = headingAnchors(
+    [
+      "# Mods",
+      "",
+      "## Permissions",
+      "```",
+      "## not a heading",
+      "```",
+      "### Permissions",
+      "## The `api` object",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    [...anchors],
+    [
+      [1, "mods"],
+      [3, "permissions"],
+      [7, "permissions-2"],
+      [8, "the-api-object"],
+    ],
+  );
 });

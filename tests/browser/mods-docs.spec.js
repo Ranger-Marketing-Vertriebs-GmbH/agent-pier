@@ -33,7 +33,15 @@ const echo = {
   effectiveAppliesTo: "all",
 };
 
-async function setup(page, language = "en") {
+const imageFile = (name) => {
+  try {
+    return docs.image(name);
+  } catch {
+    return null;
+  }
+};
+
+async function setup(page, language = "en", { answer = docsAnswer, mods = [echo] } = {}) {
   await page.addInitScript(
     (value) => localStorage.setItem("agentpier-language", value),
     language,
@@ -41,11 +49,11 @@ async function setup(page, language = "en") {
   await page.route(/\/api\/mods(?:\/[^?]*)?(?:\?.*)?$/, (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/mods")
-      return route.fulfill({ json: { enabledGlobally: true, mods: [echo] } });
-    if (pathname === "/api/mods/echo/logs") return route.fulfill({ json: { lines: [] } });
-    if (pathname === "/api/mods/docs") return route.fulfill({ json: docsAnswer });
+      return route.fulfill({ json: { enabledGlobally: true, mods } });
+    if (pathname.endsWith("/logs")) return route.fulfill({ json: { lines: [] } });
+    if (pathname === "/api/mods/docs") return route.fulfill({ json: answer });
     const image = /^\/api\/mods\/docs\/images\/([^/]+)$/.exec(pathname);
-    const file = image && docs.image(decodeURIComponent(image[1]));
+    const file = image && imageFile(decodeURIComponent(image[1]));
     if (file)
       return route.fulfill({ contentType: "image/png", body: fs.readFileSync(file) });
     return route.fulfill({ status: 404, body: "" });
@@ -69,7 +77,11 @@ test("the owner opens the documentation, switches chapters and copies one", asyn
   await expect(nav.getByText("For mod authors")).toBeVisible();
 
   // The owner's guide with an allowlisted screenshot; links to other docs are text.
-  const article = page.getByRole("article", { name: "Mods" });
+  const article = page.getByRole("article", { name: "How mods work" });
+  // The page's h1 stays the only one: the guide's own headings sit a level down.
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(article.getByRole("heading", { name: "Mods", level: 2 })).toBeVisible();
+  await expect(article.locator("#mods-doc-the-web-part")).toHaveCount(1);
   const screenshot = article.locator('img[src="/api/mods/docs/images/mods-page.png"]');
   await expect(screenshot).toBeVisible();
   await expect
@@ -77,17 +89,22 @@ test("the owner opens the documentation, switches chapters and copies one", asyn
     .toBeGreaterThan(0);
   await expect(article.getByRole("link", { name: "ADR 0019" })).toHaveCount(0);
   await expect(article.getByText("ADR 0019")).toBeVisible();
-  await expect(article.locator("#mods-doc-the-web-part")).toHaveCount(1);
+  // The guide shows the page's own screenshot too (shipped and allowlisted).
+  await expect(
+    article.locator('img[src="/api/mods/docs/images/mods-docs-page.png"]'),
+  ).toBeVisible();
   if (process.env.AGENTPIER_SCREENSHOT_DIR)
     await page.screenshot({
       path: `${process.env.AGENTPIER_SCREENSHOT_DIR}/mods-docs.png`,
     });
 
   // An author chapter, exactly the Markdown mod_guide returns, copied as a whole.
-  await nav.getByRole("button", { name: "Parts" }).click();
+  await nav.getByRole("button", { name: "Replacing parts of the app" }).click();
   await expect(page).toHaveURL(`${baseURL}/mods/docs/parts`);
-  const parts = page.getByRole("article", { name: "Parts" });
-  await expect(parts.getByRole("heading", { name: "Parts", level: 3 })).toBeVisible();
+  const parts = page.getByRole("article", { name: "Replacing parts of the app" });
+  // The chosen chapter takes the focus.
+  await expect(parts).toBeFocused();
+  await expect(parts.getByRole("heading", { name: "Parts", level: 4 })).toBeVisible();
   await parts.getByRole("button", { name: "Copy chapter" }).click();
   await expect(parts.locator(".copy-status")).toHaveText("Copied");
   const markdown = docsAnswer.author.find((doc) => doc.id === "parts").markdown;
@@ -98,9 +115,12 @@ test("the owner opens the documentation, switches chapters and copies one", asyn
   await expect(
     page.getByRole("article", { name: "Server hooks" }).getByRole("heading", {
       name: "Server hooks",
-      level: 2,
+      level: 3,
     }),
   ).toBeVisible();
+  // docs/mods.md shows this chapter (not the owner's guide, which holds the picture).
+  if (process.env.AGENTPIER_MODS_SCREENSHOT === "1")
+    await page.screenshot({ path: "docs/screenshots/mods-docs-page.png" });
 });
 
 test("About events in a mod's Reacts to opens the hooks chapter", async ({ page }) => {
@@ -144,4 +164,41 @@ test("on a phone the list comes first, then the chapter with a way back", async 
   await page.getByRole("button", { name: "Documentation" }).click();
   await expect(page).toHaveURL(`${baseURL}/mods/docs`);
   await expect(nav).toBeVisible();
+});
+
+test("without the owner's guide the page says so and keeps the author guide", async ({
+  page,
+}) => {
+  await setup(page, "en", { answer: { ...docsAnswer, owner: null } });
+  await page.goto(`${baseURL}/mods/docs`);
+  await expect(
+    page.getByText("This documentation is not available in this installation."),
+  ).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Documentation" });
+  await nav.getByRole("button", { name: "Server hooks" }).click();
+  await expect(page.getByRole("article", { name: "Server hooks" })).toBeVisible();
+});
+
+test("a mod installed as docs before the id was reserved keeps its details", async ({
+  page,
+}) => {
+  const legacy = {
+    ...echo,
+    id: "docs",
+    manifest: { ...echo.manifest, id: "docs", name: "Old docs" },
+  };
+  await setup(page, "en", { mods: [legacy] });
+  await page.goto(`${baseURL}/mods`);
+  await page
+    .getByRole("navigation", { name: "Mods" })
+    .getByRole("button", { name: /Old docs/ })
+    .click();
+  await expect(page).toHaveURL(`${baseURL}/mods/docs?mod=1`);
+  await expect(
+    page.locator(".mods-detail").getByRole("heading", { name: "Old docs" }),
+  ).toBeVisible();
+  await page.goto(`${baseURL}/mods/docs`);
+  await expect(
+    page.getByRole("heading", { name: "Documentation", level: 1 }),
+  ).toBeVisible();
 });

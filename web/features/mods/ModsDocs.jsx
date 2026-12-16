@@ -14,7 +14,9 @@ import {
   docImage,
   docLink,
   docsView,
+  headingAnchors,
   headingSlug,
+  shownLevel,
   textOf,
 } from "./mods-docs-model.js";
 import "./mods-docs.css";
@@ -26,23 +28,30 @@ export const docsRoute = (topic) => ({
   ...(topic ? { docsTopic: topic } : {}),
 });
 
+// One level below the page's h1; the anchor comes from the heading's line, so a
+// repeated heading gets its own (-2, -3 …).
 const heading =
-  (Tag) =>
-  ({ node: _node, children, ...props }) => (
-    <Tag {...props} id={anchorId(headingSlug(textOf(children)))}>
-      {children}
-    </Tag>
-  );
+  (level, anchors) =>
+  ({ node, children, ...props }) => {
+    const Tag = `h${shownLevel(level)}`;
+    const slug =
+      anchors.get(node?.position?.start?.line) ?? headingSlug(textOf(children));
+    return (
+      <Tag {...props} id={anchorId(slug)}>
+        {children}
+      </Tag>
+    );
+  };
 
 // Headings carry anchors; a link to one scrolls there, links to other repository
 // documents are plain text, web links open in a new tab, and only the screenshots
 // the owner's guide lists load (other images keep ChatMarkdown's placeholder).
-function docComponents(images) {
+function docComponents(images, markdown) {
+  const anchors = headingAnchors(markdown);
   return {
-    h1: heading("h1"),
-    h2: heading("h2"),
-    h3: heading("h3"),
-    h4: heading("h4"),
+    ...Object.fromEntries(
+      [1, 2, 3, 4, 5, 6].map((level) => [`h${level}`, heading(level, anchors)]),
+    ),
     a: ({ node: _node, href, children }) => {
       const link = docLink(href);
       if (link.kind === "text") return <span>{children}</span>;
@@ -125,11 +134,19 @@ export default function ModsDocs({ topic = "", navigate }) {
     };
   }, []);
   const { view } = state;
-  const doc = chosenDoc(view, topic);
-  const components = useMemo(() => docComponents(doc?.images ?? []), [doc?.images]);
+  const doc = chosenDoc(view, topic, copy.ownerTitle);
+  const components = useMemo(
+    () => docComponents(doc?.images ?? [], doc?.markdown ?? ""),
+    [doc?.images, doc?.markdown],
+  );
+  // A chosen chapter takes the focus, so the narrow layout (list, then chapter) keeps it.
+  const shownTopic = useRef(topic);
   useEffect(() => {
+    if (shownTopic.current === topic || !view) return;
+    shownTopic.current = topic;
+    body.current?.focus({ preventScroll: true });
     body.current?.scrollIntoView?.({ block: "nearest" });
-  }, [topic]);
+  }, [topic, view]);
   const open = (id) => navigate(docsRoute(id));
   const selected = topic || OWNER;
   if (!view)
@@ -150,14 +167,22 @@ export default function ModsDocs({ topic = "", navigate }) {
       list={
         <>
           <p className="list-detail-caps">{copy.forYou}</p>
-          <DocItems docs={[view.owner]} selected={selected} open={open} />
+          <DocItems
+            docs={[{ id: OWNER, title: copy.ownerTitle }]}
+            selected={selected}
+            open={open}
+          />
           <p className="list-detail-caps">{copy.forAuthors}</p>
           <DocItems docs={view.author} selected={selected} open={open} />
         </>
       }
       detail={
-        doc ? (
-          <article className="mods-doc" aria-label={doc.title} ref={body}>
+        doc?.missing ? (
+          <p className="mods-muted" role="status">
+            {copy.unavailable}
+          </p>
+        ) : doc ? (
+          <article className="mods-doc" aria-label={doc.title} ref={body} tabIndex={-1}>
             {doc.author && (
               <div className="mods-doc-actions">
                 <CopyButton text={doc.markdown} label={copy.copy} />
