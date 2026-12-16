@@ -210,6 +210,8 @@ export const modsCopy = {
     backToMods: "Mods",
     backToList: "Dokumentation",
     forYou: "Für dich",
+    ownerTitle: "So funktionieren Mods",
+    unavailable: "Diese Dokumentation gibt es in dieser Installation nicht.",
     forAuthors: "Für Mod-Autoren",
     loading: "Dokumentation wird geladen …",
     notFound: "Dieses Dokument gibt es nicht.",
