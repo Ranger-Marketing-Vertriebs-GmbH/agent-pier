@@ -8,12 +8,21 @@ a session, resume or start a session, and keep its own data. With a **web part**
 also adds to the app in your browser: pages, menu and search entries, buttons in named
 places, and its own look.
 
-![The Mods page with a mod's permissions, settings and log](screenshots/mods-page.png)
+![The Mods page: the mods grouped by Waiting for you, Active and Off beside a mod's Overview](screenshots/mods-page.png)
+
+The Mods page lists your mods in three groups: **Waiting for you** (a request waits for
+your approval), **Active** and **Off**. A mod that failed keeps its **Failed** state in
+red in whichever group it is. On a computer the page shows the first mod of the list
+when you have not chosen one. A mod's page has the tabs **Overview** (what the mod may
+do, its tools, its part in the app and the latest log line), **Settings** (including
+**Roll back** and **Delete**) and **Log**; a mod you have not approved yet has only
+**Overview**. Changed settings stay while you switch tabs, and the save bar stays in
+view until you save or cancel them.
 
 The design is recorded in [ADR 0019](adr/0019-agentpier-mods.md); the technical
 overview is in [Architecture](architecture.md#mods). AgentPier shows this guide, and the
 guide sessions read when they write a mod, under **Mods › Documentation**
-(`/mods/docs`).
+(`/mods/docs`): the **Documentation** button in the header of the Mods page.
 
 ![Mods › Documentation with a chapter of the author guide beside the list of guides](screenshots/mods-docs-page.png)
 
@@ -45,9 +54,14 @@ part** that runs in the owner's AgentPier app in the browser ([The web part](#th
 
 ## Let a session write a mod
 
-1. Start a coding session with the switch **Write and submit AgentPier mods** on, in the
-   session launch dialog ([MCP](mcp.md#writing-and-using-mods-from-sessions) lists the
-   tools it gets).
+1. Choose **Write a mod** in the header of the Mods page (or search for it with ⌘K /
+   Ctrl+K). It opens the new-session dialog with the switch **Write and submit
+   AgentPier mods** already on, for this session only; every other new session starts
+   with it off ([MCP](mcp.md#writing-and-using-mods-from-sessions) lists the tools it
+   gets). Without mods, the page asks **What should AgentPier do for you?** and offers
+   three ideas: choosing one opens the same dialog, and once the session has started
+   the idea waits in its chat input for you to send or change; nothing is sent by
+   itself.
 2. Ask for what you want. The session reads the mod guide (`mod_guide`: a short start page, then only
    the chapters its kind of mod needs), creates a
    folder in its working directory, checks it and submits it (`mod_install`).
@@ -55,9 +69,14 @@ part** that runs in the owner's AgentPier app in the browser ([The web part](#th
    copy, so a later edit takes effect only after the session submits it again
    (`mod_reload`). The session leaves the draft uncommitted unless you want the
    mod's source in that project.
-3. Open **Menu › Set up › Mods** (or `/mods`). The mod shows **Waiting for approval**;
-   choose **Review request**, read the dialog and choose **Approve** or **Reject**.
-4. Switch on **Enabled**. The mod's process starts, and **new** sessions with the
+3. Open **Menu › Set up › Mods** (or `/mods`). The mod shows **Waiting for approval**
+   under **Waiting for you**; choose **Review request**, read the dialog and choose
+   **Approve and turn on**, **Approve only** or **Reject**. A change to a mod you
+   already approved has **Approve** instead: it keeps the mod on or off as it was.
+4. **Approve and turn on** switches on **Enabled** right after the approval; after
+   **Approve only**, switch it on yourself on the mod's page. If turning it on fails,
+   the approval stands and the mod's page shows why. The mod's process starts, and
+   **new** sessions with the
    **AgentPier tools** switch on get its tools as `mod__<id>__<tool>`. A session that
    is already running, such as the one that wrote the mod, gets them after you reload
    it with **Reload & resume**; the conversation continues. AgentPier cannot add tools
@@ -93,9 +112,14 @@ not approve the old one: the dialog asks you to review the new version.
 
 ### What approving means
 
-A mod that reacts to events or notifications lists them in the approval under **Reacts
-to**; a hook the mod did not have before is marked **New** and always needs your
-approval, also in development mode.
+The dialog starts with what the mod says about itself, under **The mod says:**: the
+mod's own description, not a statement by AgentPier. Then come the cost warning of a
+mod that may start sessions and, for a change, **What is new**. **What this mod may do**
+lists its permissions and the events or notifications it reacts to in one list, the
+sensitive ones first and marked **Sensitive** (starting or prompting sessions, and the
+notification filter); anything the mod did not have before is marked **New**, and a new
+event always needs your approval, also in development mode. Its tools and the changed
+files follow, and the dialog ends with AgentPier's standing statements.
 
 ![The approval dialog with the events a mod reacts to](screenshots/mods-approval-events.png)
 
@@ -103,7 +127,7 @@ The approval dialog says, in these words:
 
 - "The server part of a mod runs as a program under your user account. It can read
   files and use the network like any program you start."
-- "The permissions below only limit what the mod may ask AgentPier to do."
+- "The permissions above only limit what the mod may ask AgentPier to do."
 - For a mod with **Resume or start sessions and choose how freely they act**: "This mod may start sessions, and
   sessions cost money. You set the limit per hour."
 - For a mod with a web part: "The web part of this mod runs in your browser inside
@@ -154,7 +178,8 @@ asks for such a mod with `mod_create` and `web: true, server: false`.
 
 ## Reacting to events and notifications
 
-A mod may react to three things, listed on its page under **Reacts to**:
+A mod may react to three things, listed on its **Overview** under **What this mod may
+do**:
 
 - **A session finishes a turn.** The mod is told which session (its id, CLI, project and
   name). A permission prompt in the middle of a turn is not a finished turn.
@@ -278,7 +303,7 @@ without mods**, which does the same. To stop the processes too, use
 ## When a mod misbehaves
 
 - **Disable it:** switch off **Enabled** on its page. The process stops at once and its
-  tools disappear from new sessions. **Log** shows the last 200 lines it wrote and what
+  tools disappear from new sessions. The **Log** tab shows the last 200 lines it wrote and what
   AgentPier noticed, each with the local time it was written. AgentPier's own lines
   carry a muted **AgentPier** label that a mod's output cannot produce: AgentPier
   records who wrote each line when it writes it, whatever the text says. They name
@@ -286,9 +311,9 @@ without mods**, which does the same. To stop the processes too, use
   rolled back, server start, server stop), each crash with its exit code and when the
   next try follows, a failed start and dropped lines. The mod's own lines show its text
   as written, without the label.
-- **Roll back:** **Roll back** returns to the previous version: the one you approved
+- **Roll back:** **Roll back** on the **Settings** tab returns to the previous version: the one you approved
   before, or one a session published in development mode.
-- **Delete:** **Delete** removes the mod and stops it; **Also delete this mod’s data**
+- **Delete:** **Delete** on the **Settings** tab removes the mod and stops it; **Also delete this mod’s data**
   removes its storage too.
 - **Start without mods:** set `AGENTPIER_MODS=off` in AgentPier's environment and
   restart it. No mod process runs and no session gets mod tools (nor the authoring

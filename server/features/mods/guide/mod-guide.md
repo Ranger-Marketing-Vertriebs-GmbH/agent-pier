@@ -48,7 +48,7 @@ Say so plainly to the user instead of trying:
    a web part, look names up instead of guessing them: `mod_guide { topic: "tokens" }` lists the design tokens,
    `{ topic: "icons" }` the icon names, and `{ topic: "texts", query: "…" }` finds UI
    texts and their keys. The owner can read this same guide in AgentPier under
-   Mods › Documentation.
+   Mods › Documentation (the Documentation button on the Mods page).
 2. `mod_create { id, name, dir, web?, server? }` – writes a working template into `dir`
    (relative to your working folder; the folder must not exist or be empty):
    `mod.json`, `server.mjs` with one example tool, `agentpier-mod.mjs` (the client
@@ -490,7 +490,7 @@ Hooks never block AgentPier and fail open: whatever goes wrong, the value stays 
 - Failures go to the mod's log as `hook <point>: <message>`, at most one line per mod and
   point per minute (with the count of what was held back). Read it with `mod_logs`.
 - A new hook is a widening: it needs the owner's approval, also in development mode, and
-  the approval dialog lists it under "Reacts to".
+  the approval dialog lists it under "What this mod may do", marked "New".
 
 ### Example: a turn counter
 
