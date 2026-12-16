@@ -47,7 +47,7 @@ const useModsItemsOf = (modId) =>
  * failures recorded for it (where and message, plain text) and what it registered.
  * It reads this tab's own state; the server knows nothing about it.
  */
-export default function ModWebPart({ mod, enabledGlobally }) {
+export default function ModWebPart({ mod, enabledGlobally, openDocs }) {
   const copy = modsCopy.detail.app;
   const id = useId();
   const { allParts, ...items } = useModsItemsOf(mod.id);
@@ -67,7 +67,17 @@ export default function ModWebPart({ mod, enabledGlobally }) {
   );
   return (
     <section aria-labelledby={`${id}-app`}>
-      <GroupLabel id={`${id}-app`} as="h3" hint={copy.sub}>
+      <GroupLabel
+        id={`${id}-app`}
+        as="h3"
+        hint={copy.sub}
+        action={
+          openDocs && {
+            label: modsCopy.docs.aboutParts,
+            onClick: () => openDocs("parts"),
+          }
+        }
+      >
         {copy.title}
       </GroupLabel>
       <ListCard labelledBy={`${id}-app`}>

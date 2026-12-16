@@ -196,6 +196,22 @@ export const modsCopy = {
     changed:
       "The request changed while you were reading it. Review the new request before you approve it.",
   },
+  // Mods › Documentation (/mods/docs): the guides themselves stay English.
+  docs: {
+    entry: "Documentation",
+    entrySub: "How mods work for you, and the guide sessions read when they write one.",
+    title: "Documentation",
+    backToMods: "Mods",
+    backToList: "Documentation",
+    forYou: "For you",
+    forAuthors: "For mod authors",
+    loading: "Loading the documentation …",
+    notFound: "This document does not exist.",
+    copy: "Copy chapter",
+    aboutEvents: "About events",
+    aboutParts: "About parts",
+    searchWords: { guide: "Mod guide", authors: "Write a mod" },
+  },
   // Words people type for the page; not old names.
   searchWords: {
     plugins: "Plugins",

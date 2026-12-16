@@ -1,6 +1,8 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
+import ListCard from "../../components/ListCard.jsx";
 import ListDetail from "../../components/ListDetail.jsx";
+import ListRow from "../../components/ListRow.jsx";
 import SettingsShell from "../../components/SettingsShell.jsx";
 import StatusDot from "../../components/StatusDot.jsx";
 import { modsCopy as copy } from "../../lib/i18n/messages/mods.js";
@@ -10,6 +12,7 @@ import { names } from "../../lib/providers.js";
 import { isCodingCli } from "../../../server/features/clis/catalog.js";
 import ModApprovalDialog from "./ModApprovalDialog.jsx";
 import ModDetail from "./ModDetail.jsx";
+import ModsDocs, { docsRoute } from "./ModsDocs.jsx";
 import { modName, modState, shownManifest, statusLabel } from "./mods-model.js";
 import "./mods-page.css";
 
@@ -21,7 +24,8 @@ const validView = (data) =>
  * The Mods page (menu › Set up › Mods, /mods), owner only: the mods sessions wrote,
  * each with its version and state, beside the chosen one's detail (/mods/<id>), and
  * the approval dialog of a pending request. The list follows the live topic `mods`;
- * every action waits until the pushed list shows its result.
+ * every action waits until the pushed list shows its result. Its Documentation entry
+ * opens Mods › Documentation (/mods/docs, ModsDocs.jsx) in the same shell.
  */
 export default function ModsPage({
   route,
@@ -59,6 +63,24 @@ export default function ModsPage({
   const selectedId = route.modId || "";
   const selected = list.find((mod) => mod.id === selectedId) ?? null;
   const select = (id) => navigate(modsRoute(id));
+  const openDocs = (topic) => {
+    setReviewing(null);
+    navigate(docsRoute(topic));
+  };
+  if (route.docs)
+    return (
+      <SettingsShell
+        className="mods-shell"
+        title={copy.docs.title}
+        leading="back"
+        leadingLabel={copy.docs.backToMods}
+        onLeading={() => navigate(modsRoute())}
+      >
+        <div className="mods-page">
+          <ModsDocs topic={route.docsTopic || ""} navigate={navigate} />
+        </div>
+      </SettingsShell>
+    );
   return (
     <SettingsShell
       className="mods-shell"
@@ -69,6 +91,13 @@ export default function ModsPage({
     >
       <div className="mods-page">
         <p className="mods-muted">{copy.intro}</p>
+        <ListCard label={copy.docs.entry}>
+          <ListRow
+            label={copy.docs.entry}
+            sub={copy.docs.entrySub}
+            onClick={() => openDocs()}
+          />
+        </ListCard>
         {view && view.enabledGlobally === false && (
           <p className="mods-switched-off" role="status">
             {copy.switchedOff}
@@ -123,6 +152,7 @@ export default function ModsPage({
                     })
                   }
                   removed={() => select("")}
+                  openDocs={openDocs}
                 />
               ) : selectedId ? (
                 <p className="mods-muted" role="status">
@@ -142,6 +172,7 @@ export default function ModsPage({
           opened={reviewing.revision}
           mods={mods}
           close={() => setReviewing(null)}
+          openDocs={openDocs}
         />
       )}
     </SettingsShell>

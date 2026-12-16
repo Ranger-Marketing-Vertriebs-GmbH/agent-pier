@@ -49,6 +49,8 @@ const addresses = [
   "/browsers/b-0123456789ab/live",
   "/mods",
   "/mods/echo-mod",
+  "/mods/docs",
+  "/mods/docs/hooks",
   "/m/echo-mod",
   "/m/echo-mod/a/b/c",
   "/pipelines",
@@ -111,6 +113,8 @@ test("API, asset and unknown paths are not app documents", () => {
     "/mods/echo-mod/x",
     "/browsers/b-0123456789ab/x",
     "/mods/Echo",
+    "/mods/docs/Hooks",
+    "/mods/docs/hooks/x",
     "/pipelines/queue/a/b",
     "/agents/a-1/pinboard/x",
     "/assets/index.js",
@@ -130,4 +134,17 @@ test("Control Room routes round-trip individual orders and the create form", () 
     assert.equal(routePath(route), address);
   }
   assert.equal(readRoute({ pathname: "/control-room/one/two" }).view, "missing");
+});
+
+test("Mods › Documentation has its own addresses, never read as a mod", () => {
+  const read = (address) => readRoute(new URL(address, "http://localhost"));
+  assert.deepEqual(read("/mods/docs"), { view: "mods", docs: true });
+  assert.deepEqual(read("/mods/docs/hooks"), {
+    view: "mods",
+    docs: true,
+    docsTopic: "hooks",
+  });
+  assert.equal(read("/mods/docs/Hooks").view, "missing");
+  for (const address of ["/mods/docs", "/mods/docs/parts", "/mods/echo-mod", "/mods"])
+    assert.equal(routePath(read(address)), address);
 });

@@ -1,5 +1,6 @@
 import React, { useId, useRef, useState } from "react";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
+import GroupLabel from "../../components/GroupLabel.jsx";
 import Modal from "../../components/Modal.jsx";
 import PermissionList from "../../components/PermissionList.jsx";
 import api from "../../lib/api.js";
@@ -23,7 +24,7 @@ const one = (id) => `/mods/${encodeURIComponent(id)}`;
  * request, which `mod` (from the live list) already holds once the list is read again.
  * Everything the mod names is plain text.
  */
-export default function ModApprovalDialog({ mod, opened, mods, close }) {
+export default function ModApprovalDialog({ mod, opened, mods, close, openDocs }) {
   const copy = modsCopy.approval;
   const id = useId();
   const top = useRef(null);
@@ -188,7 +189,18 @@ export default function ModApprovalDialog({ mod, opened, mods, close }) {
       )}
       {hooks.length > 0 && (
         <>
-          <h3 id={`${id}-hooks`}>{modsCopy.hooks.title}</h3>
+          <GroupLabel
+            id={`${id}-hooks`}
+            as="h3"
+            action={
+              openDocs && {
+                label: modsCopy.docs.aboutEvents,
+                onClick: () => openDocs("hooks"),
+              }
+            }
+          >
+            {modsCopy.hooks.title}
+          </GroupLabel>
           <ul className="mods-approval-list" aria-labelledby={`${id}-hooks`}>
             {hooks.map((item) => (
               <li key={item.key}>

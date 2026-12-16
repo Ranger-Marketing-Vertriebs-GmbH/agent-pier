@@ -104,6 +104,7 @@ export default function ModDetail({
   enabledGlobally = true,
   review,
   removed,
+  openDocs,
 }) {
   const copy = modsCopy.detail;
   const id = useId();
@@ -228,7 +229,16 @@ export default function ModDetail({
       </section>
       {hooks.length > 0 && (
         <section aria-labelledby={`${id}-hooks`}>
-          <GroupLabel id={`${id}-hooks`} as="h3">
+          <GroupLabel
+            id={`${id}-hooks`}
+            as="h3"
+            action={
+              openDocs && {
+                label: modsCopy.docs.aboutEvents,
+                onClick: () => openDocs("hooks"),
+              }
+            }
+          >
             {modsCopy.hooks.title}
           </GroupLabel>
           <ListCard labelledBy={`${id}-hooks`}>
@@ -243,7 +253,7 @@ export default function ModDetail({
         </section>
       )}
       {installed && manifest.web && (
-        <ModWebPart mod={mod} enabledGlobally={enabledGlobally} />
+        <ModWebPart mod={mod} enabledGlobally={enabledGlobally} openDocs={openDocs} />
       )}
       {installed && <ModSettings key={mod.id} mod={mod} mods={mods} clis={clis} />}
       {installed && <ModLog id={mod.id} />}
