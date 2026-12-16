@@ -130,6 +130,8 @@ export const galleryCopy = {
     confirmed: "Entfernt (nur Beispiel).",
     imageAlt: "Beispielbild",
     listDetail: "Beispieleinträge",
+    listGroupFirst: "Braucht einen Blick",
+    listGroupRest: "Alles andere",
     detailFor: (name) => `Details zu ${name}`,
     paneName: (n) => `Bereich ${n}`,
     dropHere: "Hier ablegen",

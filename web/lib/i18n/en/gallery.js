@@ -129,6 +129,8 @@ export const galleryCopy = {
     confirmed: "Removed (sample only).",
     imageAlt: "Sample image",
     listDetail: "Sample entries",
+    listGroupFirst: "Needs a look",
+    listGroupRest: "Everything else",
     detailFor: (name) => `Details for ${name}`,
     paneName: (n) => `Pane ${n}`,
     dropHere: "Drop here",
