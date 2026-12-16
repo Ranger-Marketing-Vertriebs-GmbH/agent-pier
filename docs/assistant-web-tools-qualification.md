@@ -452,6 +452,9 @@ job installs `xvfb` when the image lacks it). Use a browser app other than the o
 you work in (`AGENTPIER_TEST_BROWSER_PATH`, for example Playwright's Chrome for
 Testing), so its window never mixes with yours.
 
+- OpenClaw asks a browser it just launched once, for 1.5 s, whether it owns its port,
+  and stops one too busy to answer ("did not own its CDP endpoint", seen on a macOS
+  runner). **Start browser** then starts it once more; a second refusal is reported.
 - The window keeper parks the fresh launch's window: it stays `normal` (never
   `minimized`), and parked it does not count as the owner's window.
 - Chrome runs with the three anti-throttling flags from `extraArgs`, read from the
