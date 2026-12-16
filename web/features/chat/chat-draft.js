@@ -82,14 +82,8 @@ export function visibleDeliveries(items, messages) {
 }
 
 // Saved handoff notices have no trustworthy legacy timestamps. Group them by
-// their recorded status, without placing them in the native conversation timeline.
-// `earlier`: older history exists before `messages`.
-export function deliveryNotices(
-  delivery,
-  messages,
-  position = "current",
-  earlier = false,
-) {
+// their recorded status, outside the native timeline. `earlier`: older pages exist.
+export function deliveryNotices(delivery, messages, position = "current", earlier) {
   const items = [...delivery.recent, ...(delivery.outbox ? [delivery.outbox] : [])];
   const visible = new Set(visibleDeliveries(items, messages).map((item) => item.id));
   return items.filter((item) => {
