@@ -117,6 +117,21 @@ export default function LayoutSection() {
           detail={item && <p>{copy.sample.detailFor(item.name)}</p>}
         />
       </Specimen>
+      <Specimen label="ListDetail groups" wide>
+        <ListDetail
+          className="gallery-list-detail"
+          listLabel={copy.sample.listDetail}
+          groups={[
+            { id: "first", label: copy.sample.listGroupFirst, items: items.slice(0, 1) },
+            { id: "rest", label: copy.sample.listGroupRest, items: items.slice(1) },
+          ]}
+          selectedId={selected}
+          onSelect={setSelected}
+          renderItem={(entry) => entry.name}
+          mobileBackLabel={commonCopy.back}
+          detail={item && <p>{copy.sample.detailFor(item.name)}</p>}
+        />
+      </Specimen>
       <Specimen label="SplitLayout" wide>
         <div className="gallery-split">
           <SplitLayout
