@@ -64,7 +64,13 @@ test("the owner opens the documentation, switches chapters and copies one", asyn
   page,
   context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  // WebKit knows no clipboard permissions, so the test records what is copied.
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => void (window.copiedText = text) },
+    });
+  });
   await setup(page);
   await page.goto(`${baseURL}/mods`);
   await page.getByRole("button", { name: /Documentation/ }).click();
@@ -108,7 +114,7 @@ test("the owner opens the documentation, switches chapters and copies one", asyn
   await parts.getByRole("button", { name: "Copy chapter" }).click();
   await expect(parts.locator(".copy-status")).toHaveText("Copied");
   const markdown = docsAnswer.author.find((doc) => doc.id === "parts").markdown;
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+  expect(await page.evaluate(() => window.copiedText)).toBe(markdown);
 
   // Deep links open the chapter directly.
   await page.goto(`${baseURL}/mods/docs/hooks`);
