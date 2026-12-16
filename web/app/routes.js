@@ -231,8 +231,11 @@ export function readRoute(location) {
         profile[1] === "plugins" ? "plugins" : readExtensionTab(location.search),
     });
   // Mods › Documentation and one of its documents (web/features/mods/ModsDocs.jsx);
-  // "docs" is no mod id (server/features/mods/mod-manifest.js).
+  // "docs" is no new mod's id (mod-manifest.js); a mod that had it before opens at
+  // /mods/docs?mod=1.
   const modsDocs = /^\/mods\/docs(?:\/([^/]+))?$/.exec(pathname);
+  if (modsDocs && !modsDocs[1] && new URLSearchParams(location.search).has("mod"))
+    return { view: "mods", modId: "docs" };
   if (modsDocs)
     return !modsDocs[1]
       ? { view: "mods", docs: true }
@@ -507,6 +510,7 @@ function basePath(route) {
   if (route.view === "browsers") return browsersRoutePath(route);
   if (route.view === "mods" && route.docs)
     return `/mods/docs${route.docsTopic ? `/${route.docsTopic}` : ""}`;
+  if (route.view === "mods" && route.modId === "docs") return "/mods/docs?mod=1";
   if (route.view === "mods")
     return route.modId ? `/mods/${encodeURIComponent(route.modId)}` : "/mods";
   if (route.view === "mod-page")

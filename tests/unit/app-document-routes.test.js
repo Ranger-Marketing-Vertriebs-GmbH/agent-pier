@@ -145,6 +145,9 @@ test("Mods › Documentation has its own addresses, never read as a mod", () => 
     docsTopic: "hooks",
   });
   assert.equal(read("/mods/docs/Hooks").view, "missing");
+  // A mod installed as "docs" before the id was reserved keeps its own address.
+  assert.deepEqual(read("/mods/docs?mod=1"), { view: "mods", modId: "docs" });
+  assert.equal(routePath({ view: "mods", modId: "docs" }), "/mods/docs?mod=1");
   for (const address of ["/mods/docs", "/mods/docs/parts", "/mods/echo-mod", "/mods"])
     assert.equal(routePath(read(address)), address);
 });

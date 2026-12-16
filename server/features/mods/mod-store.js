@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { privateDirectory, problem, readJSON, writePrivate } from "../../lib/storage.js";
 import { serverMessages } from "../../lib/i18n/de.js";
-import { manifestWidening, parseManifest } from "./mod-manifest.js";
+import { manifestWidening, parseManifest, reservedIdIssue } from "./mod-manifest.js";
 
 export const MAX_DRAFT_FILES = 200;
 export const MAX_DRAFT_BYTES = 5 * 1024 * 1024;
@@ -232,6 +232,12 @@ export class ModStore {
     const target = path.join(modDir, revision);
     const { mods } = this.#read();
     const record = mods[manifest.id];
+    const reserved = !record && reservedIdIssue(manifest.id);
+    if (reserved)
+      throw Object.assign(problem(text().manifestInvalid(reserved), 400), {
+        code: "MOD_MANIFEST_INVALID",
+        issues: [reserved],
+      });
     // Checked before any file is written: a new mod beyond the limit takes no space.
     if (!record && Object.keys(mods).length >= MAX_MODS) throw overLimit();
     const active = record?.revision;

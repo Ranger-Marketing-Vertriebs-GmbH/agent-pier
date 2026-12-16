@@ -7,6 +7,7 @@ import {
   manifestWidening,
   parseManifest,
   webRootOf,
+  reservedIdIssue,
 } from "../../server/features/mods/mod-manifest.js";
 
 const valid = {
@@ -139,11 +140,10 @@ test("widening lists only what was added", () => {
   );
 });
 
-test("the id docs is reserved for the Mods page's documentation", () => {
-  assert.throws(() => parseManifest({ ...valid, id: "docs" }), {
-    code: "MOD_MANIFEST_INVALID",
-  });
-  assert.equal(parseManifest({ ...valid, id: "docs-helper" }).id, "docs-helper");
+test("the reserved id docs still parses, so a mod that has it keeps working", () => {
+  assert.equal(parseManifest({ ...valid, id: "docs" }).id, "docs");
+  assert.equal(reservedIdIssue("docs"), "id: is reserved");
+  assert.equal(reservedIdIssue("docs-helper"), null);
 });
 
 test("exposed tool names", () =>

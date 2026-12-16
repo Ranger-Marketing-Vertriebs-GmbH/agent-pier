@@ -8,7 +8,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { z } from "zod";
 import { readJSON } from "../../lib/storage.js";
-import { exposedToolName, parseManifest } from "./mod-manifest.js";
+import { exposedToolName, parseManifest, reservedIdIssue } from "./mod-manifest.js";
 import { modSessionProjectId } from "./mod-host-api.js";
 import { isOwnerInteractiveSession } from "./owner-sessions.js";
 import { scaffoldFiles } from "./mod-scaffold.js";
@@ -307,6 +307,9 @@ async function checkFolder(folder) {
       if (problem) issues.push(`server: ${problem}`);
     }
   }
+  // Only a new mod is refused the id; mod_check warns either way.
+  const reserved = reservedIdIssue(manifest.id);
+  if (reserved) issues.push(reserved);
   // A hook written for another version of its point is never called.
   for (const { point, wanted, offered } of outdatedHooks(manifest))
     issues.push(
