@@ -23,10 +23,20 @@ export function modsRoutes({ mods, modDocs = createModDocs() }) {
   router.get("/mods", (_req, res) =>
     res.json({ enabledGlobally: mods.enabledGlobally, mods: mods.list() }),
   );
+  // One owner budget for the files these routes read: a mod's web files and the
+  // documentation with its screenshots.
+  const fileLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 600,
+    keyGenerator: () => "owner",
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).end(),
+  });
   // Mods › Documentation: both guides, and the screenshots the owner's guide shows
   // (only those it references). "docs" is no mod id (mod-manifest.js).
-  router.get("/mods/docs", (_req, res) => res.json(modDocs.read()));
-  router.get("/mods/docs/images/:name", (req, res) => {
+  router.get("/mods/docs", fileLimit, (_req, res) => res.json(modDocs.read()));
+  router.get("/mods/docs/images/:name", fileLimit, (req, res) => {
     const file = modDocs.image(req.params.name);
     res.set("X-Content-Type-Options", "nosniff");
     // The folder may lie under a dot folder; the name itself comes from the allowlist.
@@ -64,16 +74,8 @@ export function modsRoutes({ mods, modDocs = createModDocs() }) {
   });
   // Web files are cached for good by the browser, so a tab asks for each once per
   // revision; the budget only bounds a runaway loop reading the disk.
-  const webFileLimit = rateLimit({
-    windowMs: 60_000,
-    limit: 600,
-    keyGenerator: () => "owner",
-    standardHeaders: "draft-8",
-    legacyHeaders: false,
-    handler: (_req, res) => res.status(429).end(),
-  });
   // Reserved first segments: the web files, the mod's own routes and its live reads.
-  router.get("/mods/:id/web/:revision/*path", webFileLimit, (req, res) => {
+  router.get("/mods/:id/web/:revision/*path", fileLimit, (req, res) => {
     const { path, type } = mods.webFile(
       req.params.id,
       req.params.revision,
