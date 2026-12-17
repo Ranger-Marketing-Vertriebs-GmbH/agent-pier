@@ -45,7 +45,7 @@ export function folderTrustScreen(raw, cwd) {
   if (!compact.includes("Claude Code'll be able to read, edit, and execute files here."))
     return null;
   const choices = compact.match(
-    /Security guide ([❯ ]*)No, exit ([❯ ]*)Yes, I trust this folder Enter to confirm · Esc to cancel$/,
+    /Security guide ([❯ ]*)No, exit ([❯ ]*)Yes, I trust this folder [Ee]nter to confirm · [Ee]sc to cancel$/,
   );
   if (!choices || [choices[1], choices[2]].filter((s) => s.includes("❯")).length !== 1)
     return null;

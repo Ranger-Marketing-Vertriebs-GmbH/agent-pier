@@ -35,3 +35,23 @@ export const folderScreenWithWarnings = (cwd, selected = "exit") => `
  ${"─".repeat(40)}
  Settings warnings do not stop Claude Code.
 ${folderScreen(cwd, selected)}`;
+/** Claude Code 2.1.352 at 100 columns: a new warning line and a lowercase footer. */
+export const folderScreen352 = (cwd = "/fixture/project", selected = "exit") => `
+${"─".repeat(100)}
+ Accessing workspace:
+
+ ${cwd}
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a
+ well-known open source project, or work from your team). If not, take a moment to review what's in
+ this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Files here can run code and change settings without asking. Security guide
+
+ ${selected === "exit" ? "❯" : " "} No, exit
+ ${selected === "trust" ? "❯" : " "} Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+`;

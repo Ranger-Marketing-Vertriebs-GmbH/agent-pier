@@ -12,7 +12,7 @@ const DESCRIPTION = "Claude Code'll be able to read, edit, and execute files her
 // Claude holds a confirmation it takes for typed text and shows this hint instead of
 // its footer; it then accepts Enter only right after ↓.
 const FOOTER =
-  /^(?:Enter to confirm · Esc to cancel|Esc to exit · To add it, press ↓ to Yes, then Enter(?: \(your text is kept\))?)$/;
+  /^(?:Enter to confirm · Esc to cancel|Esc to exit · To add it, press ↓ to Yes, then Enter(?: \(your text is kept\))?)$/i;
 
 /** The folders a Claude session may show in the dialog: its chat attachment folder. */
 export function addedFolders(session) {

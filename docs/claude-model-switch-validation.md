@@ -30,6 +30,18 @@ the chat observer and verifies that visible terminals retain their dimensions an
 reattachment resumes automatic sizing. Mobile browser coverage runs the real model
 parser and controller with a controlled CLI boundary in German and English.
 
+## Claude Code 2.1.352
+
+Claude Code 2.1.352 writes its key hints in lowercase (`enter to save · esc to
+cancel`); dialog footers are read without regard to case. After a change it prints
+`Model set to sonnet (claude-sonnet-5-5) for this session only`, which AgentPier shows
+as `Sonnet 5.5`. A clipped row, or one another notice was drawn into, is not taken as
+a model name.
+
+While Claude's composer stands between its two rules, only the rows below it can block
+opening the picker. A reply or draft that quotes a dialog ("Enter to confirm", "Do you
+want …") no longer does.
+
 ## Claude Code 2.1.337
 
 Claude Code 2.1.329 redrew `/model`: a subtitle ("Your pick is the default for new

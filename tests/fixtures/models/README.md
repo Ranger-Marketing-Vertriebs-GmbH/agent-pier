@@ -11,6 +11,9 @@ expander: `-more-focused.ansi` (the collapsed `▸ More models` row focused),
 (two rows down, `7. Haiku 4.5` focused), all 120 × 50. The workspace path in the
 header was replaced with `/fixture`.
 
+`claude-2.1.352-model-46.ansi` (46 × 50) is the same screen of Claude Code 2.1.352 at
+phone width, with its lowercase footer.
+
 `codex-0169-composer.ansi` (120 × 40) and `codex-0169-composer-wrapped.ansi` (80 × 40,
 a deep working directory) are idle Codex 0.169.1 screens from a disposable
 `CODEX_HOME` with a synthetic API key and an unreachable API address. Temporary path
