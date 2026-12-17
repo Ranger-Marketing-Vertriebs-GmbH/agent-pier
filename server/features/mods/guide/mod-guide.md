@@ -231,8 +231,15 @@ The sections below are named by the protocol method; the client call is given fi
 ### `notify.send` – permission `notify`
 
 Params `{ title, message? }`: `title` 1–120 characters, `message` up to 1000.
-Result `{ sent }` (`true` when at least one device was reached). At most 30 per hour
-(`MOD_RATE_LIMIT`).
+Result `{ sent }`: `true` when at least one device was reached. It is `false`, without an
+error, when no device is registered, the owner switched this kind off, the device's quiet
+hours hold it or the delivery failed: keep what must not be lost and send it again later.
+At most 30 per hour (`MOD_RATE_LIMIT`).
+
+What a device shows depends on the detail level the owner set there: the `title` (its
+first 80 characters) from "With names", the default, and the `message` (its first 140
+characters) only with "With preview". So put what matters into the title. A tap opens the
+mod on the Mods page.
 
 ```js
 const { sent } = await host.notify("Standup", "Starts in 5 minutes.");
@@ -394,9 +401,11 @@ session is idle), one old turn may be announced once.
 (`context.session` is `null`).
 
 **`notification.beforeSend`**: AgentPier is about to send a push notification. The filter
-is asked only when there is a notification to send: not while the owner has no device
-registered for notifications, and not for a kind the owner switched off. Use an event,
-not the filter, to observe or count what happens. The value is
+is asked as soon as the owner has a device registered for notifications, and not before.
+Whether a device then shows the notification is decided afterwards: the mod is also asked
+about a kind the owner switched off, during a device's quiet hours and while the owner has
+the session open. So a call does not mean that the owner would have been notified. To
+observe or count what happens, use an event: it does not need a device. The value is
 `{ kind, title, preview }`, all strings:
 
 - `kind` is the kind of notification; a mod cannot change it.

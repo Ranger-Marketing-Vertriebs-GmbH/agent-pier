@@ -10,7 +10,12 @@ const PUBLIC_PATHS = [
   "/pwa-maskable-512.png",
   "/apple-touch-icon.png",
 ];
+// A new worker takes over at once. Waiting until every page of the old one is closed can
+// take days: an app on the Home Screen of an iPhone stays suspended, and its old worker
+// knows neither the new notification types nor where they lead. No page depends on its
+// worker's version: the caches carry their own (activate).
 self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(caches.open(PUBLIC_CACHE).then((cache) => cache.addAll(PUBLIC_PATHS)));
 });
 // The app shell for reopening the installed app without AgentPier: the last app

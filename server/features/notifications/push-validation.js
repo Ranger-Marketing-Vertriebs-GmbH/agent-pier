@@ -149,6 +149,8 @@ const idlessKinds = [
   "mod",
 ];
 
+const modIdPattern = /^[a-z][a-z0-9-]{1,30}$/;
+
 /** The identifiers of an event; any other field of the input is dropped. */
 export function pushPayload(input) {
   if (!pushKinds.includes(input?.kind)) throw problem("Invalid notification kind.");
@@ -175,6 +177,9 @@ export function pushPayload(input) {
       payload.conversationId = pushId(input.conversationId);
   } else if (!idlessKinds.includes(input.kind))
     payload.sessionId = pushId(input.sessionId);
+  // The mod it is about, so a tap opens that mod. `docs` is the documentation's address.
+  if (input.kind === "mod" && modIdPattern.test(input.modId) && input.modId !== "docs")
+    payload.modId = input.modId;
   return payload;
 }
 
@@ -267,6 +272,7 @@ const messageKeys = [
   "kind",
   "eventId",
   "link",
+  "modId",
   "item",
   "tag",
   "renotify",
@@ -302,6 +308,8 @@ export function pushMessage(input) {
   )
     throw problem("Invalid notification kind.");
   if (typeof payload.link !== "string" || !linkPattern.test(payload.link))
+    throw problem("Invalid notification kind.");
+  if (payload.modId !== undefined && !modIdPattern.test(payload.modId))
     throw problem("Invalid notification kind.");
   if (payload.item !== undefined && !itemPattern.test(payload.item))
     throw problem("Invalid notification kind.");

@@ -269,6 +269,32 @@ const rows = [
 const subset = (route, expected) =>
   Object.fromEntries(Object.keys(expected).map((key) => [key, route[key]]));
 
+test("a mod's notice opens the mod it is about, on older workers the Mods page", () => {
+  const opened = (modId) => {
+    const event = pushEvent({ kind: "mod", eventId: "e1", title: "Waits", modId });
+    const payload = buildPayload(event, { ...defaultPreferences(), level: "type" });
+    // The link alone is what the workers of 2.24.0-rc.9 to rc.12 open.
+    assert.equal(payload.link, "/mods");
+    assert.doesNotThrow(() => pushMessage(payload));
+    const { link } = worker.options(payload, scope.agentPierNotificationCopyEn).data;
+    // A tap checks the kept link once more.
+    assert.equal(worker.target({ link }), link);
+    return link;
+  };
+  assert.equal(opened("quiet-hours"), "/mods/quiet-hours");
+  assert.deepEqual(
+    subset(readRoute(new URL("https://pier.example/mods/quiet-hours")), {
+      view: "",
+      modId: "",
+    }),
+    { view: "mods", modId: "quiet-hours" },
+  );
+  // /mods/docs is the documentation, and nothing else is a mod's id.
+  for (const id of ["docs", "../settings", "A", undefined, 7])
+    assert.equal(opened(id), "/mods", String(id));
+  assert.equal(worker.target({ link: "/mods", modId: "../x" }), "/mods");
+});
+
 test("the table covers every kind the server sends", () => {
   assert.deepEqual(
     [...new Set(rows.map(([kind]) => kind))].sort(),

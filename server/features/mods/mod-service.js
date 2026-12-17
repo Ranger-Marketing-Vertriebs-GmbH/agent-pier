@@ -249,6 +249,7 @@ export function createModService(
       await services.notifications?.notify({
         kind: "mod",
         [modOrigin]: true,
+        modId: manifest.id,
         eventId: `mod-pending-${manifest.id}-${Date.now()}`,
         title: (isNew ? pendingNewTitle : pendingChangeTitle)(manifest.name),
         preview: pendingPreview,

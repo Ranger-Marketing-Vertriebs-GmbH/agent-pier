@@ -29,6 +29,7 @@ function worker() {
       location: { origin },
       addEventListener: (name, handler) => handlers.set(name, handler),
       registration: {},
+      skipWaiting: async () => {},
     },
     URL,
     Response,

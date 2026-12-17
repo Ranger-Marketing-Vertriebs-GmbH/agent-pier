@@ -245,6 +245,7 @@ export function createModHostApi(
       await services.notifications?.notify({
         kind: "mod",
         [modOrigin]: true,
+        modId,
         eventId: randomUUID(),
         title: manifest.name,
         preview: body,
@@ -352,6 +353,7 @@ export function createModHostApi(
       const outcome = await services.notifications?.notify({
         kind: "mod",
         [modOrigin]: true,
+        modId,
         eventId: randomUUID(),
         title,
         ...(message ? { preview: message } : {}),

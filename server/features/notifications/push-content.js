@@ -137,7 +137,8 @@ export function pushLink(event) {
   if (event.kind === "ticket-needs-owner" || event.kind === "ticket-rule-failed")
     return `/projects/${segment(event.projectId)}?tab=tickets`;
   if (event.kind === "test") return "/settings/notifications";
-  // A mod names no mod id: its notice opens the Mods page.
+  // The payload's `modId` leads on to the mod itself (public/pwa-render.js target). The
+  // link stays the Mods page, the only one the workers of 2.24.0-rc.9 to rc.12 accept.
   if (event.kind === "mod") return "/mods";
   if (event.kind === "agent-memory-review-failed")
     return `/agents/${segment(event.assistantId)}/settings?tab=capabilities&page=memory`;
@@ -199,6 +200,7 @@ export function buildPayload(event, preferences, { count } = {}) {
     link: pushLink(event),
     tag: grouped ? source : event.eventId,
   };
+  if (event.modId) payload.modId = event.modId;
   // The inbox item Allow and Deny decide, and that opens when a decision fails.
   const item = pushItem(event);
   if (item) payload.item = item;
