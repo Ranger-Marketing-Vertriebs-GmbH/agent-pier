@@ -681,9 +681,9 @@ function entriesBelow(dir) {
     });
 }
 
-// The configuration file each CLI's launch writes, and whether it names the upstream
-// itself (Claude Code takes its base URL from the environment; an adapter route's
-// Codex configuration names the adapter, which holds the door).
+// The profile file to sweep and whether it names the upstream. Claude Code takes
+// its base URL from the environment and may only create its file when it runs.
+// On an adapter route the Codex configuration names the adapter, which holds the door.
 const configOf = {
   claude: (env) => ({
     file: path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"),
@@ -727,9 +727,8 @@ test("sweeps the data directory, env and CLI configs for the key", async () => {
       if (!(cli === "opencode" && kind === "adapter-route"))
         swept.push((await launch(cli, kind)).session);
   const inside = (file) => !path.relative(w.root, file).startsWith("..");
-  // Each CLI's configuration lies in the swept tree and was written for the door: it
-  // names the door URL, or the launch hands the door over in its environment or its
-  // adapter block.
+  // Each profile lies in the swept tree. The configuration names the door URL,
+  // or the launch hands it over in the environment or adapter block.
   // URLs compared by their parsed parts: the broker's loopback port, a /model/ path.
   const urlsIn = (text) =>
     [...String(text).matchAll(/https?:\/\/[^\s"'\\]+/g)].flatMap(([raw]) =>
@@ -744,14 +743,32 @@ test("sweeps the data directory, env and CLI configs for the key", async () => {
   for (const session of swept) {
     const { file, door: named } = configOf[session.tool](session.env, session);
     const label = `${session.tool} ${session.name}`;
-    assert.ok(fs.lstatSync(file).isFile(), label);
+    if (!named)
+      assert.ok(namesDoor(JSON.stringify([session.env, session.adapter])), label);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (session.tool === "claude") {
+      // The attachment grant lives in inline settings even on a fresh profile.
+      const settings = session.args.indexOf("--settings");
+      assert.ok(settings >= 0, label);
+      assert.deepEqual(
+        JSON.parse(session.args[settings + 1]),
+        { permissions: { additionalDirectories: [session.attachments.directory] } },
+        label,
+      );
+      if (!session.adapter) {
+        assert.ok(isDoor(new URL(session.env.ANTHROPIC_BASE_URL)), label);
+        assert.ok(w.accessTokens.has(session.env.ANTHROPIC_AUTH_TOKEN), label);
+        assert.equal(session.env.ANTHROPIC_API_KEY ?? "", "", label);
+        assert.equal(session.env.ANTHROPIC_CUSTOM_HEADERS, undefined, label);
+      }
+      assert.ok(inside(fs.realpathSync(session.env.CLAUDE_CONFIG_DIR)), label);
+      if (!stat) continue;
+    }
+    assert.ok(stat?.isFile(), label);
     assert.ok(inside(fs.realpathSync(file)), label);
     const text = fs.readFileSync(file, "utf8");
     if (named) assert.ok(namesDoor(text), label);
-    else assert.ok(namesDoor(JSON.stringify([session.env, session.adapter])), label);
     if (session.tool !== "claude") continue;
-    // Claude Code's own file holds trust and its state: no credential and no address
-    // but the door's. Its base URL and token come from the launch's environment.
     const config = JSON.parse(text);
     for (const name of ["primaryApiKey", "apiKeyHelper", "env"])
       assert.equal(Object.hasOwn(config, name), false, `${label}: ${name}`);
@@ -760,12 +777,6 @@ test("sweeps the data directory, env and CLI configs for the key", async () => {
       [],
       label,
     );
-    if (!session.adapter) {
-      assert.ok(isDoor(new URL(session.env.ANTHROPIC_BASE_URL)), label);
-      assert.ok(w.accessTokens.has(session.env.ANTHROPIC_AUTH_TOKEN), label);
-      assert.equal(session.env.ANTHROPIC_API_KEY ?? "", "", label);
-      assert.equal(session.env.ANTHROPIC_CUSTOM_HEADERS, undefined, label);
-    }
   }
   // No link leads out of the swept tree: a key behind one would be missed.
   const entries = entriesBelow(w.root);
