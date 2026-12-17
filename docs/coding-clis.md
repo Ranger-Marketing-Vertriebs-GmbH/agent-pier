@@ -78,24 +78,25 @@ home, or the owning service (for example the `ProviderHistory` instance for `his
 
 Capabilities (every one is read; a new CLI states each of them):
 
-| Capability            | The CLI ...                                                                           | Codex | Claude | OpenCode |
-| --------------------- | ------------------------------------------------------------------------------------- | ----- | ------ | -------- |
-| `accountTransfer`     | can move a session to another account (`transfer` driver member)                      | yes   | yes    | no       |
-| `transcriptCleanup`   | has transcripts the storage cleanup may delete (`history.transcriptFiles`)            | yes   | yes    | no       |
-| `storageCleanup`      | takes part in the storage cleanup                                                     | yes   | yes    | no       |
-| `transcriptIndex`     | keeps its own thread databases, which the transcript cleanup leaves alone             | yes   | no     | no       |
-| `mcpOAuth`            | has per-account MCP OAuth that AgentPier reads and starts                             | yes   | no     | no       |
-| `mcpSse`              | accepts an SSE MCP server                                                             | no    | yes    | yes      |
-| `mcpStdioCwd`         | starts a stdio MCP server in its `cwd`                                                | yes   | no     | yes      |
-| `imagePaste`          | shows pasted image paths as chips (chip-paste path; `tui.images`)                     | no    | yes    | no       |
-| `requestHandoff`      | holds a request in a hook that can be released to its own terminal dialog             | no    | yes    | no       |
-| `hookTrust`           | makes the user review new hooks before they run, so binding and registration can wait | yes   | no     | no       |
-| `pluginBridge`        | runs AgentPier's bridge in process as a CLI plugin instead of hook subprocesses       | no    | no     | yes      |
-| `keychainCredentials` | may leave keychain entries behind when its account is deleted                         | no    | yes    | no       |
-| `endpointSdkRouting`  | reaches a custom endpoint through its own SDK providers, so routes name a protocol    | no    | no     | yes      |
-| `endpointToolSearch`  | can defer MCP tool schemas on a custom endpoint that declares tool search             | yes   | yes    | no       |
-| `npmPlugins`          | can install plugins as npm packages when no catalog is available                      | no    | no     | yes      |
-| `clearResetsBinding`  | starts a new native thread on `/clear`, which the web app waits to confirm            | yes   | no     | no       |
+| Capability              | The CLI ...                                                                                          | Codex | Claude | OpenCode |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- | ----- | ------ | -------- |
+| `accountTransfer`       | can move a session to another account (`transfer` driver member)                                     | yes   | yes    | no       |
+| `transcriptCleanup`     | has transcripts the storage cleanup may delete (`history.transcriptFiles`)                           | yes   | yes    | no       |
+| `storageCleanup`        | takes part in the storage cleanup                                                                    | yes   | yes    | no       |
+| `transcriptIndex`       | keeps its own thread databases, which the transcript cleanup leaves alone                            | yes   | no     | no       |
+| `mcpOAuth`              | has per-account MCP OAuth that AgentPier reads and starts                                            | yes   | no     | no       |
+| `mcpSse`                | accepts an SSE MCP server                                                                            | no    | yes    | yes      |
+| `mcpStdioCwd`           | starts a stdio MCP server in its `cwd`                                                               | yes   | no     | yes      |
+| `imagePaste`            | shows pasted image paths as chips (chip-paste path; `tui.images`)                                    | no    | yes    | no       |
+| `requestHandoff`        | holds a request in a hook that can be released to its own terminal dialog                            | no    | yes    | no       |
+| `hookTrust`             | makes the user review new hooks before they run, so binding and registration can wait                | yes   | no     | no       |
+| `pluginBridge`          | runs AgentPier's bridge in process as a CLI plugin instead of hook subprocesses                      | no    | no     | yes      |
+| `keychainCredentials`   | may leave keychain entries behind when its account is deleted                                        | no    | yes    | no       |
+| `endpointSdkRouting`    | reaches a custom endpoint through its own SDK providers, so routes name a protocol                   | no    | no     | yes      |
+| `endpointToolSearch`    | can defer MCP tool schemas on a custom endpoint that declares tool search                            | yes   | yes    | no       |
+| `npmPlugins`            | can install plugins as npm packages when no catalog is available                                     | no    | no     | yes      |
+| `clearResetsBinding`    | starts a new native thread on `/clear`, which the web app waits to confirm                           | yes   | no     | no       |
+| `typedCommandArguments` | runs a command only when typed; the chat types a discovered command, pastes its multi-line arguments | no    | yes    | no       |
 
 Several capabilities are **bound to one CLI**: setting the flag does not give a new CLI
 a generic behaviour, it runs the owning CLI's code or shows its copy. The pins in

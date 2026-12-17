@@ -53,10 +53,15 @@ export class SlashCommandService {
     Object.assign(this, { sessions, accounts, now, recheckMs, maxAgeMs, maxEntries });
     this.cache = new Map();
     this.pending = new Map();
+    // Chat input types a discovered command whose arguments span lines
+    // (session-chat-input.js); built-ins stay pasted text.
+    if (sessions) sessions.customCommand = (session, name) => this.offers(session, name);
   }
   /** The discovered commands of a running coding-CLI session. */
   async list(sessionId) {
-    const session = await this.sessions.get(sessionId);
+    return this.discovered(await this.sessions.get(sessionId));
+  }
+  discovered(session) {
     if (!isCodingCli(session.tool) || session.purpose === "login")
       throw problem(serverMessages.chat.slashCommandsUnavailable, 409);
     const account = this.accounts.get(session.accountId);
@@ -71,6 +76,20 @@ export class SlashCommandService {
     })).finally(() => this.pending.delete(key));
     this.pending.set(key, work);
     return work;
+  }
+  /**
+   * Whether `name` is a discovered command of `session`; false when unreadable. It
+   * takes the session itself: chat input asks while it holds the session's lock.
+   */
+  async offers(session, name) {
+    try {
+      const { commands } = await this.discovered(session);
+      return commands.some(
+        (command) => command.name.toLowerCase() === name.toLowerCase(),
+      );
+    } catch {
+      return false;
+    }
   }
   async read(key, input) {
     const now = this.now();

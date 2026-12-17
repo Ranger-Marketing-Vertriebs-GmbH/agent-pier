@@ -39,11 +39,12 @@ commands only: custom commands could not be read.** Availability still depends o
 native CLI version and configuration; native menus opened by commands are handled in
 the terminal.
 
-A one-line command is typed into the terminal. For Claude Code, a command whose
-arguments span several lines is typed up to its name and the arguments are pasted
-behind it: Claude collapses a long paste to `[Pasted text]` and runs a command only
-when the prompt starts with it as typed text, so a fully pasted command would reach
-the model as plain text instead of running.
+A one-line command is typed into the terminal. For Claude Code (`typedCommandArguments`),
+a discovered command or skill whose arguments span several lines is typed up to its
+name and the arguments are pasted behind it: Claude collapses a long paste to
+`[Pasted text]` and runs a command only when the prompt starts with it as typed text.
+Built-ins such as `/clear` are not discovered, so a multi-line message that starts
+with one stays pasted text and never runs it.
 
 ## Provider failures in history
 

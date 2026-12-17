@@ -104,13 +104,16 @@ export async function writeChatTuiInput(
       paste: (value) => pasteText(manager, target, value),
     });
   } else if (!submitOnly) {
-    await onPhase("paste-intent");
     const prefix = pastePrefix();
-    split = !slash && !prefix && splitSlashCommand(session.tool, text);
+    // Only a discovered command or skill: built-ins such as /clear stay pasted text.
+    const candidate = !slash && !prefix && splitSlashCommand(session.tool, text);
+    if (candidate && (await manager.customCommand?.(session, candidate.name)))
+      split = candidate;
+    await onPhase("paste-intent");
     if (slash) await sendSlashCommand(manager, session, text, false);
     else if (split) {
-      await manager.tmux(["send-keys", "-l", "-t", target, "--", split[0]]);
-      await pasteText(manager, target, split[1]);
+      await manager.tmux(["send-keys", "-l", "-t", target, "--", split.head]);
+      await pasteText(manager, target, split.rest);
     } else await pasteText(manager, target, prefix + text);
     await onPhase("pasted");
   }

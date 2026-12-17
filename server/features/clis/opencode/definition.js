@@ -58,6 +58,7 @@ const definition = {
     npmPlugins: true,
     pluginBridge: true,
     clearResetsBinding: false,
+    typedCommandArguments: false,
   },
   mcpLoginCommand: (name) => `opencode mcp auth ${name}`,
   mcpSetup: ({ endpoint }) => ({
