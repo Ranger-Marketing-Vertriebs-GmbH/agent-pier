@@ -18,7 +18,7 @@ function fixture(t) {
 }
 
 for (const tool of ["claude", "codex"])
-  test(`${tool} sessions receive --add-dir for the session directory`, (t) => {
+  test(`${tool} sessions receive a grant for the session directory`, (t) => {
     const f = fixture(t);
     const launch = { args: ["--existing"], launchMode: "default" };
     const granted = grantAttachmentAccess({
@@ -31,13 +31,14 @@ for (const tool of ["claude", "codex"])
     });
     const expected = attachmentDirectory(f.dataDir, "account", "session");
     assert.equal(granted.directory, expected);
-    assert.deepEqual(launch.args, [
-      "--existing",
-      "--add-dir",
-      expected,
-      // Only Codex has a sandbox that would otherwise discard the added root.
-      ...(tool === "codex" ? ["-c", 'sandbox_mode="workspace-write"'] : []),
-    ]);
+    const grant =
+      tool === "claude"
+        ? [
+            "--settings",
+            JSON.stringify({ permissions: { additionalDirectories: [expected] } }),
+          ]
+        : ["--add-dir", expected, "-c", 'sandbox_mode="workspace-write"'];
+    assert.deepEqual(launch.args, ["--existing", ...grant]);
     assert.equal(fs.statSync(expected).isDirectory(), true);
   });
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { installedClis, isolatedHome } from "../helpers/cli-contract.js";
 import { anthropicMock } from "../helpers/anthropic-mock.js";
+import { grantAttachmentAccess } from "../../server/features/sessions/attachment-access.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { NativeSessionBinding } from "../../server/features/sessions/native-session-binding.js";
 import { shellQuote } from "../../server/lib/launch-serialization.js";
@@ -55,12 +56,18 @@ test(
     const account = accounts.create({ name: "contract", tool: "claude" });
     const bindings = new NativeSessionBinding({ dataDir: accounts.dataDir, accounts });
     const id = "0f7a1c52-6a8e-4b3c-9d21-5e4f3a2b1c0d";
-    const prepared = await bindings.prepare({
-      id,
-      account,
-      cwd: project,
-      launch: { command: claude, args: [], env: {} },
-    });
+    // A folder trust prompt here would block SessionStart and the first turn.
+    const launch = { command: claude, args: [], env: {} };
+    assert.ok(
+      grantAttachmentAccess({
+        tool: "claude",
+        dataDir: accounts.dataDir,
+        accountId: account.id,
+        sessionId: id,
+        launch,
+      }),
+    );
+    const prepared = await bindings.prepare({ id, account, cwd: project, launch });
     const session = {
       id,
       tool: "claude",

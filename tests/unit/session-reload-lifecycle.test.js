@@ -90,8 +90,8 @@ test("reload preflight verifies exact native history and keeps current model; re
   const launch = await f.restartReload(f.session, plan);
   assert.equal(launch.args.includes("--session-id"), false);
   assert.deepEqual(launch.args.slice(-4), [
-    "--add-dir",
-    "/tmp/attachments",
+    "--settings",
+    '{"permissions":{"additionalDirectories":["/tmp/attachments"]}}',
     "--resume",
     "native-exact",
   ]);
@@ -305,8 +305,8 @@ test("a reloaded sandboxed session comes back wrapped in nono, with resume flags
     "/bin/sh",
     "--model",
     "claude-opus-4-6",
-    "--add-dir",
-    "/tmp/attachments",
+    "--settings",
+    '{"permissions":{"additionalDirectories":["/tmp/attachments"]}}',
     "--resume",
     "native-exact",
   ]);

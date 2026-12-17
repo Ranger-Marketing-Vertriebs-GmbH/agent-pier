@@ -8,7 +8,7 @@ import { attachmentDirectory } from "../../server/features/chat/chat-attachments
 // The sandbox has no real `claude` binary installed. Swap in `/bin/sh` for the
 // actual process (it exits instantly, which also drives the session to
 // "stopped" so the delete test does not need a separate stop call) while
-// still exercising the real account/launch pipeline that computes --add-dir
+// still exercising the real account/launch pipeline that computes --settings
 // and --session-id onto the returned launch object.
 function stubClaudeExecutable(f, script = "true") {
   const original = f.application.accounts.command.bind(f.application.accounts);
@@ -30,7 +30,7 @@ async function untilStopped(f, id, timeout = 5000) {
   assert.fail("Timed out waiting for the stubbed session to stop");
 }
 
-test("a launched claude session records its attachment directory and passes --add-dir", async (t) => {
+test("local Claude gets only its own attachment directory through inline settings", async (t) => {
   const f = await applicationFixture(t);
   const capture = path.join(f.root, "claude-arguments.json");
   const executable = path.join(f.root, "capture-claude.mjs");
@@ -62,8 +62,10 @@ test("a launched claude session records its attachment directory and passes --ad
   // the arguments observed by the executable, which remain after that cleanup.
   await untilStopped(f, session.id);
   const args = JSON.parse(fs.readFileSync(capture, "utf8"));
-  assert.equal(args.includes("--add-dir"), true);
-  assert.equal(args[args.indexOf("--add-dir") + 1], expected);
+  assert.equal(args.includes("--add-dir"), false);
+  assert.deepEqual(JSON.parse(args[args.indexOf("--settings") + 1]), {
+    permissions: { additionalDirectories: [expected] },
+  });
 });
 
 test("deleting a session removes its attachment directory", async (t) => {

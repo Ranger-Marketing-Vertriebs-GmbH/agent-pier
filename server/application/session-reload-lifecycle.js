@@ -92,8 +92,7 @@ export function createReloadLifecycle(services) {
       });
     // Same declaration as the first launch: a reloaded session re-runs the adapter
     // chain, so it would otherwise keep every adapter grant but lose its
-    // attachments. opencode reaches them through its own config reference rather
-    // than --add-dir, so it needs the grant just as much.
+    // attachments. Every CLI needs the sandbox grant regardless of its own settings.
     if (session.attachments?.directory)
       launch = addGrant(launch, {
         access: "allow",
