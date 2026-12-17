@@ -12,6 +12,17 @@ export function isNativeSlashCommand(tool, text) {
   );
 }
 
+/**
+ * A Claude command whose arguments span lines: `[head, rest]` or null. Claude runs
+ * a command only when the prompt starts with it as typed text; a pasted one becomes
+ * "[Pasted text]" and starts nothing. The head is typed, the arguments pasted.
+ */
+export function splitSlashCommand(tool, text) {
+  if (tool !== "claude" || !text.includes("\n")) return null;
+  const match = /^(\/[a-z][a-z0-9_:-]*)[ \n]+(?=\S)/i.exec(text);
+  return match ? [`${match[1]} `, text.slice(match[0].length)] : null;
+}
+
 /** Slash commands belong to the native TUI, not the provider's message queue. */
 export async function sendSlashCommand(manager, session, text, submit) {
   if (!isNativeSlashCommand(session.tool, text)) return false;

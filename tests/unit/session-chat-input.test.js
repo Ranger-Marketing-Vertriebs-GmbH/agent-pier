@@ -74,7 +74,7 @@ test("direct multiline input preserves data and journals intents before external
 test("slash commands use literal input while multiline slash mentions use paste", async () => {
   for (const [text, command] of [
     ["/clear", "send-keys"],
-    ["/clear\nexplain", "load-buffer"],
+    ["/tmp/a\nexplain", "load-buffer"],
   ]) {
     const manager = transport();
     await chat.writeChatTuiInput(manager, { id: "one", tool: "claude" }, text);
@@ -82,6 +82,36 @@ test("slash commands use literal input while multiline slash mentions use paste"
     if (command === "send-keys")
       assert.deepEqual(manager.events[0].args.slice(-2), ["--", "/clear"]);
   }
+});
+
+test("a Claude command with multiline arguments types the command and pastes the rest", async () => {
+  const manager = transport();
+  let confirmed;
+  await chat.writeChatTuiInput(
+    manager,
+    { id: "one", tool: "claude" },
+    "/pstack:run Build it\nwith tests",
+    { confirmSubmit: async (options) => (confirmed = options) },
+  );
+  assert.deepEqual(
+    manager.events.map((event) => event.args[0]),
+    ["send-keys", "load-buffer", "paste-buffer", "send-keys"],
+  );
+  assert.deepEqual(manager.events[0].args.slice(-2), ["--", "/pstack:run "]);
+  assert.equal(manager.events[1].input, "Build it\nwith tests");
+  assert.deepEqual(confirmed, { slash: true });
+});
+
+test("multiline commands stay pasted for other CLIs and behind a draft", async () => {
+  const codex = transport();
+  await chat.writeChatTuiInput(codex, { id: "one", tool: "codex" }, "/review a\nb");
+  assert.equal(codex.events[0].args[0], "load-buffer");
+  const draft = transport();
+  await chat.writeChatTuiInput(draft, { id: "one", tool: "claude" }, "/review a\nb", {
+    pastePrefix: () => "\n",
+  });
+  assert.equal(draft.events[0].args[0], "load-buffer");
+  assert.equal(draft.events[0].input, "\n/review a\nb");
 });
 
 test("paste errors clean up the buffer and never submit or retry", async () => {
