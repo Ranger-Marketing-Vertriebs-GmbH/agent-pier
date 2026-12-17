@@ -144,12 +144,19 @@ export async function sessionTestBrowser(what) {
   if (named) {
     browser = { available: fs.existsSync(named), name: "Test", executablePath: named };
   } else {
+    const timed = async (executablePath) => {
+      const started = Date.now();
+      const outcome = await probeLaunch(executablePath);
+      probes.push(`${executablePath} ${outcome} in ${Date.now() - started} ms`);
+      return outcome;
+    };
     const check = new BrowserLaunchCheck({
+      // "slow" counts as starting. On a loaded runner the first start of the Chromium
+      // without a usable sandbox printed nothing for 20 s, so it was chosen and every
+      // start of it failed; its next start, now warm, says so within 1 s.
       probe: async (executablePath) => {
-        const started = Date.now();
-        const outcome = await probeLaunch(executablePath);
-        probes.push(`${executablePath} ${outcome} in ${Date.now() - started} ms`);
-        return outcome;
+        const outcome = await timed(executablePath);
+        return outcome === "slow" ? timed(executablePath) : outcome;
       },
     });
     await check.prepare(browserCandidates());
