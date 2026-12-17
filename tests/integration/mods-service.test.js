@@ -52,6 +52,21 @@ test("mods: submit, approve, enable, list the tool and call it", async (t) => {
   assert.equal(f.application.mods, mods);
 });
 
+test("mods: the notice of a waiting request names its mod, so a tap opens it", async (t) => {
+  const { cwd, mods, f } = await setup(t);
+  const sent = [];
+  t.mock.method(f.application.notifications, "notify", async (event) => {
+    sent.push(event);
+    return { devices: 0, reason: "no-device" };
+  });
+  await writeDraft(cwd, "echo");
+  await mods.submit({ sessionId: "s1", path: "echo" });
+  assert.deepEqual(
+    sent.map(({ kind, modId }) => ({ kind, modId })),
+    [{ kind: "mod", modId: "echo" }],
+  );
+});
+
 test("mods: a mod that was never installed cannot be enabled", async (t) => {
   const { cwd, mods } = await setup(t);
   await writeDraft(cwd, "echo");

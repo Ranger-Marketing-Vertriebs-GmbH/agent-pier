@@ -156,6 +156,8 @@ test("notify.send reaches the owner and is limited to 30 per hour", async () => 
   assert.equal(calls.notify[0].kind, "mod");
   assert.equal(calls.notify[0].title, "Hi");
   assert.equal(calls.notify[0].preview, "m");
+  // A tap on the notice opens the mod.
+  assert.equal(calls.notify[0].modId, "demo");
   for (let i = 1; i < 30; i++) await api.handle("demo", "notify.send", { title: "n" });
   await rejects(api.handle("demo", "notify.send", { title: "n" }), "MOD_RATE_LIMIT", 429);
   clock.at += 3_600_001;
@@ -260,6 +262,7 @@ test("sessions.start delivers, resumes, launches new and falls back to a notific
   );
   assert.equal(calls.notify.at(-1).preview, "e");
   assert.equal(calls.notify.at(-1).kind, "mod");
+  assert.equal(calls.notify.at(-1).modId, "demo");
 });
 
 test("sessions.start notifies at the 7th start in an hour; deliveries do not count", async () => {

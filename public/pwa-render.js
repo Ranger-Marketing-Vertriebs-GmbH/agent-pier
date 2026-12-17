@@ -8,8 +8,9 @@
   // A rebuild's question: `<rebuildId>:<questionId>`.
   const question = `${uuid}:[A-Za-z0-9][A-Za-z0-9_.-]{0,79}`;
   const linkPattern = new RegExp(
-    `^/(?:|inbox(?:/(?:question|approval|gate|action|team)/${id})?|craft/${uuid}|sessions/${id}/chat|pipelines/runs/${id}|agents(?:/${id}/(?:settings(?:\\?tab=capabilities&page=memory)?|chats/${id}))?|projects/${id}\\?tab=tickets|connections\\?section=github|mods|settings/(?:github|notifications|updates))$`,
+    `^/(?:|inbox(?:/(?:question|approval|gate|action|team)/${id})?|craft/${uuid}|sessions/${id}/chat|pipelines/runs/${id}|agents(?:/${id}/(?:settings(?:\\?tab=capabilities&page=memory)?|chats/${id}))?|projects/${id}\\?tab=tickets|connections\\?section=github|mods(?:/[a-z][a-z0-9-]{1,30})?|settings/(?:github|notifications|updates))$`,
   );
+  const modId = /^[a-z][a-z0-9-]{1,30}$/;
   // The grouping tags of push-content.js pushSource: a session, rebuild, run, agent
   // chat, agent or a project's ticket sequences, or its label rules of one ticket
   // source; ungrouped, the event's id (a rebuild question's too).
@@ -25,6 +26,13 @@
 
   /** The page a notification opens; an older payload without a link still works. */
   function target(data) {
+    // A mod's notice opens that mod, where a waiting request is approved.
+    if (
+      data?.link === "/mods" &&
+      typeof data.modId === "string" &&
+      modId.test(data.modId)
+    )
+      return `/mods/${data.modId}`;
     if (typeof data?.link === "string" && linkPattern.test(data.link)) return data.link;
     if (data?.kind === "github-token") return "/connections?section=github";
     if (

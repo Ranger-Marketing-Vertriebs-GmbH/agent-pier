@@ -317,6 +317,15 @@ unknown type always shows a notification, because iOS can end a subscription who
 workers of versions up to 2.24.0-rc.1 still drop unknown types silently until the browser loads
 the current worker.
 
+A new service worker takes over as soon as the browser has loaded it. The browser looks for
+one when a page of AgentPier loads; an installed app that comes back from the background
+asks for it then, at most once an hour. Up to 2.24.0-rc.12 a new worker waited until the
+app was closed completely: on an iPhone or iPad, swipe AgentPier out of the app switcher
+and open it again, twice, to replace such an old one.
+
+A mod's notification, such as a request that waits for your approval, opens that mod on
+the Mods page.
+
 ## Apple devices after updating to 2.0
 
 Earlier versions sent push messages with a sender address that Apple's push service
