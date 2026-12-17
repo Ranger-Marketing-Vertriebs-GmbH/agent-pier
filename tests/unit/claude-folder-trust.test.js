@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { folderTrustScreen } from "../../server/features/requests/claude-folder-trust.js";
 import {
   folderScreen,
+  folderScreen352,
   folderScreenWithWarnings,
 } from "../fixtures/requests/claude-folder-trust.js";
 
@@ -65,5 +66,15 @@ test("settings warnings printed above the dialog do not hide folder trust", () =
       "/fixture/project",
     ),
     null,
+  );
+});
+
+test("Claude 2.1.352 folder trust with its lowercase footer is recognized", () => {
+  assert.deepEqual(folderTrustScreen(folderScreen352(), "/fixture/project"), {
+    selected: "exit",
+  });
+  assert.deepEqual(
+    folderTrustScreen(folderScreen352("/fixture/project", "trust"), "/fixture/project"),
+    { selected: "trust" },
   );
 });

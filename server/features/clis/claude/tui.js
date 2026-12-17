@@ -243,27 +243,54 @@ function unsupportedPicker(raw) {
   );
 }
 
+// What Claude prints after a change. 2.1.352 names the alias and the id, wrapped on
+// narrow panes: "Model set to sonnet (claude-sonnet-5-5) for this session only".
+const modelChange =
+  /(?:^|\n)[^A-Za-z0-9\n]*(?:(?:Set model to|Current model:)\s+([^\n]+)|Model set to\s+\S+\s+\((claude-[a-z0-9.-]+(?:\[1m\])?)\))/g;
+// A clipped row or one another notice was drawn into ("Fabl… · ✔ Update installed")
+// is no model name.
+const modelText = /^[A-Za-z][\w.\-/:@ ]*(?:\[1m\])?(?: \([^()·…]*\))*$/;
+
+/** "claude-sonnet-5-5[1m]" as Claude Code displays it: "Sonnet 5.5 (1M context)". */
+function displayedId(id) {
+  const parts = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(id);
+  if (!parts) return id;
+  const [, family, major, minor, extended] = parts;
+  return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}${extended ? " (1M context)" : ""}`;
+}
+
 function currentModel(raw) {
   const text = plain(raw);
   const header = text.match(headerLabel)?.[1]?.trim();
   if (header) return header;
-  const changes = [...text.matchAll(/(?:Set model to|Current model:)\s+([^\n]+)/g)];
-  if (changes.length)
-    return changes
-      .at(-1)[1]
-      .replace(
-        /\s+(?:for this session only|and saved as your default\b|with .+ effort).*$/,
-        "",
-      )
-      .trim();
-  return null;
+  const change = [...text.matchAll(modelChange)].at(-1);
+  if (!change) return null;
+  if (change[2]) return displayedId(change[2]);
+  const name = change[1]
+    .replace(
+      /\s+(?:for this session only|and saved as your default\b|with .+ effort).*$/,
+      "",
+    )
+    .trim();
+  return modelText.test(name) ? name : null;
 }
 
 function promptReady(raw) {
-  if (pickerFooter(styledLines(raw))) return false;
-  if (promptBlocking.test(plain(raw))) return false;
   const lines = styledLines(raw);
+  if (pickerFooter(lines)) return false;
   const { index, footerText } = promptRow(lines);
+  // Between its two rules the composer is live: the transcript above it and the draft
+  // inside may quote a dialog, so only the rows below can block. Without the rules the
+  // whole screen counts; a numbered row is a dialog's option, not the composer.
+  const bottom =
+    border(lines[index - 1]?.text || "") && !selectedOption.test(lines[index].text)
+      ? lines.findIndex((line, row) => row > index && border(line.text))
+      : -1;
+  const live = lines
+    .slice(bottom + 1)
+    .map((line) => line.text)
+    .join("\n");
+  if (promptBlocking.test(live)) return false;
   const hasFooter =
     promptFooterHints.test(footerText) ||
     /shift\+tab|bypass permissions/i.test(footerText) ||

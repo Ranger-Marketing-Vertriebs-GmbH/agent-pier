@@ -69,7 +69,8 @@ function keyConfirmationDialog(lines) {
       /^─{20,}$/.test(line.trim()) &&
       lines[index + 1]?.trim() === "Detected a custom API key in your environment",
   );
-  if (heading < 0 || lastLine(lines) !== "Enter to confirm · Esc to cancel") return null;
+  if (heading < 0 || !/^Enter to confirm · Esc to cancel$/i.test(lastLine(lines)))
+    return null;
   if (!hasLine(lines, "Do you want to use this API key?")) return null;
   const rows = marked(lines, /^\s*(❯| )\s*(Yes|No \(recommended\))$/);
   if (rows.length !== 2) return null;
@@ -87,7 +88,7 @@ function keyConfirmationDialog(lines) {
 function securityNotesDialog(lines) {
   if (
     !hasLine(lines, "Security notes:") ||
-    !/^Press Enter to continue(…|\.{3})?$/.test(lastLine(lines))
+    !/^Press Enter to continue(…|\.{3})?$/i.test(lastLine(lines))
   )
     return null;
   return {
@@ -163,7 +164,7 @@ function autoModeBillingDialog(lines) {
   if (
     footer.length > 80 ||
     footer.includes("❯") ||
-    !/(?:^|·\s*)(?:Enter to continue|Esc to cancel)(?:\s*·|$)/.test(footer) ||
+    !/(?:^|·\s*)(?:Enter to continue|Esc to cancel)(?:\s*·|$)/i.test(footer) ||
     rows.slice(0, -1).some((line) => rule(line) || /^\s*[❯›]/.test(line))
   )
     return null;
@@ -195,7 +196,7 @@ function addedFolderDialog(raw, folders) {
   };
 }
 function unknownDialog(lines, text) {
-  const footer = /(Enter to confirm|Press Enter to continue)/.test(lastLine(lines));
+  const footer = /(Enter to confirm|Press Enter to continue)/i.test(lastLine(lines));
   if (!footer || !text.includes("❯")) return null;
   const rows = marked(lines, /^\s*(❯| )\s*(?:\d+\. )?(\S.*)$/);
   if (rows.filter((m) => m[1] === "❯").length !== 1) return null;
