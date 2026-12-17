@@ -1,7 +1,5 @@
-// Claude Code asks at startup whether to trust each folder passed with --add-dir that
-// it does not trust yet ("Adding a new directory:"). AgentPier passes only the chat
-// attachment folder (clis/claude/session-config.js) and records its trust beforehand
-// (clis/claude/attachment-trust.js); this recognizes the dialog for when it shows anyway.
+// Sessions launched before the switch to inline settings can still be waiting at
+// Claude's --add-dir dialog. Only recognize the session's own attachment folder.
 import { realpathSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { wrappedPath } from "./claude-folder-trust.js";

@@ -106,7 +106,7 @@ export function inlineMcpNames() {
 }
 
 /**
- * Adds the chat attachment `directory` with --add-dir, like Claude Code. Codex ignores
+ * Adds the chat attachment `directory` with --add-dir. Codex ignores
  * the flag while its sandbox stays read-only, which is its default. The YOLO launch
  * mode already runs without a sandbox, so pinning workspace-write there would only
  * narrow what the operator asked for; every other mode has the sandbox raised to make

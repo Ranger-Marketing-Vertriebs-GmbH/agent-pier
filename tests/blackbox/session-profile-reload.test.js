@@ -116,6 +116,12 @@ test("Reload & resume keeps the permission mode a task profile launched with", a
   });
   assert.ok(reload.ok, await reload.clone().text());
   const rows = await until(launches, (rows) => rows.length === 2);
+  for (const { args } of rows) {
+    assert.equal(args.includes("--add-dir"), false);
+    assert.deepEqual(JSON.parse(args[args.indexOf("--settings") + 1]), {
+      permissions: { additionalDirectories: [session.attachments.directory] },
+    });
+  }
   assert.equal(permissionMode(rows[0].args), "plan");
   assert.ok(rows[1].args.includes("--resume"), JSON.stringify(rows[1].args));
   assert.equal(permissionMode(rows[1].args), "plan", JSON.stringify(rows[1].args));

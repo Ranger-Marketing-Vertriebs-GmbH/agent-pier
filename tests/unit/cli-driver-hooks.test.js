@@ -380,13 +380,21 @@ test("grantDirectory adds each CLI's attachment grant like the launch did", () =
     });
     return { granted, args: launch.args, ensured };
   };
+  const settings = [
+    "--settings",
+    '{"permissions":{"additionalDirectories":["/att/s1"]}}',
+  ];
   const add = ["--add-dir", "/att/s1"];
   for (const reload of [false, true]) {
     const ensured = reload ? 0 : 1;
-    assert.deepEqual(grant("claude", { reload }), { granted: true, args: add, ensured });
+    assert.deepEqual(grant("claude", { reload }), {
+      granted: true,
+      args: settings,
+      ensured,
+    });
     assert.deepEqual(grant("claude", { reload, launchMode: "bypass" }), {
       granted: true,
-      args: add,
+      args: settings,
       ensured,
     });
     assert.deepEqual(grant("codex", { reload }), {

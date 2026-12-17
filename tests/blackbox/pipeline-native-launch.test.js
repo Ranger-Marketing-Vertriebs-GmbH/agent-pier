@@ -136,6 +136,7 @@ for (const providerId of [null, "openrouter", "zai", "zai-coding-plan"])
         assert.equal(argv.args[0], prefix);
         assertAutonomous(tool, argv.args);
         assert.equal(argv.args.includes("--add-dir"), false);
+        if (tool === "claude") assert.equal(argv.args.includes("--settings"), false);
         assert.match(argv.prompt, /Role retained/);
         const binding = JSON.parse(
           await fs.readFile(

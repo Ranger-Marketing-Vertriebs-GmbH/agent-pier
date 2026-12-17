@@ -120,7 +120,7 @@ const drivers = new Map();
  *   (Codex's CA file on macOS, Claude Code's socket folder, and for every CLI the
  *   folders a managed account links to the CLI's own profile).
  * grantDirectory(launch, directory, { reload, ensure, profile, accountDirectory }):
- *   grants the chat attachment folder (`--add-dir`, Codex's sandbox, or OpenCode's
+ *   grants the chat attachment folder (Claude settings, Codex --add-dir or OpenCode's
  *   profile reference); returns whether it did.
  * addMcpServer(launch, { name, command, args, env? } or { name, url, bearer },
  *   claude?): adds a stdio or HTTP MCP server to the launch's own `args`/`env`
