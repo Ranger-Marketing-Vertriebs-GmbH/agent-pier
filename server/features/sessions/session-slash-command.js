@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { isCodingCli } from "../clis/catalog.js";
+import { cliDefinition, isCodingCli } from "../clis/catalog.js";
 
 export function isNativeSlashCommand(tool, text) {
   return (
@@ -13,14 +13,18 @@ export function isNativeSlashCommand(tool, text) {
 }
 
 /**
- * A Claude command whose arguments span lines: `[head, rest]` or null. Claude runs
- * a command only when the prompt starts with it as typed text; a pasted one becomes
- * "[Pasted text]" and starts nothing. The head is typed, the arguments pasted.
+ * A command whose arguments span lines: `{ name, head, rest }` or null. A CLI with
+ * `typedCommandArguments` (Claude Code) runs a command only when the prompt starts
+ * with it as typed text; a long paste becomes "[Pasted text]" and starts nothing.
  */
 export function splitSlashCommand(tool, text) {
-  if (tool !== "claude" || !text.includes("\n")) return null;
-  const match = /^(\/[a-z][a-z0-9_:-]*)[ \n]+(?=\S)/i.exec(text);
-  return match ? [`${match[1]} `, text.slice(match[0].length)] : null;
+  if (!isCodingCli(tool) || !cliDefinition(tool).capabilities.typedCommandArguments)
+    return null;
+  if (!text.includes("\n")) return null;
+  const match = /^\/([a-z][a-z0-9_:-]*)[ \n]+(?=\S)/i.exec(text);
+  return match
+    ? { name: match[1], head: `/${match[1]} `, rest: text.slice(match[0].length) }
+    : null;
 }
 
 /** Slash commands belong to the native TUI, not the provider's message queue. */

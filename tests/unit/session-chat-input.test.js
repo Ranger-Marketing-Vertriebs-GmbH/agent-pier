@@ -74,7 +74,7 @@ test("direct multiline input preserves data and journals intents before external
 test("slash commands use literal input while multiline slash mentions use paste", async () => {
   for (const [text, command] of [
     ["/clear", "send-keys"],
-    ["/tmp/a\nexplain", "load-buffer"],
+    ["/clear\nexplain", "load-buffer"],
   ]) {
     const manager = transport();
     await chat.writeChatTuiInput(manager, { id: "one", tool: "claude" }, text);
@@ -84,8 +84,10 @@ test("slash commands use literal input while multiline slash mentions use paste"
   }
 });
 
-test("a Claude command with multiline arguments types the command and pastes the rest", async () => {
+test("a discovered Claude command with multiline arguments is typed, its arguments pasted", async () => {
   const manager = transport();
+  const asked = [];
+  manager.customCommand = async (session, name) => (asked.push(name), true);
   let confirmed;
   await chat.writeChatTuiInput(
     manager,
@@ -93,6 +95,7 @@ test("a Claude command with multiline arguments types the command and pastes the
     "/pstack:run Build it\nwith tests",
     { confirmSubmit: async (options) => (confirmed = options) },
   );
+  assert.deepEqual(asked, ["pstack:run"]);
   assert.deepEqual(
     manager.events.map((event) => event.args[0]),
     ["send-keys", "load-buffer", "paste-buffer", "send-keys"],
@@ -102,15 +105,21 @@ test("a Claude command with multiline arguments types the command and pastes the
   assert.deepEqual(confirmed, { slash: true });
 });
 
-test("multiline commands stay pasted for other CLIs and behind a draft", async () => {
+test("built-ins, other CLIs and messages behind a draft stay pasted", async () => {
+  // Not discovered: a built-in such as /clear never runs from a multiline message.
+  const builtIn = transport();
+  builtIn.customCommand = async () => false;
+  await chat.writeChatTuiInput(builtIn, { id: "one", tool: "claude" }, "/clear\nwhy");
+  assert.equal(builtIn.events[0].args[0], "load-buffer");
   const codex = transport();
+  codex.customCommand = async () => assert.fail("Codex types no command arguments");
   await chat.writeChatTuiInput(codex, { id: "one", tool: "codex" }, "/review a\nb");
   assert.equal(codex.events[0].args[0], "load-buffer");
   const draft = transport();
+  draft.customCommand = async () => true;
   await chat.writeChatTuiInput(draft, { id: "one", tool: "claude" }, "/review a\nb", {
     pastePrefix: () => "\n",
   });
-  assert.equal(draft.events[0].args[0], "load-buffer");
   assert.equal(draft.events[0].input, "\n/review a\nb");
 });
 

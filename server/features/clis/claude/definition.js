@@ -59,6 +59,7 @@ const definition = {
     npmPlugins: false,
     pluginBridge: false,
     clearResetsBinding: false,
+    typedCommandArguments: true,
   },
   mcpLoginCommand: () => "/mcp",
   mcpSetup: ({ quoted }) => ({
