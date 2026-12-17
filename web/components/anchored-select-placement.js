@@ -31,7 +31,13 @@ export function menuPlacement({ field, origin, scale = 1, top, bottom }) {
 export function scrollClip(element) {
   let top = -Infinity,
     bottom = Infinity;
-  for (let node = element?.parentElement; node; node = node.parentElement) {
+  // The viewport is not one of them: a page that locks its scroll gives <body> and
+  // <html> overflow hidden, and a body whose content is fixed has no height.
+  for (
+    let node = element?.parentElement;
+    node && node !== document.body && node !== document.documentElement;
+    node = node.parentElement
+  ) {
     const style = getComputedStyle(node);
     if (style.overflowY === "visible" && style.overflowX === "visible") continue;
     const box = node.getBoundingClientRect();
