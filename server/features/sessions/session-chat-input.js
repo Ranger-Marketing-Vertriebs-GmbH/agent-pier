@@ -9,7 +9,11 @@ import { pidStart } from "../../../vendor/agentbus/core/proc.js";
 import { assertInteractiveSession } from "../pipelines/native-session.js";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { isNativeSlashCommand, sendSlashCommand } from "./session-slash-command.js";
+import {
+  isNativeSlashCommand,
+  sendSlashCommand,
+  splitSlashCommand,
+} from "./session-slash-command.js";
 import { problem } from "../../lib/storage.js";
 import { SESSION_PREFIX } from "./tmux-naming.js";
 import {
@@ -82,6 +86,7 @@ export async function writeChatTuiInput(
         ? await claudeImageMessage(text)
         : null
       : message;
+  let split = null;
   if (resume === "text" && !images)
     throw problem(serverMessages.sessionInput.invalid, 400);
   if (!submitOnly && images) {
@@ -100,8 +105,13 @@ export async function writeChatTuiInput(
     });
   } else if (!submitOnly) {
     await onPhase("paste-intent");
+    const prefix = pastePrefix();
+    split = !slash && !prefix && splitSlashCommand(session.tool, text);
     if (slash) await sendSlashCommand(manager, session, text, false);
-    else await pasteText(manager, target, pastePrefix() + text);
+    else if (split) {
+      await manager.tmux(["send-keys", "-l", "-t", target, "--", split[0]]);
+      await pasteText(manager, target, split[1]);
+    } else await pasteText(manager, target, prefix + text);
     await onPhase("pasted");
   }
   // Preserve the native Codex literal-input paste-burst separation.
@@ -109,7 +119,8 @@ export async function writeChatTuiInput(
   await onPhase("submit-intent");
   await manager.tmux(["send-keys", "-t", target, "Enter"]);
   await onPhase("submitted");
-  await confirmSubmit({ slash });
+  // A typed command may open its own picker, like a one-line one.
+  await confirmSubmit({ slash: slash || Boolean(split) });
 }
 
 // Native release validation is separate from transport and screen characterization.
