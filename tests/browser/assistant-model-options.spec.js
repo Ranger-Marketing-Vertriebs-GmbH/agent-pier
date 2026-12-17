@@ -176,3 +176,22 @@ for (const [language, text] of Object.entries(copy))
       await expect(group(page, text.group)).toHaveCount(0);
     });
   });
+
+test.describe("phone", () => {
+  test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  // A phone page locks its scroll: <body> clips with no height of its own. A tapped
+  // model field opens its search instead of closing it at once.
+  test("a tapped model field opens its search", async ({ page }) => {
+    await setup(page, "de");
+    await page.goto(settingsPath("identity"));
+    const model = page.getByRole("combobox", { name: "Modell", exact: true });
+    await model.scrollIntoViewIfNeeded();
+    await model.tap();
+    await expect(
+      page.getByRole("combobox", { name: "Modelle suchen", exact: true }),
+    ).toBeFocused();
+    await page.getByRole("option").filter({ hasText: "z-ai/glm-5.3" }).tap();
+    await expect(model).toHaveValue("z-ai/glm-5.3");
+  });
+});
