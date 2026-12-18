@@ -179,5 +179,6 @@ export default function useDictation({ text, onText, onFinished }) {
     };
   }, [stop]);
   useEffect(() => release, [release]);
-  return { phase, level, notice, start, stop, dismiss: () => setNotice(null) };
+  const dismiss = useCallback(() => setNotice(null), []);
+  return { phase, level, notice, start, stop, dismiss };
 }

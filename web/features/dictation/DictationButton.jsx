@@ -18,6 +18,9 @@ const ownerFixes = [
   "vaultUpdate",
 ];
 
+// How long the note of a stopped dictation stays.
+const stoppedNoticeMs = 2000;
+
 function noticeText(notice, setup) {
   if (!notice) return "";
   if (notice.kind === "status") return copy[notice.code] || "";
@@ -66,6 +69,13 @@ export default function DictationButton({ text, onText, disabled = false }) {
     setSubmitText(null);
     if (text === submitText) button.current?.form?.requestSubmit();
   }, [submitText, text]);
+  // A stop the owner asked for only confirms it: the note goes after a moment. Errors
+  // and other ends (time limit, restart) stay until they are closed.
+  useEffect(() => {
+    if (notice?.kind !== "ended" || notice.code !== "stopped") return;
+    const timer = setTimeout(dismiss, stoppedNoticeMs);
+    return () => clearTimeout(timer);
+  }, [notice, dismiss]);
   const shown = notice && notice.kind !== "status" ? noticeText(notice, setup) : "";
   const hint = reason && hintOpen ? copy.reasons[reason] || copy.reasons.unknown : shown;
   const close = () => {

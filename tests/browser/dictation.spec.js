@@ -111,6 +111,10 @@ test("agent chat: tapping the microphone writes live text into the field", async
   await stop.click();
   await expect(field).toHaveValue("Hi, please check the tests.");
   await expect(page.getByRole("button", { name: "Start dictation" })).toBeVisible();
+  // The note of a stop the owner asked for closes on its own.
+  const note = page.locator(".dictation-hint", { hasText: "Dictation stopped." });
+  await expect(note).toBeVisible();
+  await expect(note).toBeHidden({ timeout: 4000 });
   // The real worklet sent 100 ms frames of 16-bit PCM at 16 kHz.
   expect(stream.bytes % 3200).toBe(0);
   expect(stream.stops).toBe(1);

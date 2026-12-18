@@ -1034,7 +1034,8 @@ chat and the chat view of a coding session (Claude Code, Codex, OpenCode). Tap t
 microphone, speak, and the words appear live in AgentPier's message field, where
 interim results are replaced by final ones; tap again to stop. The text stays in the
 field for editing; **Send dictated messages right away** in the speech settings sends
-it once the dictation ends (off by default). The session chat fills AgentPier's
+it once the dictation ends (off by default). The note that confirms a stop closes after two
+seconds; errors and other ends (time limit, restart) stay until closed. The session chat fills AgentPier's
 composer, never the CLI's own input line.
 
 The browser records with an audio worklet and streams 16 kHz mono PCM, so Chrome,
