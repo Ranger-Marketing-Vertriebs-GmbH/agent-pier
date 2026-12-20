@@ -15,8 +15,6 @@ export const chat = Object.freeze({
   attachmentTooLarge: "Der Bildanhang ist größer als 10 MiB.",
   attachmentUnsupportedFormat:
     "Keine unterstützte Rastergrafik. Erlaubt sind PNG, JPEG, GIF, WebP und AVIF.",
-  attachmentLimitReached:
-    "Diese Session hat die Höchstzahl gespeicherter Bildanhänge erreicht.",
   attachmentSessionUnavailable:
     "Bildanhänge sind nur in laufenden Sessions mit Bildfreigabe möglich. Bitte die Session neu starten.",
   attachmentWriteFailed: "Der Bildanhang konnte nicht gespeichert werden.",

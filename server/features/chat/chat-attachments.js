@@ -9,7 +9,8 @@ import { rasterType } from "./chat-images.js";
 import { removeAttachmentTree } from "./chat-attachment-cleanup.js";
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-// Per-session storage guard, not the per-message cap: the composer enforces 8 per message.
+// Per-session storage guard, not the per-message cap: the composer enforces 8 per
+// message. A session at the guard gives up its oldest attachments for new ones.
 export const MAX_SESSION_ATTACHMENTS = 64;
 const EXTENSIONS = Object.freeze({
   "image/png": "png",
@@ -24,6 +25,25 @@ export function accountAttachmentDirectory(dataDir, accountId) {
 }
 export function attachmentDirectory(dataDir, accountId, sessionId) {
   return path.join(accountAttachmentDirectory(dataDir, accountId), sessionId);
+}
+
+/**
+ * Keeps a long-lived session attachable: removes the oldest entries until one more
+ * fits under the guard. The CLI read those files when their message was sent.
+ */
+async function makeRoom(directory) {
+  const names = await fs.readdir(directory).catch(() => []);
+  if (names.length < MAX_SESSION_ATTACHMENTS) return;
+  const entries = await Promise.all(
+    names.map(async (name) => ({
+      name,
+      modified:
+        (await fs.lstat(path.join(directory, name)).catch(() => null))?.mtimeMs ?? 0,
+    })),
+  );
+  entries.sort((a, b) => a.modified - b.modified || a.name.localeCompare(b.name));
+  for (const entry of entries.slice(0, names.length - MAX_SESSION_ATTACHMENTS + 1))
+    await fs.rm(path.join(directory, entry.name), { recursive: true, force: true });
 }
 
 /** Owns uploaded chat images: validation, generated names and per-session cleanup. */
@@ -79,9 +99,7 @@ export class ChatAttachments {
       throw problem(copy.invalidName);
     if (!Buffer.isBuffer(body)) throw problem(copy.invalidBody);
     if (body.length > 10 * 1024 * 1024) throw problem(copy.tooLarge, 413);
-    const existing = await fs.readdir(folder).catch(() => []);
-    if (existing.length >= MAX_SESSION_ATTACHMENTS)
-      throw problem(serverMessages.chat.attachmentLimitReached, 409);
+    await makeRoom(folder);
     privateDirectory(folder);
     const directory = await fs.mkdtemp(path.join(folder, "file-"));
     const file = path.join(directory, name);
@@ -126,9 +144,6 @@ export class ChatAttachments {
       throw problem(serverMessages.chat.attachmentTooLarge, 413);
     const type = rasterType(body);
     if (!type) throw problem(serverMessages.chat.attachmentUnsupportedFormat, 415);
-    const existing = await fs.readdir(directory).catch(() => []);
-    if (existing.length >= MAX_SESSION_ATTACHMENTS)
-      throw problem(serverMessages.chat.attachmentLimitReached, 409);
     // The client name is never a path component: the stored name is generated here.
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
     const file = path.join(
@@ -136,6 +151,7 @@ export class ChatAttachments {
       `${stamp}-${randomBytes(4).toString("hex")}.${EXTENSIONS[type]}`,
     );
     try {
+      await makeRoom(directory);
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
       await fs.writeFile(file, body, { mode: 0o600, flag: "wx" });
     } catch {
