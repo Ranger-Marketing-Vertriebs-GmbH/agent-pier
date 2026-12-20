@@ -15,8 +15,6 @@ export const chat = Object.freeze({
   attachmentTooLarge: "The image attachment is larger than 10 MiB.",
   attachmentUnsupportedFormat:
     "Unsupported raster image. Allowed formats are PNG, JPEG, GIF, WebP and AVIF.",
-  attachmentLimitReached:
-    "This session has reached the maximum number of saved image attachments.",
   attachmentSessionUnavailable:
     "Image attachments are only possible in running sessions with image access. Please restart the session.",
   attachmentWriteFailed: "The image attachment could not be saved.",

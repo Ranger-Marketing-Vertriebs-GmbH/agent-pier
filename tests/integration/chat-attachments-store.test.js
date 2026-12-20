@@ -90,17 +90,30 @@ test("a stopped session cannot store attachments", async (t) => {
   );
 });
 
-test("a session that reached the storage guard refuses further attachments", async (t) => {
+test("a session at the storage guard drops its oldest attachment for a new one", async (t) => {
   const f = fixture(t);
-  for (let index = 0; index < 64; index++)
-    await f.store.store("session-one", { name: "a.png", data: png.toString("base64") });
-  await assert.rejects(
-    () => f.store.store("session-one", { name: "a.png", data: png.toString("base64") }),
-    (error) => error.status === 409,
-  );
+  const payload = { name: "a.png", data: png.toString("base64") };
+  const oldest = await f.store.store("session-one", payload);
+  fs.utimesSync(oldest.path, new Date(1000), new Date(1000));
+  const document = await f.store.save("session-one", "old.txt", Buffer.from("old"));
+  fs.utimesSync(path.dirname(document.path), new Date(2000), new Date(2000));
+  const kept = [];
+  for (let index = 0; index < 62; index++)
+    kept.push(await f.store.store("session-one", payload));
+  const directory = f.record.attachments.directory;
+  assert.equal(fs.readdirSync(directory).length, 64);
+  const next = await f.store.store("session-one", payload);
+  assert.equal(fs.existsSync(next.path), true);
+  assert.equal(fs.existsSync(oldest.path), false);
+  assert.equal(fs.existsSync(document.path), true);
+  const file = await f.store.save("session-one", "new.txt", Buffer.from("new"));
+  assert.equal(fs.readFileSync(file.path, "utf8"), "new");
+  assert.equal(fs.existsSync(path.dirname(document.path)), false);
+  assert.equal(fs.readdirSync(directory).length, 64);
+  for (const item of kept) assert.equal(fs.existsSync(item.path), true);
 });
 
-test("mixed image and general file uploads share the grant, quota and serialized cleanup", async (t) => {
+test("mixed image and general file uploads share the grant, storage guard and serialized cleanup", async (t) => {
   const f = fixture(t);
   const image = await f.store.store("session-one", {
     name: "picture.png",
@@ -118,8 +131,8 @@ test("mixed image and general file uploads share the grant, quota and serialized
     f.store.store("session-one", { name: "picture.png", data: png.toString("base64") }),
     f.store.save("session-one", "extra.txt", Buffer.from("extra")),
   ]);
-  assert.equal(outcomes.filter((item) => item.status === "fulfilled").length, 1);
-  assert.equal(outcomes.find((item) => item.status === "rejected").reason.status, 409);
+  assert.equal(outcomes.filter((item) => item.status === "fulfilled").length, 2);
+  assert.equal(fs.readdirSync(f.record.attachments.directory).length, 64);
   await f.store.discard("session-one", f.record.attachments.directory);
   assert.equal(fs.existsSync(image.path), false);
   assert.equal(fs.existsSync(document.path), false);
