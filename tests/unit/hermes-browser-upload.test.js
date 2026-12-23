@@ -28,6 +28,16 @@ test("the upload fills the page the agent names, or its only page", () => {
     code: "BROWSER_NO_TAB",
   });
   assert.throws(() => uploadTab([]), { code: "BROWSER_NO_TAB" });
+  // The blank tab the browser started with does not make the agent's page ambiguous
+  // (Hermes v1.0's browser engine opens the page beside it); it is still the page
+  // when it is the only one.
+  const blank = tab("s", "about:blank");
+  assert.equal(uploadTab([...one, blank]).targetId, "a");
+  assert.equal(uploadTab([blank]).targetId, "s");
+  assert.throws(() => uploadTab([...two, blank]), { code: "BROWSER_TAB_AMBIGUOUS" });
+  assert.throws(() => uploadTab([blank, tab("t", "about:blank")]), {
+    code: "BROWSER_TAB_AMBIGUOUS",
+  });
 });
 
 // A CDP page that answers the three DOM calls; `node` 0 names no element.

@@ -1016,7 +1016,10 @@ as on OpenClaw: the browser sub-port speaks the part of OpenClaw's browser contr
 they use (`GET /`, `POST /start`, `POST /stop`, `GET /tabs`, `POST /screencast`, and
 for the takeover's browser toolbar `POST /navigate`, `POST /tabs/focus` and
 `DELETE /tabs/<targetId>` in `hermes-browser-control.js`), and its screencast relays
-CDP's `Page.startScreencast` frames in OpenClaw's frame format. An address the owner
+CDP's `Page.startScreencast` frames in OpenClaw's frame format. The screencast brings
+its tab to the front first (`Page.bringToFront`): browser-harness opens the agent's
+tabs in the background, beside the blank tab the browser starts with, and Chromium
+paints no frame of a hidden tab. An address the owner
 opens there passes AgentPier's private-network check first; cloud metadata addresses
 stay blocked even with private networks allowed.
 The browser stops with the agent's process set, and a stop of the set returns only once
@@ -1074,7 +1077,8 @@ AgentPier checks the call as OpenClaw's browser upload (the agent's browser limi
 then only files staged for this agent, `browser-upload-staging.js`), sets the files on
 the page's file field over CDP (`DOM.setFileInputFiles` on the agent's own Chromium,
 `hermes-browser-files.js`; `selector`, by default the first `input[type=file]`, and
-`urlContains` when several pages are open) and records the upload for the owner.
+`urlContains` when several pages are open; the blank tab the browser starts with does
+not count beside one other page) and records the upload for the owner.
 
 ## Images
 

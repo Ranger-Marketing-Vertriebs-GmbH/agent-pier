@@ -14,7 +14,10 @@ const timeoutMs = 10000;
 
 /**
  * The page tab to fill among `tabs` (HermesBrowser.tabs): the one `targetId` names,
- * else the only page whose address contains `urlContains`, else the only page.
+ * else the only page whose address contains `urlContains`, else the only page. A
+ * blank tab beside one other page is not counted: the browser starts with one, and
+ * the agent's browser engine opens the agent's page in a tab of its own beside it
+ * (browser-harness since 0.1.16, Hermes v1.0).
  */
 export function uploadTab(tabs, { targetId, urlContains } = {}) {
   const pages = tabs.filter((tab) => tab.type === "page" && tab.socket);
@@ -27,8 +30,10 @@ export function uploadTab(tabs, { targetId, urlContains } = {}) {
     ? pages.filter((page) => page.url.includes(urlContains))
     : pages;
   if (!matching.length) throw problem("BROWSER_NO_TAB");
-  if (matching.length > 1) throw problem("BROWSER_TAB_AMBIGUOUS");
-  return matching[0];
+  if (matching.length === 1) return matching[0];
+  const opened = matching.filter((page) => page.url !== "about:blank");
+  if (opened.length !== 1) throw problem("BROWSER_TAB_AMBIGUOUS");
+  return opened[0];
 }
 
 /**
