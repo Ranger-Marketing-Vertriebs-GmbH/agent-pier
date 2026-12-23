@@ -339,9 +339,22 @@ test("overdue one-shot survives downtime once, including skipMissedJobs", async 
   f.advance(30 * 86400000);
   await f.restart();
   assert.equal(f.executions.length, 0);
+  // OpenClaw 2026.12.18 holds an overdue one-shot as a deferred admission instead of
+  // moving its next run (a recurring job keeps `startupCatchupAtMs`).
   const [deferred] = await f.native.list({ includeDisabled: true });
-  assert.equal(deferred.state.startupCatchupAtMs, f.now + 120000);
+  assert.equal(deferred.state.startupCatchupAtMs, undefined);
+  assert.deepEqual(deferred.state.admissionDeferred, {
+    reason: "Waiting after restart",
+    sinceMs: f.now,
+    attempts: 1,
+    retryAtMs: f.now + 120000,
+  });
   f.advance(120000);
+  // The harness moves the wall clock without the monotonic one, which the actor
+  // reads as a host that slept: that wake is a catch-up pass, which leaves deferred
+  // admissions alone and arms the next wake; that one runs the job.
+  await f.tick();
+  assert.equal(f.executions.length, 0);
   await f.tick();
   await f.deliver();
   assert.equal(f.executions.length, 1);

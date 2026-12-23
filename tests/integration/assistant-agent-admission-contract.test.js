@@ -28,6 +28,12 @@ import {
 // AgentPier's writes wait for it and every agent is admitted. 2026.11.2 admits an
 // agent written to anyway as well, and a restart still admits every agent. On 2026.11.6
 // such a write may fail the Gateway's start instead; the restarted Gateway admits them.
+// 2026.12.18 inspects the databases of an unclean stop in its start
+// (`admission.database-readiness`) before it listens, so the roster of this contract
+// answers with every agent admitted; the background admission and its refusal code
+// are still in the package, and AgentPier's writes still wait for it. A turn sent
+// right after a write into the start may be refused while the start goes on
+// ("startup-sidecars"), which the Gateway client repeats (gateway-retry.js).
 
 async function echoModelServer() {
   const server = http.createServer(async (req, res) => {
@@ -165,8 +171,15 @@ test(
       while (!(runtime.client !== before && runtime.client?.ready)) await delay(20);
       const listed = await roster();
       t.diagnostic(JSON.stringify(listed.map((a) => a.admissionRefusal?.code ?? "ok")));
-      // The scenario is real: the admission runs after the Gateway answers.
-      assert.ok(listed.some((a) => a.admissionRefusal?.code === pendingAdmission));
+      // Up to 2026.11.13 the admission ran after the Gateway answered (some agent was
+      // pending here); 2026.12.18 answers with both agents admitted.
+      assert.equal(listed.length, agents.length);
+      assert.ok(
+        listed.every((a) =>
+          [undefined, pendingAdmission].includes(a.admissionRefusal?.code),
+        ),
+        JSON.stringify(listed.map((a) => a.admissionRefusal)),
+      );
     };
 
     // A burst of writes right after the start, as a reconnect's re-apply makes:

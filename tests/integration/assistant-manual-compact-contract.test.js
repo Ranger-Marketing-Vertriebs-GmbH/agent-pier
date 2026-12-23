@@ -18,6 +18,7 @@ import {
 } from "../../server/features/assistants/compaction-watch.js";
 import { createGatewaySession } from "../../server/features/assistants/runtimes/openclaw/session-create.js";
 import { runtimeFor } from "../../server/features/assistants/runtimes/runtime-for.js";
+import { asksForCheckpoint, checkpointReply } from "../helpers/openclaw-checkpoint.js";
 
 // AGENTPIER-190: what long-chats.js and compaction-watch.js rely on for a summary
 // on request. Its `sessions.compact` answer says how it ended, a repeated one that
@@ -25,19 +26,19 @@ import { runtimeFor } from "../../server/features/assistants/runtimes/runtime-fo
 // finished summary adds a compaction marker to chat.history with a new id and a
 // timestamp from the summary's run: the read-only evidence after a dropped call.
 
-// Answers every model call (turns and the summary) with a short text.
+// Answers a turn with a short text and the summary's request with a complete
+// checkpoint: 2026.12.18 compacts nothing when a heading is missing.
 async function model() {
   const server = http.createServer(async (req, res) => {
     let raw = "";
     for await (const part of req) raw += part;
     const body = JSON.parse(raw);
+    const content = asksForCheckpoint(body)
+      ? checkpointReply({ Done: ["- The owner described the network."] })
+      : "Noted.";
     res.writeHead(200, { "content-type": "text/event-stream" });
     for (const item of [
-      {
-        choices: [
-          { index: 0, delta: { content: "## Goal\nNoted." }, finish_reason: null },
-        ],
-      },
+      { choices: [{ index: 0, delta: { content }, finish_reason: null }] },
       {
         choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
         usage: { prompt_tokens: 900, completion_tokens: 20, total_tokens: 920 },

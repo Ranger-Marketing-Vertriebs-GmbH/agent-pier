@@ -275,8 +275,9 @@ test(
     assert.equal(asked(), false);
     assert.deepEqual(app.questions.list(denied.chat), []);
 
-    // A client that declares "no-question-input" takes the tool from its turns,
-    // which is why AgentPier's handshake never declares it.
+    // A client that declares "no-question-input" gets no question: 2026.12.18 still
+    // offers the tool on its turns but refuses the call (2026.11.13 withheld the
+    // tool), which is why AgentPier's handshake never declares it.
     await gw.configure(permissions());
     assert.equal(
       gatewayHandshake("t", gw.client.caps).caps.includes("no-question-input"),
@@ -300,6 +301,13 @@ test(
       idempotencyKey: "ask-mute",
     });
     await gw.settle({ session, from, runId: "ask-mute" });
-    assert.equal(asked(), false);
+    const answers = gw.model.requests
+      .at(-1)
+      .messages.filter((m) => m.role === "tool")
+      .map((m) =>
+        typeof m.content === "string" ? m.content : JSON.stringify(m.content),
+      );
+    assert.equal(answers.length, 1, JSON.stringify(answers));
+    assert.match(answers[0], /ask_user cannot ask on this turn/);
   },
 );

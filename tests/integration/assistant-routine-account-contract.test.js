@@ -13,12 +13,14 @@ import { readAccountBindings } from "../../server/features/assistants/runtimes/o
 import { runFailure } from "../../server/features/assistants/routine-failures.js";
 import { fakeAccess } from "../helpers/fake-chatgpt.js";
 
-// OpenClaw 2026.11.3 refuses every run of an agent-turn job on a stored account
-// (an AgentPier-held ChatGPT login) that carries no recorded inference account. The
-// fixture contracts run on a configured provider key, which needs none, so they
-// never saw it. Synthetic tokens only, and nothing leaves the host: the proxy
-// variables point at a closed local port, so a run that passes the account check
-// ends at the model request instead.
+// Which account an agent-turn job on a stored account (an AgentPier-held ChatGPT
+// login) runs on. OpenClaw 2026.11.13 refused every run of such a job without a
+// recorded inference account; 2026.12.18 records none and selects the agent's like a
+// chat turn, while a job migrated from 2026.11.13 keeps the account it recorded
+// (openclaw-routine-accounts.js). The fixture contracts run on a configured provider
+// key, which needs none, so they never see it. Synthetic tokens only, and nothing
+// leaves the host: the proxy variables point at a closed local port, so a run that
+// passes the account selection ends at the model request instead.
 const installed = process.env.AGENTPIER_ASSISTANT_PROVIDER_RUNTIME;
 const profileId = "openai:routine-account@example.invalid";
 const model = "openai/gpt-5.6-terra";
@@ -36,21 +38,21 @@ function closedProxy(t) {
   });
 }
 
-// Drops a job's recorded account from OpenClaw's cron store while its Gateway is
-// stopped, as a job created before 2026.11.3 is stored.
-function unrecord(stateDir, id) {
+// Records an account on a job in OpenClaw's cron store while its Gateway is stopped,
+// as a job created on 2026.11.13 carries it after the update.
+function record(stateDir, id, binding) {
   const db = new DatabaseSync(path.join(stateDir, "state", "openclaw.sqlite"));
   try {
     db.prepare(
-      "UPDATE cron_jobs SET job_json = json_remove(job_json, '$.inferenceBinding') WHERE job_id = ?",
-    ).run(id);
+      "UPDATE cron_jobs SET job_json = json_set(job_json, '$.inferenceBinding', json(?)) WHERE job_id = ?",
+    ).run(JSON.stringify(binding), id);
   } finally {
     db.close();
   }
 }
 
 test(
-  "routines run on an AgentPier-held ChatGPT account: new ones at once, old ones after adoption",
+  "routines run on an AgentPier-held ChatGPT account: new ones unrecorded, another recorded one adopted",
   { skip: !installed, timeout: contractTimeout(400000) },
   async (t) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-routine-account-"));
@@ -88,7 +90,8 @@ test(
     const ran = async (id) => {
       const since = Date.now() - 1;
       await routines.run({ id, force: true });
-      for (let i = 0; i < 120; i++) {
+      // A model request that cannot connect is retried eight times, about 85 s.
+      for (let i = 0; i < 400; i++) {
         const { entries } = await routines.runs({ id, limit: 5 });
         const entry = entries.find((e) => e.runAtMs > since && e.status);
         if (entry) return runFailure(entry) ?? { reason: "ok" };
@@ -116,39 +119,46 @@ test(
       model: `${model}@${profileId}`,
     });
     await agents.waitListed({ agentId });
-    // A routine AgentPier creates records the account itself.
+    // OpenClaw 2026.12.18 records no account for a new job and runs it on its
+    // agent's, as a chat turn does: nothing to adopt, and no account refusal.
     const fresh = await routines.add({ routine: routine("fresh") });
-    assert.equal(bindings().get(fresh.id)?.profileId, profileId);
-    // A job as 2026.11.2 left it, which Doctor did not adopt: no account recorded.
+    assert.equal(bindings().has(fresh.id), false, "readable store, nothing recorded");
+    assert.deepEqual(await routines.adoptAccounts(), { adopted: [], failed: [] });
+    const first = await ran(fresh.id);
+    t.diagnostic(`unrecorded run=${JSON.stringify(first)}`);
+    assert.notEqual(first.reason, "account");
+    assert.doesNotMatch(first.message ?? "", /inference account/);
+
+    // A job from 2026.11.13 whose agent has moved to another login since: it still
+    // records the earlier account. The repair after the Gateway is ready drops it, so
+    // the job follows its agent again; its prompt and tools stay.
     const old = await routines.add({ routine: routine("old") });
     await runtime.stop();
-    unrecord(runtime.paths.state, old.id);
+    record(runtime.paths.state, old.id, {
+      provider: "openai",
+      profileId: "openai:earlier-account@example.invalid",
+    });
     await runtime.start();
-    assert.equal(bindings().has(old.id), false, "readable store, nothing recorded");
-    const refused = await ran(old.id);
-    t.diagnostic(`unbound run=${JSON.stringify(refused)}`);
-    assert.equal(refused.reason, "account");
-    assert.match(refused.message, /no recorded inference account/);
-
-    // The repair after the Gateway is ready: the job adopts the agent's account and
-    // follows the agent's model again; its prompt and tools stay.
+    const kept = bindings().get(old.id)?.profileId;
+    t.diagnostic(`recorded after the start=${kept}`);
+    assert.equal(kept, "openai:earlier-account@example.invalid");
     const repair = await routines.adoptAccounts();
     assert.deepEqual(repair, { adopted: [old.id], failed: [] });
-    assert.equal(bindings().get(old.id)?.profileId, profileId);
+    assert.notEqual(
+      bindings().get(old.id)?.profileId,
+      "openai:earlier-account@example.invalid",
+    );
     const [adopted] = (await routines.list({ agentId })).filter((r) => r.id === old.id);
     assert.equal(adopted.prompt.model, undefined);
     assert.equal(adopted.prompt.text, "ROUTINE_ACCOUNT_CONTRACT old");
     assert.deepEqual(adopted.prompt.tools, []);
-    const repaired = await ran(old.id);
-    t.diagnostic(`adopted run=${JSON.stringify(repaired)}`);
-    assert.notEqual(repaired.reason, "account");
-
-    // A renewed token (AgentPier's vault) keeps the recorded account usable.
-    await login(Date.now() + 4 * 3600_000);
-    const renewed = await ran(fresh.id);
-    t.diagnostic(`fresh run=${JSON.stringify(renewed)}`);
-    assert.notEqual(renewed.reason, "account");
     // Idempotent: nothing left to adopt.
     assert.deepEqual(await routines.adoptAccounts(), { adopted: [], failed: [] });
+
+    // A renewed token (AgentPier's vault) keeps the account usable.
+    await login(Date.now() + 4 * 3600_000);
+    const renewed = await ran(old.id);
+    t.diagnostic(`adopted run=${JSON.stringify(renewed)}`);
+    assert.notEqual(renewed.reason, "account");
   },
 );

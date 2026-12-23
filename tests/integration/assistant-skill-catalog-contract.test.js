@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { compiledShell } from "../helpers/assistant-shell-compiled.js";
+import { readListedSkill } from "../helpers/openclaw-skill-directory.js";
 import { connectSkillCatalog } from "../../server/application/skill-catalog-wiring.js";
 
 // The skill catalog's runtime mechanism against the pinned OpenClaw: AgentPier's own
@@ -33,23 +34,14 @@ const probePack = (text) => ({
 });
 const meta = { importKind: "upload", scan: { verdict: "clean", rules: [] } };
 
-// The `<location>` the system prompt lists for the probe skill, if any.
-function probeLocation(input) {
-  const text = (input.messages || [])
-    .filter((m) => m.role === "system" || m.role === "developer")
-    .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
-    .join("\n");
-  const block = text.match(
-    /<name>catalog-probe<\/name>[\s\S]*?<location>([^<]+)<\/location>/,
-  );
-  return block?.[1].trim();
-}
-
-// `[cmd:read…]` reads the probe skill's file at the location the prompt lists.
+// `[cmd:read…]` reads the probe skill as the prompt's directory lists it; a
+// `[cmd:path…]` turn reads its file with the plain `read` tool.
+let probeFile;
 function readTool(input) {
-  if (!JSON.stringify(input.messages).includes("[cmd:read")) return null;
-  const location = probeLocation(input);
-  return location && { name: "read", arguments: { path: location } };
+  const text = JSON.stringify(input.messages);
+  if (text.includes("[cmd:path")) return { name: "read", arguments: { path: probeFile } };
+  if (!text.includes("[cmd:read")) return null;
+  return readListedSkill(input, "catalog-probe") ?? null;
 }
 
 test(
@@ -68,6 +60,7 @@ test(
     const store = catalog.store;
     store.write(probePack(marker), meta);
     const live = path.join(store.liveRoot, "catalog-probe", "SKILL.md");
+    probeFile = live;
     const a = h.create("Has");
     const b = h.create("Lacks");
     // Memory brings the `read` tool; OpenClaw lists skills only to agents that have it.
@@ -112,11 +105,17 @@ test(
     const turnB = await turn(b, "none-b");
     assert.ok(turnB.offered.includes("read"));
     assert.ok(!turnB.prompt.includes("catalog-probe"));
+    // The file itself, with the plain read tool: A's skill read roots admit it, B's
+    // do not.
+    const pathA = await turn(a, "path-a");
+    assert.ok(pathA.result?.includes(marker), "the file read reached the catalog skill");
+    const pathB = await turn(b, "path-b");
+    assert.ok(!pathB.result?.includes(marker), "no read root for an agent without it");
 
     // The running configuration carries the locked load section.
     const running = await h.running();
     assert.deepEqual(running.skills.load.extraDirs, [h.runtime.paths.catalogSkills]);
-    // The read above ran under workspaceOnly: OpenClaw's skill read roots admit it.
+    // The reads above ran under workspaceOnly: OpenClaw's skill read roots admit them.
     assert.equal(running.tools?.fs?.workspaceOnly, true);
 
     // The owner switches the skill on for B: applied live, B's next turn lists it.

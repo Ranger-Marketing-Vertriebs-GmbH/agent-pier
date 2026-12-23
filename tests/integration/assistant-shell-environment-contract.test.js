@@ -98,8 +98,10 @@ test(
     t.diagnostic(`tools.exec children=${JSON.stringify(children)}`);
     assert.ok(children.includes("pathPrepend"));
     assert.equal(children.includes("env"), false);
+    // The Gateway's own `env` section is no exec setting either; 2026.12.18 applies
+    // it without a restart (2026.11.13: "restart"). AgentPier compiles none.
     const env = await gw.client.call("config.schema.lookup", { path: "env" });
-    assert.equal(env.reloadKind, "restart");
+    assert.equal(env.reloadKind, "hot");
 
     // tools.exec.pathPrepend reaches the child's PATH (hot) but not its HOME.
     await gw.configure({ tools: { exec: { pathPrepend: [owner.bin] } } });
@@ -135,25 +137,18 @@ test(
     // Configuration and approvals stay in the private state directory ...
     const approvals = await (await gw.approver()).call("exec.approvals.get", {});
     assert.ok(approvals.path.startsWith(gw.runtime.paths.state + path.sep));
-    // ... but up to 2026.11.6 the Gateway itself wrote caches into the owner's HOME;
-    // 2026.11.13 writes nothing there.
+    // ... but the Gateway itself writes into the owner's HOME: 2026.12.18 asks npm
+    // for its global folder at each start (`npm root --global`), and npm keeps a
+    // debug log of that below `.npm/_logs`. (2026.11.13 wrote nothing there; up to
+    // 2026.11.6 it was OpenClaw's cache folder.) AgentPier starts the Gateway on its
+    // private HOME, where these logs land.
     const written = listTree(owner.home).filter((f) => !owner.tree.includes(f));
     t.diagnostic(`written into the owner's HOME=${JSON.stringify(written)}`);
     t.diagnostic(`private home=${JSON.stringify(listTree(gw.runtime.paths.home))}`);
-    // 2026.10.3 wrote Library/Caches/openclaw, 2026.10.7 the per-user one.
-    const version = JSON.parse(
-      fs.readFileSync(
-        path.join(installed, "app/node_modules/openclaw/package.json"),
-        "utf8",
-      ),
-    ).version;
-    const cache = /^2026\.(9\.|10\.[0-5]$)/.test(version)
-      ? "Library/Caches/openclaw"
-      : `Library/Caches/openclaw-${process.getuid()}`;
-    if (/^2026\.11\.(1[3-9]|[2-9]\d)$|^2026\.1[2-9]\./.test(version))
-      assert.deepEqual(written, []);
-    else if (process.platform === "darwin")
-      assert.ok(written.includes(cache), JSON.stringify(written));
+    assert.deepEqual(
+      written.filter((f) => !/^\.npm(\/_logs(\/[^/]+-debug-\d+\.log)?)?$/.test(f)),
+      [],
+    );
   },
 );
 

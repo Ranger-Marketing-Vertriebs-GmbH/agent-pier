@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { compiledShell } from "../helpers/assistant-shell-compiled.js";
+import { listedSkills, readListedSkill } from "../helpers/openclaw-skill-directory.js";
 import { pluginSkillsDir } from "../../server/features/assistants/built-in-skills.js";
 import { teamPluginDirectory } from "../../server/features/assistants/team-plugin-install.js";
 
@@ -11,7 +12,7 @@ import { teamPluginDirectory } from "../../server/features/assistants/team-plugi
 // declares its `skills` folder, the Gateway links the skill below
 // `<state>/plugin-skills/agentpier-shopping/` and reports it as `openclaw-extra`
 // (built-in-skills.js). AgentPier compiles it only into an eligible agent's list:
-// that agent lists it in its prompt and reads its file; another agent never sees it.
+// that agent lists it in its prompt and reads it by name; another agent never sees it.
 const installed = process.env.AGENTPIER_SKILLS_CONTRACT_RUNTIME;
 const options = {
   skip: !installed && "set AGENTPIER_SKILLS_CONTRACT_RUNTIME",
@@ -23,23 +24,10 @@ const shipped = new URL(
   import.meta.url,
 );
 
-// The `<location>` the system prompt lists for the shopping skill, if any.
-function skillLocation(input) {
-  const text = (input.messages || [])
-    .filter((m) => m.role === "system" || m.role === "developer")
-    .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
-    .join("\n");
-  const block = text.match(
-    new RegExp(`<name>${name}</name>[\\s\\S]*?<location>([^<]+)</location>`),
-  );
-  return block?.[1].trim();
-}
-
-// `[cmd:read…]` reads the shopping skill's file at the location the prompt lists.
+// `[cmd:read…]` reads the shopping skill as the prompt's directory lists it.
 function readTool(input) {
   if (!JSON.stringify(input.messages).includes("[cmd:read")) return null;
-  const location = skillLocation(input);
-  return location && { name: "read", arguments: { path: location } };
+  return readListedSkill(input, name) ?? null;
 }
 
 test(
@@ -108,16 +96,21 @@ test(
       const from = h.model.requests.length;
       const outcome = await h.settle(await h.send(agent, label, "true"));
       t.diagnostic(`${label} status=${outcome.status} offered=${outcome.offered}`);
-      return { ...outcome, prompt: JSON.stringify(h.model.requests.slice(from)) };
+      return {
+        ...outcome,
+        prompt: JSON.stringify(h.model.requests.slice(from)),
+        listed: listedSkills(h.model.requests[from]),
+      };
     };
     const turnA = await turn(a, "read-a");
-    assert.ok(turnA.prompt.includes(`<name>${name}</name>`));
+    assert.deepEqual(turnA.listed, [name]);
     assert.ok(
       turnA.result?.includes("## Ask once before buying"),
       "the read reached the shipped skill",
     );
     const turnB = await turn(b, "none-b");
     assert.ok(turnB.offered.includes("read"));
+    assert.deepEqual(turnB.listed, []);
     assert.ok(!turnB.prompt.includes(name));
   },
 );

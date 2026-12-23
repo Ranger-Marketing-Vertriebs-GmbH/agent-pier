@@ -2,35 +2,48 @@ import http from "node:http";
 
 // OpenClaw's tool search (directory mode, runtime-config.js) sends only the core file
 // tools, the direct-only tools and its controls (tool_search, tool_describe,
-// dispatch_action) as schemas; every other OpenClaw and plugin tool is a line of the
-// system prompt's directory ("- name (owner): description"), which the model may call
-// by its exact name. MCP tools are listed in neither: they are found by tool_search.
-const directoryHeading = "Available deferred-schema tools:";
-// It reads the directory from any text of the request (Chat Completions messages,
+// dispatch_action) as schemas; every other OpenClaw and plugin tool is named in the
+// system prompt's directory, which the model may call by its exact name. MCP tools
+// are listed in neither: they are found by tool_search. 2026.12.18 writes the
+// directory as one line ("Deferred tools: a, b, c") and lists the tools a run was
+// granted later under its own heading, one "- name: description" a line; the
+// rollback target 2026.11.13 writes "- name (owner): description" lines under
+// "Available deferred-schema tools:".
+const listHeadings = [
+  "Available deferred-schema tools:",
+  "Granted deferred tools, current until a later list replaces this one",
+];
+const directoryLine = /^Deferred tools: (.*)$/m;
+const toolName = /^[A-Za-z0-9](?:[A-Za-z0-9_.:-]*[A-Za-z0-9_])?$/;
+// The directory is read from any text of the request (Chat Completions messages,
 // Responses instructions or input items), never from the tool schemas.
-function directoryText(value) {
-  if (typeof value === "string") return value.includes(directoryHeading) ? value : "";
-  if (!value || typeof value !== "object") return "";
-  for (const [key, item] of Object.entries(value)) {
-    const found = key === "tools" ? "" : directoryText(item);
-    if (found) return found;
-  }
-  return "";
+function* texts(value) {
+  if (typeof value === "string") yield value;
+  else if (value && typeof value === "object")
+    for (const [key, item] of Object.entries(value))
+      if (key !== "tools") yield* texts(item);
 }
-export function deferredToolNames(input) {
-  const system = directoryText(input);
-  const start = system.indexOf(directoryHeading);
+function listedNames(text, heading) {
+  const start = text.indexOf(heading);
   if (start < 0) return [];
   const names = [];
-  for (const line of system
-    .slice(start + directoryHeading.length)
-    .split("\n")
-    .slice(1)) {
-    const match = /^- ([A-Za-z0-9][A-Za-z0-9_.:-]*)/.exec(line);
+  for (const line of text.slice(start).split("\n").slice(1)) {
+    // A name may hold colons and dots, but the colon before a description is not its.
+    const match = /^- ([A-Za-z0-9](?:[A-Za-z0-9_.:-]*[A-Za-z0-9_])?)/.exec(line);
     if (!match) break;
     names.push(match[1]);
   }
   return names;
+}
+export function deferredToolNames(input) {
+  const names = new Set();
+  for (const text of texts(input)) {
+    for (const heading of listHeadings)
+      for (const name of listedNames(text, heading)) names.add(name);
+    for (const name of directoryLine.exec(text)?.[1].split(", ") ?? [])
+      if (toolName.test(name)) names.add(name);
+  }
+  return [...names];
 }
 // The tools a request lets the model call by name: its schemas and its directory.
 export const offeredToolNames = (input) => [
