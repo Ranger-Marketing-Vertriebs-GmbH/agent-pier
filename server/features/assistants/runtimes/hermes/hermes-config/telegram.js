@@ -9,13 +9,13 @@ import { readHermesConfig } from "./home-merge.js";
 
 // The agent's own Telegram bot for other people (the `channelBots` capability) as
 // Hermes's own Telegram adapter runs it in the agent's messaging gateway
-// (plugins/platforms/telegram at Hermes v0.23.5, website/docs/user-guide/messaging/
+// (plugins/platforms/telegram at Hermes v1.0.8, apps/docs/content/en/user-guide/messaging/
 // telegram.md). One home, one bot token, one poller: the token is the agent's bot
 // alone, never the owner's AgentPier bot (native-telegram-store.js requireFree).
 //
 // - The token goes to .env as TELEGRAM_BOT_TOKEN, which enables the adapter
-//   (gateway_env.py ENV_ENABLE_CREDENTIALS) and which Hermes strips from every
-//   command and process it starts (local_env_policy.py `_ALWAYS_STRIP_KEYS`).
+//   (gateway/platform_env.py ENV_ENABLE_CREDENTIALS) and which Hermes strips from every
+//   command and process it starts (terminal_backends/local_env_policy.py `_ALWAYS_STRIP_KEYS`).
 // - `platforms.telegram.extra` holds the access rules: `allow_from` the allowed
 //   people's numeric ids, `dm_policy: allowlist` (strangers get no reply and no
 //   pairing code: run_inbound_unauthorized.py), `allowed_chats` with no real chat

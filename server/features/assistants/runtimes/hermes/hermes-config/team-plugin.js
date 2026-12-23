@@ -11,17 +11,17 @@ import { browserUpload } from "./browser-upload-tool.js";
 import { shownSource } from "./team-plugin-results.js";
 
 // The AgentPier team plugin of a Hermes agent (ADR 0006 decision 4): AgentPier's team
-// tools and its tool guard in one Hermes profile plugin (website/docs/user-guide/
+// tools and its tool guard in one Hermes profile plugin (apps/docs/content/en/user-guide/
 // features/plugins.md). Both answer through AgentPier's team bridge (team-bridge.js),
 // as the OpenClaw team plugin does (../../../team-plugin/).
 //
 // - Tools: `ctx.register_tool` with the OpenClaw names (AgentPier's own agentpier_*
 //   tools and the team tools agentpier_team_*), so the agent's instructions name
 //   them alike. A plugin tool's handler receives the calling
-//   session's `session_id` (Hermes v0.22.5 model_tools.py `handle_function_call`; the
+//   session's `session_id` (tools/calls.py `handle_function_call`; the
 //   stored session id the session keys carry, tui_gateway/agent_factory.py) and runs
-//   under the tool call's id (tools/approval_context.py `_approval_tool_call_id`). An
-//   MCP call carries neither (tools/mcp_tool_handlers.py `call_tool` sends only the
+//   under the tool call's id (approval/context.py `_approval_tool_call_id`). An
+//   MCP call carries neither (tools/mcp/handlers.py `call_tool` sends only the
 //   arguments), so the tools are no MCP server. A call prepares a ticket for its
 //   session and waits inside the tool for the answer: asks and proposals wait up to
 //   about two minutes, beyond Hermes's 30-second hook timeout.
@@ -37,7 +37,7 @@ import { shownSource } from "./team-plugin-results.js";
 //   a subagent's call as its parent's. Team tools stay with the parent's own session.
 // - Screenshots: an agentpier_device screenshot reaches the model as an image part
 //   of Hermes's multimodal tool result, like a project image (`_shown`).
-// - Images: a `transform_tool_result` hook (model_tools.py) hands an image Hermes
+// - Images: a `transform_tool_result` hook (tools/calls.py) hands an image Hermes
 //   created (agent/image_gen_provider.py `save_b64_image`, below the home's
 //   cache/generated/images/) to agentpier_share_file, which copies it into the
 //   folder of the chat it is shared into (hermes-generated-images.js) and shares it

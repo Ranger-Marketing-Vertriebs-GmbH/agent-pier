@@ -1,15 +1,15 @@
 // AgentPier's Deepgram speech-to-text for Hermes: a profile plugin that registers a
 // transcription provider (agent/transcription_provider.py, `ctx.
-// register_transcription_provider`, Hermes v0.23.5). With `stt.provider` naming it,
+// register_transcription_provider`, Hermes v1.0.8). With `stt.provider` naming it,
 // Hermes's gateway hands every voice note of the agent's own Telegram bot to it
-// (tools/transcription_tools.py: built-ins first, then command providers, then
+// (speech/transcription/transcriber.py: built-ins first, then command providers, then
 // plugins; `stt.<provider>.model` and `.language` are passed in). It calls Deepgram's
 // `/v1/listen` exactly as AgentPier does for its own channel layer
 // (speech/deepgram-transcriber.js): the speech settings' model and language,
 // `smart_format`, the agent's name as a key term, `Token <key>`, repeated after a
 // rate limit. The key lives in the home's .env as an `AUXILIARY_*_API_KEY`, which
 // Hermes strips from every command and process it starts
-// (tools/environments/local_env_policy.py `_is_hermes_internal_secret`).
+// (terminal_backends/local_env_policy.py `_is_hermes_internal_secret`).
 
 export const deepgramPlugin = "agentpier-deepgram";
 export const deepgramDirectory = `plugins/${deepgramPlugin}`;

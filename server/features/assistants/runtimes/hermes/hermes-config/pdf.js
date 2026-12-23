@@ -12,7 +12,7 @@ import { isOpenRouter, speaksChatCompletions } from "./model.js";
 // (hermes-tool-guard.js pdfGuard): files of the agent's own folder only, never
 // attachments of another chat or its secrets; and which model reads:
 // - its own model when that takes images: the text and page images go back to it as
-//   a multimodal tool result (Hermes v0.23.5 tools/registry.py `_multimodal`), which
+//   a multimodal tool result (Hermes v1.0.8 tools/registry.py `_multimodal`), which
 //   Hermes hands to a model it knows sees images (model.js `supports_vision`);
 // - else the owner's PDF fallback model (pdf-model-settings.js): `fallback` below,
 //   called by the tool itself, directly, never through Hermes's auxiliary client,
@@ -23,7 +23,7 @@ import { isOpenRouter, speaksChatCompletions } from "./model.js";
 // in .env under an AUXILIARY_*_API_KEY name, which Hermes strips from every command
 // it runs (model.js endpointKeyEnv); a ChatGPT login is reached through AgentPier's
 // model proxy with a credential for this agent and login (proxy-access.js).
-// Hermes's hosted OCR (Firecrawl, tools/read_extract.py) stays off (home.js).
+// Hermes's hosted OCR (Firecrawl, tools/builtin/files/extract.py) stays off (home.js).
 
 export const pdfKeyEnv = "AUXILIARY_AGENTPIER_PDF_API_KEY";
 // PDFs a call reads at most, as OpenClaw's pdf tool.

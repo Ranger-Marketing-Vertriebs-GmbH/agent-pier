@@ -252,7 +252,7 @@ test("a built-in skill a later release dropped stays switched off, never the age
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-seeded-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, "skills"));
-  // Hermes v0.22.5 seeded `xlsx`; v0.23 bundles `microsoft-office` instead.
+  // An earlier release seeded `xlsx`; the installed one bundles `microsoft-office`.
   fs.writeFileSync(
     path.join(home, "skills", ".bundled_manifest"),
     "xlsx:abc\nhermes-agent:def\n",

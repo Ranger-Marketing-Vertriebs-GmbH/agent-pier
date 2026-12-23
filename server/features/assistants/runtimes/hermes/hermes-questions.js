@@ -1,7 +1,7 @@
 import { refused } from "./hermes-approval-queue.js";
 
 // Hermes's clarify tool asks the person in the chat a question and waits for the
-// answer (tools/clarify_gateway.py). The gateway sends every connection attached to
+// answer (approval/clarify_gateway.py). The gateway sends every connection attached to
 // the session `clarify.request { kind: "clarify", prompt_id, execution_generation,
 // question, choices, multi_select, timeout_s }` and takes the answer with
 // `clarify.respond { session_id, execution_generation, prompt_id, answer }`, a text

@@ -27,7 +27,7 @@ export const homeRefusal =
 export const chatFilesRefusal =
   "That file folder belongs to another chat. Use only the files sent in this chat.";
 
-// The path a Hermes read names, as Hermes resolves it (tools/file_tools.py,
+// The path a Hermes read names, as Hermes resolves it (tools/builtin/files/tool.py,
 // tools/image_source.py): a literal `file://` prefix is dropped (no URL parsing), `~`
 // is the agent's HOME, a relative path starts in the work folder; web and data
 // addresses read nothing local. `~name` (another account's home) is "" (refused).
@@ -81,7 +81,7 @@ export const splitSearchRefusal =
 /**
  * Whether Hermes may search `value` as several paths: one that does not exist is
  * split at commas or else at whitespace as Python's str.split() sees it, which also
- * counts \x1c-\x1f and \x85 (tools/file_operations_search.py
+ * counts \x1c-\x1f and \x85 (tools/builtin/files/search.py
  * `_try_multi_path_search`). Such a path is refused on every agent rather than
  * mirrored part by part.
  */

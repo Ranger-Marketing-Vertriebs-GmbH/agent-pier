@@ -319,7 +319,7 @@ export function createHermesRuntime({
         };
         // The agent's shell PATH starts with its GitHub folder and its SSH agent's
         // bin/ (desired shell.pathPrepend); the gateway's PATH is its commands', read
-        // at its start (tools/environments/local.py), so a change restarts the set.
+        // at its start (terminal_backends/local.py), so a change restarts the set.
         // Its commands do not source the GitHub folder's shell-env.sh: its variables
         // join the gateway's environment, and a change restarts the set too.
         const pathPrepend = [...(read?.shell?.pathPrepend || [])];

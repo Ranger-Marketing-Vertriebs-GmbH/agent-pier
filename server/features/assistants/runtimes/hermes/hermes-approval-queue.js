@@ -105,7 +105,7 @@ export class HermesApprovalQueue {
       ? params.execution_generation
       : this.runs.fences(sid).generation;
     // A plugin's question (AgentPier's guard on every-command approval) names a
-    // synthetic target, "<terminal> (plugin approval rule)" (tools/approval.py
+    // synthetic target, "<terminal> (plugin approval rule)" (approval/gate.py
     // request_tool_approval); the guard's message is the command itself.
     const plugin = pluginTarget.test(params.command || "") && !!params.description;
     const shown = plugin ? params.description : params.command;
@@ -149,7 +149,7 @@ export class HermesApprovalQueue {
 
   /**
    * A question AgentPier raises for a run Hermes asks nobody in: a routine run, where
-   * Hermes clears every approval surface (tools/approval.py _presence), so the
+   * Hermes clears every approval surface (approval/gate.py _presence), so the
    * AgentPier guard plugin asks the owner through the team bridge instead
    * (hermes-config/guard-plugin.js). Published like Hermes's own requests, so
    * exec-approvals.js shows it in the routine's chat; resolves with the owner's

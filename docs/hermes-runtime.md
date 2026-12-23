@@ -6,11 +6,14 @@ in its own supervised process set, its messaging gateway and AgentPier's RPC bri
 with its own `HERMES_HOME` inside AgentPier's private runtime folder
 ([processes](assistant-runtime-updates.md#hermes-agent-runtime)). This guide describes
 what AgentPier writes into that home, which defaults it sets and how it talks to the
-gateway. AgentPier pins the Hermes release `v0.23.5` (commit `a428f534`, pinned
-release since 2026-12-01); key names, file references, the gateway protocol and the
-approval and event shapes below were verified against it. AgentPier supports only the
-release it pins; an update rolls back only to the release it replaced: the previous
-pin (`v0.23.3`), or `v0.22.5` for an installation that still ran it
+gateway. AgentPier pins the Hermes release `v1.0.8` (commit `a6a70598`, pinned
+release since 2026-12-23); key names, file references, the gateway protocol and the
+approval and event shapes below were verified against it. File references name the
+source as `v1.0.8` lays it out; AgentPier's plugins import a module that moved by the
+name the previous pin has, which `v1.0.8` keeps importable
+(`hermes_agent/compat/moves.py`). AgentPier supports only the
+release it pins; an update rolls back only to the release it replaced, the previous
+pin (`v0.23.5`)
 ([updates](assistant-runtime-updates.md#hermes-agent-runtime)). The
 [spike](research/hermes-runtime-spike.md), on the earlier `main` commit `a4994d4e`,
 records the hands-on evidence.
@@ -74,7 +77,7 @@ keeps AgentPier's three levels; the runtime passes the choice to the compiler
 before every command. A dangerous
 command under every-command approval asks once: Hermes asks a plugin's question
 first and then runs its own dangerous-command check, so the guard leaves the shell
-commands Hermes flags as dangerous (`tools/approval_detection.py`) to that check,
+commands Hermes flags as dangerous (`approval/detection/patterns.py`) to that check,
 which asks with Hermes's reason. A plugin's question names the call only as
 `<terminal> (plugin approval rule)`; AgentPier shows the guard's message, the command
 itself, in the approval card.
@@ -163,7 +166,7 @@ whatever its URL (`agent/codex_responses_adapter.py` `is_codex_backend`; a plain
 `provider: custom` drops `api_mode: codex_responses` for a host other than OpenAI's,
 `hermes_cli/runtime_provider.py`). `HERMES_CODEX_BASE_URL` in `.env` points it at
 AgentPier's model proxy (`<proxy>/chatgpt/codex`); it wins over every credential's own
-URL, also when Hermes rotates credentials (`credential_pool.py` `runtime_base_url`).
+URL, also when Hermes rotates credentials (`agent/credential_pool/entries.py` `runtime_base_url`).
 The credential is the proxy's, for this agent and this login only, as an `api_key` row
 (`source: manual:agentpier`) of Hermes's credential pool in `auth.json`; the writer
 replaces only that row and keeps Hermes's own rows and status fields. Hermes refreshes
@@ -229,7 +232,7 @@ chat, adds an advisor to one and moves a frozen one, on the pinned Hermes.
 An agent's **Mixture of Agents** ([agents](agents.md#capabilities)) is stored as its
 Hermes options, `runtimeOptions.hermes.mixture.advisors` (one to three `{
 connectionId, modelId }`, [ADR 0007](adr/0007-runtime-descriptor.md#9-per-agent-runtime-options)).
-`hermes-config/mixture.js` compiles it, verified against Hermes v0.23.5:
+`hermes-config/mixture.js` compiles it, verified against Hermes v1.0.8:
 
 | Key                                     | Value                                                                                                                                                                                           |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -264,7 +267,7 @@ The `moa` section is never left out. Hermes reads the preset from `config.yaml` 
 Mixture of Agents call, also for a chat that still runs `model.provider: moa` from
 before (`agent/moa_loop.py` `_resolve_preset_cached`, `build_moa_facade`). Without a
 section the built-in defaults apply (`hermes_cli/config_defaults.py`: preset `default`
-with openai-codex `gpt-5.5`, OpenRouter `deepseek/deepseek-v4-pro` and an OpenRouter
+with openai-codex `gpt-6.1-sol`, OpenRouter `deepseek/deepseek-v4-pro` and an OpenRouter
 `anthropic/claude-opus-4.8` aggregator), and a preset name Hermes does not find falls
 back to that default (AGENTPIER-437). So an agent without advisors, with none left, or
 whose own model Hermes cannot reach as a named provider (a ChatGPT login, a key header)
@@ -371,7 +374,7 @@ model that names one anyway with `Tool '<name>' does not exist`
 (`hermes-user-agent-lock-contract.test.js`). PDFs: **Read PDFs** gives the agent
 AgentPier's `pdf` tool, which reads scanned pages too ([PDFs](#pdfs)), and keeps the
 file tools on, whose `read_file` extracts a PDF's text layer itself
-(`tools/file_tools.py`).
+(`tools/builtin/files/tool.py`).
 
 ### Work folder
 
@@ -382,7 +385,7 @@ A Hermes agent AgentPier made (`ap-<id>`) works in AgentPier's own agent workspa
 all use that one folder. Its [chat files](#chat-files) lie outside it, in a folder per
 chat. Its shell PATH starts with
 its GitHub folder and its SSH agent's `bin/`, as on OpenClaw; Hermes's commands inherit
-the gateway's PATH (`tools/environments/local.py`), so a change restarts the agent's
+the gateway's PATH (`terminal_backends/local.py`), so a change restarts the agent's
 set. Its commands do not run through AgentPier's exec wrapper and never source the
 GitHub folder's `shell-env.sh`, so the variables that file sets (`GH_CONFIG_DIR`, the
 git configuration, in [vault mode](github-agents.md#github-tokens-in-the-key-vault)
@@ -433,7 +436,7 @@ before every `read_file`, `search_files`, `vision_analyze`, `write_file` and `pa
 so it is a read too), and `hermes-home-guard.js` (`userReadRefusal`) refuses any path
 outside those folders, a path that is no text, and any search whose folder lies
 outside them (so neither its `HERMES_HOME`, its `HOME`, another chat's folder on a
-shared agent nor another agent's workspace, chat files or Hermes home). Since v0.23.5
+shared agent nor another agent's workspace, chat files or Hermes home).
 `read_file` also lists a directory (`ls -la`) and reads a file's tail with a negative
 `offset`; the guard checks a directory's path like any other read path, so a listing
 reaches only folders the agent may read. Hermes itself
@@ -443,7 +446,7 @@ as well: its `.env` sets `HERMES_WRITE_SAFE_ROOT` to both (`hermes-config/tools.
 `text_to_speech` `output_path` check). Every Hermes agent's search path with a
 comma or whitespace asks: Hermes searches a path that does not exist as several, split at
 commas or else at whitespace as Python's `str.split()` sees it, `\x1c`–`\x1f` and
-`\x85` included (`tools/file_operations_search.py` `_try_multi_path_search`), so
+`\x85` included (`tools/builtin/files/search.py` `_try_multi_path_search`), so
 the guard refuses such a search path on every Hermes agent ("Search one folder at a
 time …"). While an `attachments/` from before the move is still in the work folder
 (a copy whose chat folder was unsafe, or a video still arriving), a search whose
@@ -471,7 +474,7 @@ in a folder of that chat alone, `<data>/assistants/chat-files/<agent id>/<chat i
 (0700, each file 0600 under a stamped name, written and read as every upload is),
 outside its work folder: a `search_files` of the work folder, including Hermes's
 searches over hidden and ignored files (`--hidden --no-ignore`: the zero-match probe
-`_zero_match_probe` and, since v0.23.5, `hidden_match_counts`, which checks whether a
+`_zero_match_probe` and `hidden_match_counts`, which checks whether a
 search's answer is complete), finds no chat's files. The note a turn carries names the folder and each file by absolute
 path ("saved in this chat's file folder …"); the chat strips that note and the older
 one naming `attachments/`. On an agent shared with users a turn reads and writes only
@@ -563,7 +566,7 @@ in place of `agentpier-perplexity`, so the token never goes to OpenRouter;
 grant for the Brave key. A Brave key that is a file keeps `brave-free`, and the plugin
 stays as it was.
 Hermes strips both keys from every command and process it
-starts (`tools/environments/local_env_policy.py`). A provider Hermes cannot serve (no
+starts (`terminal_backends/local_env_policy.py`). A provider Hermes cannot serve (no
 key, or DuckDuckGo on an installation without ddgs) is named as `webSearch` and its tool
 is withheld (`search` in `agent.disabled_toolsets`). `web.keyless_fallback` stays off. A
 changed setting applies each Hermes agent that searches; its set restarts when its home
@@ -572,7 +575,7 @@ changed.
 Web fetch is AgentPier's own as well: no Hermes extract backend fetches a page itself
 (each one is a third-party service). The plugin's `agentpier-fetch` reads the page
 directly (at most 5 redirects, 5 MB, 30 s, HTML as text) through Hermes's connect-time
-SSRF guard (`tools/url_safety.py`) with private, loopback, link-local and metadata
+SSRF guard (`utils/url_safety.py`) with private, loopback, link-local and metadata
 addresses always refused, at every connect and redirect, as OpenClaw's `web_fetch` does,
 whatever **Allow private networks for all agent browsers** says. An agent with web
 search but no web fetch keeps that backend pinned, and it refuses every page
@@ -670,9 +673,9 @@ The compiler (`hermes-config/skills.js`) writes:
 `hermes-agent` is essential to Hermes and cannot be switched off; the skills page lists
 it as on without a switch (state `essential`). Bundled also counts a skill an earlier
 release seeded into the home and the installed one no longer bundles: Hermes keeps its
-copy and its `.bundled_manifest` entry (`tools/skills_sync.py`), so v0.22.5's `docx`,
-`xlsx` and the like stay off after the update to v0.23.3 instead of turning into
-skills of the agent's own. Catalog skills are
+copy and its `.bundled_manifest` entry (`tools/skills_sync.py`), so v0.23.5's
+`google-workspace`, which v1.0.8 no longer bundles, stays off after the update instead
+of turning into a skill of the agent's own. Catalog skills are
 checked before each apply (a tampered copy is restored from the catalog's store, a
 damaged one is left out) and offered from their folders in the catalog's live copy; a
 skill of the same name in the home wins over an external one, so such a catalog skill
@@ -728,7 +731,7 @@ misses on this host (`prerequisites.commands` on the agent's PATH, `platforms`,
 The MCP servers the owner binds to a Hermes agent under **Access** come from
 AgentPier's central MCP store, as for OpenClaw; the compiler (`hermes-config/mcp.js`)
 writes them into the agent's `mcp_servers`
-(`website/docs/reference/mcp-config-reference.md`, `tools/mcp_tool_config.py`):
+(`apps/docs/content/en/reference/mcp-config-reference.md`, `tools/mcp/transport.py`):
 
 | Store                    | `mcp_servers.<name>`                                 |
 | ------------------------ | ---------------------------------------------------- |
@@ -739,11 +742,11 @@ writes them into the agent's `mcp_servers`
 
 Each agent has its own home, so a server keeps its stored name, and Hermes names its
 tools `mcp__<server>__<tool>`, other characters than letters, digits and `_` replaced by
-`_` and the name cut to 64 characters with a hash (`tools/mcp_tool_schema.py`
+`_` and the name cut to 64 characters with a hash (`tools/mcp/schema.py`
 `mcp_prefixed_tool_name`; Hermes's own guide still says `mcp_<server>_<tool>`): a
 server `my-api` offers `create-issue` as `mcp__my_api__create_issue`. Hermes offers
 MCP tools through its tool search (`tools.tool_search`, on by default,
-`website/docs/user-guide/features/tool-search.md`): the model sees `tool_search`,
+`apps/docs/content/en/user-guide/features/tool-search.md`): the model sees `tool_search`,
 `tool_describe` and `tool_call` with a listing of the servers' tools and calls one
 through `tool_call`, which Hermes unwraps to the tool itself. AgentPier keeps that
 default, except for an agent with team tools, which gets `tools.tool_search.enabled:
@@ -796,7 +799,7 @@ while no team bridge runs (`teams`).
 The owner's [advanced settings for all agents](agents.md#turn-agents-on) are
 AgentPier's (`runtimes/shared-settings.js`): each runtime states which of them it
 takes and how ([ADR 0007](adr/0007-runtime-descriptor.md), decision 5). Hermes takes
-the ones Hermes v0.23.5 has a faithful equivalent of, by the shared setting's id
+the ones Hermes v1.0.8 has a faithful equivalent of, by the shared setting's id
 (`hermes-config/advanced.js`): its own key, the translation of the value, and whether
 a running agent takes a change live or restarts. They are stored once, in the store
 OpenClaw's overrides always used. While Hermes is on and at least one Hermes agent
@@ -894,8 +897,8 @@ The `agentpier-team` profile plugin carries both parts of the OpenClaw team plug
   `DEVICE_AGENT_INELIGIBLE`. The run gate itself is tested once, on the shared
   bridge; the Hermes side of it is the session key its plugin sends. A plugin tool's handler receives
   the calling session's id, the stored session id the session keys carry, and runs
-  under the tool call's id (`model_tools.py` `handle_function_call`,
-  `tools/approval_context.py`); an MCP call carries neither (`tools/mcp_tool_handlers.py`
+  under the tool call's id (`tools/calls.py` `handle_function_call`,
+  `approval/context.py`); an MCP call carries neither (`tools/mcp/handlers.py`
   sends only the arguments), so the team tools are no MCP server. Each call takes a
   ticket for its session from the bridge (`/prepare`) and waits inside the tool for the
   answer (`/invoke`): an ask or a proposal waits up to about two minutes, a staged
@@ -904,10 +907,10 @@ The `agentpier-team` profile plugin carries both parts of the OpenClaw team plug
   (`agent:<agent>:hermes:cron:<job>:<session>`, `hermes-routine-jobs.js`), so the bridge
   binds its calls to that run as on OpenClaw. A compression continues a chat in a new
   stored session (its parent ends with `compression`); the plugin walks those parents
-  through Hermes's shared `SessionDB` (`hermes_state_registry`) and tries the chat's
+  through Hermes's shared store (`persistence_assembly` `open_persistence`) and tries the chat's
   earlier segments, so tool calls and the guard keep finding the chat AgentPier keys by
   an older id. Hermes's Tool Search would put plugin tools behind its
-  `tool_search` bridge (`tools/tool_search.py`); an agent with team tools gets
+  `tool_search` bridge (`tools/deferral.py`); an agent with team tools gets
   `tools.tool_search.enabled: off`, so they are offered directly. OpenClaw agents
   differ here: their Gateway runs OpenClaw's tool search in directory mode, which
   lists the team tools by name in the system prompt instead of sending their schemas
@@ -974,19 +977,19 @@ The compiled home turns the
 A host-wide Hermes managed scope (`/etc/hermes/`, or the folder `HERMES_MANAGED_DIR`
 names) is administrator policy that Hermes lays over every compiled home: what it pins
 wins over the keys AgentPier writes, including `security.allow_private_urls` and
-`browser.allow_private_urls` for Hermes's own URL checks (`tools/url_safety.py`, which
-`browser_cdp` uses; since v0.23.5 such a pin also outranks `HERMES_ALLOW_PRIVATE_URLS`),
+`browser.allow_private_urls` for Hermes's own URL checks (`utils/url_safety.py`, which
+`browser_cdp` uses; such a pin also outranks `HERMES_ALLOW_PRIVATE_URLS`),
 while AgentPier's navigation guard on the agent's Chromium and `agentpier-fetch` do not
 read it and keep enforcing the setting.
 
-Hermes's browser is `browser_exec` (since v0.23 its only one): the agent writes Python
+Hermes's browser is `browser_exec`: the agent writes Python
 against pre-imported helpers (`new_tab`, `goto_url`, `js`, `page_info`, `click_at_xy`,
 `fill_input`, `capture_screenshot`, raw `cdp(...)`), which browser-harness, a core
 dependency of Hermes's own environment, runs over CDP against the agent's Chromium
 (`tools/browser_use_cli.py`). A CDP URL never launches a browser of Hermes's own or a
 cloud browser: it ranks before every other backend. `browser_exec` is plain Python on
 the host, so Hermes offers it only to an agent with a shell (`terminal` among its tools,
-`model_tools.py` `_rewrite_browser_exec`), and AgentPier's guard asks before it on the
+`tools/schemas.py` `_rewrite_browser_exec`), and AgentPier's guard asks before it on the
 asking levels ([shell levels](#shell-levels)). An agent without a shell, such as a task
 member its lead grants none or an agent of restricted users, browses with
 `browser_cdp`: raw CDP commands on the same browser, which Hermes checks for private
@@ -998,10 +1001,7 @@ commands that reach past the web pages it works on (`tools/hermes-cdp-policy.js`
 `Target.attachToBrowserTarget` and `Security.setIgnoreCertificateErrors`, and a
 `Page.navigate` or `Target.createTarget` to anything but an `http`/`https` address or
 `about:blank`; nothing refused there starts the browser. `browser_dialog` and `browser_vault` come with the
-toolset. A home compiled for Hermes v0.22, whose `browser.backend: off` kept that
-release's own browser tools, loses the key at its next start, before Hermes reads it, so
-the agent switches to `browser_exec` without Hermes's one-time notice about the removed
-key.
+toolset.
 
 The team plugin's guard asks before every `browser_*` call
 ([teams](#teams)): AgentPier's browser limits (`agent-browsers.js`) admit it, start
@@ -1076,7 +1076,7 @@ the page's file field over CDP (`DOM.setFileInputFiles` on the agent's own Chrom
 
 A Hermes agent with **Create images** creates and edits images with gpt-image-2
 through a ChatGPT login AgentPier holds, as an OpenClaw agent does with
-`image_generate` (`hermes-config/images.js`). Hermes v0.23.5 bundles the image
+`image_generate` (`hermes-config/images.js`). Hermes v1.0.8 bundles the image
 backend `openai-codex` (`plugins/image_gen/openai-codex/`, a bundled backend
 plugin Hermes loads without `plugins.enabled`): it posts to the Codex backend's own
 `images/generations` and `images/edits` endpoints with the Codex credential Hermes
@@ -1131,7 +1131,7 @@ folder; on an agent shared with users they leave it before the next start of its
 process set ([chat files](#chat-files)). The owner's and a user's own agents keep
 that folder. When the share fails, the tool result says so and names no file.
 Hermes's own media delivery into an AgentPier chat (`gateway/session_local.py`
-`LocalSessionAdapter`) has no image send in v0.23.5, so Hermes logs a
+`LocalSessionAdapter`) has no image send in v1.0.8, so Hermes logs a
 `send_image_file fallback` warning; the image reaches the chat through the share
 above. The agent's instructions name image creation as for OpenClaw.
 
@@ -1380,11 +1380,10 @@ so no ticket leaves the bridge. The gateway serves its home as the profile `defa
 AgentPier keeps its part of each routine (marker, target, delivery, the prompt's run
 settings, the routine's own schedule and zone, a revision) in `agentpier-routines.json`
 in the agent's `HERMES_HOME`, by job id (`hermes-routine-meta.js`), beside the record
-of delivered runs: Hermes v0.23 refuses to update any job field its REST routes do not
-list (`hermes_cli/web_routers/cron.py`). A job written for Hermes v0.22.5 still carries
-that part in its own `agentpier` field, which counts until AgentPier writes the job's
-entry, so jobs of either release are read and a rollback to v0.22.5 keeps the routines
-added since. An entry goes only once Hermes answers "not found" for its job, never because
+of delivered runs: Hermes refuses to update any job field its REST routes do not
+list (`hermes_cli/web_routers/cron.py`). A job AgentPier wrote on Hermes v0.22.5, which
+still took the field, carries that part in its own `agentpier` field, which counts
+until AgentPier writes the job's entry (at the routine's next save). An entry goes only once Hermes answers "not found" for its job, never because
 a listing missed it (Hermes lists none while its `cron/jobs.json` is missing); a file
 that is no JSON object is set aside as `agentpier-routines.json.corrupt-<time>` and
 reported (`HERMES_ROUTINE_META_UNREADABLE` in the server log), never written over.
@@ -1422,8 +1421,10 @@ turn ended and then written, after its reply.
 **Time zones.** Hermes matches every cron expression in the time zone of the agent's
 processes (`cron/jobs.py compute_next_run`, `hermes_time`: `HERMES_TIMEZONE` or
 `timezone` in `config.yaml`, else the process's zone, which is AgentPier's own TZ,
-passed on by `hermes-environment.js`); AgentPier sets no zone per job (v0.23 added
-an optional one, which a job without it does not use). The owner's **Time
+passed on by `hermes-environment.js`). A job may name a `timezone` of its own
+(`cron/jobs_time.py`); AgentPier sets none, because Hermes runs a time the spring
+transition skips later that day (02:30 runs at 03:30) where AgentPier's routines in
+another zone skip that day on every runtime. The owner's **Time
 zone** ([advanced settings](#advanced-settings)) is the `HERMES_TIMEZONE` of the
 agent's processes, and AgentPier pins against the zone of the current start. A cron
 routine without a zone, or in that zone, runs as written; a pinned job whose routine is
@@ -1451,14 +1452,14 @@ clock at that hour.
 Hermes runs every command of a routine run, as OpenClaw does. With **Dangerous
 commands** or **Every command**, the owner is asked in the chat the routine reports to
 (and its Telegram chat), and the run waits, as on OpenClaw. Hermes itself asks nobody in
-a cron run: it clears every approval surface (`tools/approval.py _presence`,
+a cron run: it clears every approval surface (`approval/gate.py _presence`,
 `HERMES_CRON_SESSION`) and decides by `approvals.cron_mode`. AgentPier therefore sets
 `cron_mode: approve` and lets the `agentpier-guard` plugin ask instead. Its
 `pre_tool_call` hook asks AgentPier's team bridge (`/hermes-approval`,
 `hermes-routine-approvals.js`) and waits up to five minutes
 (`plugins.hook_callback_timeout: 330`, within Hermes's 600 s). It asks before each
 action that mode would otherwise let through: a command Hermes flags as dangerous
-(`tools/approval_detection.py`), every `execute_code` run, a write to the SSH client
+(`approval/detection/patterns.py`), every `execute_code` run, a write to the SSH client
 config, and with every-command approval every other shell command and process input.
 AgentPier raises the question through the agent's approvals sub-port (`approvals.ask`),
 so it appears like Hermes's own approvals. An allow lets the call run; a denial, no
@@ -1513,7 +1514,7 @@ After a model switch with fresh chats, AgentPier reviews the agent's `MEMORY.md`
 `USER.md` on its new model (`memory-review.js`) with one `llm.oneshot` call: the
 review task as `instructions`, the two files as `input`, `max_tokens` 4000 and no
 `session_id`, so no chat history goes with it. Checked against the pinned Hermes
-v0.23.5: a one-shot without a session runs its `task` on the route
+v1.0.8: a one-shot without a session runs its `task` on the route
 `auxiliary.<task>` configures, and AgentPier compiles no `auxiliary.memory_review`, so
 Hermes takes its `auto` route, the agent's main provider and model from its own
 `config.yaml` (`tui_gateway/methods_session.py` `llm.oneshot`,
@@ -1545,7 +1546,7 @@ the choices and a field for an own answer, and, when the turn came from the owne
 paired Telegram chat, as a notice there, where the next message answers it (a number
 picks a choice). The answer goes back with `clarify.respond` as one text (several
 chosen options joined by ", "). Hermes waits up to `agent.clarify_timeout`, which
-AgentPier sets to an hour (Hermes's own default since v0.23 is 90 seconds), and then
+AgentPier sets to an hour (Hermes's own default is 90 seconds), and then
 tells the agent nobody answered; an interrupt withdraws the question
 (`approval.cancelled`). Questions are not stored: after a restart, the attached session
 lists what still waits and it is asked again. Hermes's `sudo` and `secret` requests ask

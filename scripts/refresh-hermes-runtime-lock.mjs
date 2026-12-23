@@ -23,7 +23,7 @@ const repository = "https://github.com/NousResearch/hermes-agent";
  */
 export async function hermesTagCommit(tag, execute) {
   if (!/^v\d+\.\d+\.\d+$/.test(tag || ""))
-    throw Error("A release tag such as v0.22.5 is required.");
+    throw Error("A release tag such as v1.0.8 is required.");
   const { stdout } = await execute(
     "git",
     ["ls-remote", repository, `refs/tags/${tag}`, `refs/tags/${tag}^{}`],

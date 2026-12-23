@@ -1,13 +1,13 @@
 import { teamDirectory } from "./team-plugin.js";
 import { shortenedMark } from "../hermes-approval-queue.js";
 
-// The AgentPier guard: a Hermes profile plugin (website/docs/user-guide/features/
+// The AgentPier guard: a Hermes profile plugin (apps/docs/content/en/user-guide/features/
 // plugins.md) with one `pre_tool_call` hook and three jobs.
 //
 // - The browser (`browserAsks`): Hermes's `browser_exec` runs the agent's Python on
 //   the host through browser-harness (tools/browser_use_cli.py), past every terminal
 //   check, and Hermes asks before none of it. On an asking shell level the hook asks
-//   the owner as Hermes asks before an execute_code run (tools/approval.py
+//   the owner as Hermes asks before an execute_code run (approval/gate.py
 //   check_execute_code_guard): in a chat with one rule key for every run; Hermes
 //   offers only once or deny for a plugin's question, so AgentPier's card adds "Allow
 //   for this chat" and answers that chat's later runs itself (exec-approvals.js); on
@@ -15,22 +15,22 @@ import { shortenedMark } from "../hermes-approval-queue.js";
 //   run through the team bridge like every Python run.
 // - Every command (`everyCommand`): in a chat it returns `{"action": "approve"}` for
 //   every shell command, Python run and input to a running process, so each asks the
-//   owner (website/docs/user-guide/features/hooks.md; tools/approval.py
+//   owner (apps/docs/content/en/user-guide/features/hooks.md; approval/gate.py
 //   `request_tool_approval`). The message carries the command itself: Hermes shows the
 //   call only as "<terminal> (plugin approval rule)" (Hermes runtime spike). The rule
 //   key hashes the exact text, so "always" allows that one command again, never every
 //   command of the tool (an empty key would hash only the message). A shell command
 //   Hermes itself flags as dangerous is left to Hermes's own check, which asks after
 //   the plugin hook: asking in both would put the same command to the owner twice.
-// - Routine runs (`cronAsks`): Hermes asks nobody in a cron run (tools/approval.py
+// - Routine runs (`cronAsks`): Hermes asks nobody in a cron run (approval/gate.py
 //   `_presence` clears every surface while HERMES_CRON_SESSION is set) and decides by
 //   `approvals.cron_mode`. With `cron_mode: approve` (home.js) the hook asks the owner
 //   itself, through AgentPier's team bridge (`/hermes-approval`,
 //   hermes-routine-approvals.js), and waits: an allow lets the call run, anything
 //   else blocks it. It asks for every action that mode would let through unasked: a
-//   shell command Hermes flags as dangerous (tools/approval_detection.py), every
-//   execute_code run (tools/approval.py check_execute_code_guard), a write to the
-//   SSH client config (tools/file_tools_write_guards.py
+//   shell command Hermes flags as dangerous (approval/detection/patterns.py), every
+//   execute_code run (approval/gate.py check_execute_code_guard), a write to the
+//   SSH client config (tools/builtin/files/guards.py
 //   _check_approval_required_write), and on every-command also every other shell
 //   command and process input. Hardline commands stay Hermes's own floor, which
 //   blocks them whatever the mode. The bridge address is the team plugin's
@@ -66,7 +66,7 @@ import threading
 import urllib.request
 
 try:
-    # Hermes's own check (tools/approval.py check_dangerous_command) asks before the
+    # Hermes's own check (approval/gate.py check_dangerous_command) asks before the
     # shell commands it flags as dangerous; the guard leaves those to it, so such a
     # command asks the owner once, with Hermes's reason, instead of twice.
     from tools.approval_detection import detect_dangerous_command as _dangerous

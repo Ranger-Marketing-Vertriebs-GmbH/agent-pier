@@ -3,14 +3,14 @@ import { withLoopbackNoProxy } from "../../../../providers/adapter-launch.js";
 
 // An agent's model connection (agent-desired-state.js `model`: { ref, providerId,
 // provider, agentRuntime }) as Hermes's `model` section and the secrets its .env
-// holds. Verified against Hermes v0.23.5: hermes_cli/runtime_provider_custom.py
+// holds. Verified against Hermes v1.0.8: hermes_cli/runtime_provider_custom.py
 // (`model.key_env` for a bare `provider: custom` route), hermes_cli/config.py
 // (`${VAR}` references in config values), cli-config.yaml.example (`model.default`,
 // `base_url`, `api_mode`, `context_length`, `extra_headers`).
 
 // The secret of a custom OpenAI-compatible endpoint. Hermes strips every
 // `AUXILIARY_<NAME>_API_KEY` from the shell, execute_code and every other child it
-// spawns (tools/environments/local_env_policy.py `_is_hermes_internal_secret`), and
+// spawns (terminal_backends/local_env_policy.py `_is_hermes_internal_secret`), and
 // reads one only for its known auxiliary tasks (hermes_cli/cli_config_load.py), so
 // the agent's own commands never see the key. A free name such as
 // `AGENTPIER_API_KEY` would reach them.
@@ -19,7 +19,7 @@ export const endpointKeyEnv = "AUXILIARY_AGENTPIER_API_KEY";
 export const openRouterKeyEnv = "OPENROUTER_API_KEY";
 // The Codex backend URL Hermes's openai-codex provider uses instead of chatgpt.com
 // (hermes_cli/runtime_provider.py `_pool_entry_mode_and_url`: it wins over every
-// credential's own URL, also on a credential rotation, credential_pool.py
+// credential's own URL, also on a credential rotation, agent/credential_pool/entries.py
 // `runtime_base_url`).
 export const codexBaseEnv = "HERMES_CODEX_BASE_URL";
 // Every .env name the compiler owns: a connection that no longer needs one removes it.
@@ -168,7 +168,7 @@ function keyHeaders(provider) {
  * as `provider: custom` with `api_mode: chat_completions`; the explicit mode keeps
  * Hermes from switching an api.openai.com or `/anthropic` URL to another wire
  * protocol (agent/agent_init.py `_resolve_api_mode`, `_finalize_routing`). The
- * endpoint's Chat Completions options need no key in Hermes v0.23.5:
+ * endpoint's Chat Completions options need no key in Hermes v1.0.8:
  * - maxTokensField: Hermes sends no output cap on an agent's turns (the gateway's
  *   runtime carries no `max_tokens`, agent/transports/chat_completions.py
  *   `_apply_max_tokens`); where it sends one it picks `max_completion_tokens` for
@@ -187,7 +187,7 @@ function keyHeaders(provider) {
  * which holds the account's tokens, and carry only the proxy's credential for this
  * agent, as an `api_key` row of Hermes's credential pool in auth.json (`auth`,
  * home-merge.js mergeAuth): Hermes refreshes only `oauth` rows that have a refresh
- * token (agent/credential_pool.py), so it never redeems anything; OpenAI's refresh
+ * token (agent/credential_pool/entries.py), so it never redeems anything; OpenAI's refresh
  * token stays with AgentPier, the only refresher. A login OpenClaw still holds
  * (`holder: "openclaw"`) has no such proxy access until the owner moves it to
  * AgentPier: "modelAccount".
