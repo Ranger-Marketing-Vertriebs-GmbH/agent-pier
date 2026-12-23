@@ -229,9 +229,11 @@ test("a screencast ticket opens once and relays frames in OpenClaw's format", as
   assert.match(socket.url, /^ws:\/\/127\.0\.0\.1:\d+\/devtools\/page\/T1$/);
   assert.deepEqual(
     socket.sent.map((m) => m.method),
-    ["Page.enable", "Page.startScreencast"],
+    // The tab comes to the front first: a background tab, as the agent's browser
+    // engine opens them, paints no frame.
+    ["Page.enable", "Page.bringToFront", "Page.startScreencast"],
   );
-  assert.equal(socket.sent[1].params.format, "jpeg");
+  assert.equal(socket.sent[2].params.format, "jpeg");
   assert.equal(JSON.parse(messages[0].data).type, "ready");
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   socket.onmessage({
@@ -245,7 +247,7 @@ test("a screencast ticket opens once and relays frames in OpenClaw's format", as
     }),
   });
   assert.deepEqual(socket.sent.at(-1), {
-    id: 3,
+    id: 4,
     method: "Page.screencastFrameAck",
     params: { sessionId: 7 },
   });

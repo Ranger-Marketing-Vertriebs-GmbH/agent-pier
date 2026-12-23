@@ -398,7 +398,8 @@ export class HermesBrowser {
 /**
  * CDP's screencast of one tab as the live view reads OpenClaw's: "message" events
  * with a text `{ type: "ready", targetId, url, title }` once, then one binary frame
- * per picture; "close" with 4004 when the tab went away, 1000 otherwise.
+ * per picture; "close" with 4004 when the tab went away, 1000 otherwise. The tab
+ * comes to the front in the agent's Chromium, which is what it shows.
  */
 class Screencast extends EventEmitter {
   constructor(tab, options, WebSocketImpl) {
@@ -411,6 +412,10 @@ class Screencast extends EventEmitter {
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       this.send("Page.enable");
+      // Chromium paints no screencast frame of a hidden tab, and the agent's tab is
+      // one: browser-harness opens its tabs in the background and, since 0.1.16
+      // (Hermes v1.0), no longer reuses the blank tab the browser started with.
+      this.send("Page.bringToFront");
       this.send("Page.startScreencast", options);
       this.emit(
         "message",
