@@ -345,6 +345,7 @@ the current pin, whose Doctor runs every migration in between in one pass.
 
 | AgentPier release           | Pinned OpenClaw (Node) | Rollback target | Update path to the current pin (2026.12.18, Node 26.15.1) |
 | --------------------------- | ---------------------- | --------------- | --------------------------------------------------------- |
+| v2.25.0-rc.1 and later      | 2026.12.18 (26.15.1)   | 2026.11.13      | current pin                                               |
 | v2.22.0-rc.1 – v2.24.1-rc.1 | 2026.11.13 (26.12.1)   | 2026.11.6       | 2026.11.13 → 2026.12.18 (qualified, rollback target)      |
 | v2.20.0-rc.10 – v2.21.0     | 2026.11.6 (26.12.1)    | 2026.11.3       | activate 2026.12.18 (not qualified; agents wait for it)   |
 | v2.20.0-rc.1 – v2.20.0-rc.9 | 2026.11.3 (26.12.1)    | 2026.10.9       | activate 2026.12.18 (not qualified; agents wait for it)   |
