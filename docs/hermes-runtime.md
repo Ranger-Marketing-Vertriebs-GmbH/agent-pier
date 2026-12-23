@@ -1474,8 +1474,13 @@ so it appears like Hermes's own approvals. An allow lets the call run; a denial,
 answer within five minutes, or no bridge blocks it, and the run reports the refusal
 (`BLOCKED: …`) to the agent. Hardline commands stay blocked by Hermes's own floor.
 Without the team bridge the home keeps Hermes's default `cron_mode: deny`, which
-refuses those commands unasked. A cron run is no AgentPier-tracked run, so it shows no
-`waiting-approval` phase.
+refuses those commands unasked. A run in which every tool call was refused (by the
+guard, a denial or Hermes's own floor) is a failed run on Hermes
+(`cron/scheduler_turn_verdict.py` `refused_turn_error`): the routine or hook shows as
+failed with Hermes's reason ("Every tool call in this run was refused before it ran …")
+instead of the agent's own closing text, which OpenClaw reports as a successful run. A
+run in which at least one tool call ran ends as before. A cron run is no
+AgentPier-tracked run, so it shows no `waiting-approval` phase.
 
 The agent's own reminder and routine tools (`agentpier_reminder`, `agentpier_routine`)
 come with the team plugin ([teams](#teams)) and schedule on the same Hermes cron.

@@ -212,6 +212,7 @@ test(
       }),
       201,
     );
+    const before = model.requests.length;
     await json(await f.request(`${base}/${hook.id}/test`, { method: "POST" }), 202);
     const hooks = f.application.assistantRoutines.hooks;
     let event = null;
@@ -224,10 +225,20 @@ test(
       "the hook event settled",
     );
     assert.equal(event.secretsRead, false);
-    assert.match(event.reply, /^TOOL_DONE: /);
-    assert.match(event.reply, /secrets are not available/);
-    assert.equal(event.reply.includes("secrets.env"), false, event.reply);
-    assert.equal(event.reply.includes(secret), false, event.reply);
+    // The search was the run's only tool call and the guard refused it, which Hermes
+    // counts as a failed run (cron/scheduler_turn_verdict.py): the event carries no
+    // reply. What the agent was told is what the model received as the tool's result.
+    assert.equal(event.status, "failed");
+    assert.equal(event.reply, null);
+    const told = model.requests
+      .slice(before)
+      .flatMap((request) => request.body.messages || [])
+      .filter((message) => message.role === "tool")
+      .map((message) => String(message.content))
+      .join("\n");
+    assert.match(told, /secrets are not available/);
+    assert.equal(told.includes("secrets.env"), false, told);
+    assert.equal(told.includes(secret), false, told);
 
     await fleet.close();
     assert.deepEqual(await strayAfterStop({ root: home.hermesHome }), []);

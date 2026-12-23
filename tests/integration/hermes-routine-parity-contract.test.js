@@ -282,6 +282,9 @@ async function approvalBridge(t, runtime, decide) {
   };
 }
 
+// Hermes's reason for a run in which no tool call was allowed to run.
+const refusedRun = /Every tool call in this run was refused before it ran/;
+
 // One routine run of `command` under shell level `shell`: its completion. `decide`:
 // with it the agent has AgentPier's team bridge and the owner answers its question.
 async function runCommand(t, shell, command, decide) {
@@ -320,7 +323,12 @@ async function runCommand(t, shell, command, decide) {
   const removed = !fs.existsSync(victim);
   await started.stop();
   assert.deepEqual(await strayAfterStop(dirs), []);
-  return { done, removed, asked: bridge?.asked ?? [], jobId: job.id };
+  // What the agent was told about its tool calls, as the model received it.
+  const told = model.requests
+    .flatMap((request) => request.body.messages || [])
+    .filter((message) => message.role === "tool")
+    .map((message) => String(message.content));
+  return { done, removed, told, asked: bridge?.asked ?? [], jobId: job.id };
 }
 
 test(
@@ -367,10 +375,12 @@ test(
     assert.match(full.done.summary, /^TOOL_DONE: /);
     assert.equal(full.removed, true);
     // Without AgentPier's bridge no one can answer a cron run's question: Hermes
-    // refuses it (approvals.cron_mode deny).
+    // refuses it (approvals.cron_mode deny). A run whose every tool call was refused
+    // is a failed run on Hermes (cron/scheduler_turn_verdict.py), with its reason.
     const unasked = await runCommand(t, "approval", "rm -rf victim");
-    assert.equal(unasked.done.status, "ok");
-    assert.match(unasked.done.summary, /BLOCKED/);
+    assert.equal(unasked.done.status, "error");
+    assert.match(unasked.done.error, refusedRun);
+    assert.match(unasked.told.join("\n"), /BLOCKED/);
     assert.equal(unasked.removed, false);
     // With it the guard asks the owner, as OpenClaw does: an allow runs it ...
     const allowed = await runCommand(t, "approval", "rm -rf victim", () => "allow-once");
@@ -386,7 +396,9 @@ test(
     // ... a denial refuses it, and a harmless command asks nobody.
     const denied = await runCommand(t, "approval", "rm -rf victim", () => "deny");
     assert.equal(denied.asked.length, 1);
-    assert.match(denied.done.summary, /BLOCKED/);
+    assert.equal(denied.done.status, "error");
+    assert.match(denied.done.error, refusedRun);
+    assert.match(denied.told.join("\n"), /BLOCKED: the owner denied this command/);
     assert.equal(denied.removed, false);
     const harmless = await runCommand(t, "approval", "ls victim", () => "deny");
     assert.deepEqual(harmless.asked, []);
