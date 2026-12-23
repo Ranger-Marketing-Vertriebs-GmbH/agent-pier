@@ -12,7 +12,9 @@ import http from "node:http";
 // - "ASK: <question>" asks the person with the `clarify` tool, offering staging and
 //   prod;
 // - a clarify result is answered "ANSWERED: <the person's answer>", any other tool
-//   result "TOOL_DONE: <result>" (its first 400 characters);
+//   result "TOOL_DONE: <result>" (its first 400 characters, of the data inside
+//   Hermes's `<untrusted_tool_result>` envelope when a web, browser or MCP result
+//   comes in one);
 // - a request that offers no tools (a one-shot call such as the nightly dream) whose
 //   last user message has a line "DREAM_REPLY: <json>" is answered with the last
 //   such <json>;
@@ -27,7 +29,14 @@ function answer(body) {
   const messages = body.messages || [];
   const last = messages[messages.length - 1] || {};
   if (last.role === "tool") {
-    const result = text(last.content);
+    const whole = text(last.content);
+    // Hermes wraps larger web, browser and MCP results in a notice (agent/
+    // tool_dispatch_helpers.py); the echo shows the data it frames.
+    const framed =
+      /^<untrusted_tool_result [^>]*>\n[^\n]*\n\n([\s\S]*?)\n<\/untrusted_tool_result>/.exec(
+        whole,
+      );
+    const result = framed ? framed[1] : whole;
     const answered = /"user_response":\s*"([^"]*)"/.exec(result);
     return {
       reply: answered ? `ANSWERED: ${answered[1]}` : `TOOL_DONE: ${result.slice(0, 400)}`,
