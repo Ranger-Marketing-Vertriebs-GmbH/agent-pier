@@ -230,7 +230,7 @@ class _Text(html.parser.HTMLParser):
 
 
 def _client():
-    # Hermes's connect-time SSRF guard (tools/url_safety.py), with private networks
+    # Hermes's connect-time SSRF guard (utils/url_safety.py), with private networks
     # always refused: the browser's network setting never widens web fetch.
     import httpx
     from tools import url_safety as safety

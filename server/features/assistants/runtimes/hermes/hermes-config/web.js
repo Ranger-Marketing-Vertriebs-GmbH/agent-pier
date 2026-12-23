@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-// An agent's web search and web fetch on Hermes (website/docs/user-guide/features/
-// web-search.md, tools/web_tools.py at v0.23.5): `web_search` and `web_extract` (the
+// An agent's web search and web fetch on Hermes (apps/docs/content/en/user-guide/
+// features/web-search.md, tools/web_tools.py at v1.0.8): `web_search` and `web_extract` (the
 // `web` toolset; `search` holds web_search alone) run on the backends
 // `web.search_backend` and `web.extract_backend` pin, each a bundled or a plugin
 // provider (agent/web_search_registry.py). The owner's choice for every agent
@@ -11,7 +11,7 @@ import path from "node:path";
 //   (pyproject extra `ddgs`); otherwise web search is named unsupported.
 // - Brave: Hermes's `brave-free` backend (Brave's web search API, the same one
 //   OpenClaw's Brave plugin calls) with BRAVE_SEARCH_API_KEY in .env, which Hermes
-//   strips from every command and process it starts (tools/environments/
+//   strips from every command and process it starts (terminal_backends/
 //   local_env_policy.py: OPTIONAL_ENV_VARS of category `tool`). A key the key vault
 //   holds goes through the service door instead, whose URL `brave-free` cannot take
 //   (its endpoint is fixed): AgentPier's `agentpier-brave` backend asks the same API
@@ -177,7 +177,7 @@ class _Text(html.parser.HTMLParser):
 
 
 def _client():
-    # Hermes's connect-time SSRF guard (tools/url_safety.py), with private networks
+    # Hermes's connect-time SSRF guard (utils/url_safety.py), with private networks
     # always refused: the browser's network setting never widens web fetch.
     import httpx
     from tools import url_safety as safety

@@ -330,7 +330,7 @@ Every agent runs on one runtime, chosen when it is created and kept for good (a
 duplicate keeps its source's). **OpenClaw** is the default and offers everything on
 this page. **Hermes Agent** is a second runtime
 ([ADR 0006](adr/0006-assistant-runtime-port.md)): switch on **Offer Hermes Agent** under
-**Agents › Runtime › Hermes Agent**, which installs its pinned release (about 540 MB) in the
+**Agents › Runtime › Hermes Agent**, which installs its pinned release (about 790 MB) in the
 background; its **State** row names the step the installation is at ("step 3 of 5,
 installing the Python packages"). Once it is installed, the wizard's **Start** step offers a **Runtime**
 group with **OpenClaw** and **Hermes Agent**; the review lists the choice. Each Hermes agent runs in its own process set with a

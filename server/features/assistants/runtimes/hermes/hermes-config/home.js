@@ -41,7 +41,7 @@ import {
 // its desired state: config.yaml, .env, SOUL.md, the guard plugin, the team plugin
 // (team-plugin.js) and the Deepgram plugin of its own Telegram bot (telegram.js),
 // nothing else.
-// Key names verified against Hermes v0.23.5 (hermes_cli/config_defaults.py unless
+// Key names verified against Hermes v1.0.8 (hermes_cli/config_defaults.py unless
 // named otherwise; docs/hermes-runtime.md lists them).
 
 /**
@@ -63,8 +63,8 @@ export const userLockedToolsets = Object.freeze([
  */
 const practicalDefaults = [
   // Dangerous commands of invisible subagents reach the owner through the session's
-  // approval queue of the messaging gateway (tools/delegate_tool_config.py: gateway
-  // sessions resolve approvals per session; tools/approval.py `_human_decision`); this
+  // approval queue of the messaging gateway (agent/subagents/config.py: gateway
+  // sessions resolve approvals per session; approval/gate.py `_human_decision`); this
   // fallback for a child without one denies instead of approving.
   [["delegation", "subagent_auto_approve"], false],
   // Never search through third-party free tiers the owner did not choose.
@@ -78,13 +78,13 @@ const practicalDefaults = [
   [["updates", "check"], false],
   [["plugins", "auto_update_check_hours"], 0],
   [["security", "allow_lazy_installs"], false],
-  // PDFs never go to Firecrawl's hosted OCR (tools/read_extract.py, used with a
+  // PDFs never go to Firecrawl's hosted OCR (tools/builtin/files/extract.py, used with a
   // FIRECRAWL_API_KEY): AgentPier's pdf tool reads scanned pages with the model the
   // owner chose (pdf.js).
   [["file_tools", "hosted_ocr"], false],
   // An owner's question waits as long as AgentPier shows it (hermes-questions.js);
-  // Hermes's own default since v0.23 gives up after 90 seconds
-  // (tools/clarify_gateway.py resolve_clarify_timeout).
+  // Hermes's own default gives up after 90 seconds
+  // (approval/clarify_gateway.py resolve_clarify_timeout).
   [["agent", "clarify_timeout"], 3600],
   // Shared metrics stay off (they are off by default; a consent prompt would turn
   // them on).
@@ -250,10 +250,10 @@ export function compileHome(
     [["terminal", "backend"], "local"],
     ...(workspace ? [[["terminal", "cwd"], workspace]] : []),
     [["approvals", "mode"], approvalMode(level)],
-    // Hermes's own default `deny` without the guard's question (tools/approval.py).
+    // Hermes's own default `deny` without the guard's question (approval/gate.py).
     [["approvals", "cron_mode"], cronAsks ? "approve" : undefined],
     // Hermes's Tool Search would put plugin tools behind its tool_search bridge
-    // (tools/tool_search.py is_deferrable_tool_name); the team tools stay at hand, as
+    // (tools/deferral.py is_deferrable_tool_name); the team tools stay at hand, as
     // OpenClaw offers them, and the instructions name them directly.
     ...(team && teamTools(agent).length
       ? [[["tools", "tool_search", "enabled"], "off"]]

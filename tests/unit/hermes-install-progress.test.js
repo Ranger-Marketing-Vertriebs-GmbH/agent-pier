@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// The Hermes install (about 540 MB) says which step it is at (AGENTPIER-440 U3).
+// The Hermes install (about 790 MB) says which step it is at (AGENTPIER-440 U3).
 test("the switch's state names the running installation's step", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-hermes-step-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
@@ -56,6 +56,6 @@ test("each step reads in both languages", () => {
   const copy = Object.values(en)[0].runtime.hermes;
   assert.equal(
     copy.installStep(3, 5, copy.installSteps.packages),
-    "Installing Hermes Agent: step 3 of 5, installing the Python packages (about 540 MB) …",
+    "Installing Hermes Agent: step 3 of 5, installing the Python packages (about 790 MB) …",
   );
 });

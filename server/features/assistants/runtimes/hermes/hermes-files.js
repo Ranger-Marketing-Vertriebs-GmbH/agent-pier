@@ -17,7 +17,7 @@ import { hermesMemory } from "./hermes-memory.js";
 // USER.md, hermes-config/memory.js), its instructions (SOUL.md in HERMES_HOME, which
 // Hermes loads as the agent's identity and AgentPier compiles from the desired state)
 // and AGENTS.md in its work folder, which Hermes loads as project context
-// (website/docs/user-guide/features/context-files.md). Hermes has no API for them:
+// (apps/docs/content/en/user-guide/features/context-files.md). Hermes has no API for them:
 // they are files of the agent's own home, read and written while its set runs.
 const places = Object.freeze({
   "MEMORY.md": (agent) => [agent.hermesHome, memoryFolder, "MEMORY.md"],

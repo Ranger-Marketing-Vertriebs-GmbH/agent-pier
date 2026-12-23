@@ -8,15 +8,15 @@ import { chatPlaceholderFolders } from "../../../chat-file-folders.js";
 
 // The MCP servers bound to one agent (agent-desired-state.js `mcp`, the store's
 // definitions and secrets in the desired state's host `mcp`, mcp-inputs.js) as
-// Hermes's `mcp_servers` (website/docs/reference/mcp-config-reference.md, verified
-// against Hermes v0.23.5 tools/mcp_tool_config.py). Each agent has its own home, so
+// Hermes's `mcp_servers` (apps/docs/content/en/reference/mcp-config-reference.md, verified
+// against Hermes v1.0.8 tools/mcp/transport.py). Each agent has its own home, so
 // a server keeps its stored name, and Hermes names its tools `mcp__<server>__<tool>`
-// (tools/mcp_tool_schema.py mcp_prefixed_tool_name).
+// (tools/mcp/schema.py mcp_prefixed_tool_name).
 // Secrets never stand in config.yaml: every environment value, header and URL is a
 // `${NAME}` reference Hermes resolves from the home's .env when it connects
 // (`_interpolate_env_vars`). The names are `AUXILIARY_AGENTPIER_MCP<n>_<kind><m>_API_KEY`,
 // which Hermes strips from every command and process it starts
-// (tools/environments/local_env_policy.py `_is_hermes_internal_secret`): the stdio
+// (terminal_backends/local_env_policy.py `_is_hermes_internal_secret`): the stdio
 // server gets the value it is configured with (`_build_safe_env`), the agent's shell
 // never sees it. Trust stays Hermes's default `full`, as on OpenClaw: a bound server's
 // tools run without asking.

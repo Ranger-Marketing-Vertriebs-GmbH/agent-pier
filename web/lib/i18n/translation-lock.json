@@ -591,7 +591,7 @@
   "agents-hub:agentsHubCopy.runtime.hermes.installStep": "de:8300c113797e en:8a29faeeb6cd",
   "agents-hub:agentsHubCopy.runtime.hermes.installSteps.check": "de:b5c813cd0628 en:a3e9df266545",
   "agents-hub:agentsHubCopy.runtime.hermes.installSteps.download": "de:d6eafe823591 en:740223b61ab6",
-  "agents-hub:agentsHubCopy.runtime.hermes.installSteps.packages": "de:4f0ad432c03b en:9917f61dec02",
+  "agents-hub:agentsHubCopy.runtime.hermes.installSteps.packages": "de:1bed96982bcb en:97c669d452b2",
   "agents-hub:agentsHubCopy.runtime.hermes.installSteps.python": "de:5ab5b9177907 en:3c3f1d020ad1",
   "agents-hub:agentsHubCopy.runtime.hermes.installSteps.tools": "de:b77ce4412453 en:44cf77072245",
   "agents-hub:agentsHubCopy.runtime.hermes.python": "de:32cd14fce50f en:32cd14fce50f",

@@ -265,7 +265,7 @@ there. The GUI binary in the Linux archive is deleted after unpacking.
 
 `--with-hermes` installs the pinned Hermes Agent runtime on Linux x64 and arm64 as on
 macOS (see [installation](installation.md#hermes-agent-runtime)): uv's glibc build
-installs its own Python 3.14, so the distribution's Python is not used. About 540 MB
+installs its own Python 3.14, so the distribution's Python is not used. About 790 MB
 under the data directory; no systemd unit of its own.
 
 ### Optional: Android-Geräte

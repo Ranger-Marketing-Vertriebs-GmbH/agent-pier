@@ -2,9 +2,9 @@ import path from "node:path";
 import { chatPlaceholderFolders } from "../../../chat-file-folders.js";
 
 // What an agent's desired state allows, as Hermes toolsets to switch off
-// (`agent.disabled_toolsets`, website/docs/user-guide/configuration.md "Global
+// (`agent.disabled_toolsets`, apps/docs/content/en/user-guide/configuration.mdx "Global
 // Toolset Disable": applied after every platform's tool list, per tool) and Hermes's
-// approval mode. Toolset names: toolsets.py at Hermes v0.23.5.
+// approval mode. Toolset names: tools/toolsets.py at Hermes v1.0.8.
 
 // Shell levels: AgentPier's (native-capabilities.js shellLevels) and the stricter
 // Hermes-only one, every command asks (ADR 0006 decision 5).
@@ -25,7 +25,7 @@ export function shellLevel(agent, strict = []) {
  * Hermes's `approvals.mode` for a shell level: `manual` asks the owner for the
  * commands Hermes flags as dangerous (its default `smart` lets an auxiliary model
  * approve them instead); `off` runs everything, as AgentPier's full access does.
- * Under `off` Hermes skips plugin approvals too (tools/approval.py
+ * Under `off` Hermes skips plugin approvals too (approval/gate.py
  * `_run_approval_gate`), so every-command needs `manual`.
  */
 export const approvalMode = (level) => (level === "full" ? "off" : "manual");
@@ -51,7 +51,7 @@ export function disabledToolsets(agent, level, { browser = false, images = false
     "cronjob",
     ...(shell ? [] : ["terminal", "code_execution"]),
     // OpenClaw grants file tools with memory or the shell (native-capabilities.js);
-    // Hermes reads a PDF's text with read_file (tools/file_tools.py), so reading PDFs
+    // Hermes reads a PDF's text with read_file (tools/builtin/files/tool.py), so reading PDFs
     // needs them too.
     ...(shell || agent.memory || web.readPdfs ? [] : ["file"]),
     ...(agent.memory ? [] : ["memory"]),

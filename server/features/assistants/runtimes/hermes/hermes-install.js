@@ -199,7 +199,7 @@ export async function hermesIdentityCheck(
 
 // The steps of a fresh installation in order, as `onStep` reports them (the owner's
 // install state shows "Step n of 5"): the downloads, Python, the Python packages
-// (the bulk of its ~540 MB), the identity check and the PDF tool.
+// (the bulk of its ~790 MB), the identity check and the PDF tool.
 export const HERMES_INSTALL_STEPS = Object.freeze([
   "download",
   "python",

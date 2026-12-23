@@ -1,7 +1,10 @@
 // Cron expressions in a routine's own IANA time zone on Hermes's cron, which matches
-// every expression in the time zone of the agent's process (Hermes v0.23.5
-// cron/jobs.py compute_next_run: hermes_time.get_timezone(), else the host's zone; a
-// job has no zone of its own). A routine in another zone runs as a pinned job: its
+// an expression in the time zone of the agent's process (Hermes v1.0.8
+// cron/jobs.py compute_next_run: hermes_time.get_timezone(), else the host's zone)
+// unless the job names a `timezone` of its own (cron/jobs_time.py), which AgentPier
+// does not set: Hermes runs a wall-clock time the spring transition skips an hour
+// later that day, where AgentPier's routines in another zone follow the policy below
+// on every runtime. A routine in another zone runs as a pinned job: its
 // next occurrence, computed here in its own zone, written as the five-field
 // expression `minute hour day month *` of that instant in the process's zone, and
 // pinned again to the occurrence after it once it ran (HermesRoutineDeliveries).

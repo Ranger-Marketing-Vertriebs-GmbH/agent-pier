@@ -8,7 +8,7 @@ import {
 
 // Mixture of Agents (ADR 0007 decision 9; docs/hermes-runtime.md): an agent's advisor
 // models (runtimeOptions.hermes.mixture, ../hermes-options.js) as Hermes's MoA preset.
-// Verified against Hermes v0.23.5:
+// Verified against Hermes v1.0.8:
 // - `model.provider: moa` with `model.default: <preset>` makes every turn a MoA run
 //   (hermes_cli/runtime_provider.py `_resolve_requested_shortcuts`, agent/moa_loop.py
 //   `bind_moa_runtime`); auxiliary tasks use the aggregator slot (agent/
@@ -31,7 +31,7 @@ import {
 //   that still runs `model.provider: moa` from when it was created (agent/moa_loop.py
 //   `_resolve_preset_cached`, `build_moa_facade`). Without a `moa` section the
 //   built-in defaults apply (hermes_cli/config_defaults.py: preset `default` with
-//   openai-codex gpt-5.5, OpenRouter deepseek and an OpenRouter Claude aggregator),
+//   openai-codex gpt-6.1-sol, OpenRouter deepseek and an OpenRouter Claude aggregator),
 //   and a preset name it does not find falls back to that default preset. So the
 //   section is never left out: without advisors AgentPier writes a closed preset
 //   (closedPreset), disabled, whose only slot is a local address nothing answers on;

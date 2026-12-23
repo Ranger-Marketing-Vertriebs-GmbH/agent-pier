@@ -16,7 +16,7 @@ const deny = (message) => ({ allow: false, message });
 /**
  * The AgentPier guard plugin's question in a Hermes routine or hook run
  * (runtimes/hermes/hermes-config/guard-plugin.js): Hermes clears every approval
- * surface in a cron run (tools/approval.py _presence), so the plugin asks here and
+ * surface in a cron run (approval/gate.py _presence), so the plugin asks here and
  * waits. Only a running routine's or hook's run session of the calling agent asks;
  * the question goes through the agent's approvals sub-port (approvals.ask), which
  * publishes it like Hermes's own requests, so exec-approvals.js shows it in the

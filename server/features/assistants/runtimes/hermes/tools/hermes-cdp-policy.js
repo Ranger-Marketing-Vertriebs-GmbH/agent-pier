@@ -1,5 +1,5 @@
 // What Hermes's browser_cdp may send to a Hermes agent's own Chromium
-// (AGENTPIER-480). browser_cdp passes any CDP command through (Hermes v0.23.5
+// (AGENTPIER-480). browser_cdp passes any CDP command through (Hermes v1.0.8
 // tools/browser_cdp_tool.py), and an agent without a shell browses with it alone, so
 // the team plugin's guard (hermes-tool-guard.js) refuses what reaches past the web
 // pages it works on: a file field filled from a host path (uploads go through

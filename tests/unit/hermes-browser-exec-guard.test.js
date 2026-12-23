@@ -11,7 +11,7 @@ import { readHermesConfig } from "../../server/features/assistants/runtimes/herm
 import { desiredAgent } from "../../server/features/assistants/agent-desired-state.js";
 import { shortenedMark } from "../../server/features/assistants/runtimes/hermes/hermes-approval-queue.js";
 
-// Hermes's browser_exec runs the agent's Python on the host (Hermes v0.23
+// Hermes's browser_exec runs the agent's Python on the host (Hermes v1.0.8
 // tools/browser_use_cli.py) and Hermes asks before none of it: on an asking shell
 // level AgentPier's guard asks the owner as Hermes asks before an execute_code run
 // (hermes-config/guard-plugin.js).

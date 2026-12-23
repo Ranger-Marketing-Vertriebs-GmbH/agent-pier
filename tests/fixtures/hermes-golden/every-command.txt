@@ -88,7 +88,7 @@ import threading
 import urllib.request
 
 try:
-    # Hermes's own check (tools/approval.py check_dangerous_command) asks before the
+    # Hermes's own check (approval/gate.py check_dangerous_command) asks before the
     # shell commands it flags as dangerous; the guard leaves those to it, so such a
     # command asks the owner once, with Hermes's reason, instead of twice.
     from tools.approval_detection import detect_dangerous_command as _dangerous
