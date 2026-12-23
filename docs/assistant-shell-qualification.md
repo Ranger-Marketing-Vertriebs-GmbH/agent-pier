@@ -475,32 +475,74 @@ writable: [<program>] }`. Always allow writes the entry, resolves allow-once
 - `sessions.abort` for a turn whose `exec` still runs in the foreground kills the
   command (its process is gone within seconds). AgentPier aborts the agent's running
   turns whenever its level goes to Off.
-- A command started with `background: true` (or one that outlives `backgroundMs`
-  while `process` is offered) becomes a `process` session in its own process group.
+- A command started with `background: true` (or one that outlives its `yieldMs`
+  while `process` is offered) becomes a `process` session.
   It keeps running after its turn and after the abort of another turn. Up to
-  2026.11.6 it also survived `sessions.reset`; since 2026.11.13 the reset stops the
-  session's background commands except durable ones (openclaw#208578, "Stop a turn's
-  children with it, clean up leftover processes"). The team plugin's record of
+  2026.11.6 it also survived `sessions.reset`; since 2026.11.13 the reset or
+  deletion of its session stops the session's background commands (openclaw#208578,
+  "Stop a turn's children with it, clean up leftover processes"), since 2026.12.18
+  the durable ones as well. The team plugin's record of
   background commands forgets them at `session_end` (reason `reset`, `new` or
   `deleted`); `assistant-shell-compiled-contract.test.js` pins both on AgentPier's
   compiled path.
-- A Gateway stop or restart depends on the platform. On `SIGTERM` the Gateway
-  drains active work and waits for background sessions
-  (`still draining active work before stop: backgroundExecSessions=1`), so
-  `RuntimeSupervisor` ends it with `SIGKILL` after its 3-second grace (on macOS
-  also observed with a 60-second grace).
-  - **macOS:** the session is a direct child of the Gateway and outlives it.
-  - **Linux:** OpenClaw starts a spawn broker (`process/spawn-broker/worker.js`,
-    only when `process.platform === "linux"`) and runs exec children under it. When
-    the Gateway disconnects, the broker sends `SIGTERM` to every child it owns and
-    `SIGKILL` after a grace, so the restart ends the session. Observed in a
-    `node:22-bookworm` container (arm64) and on GitHub's Ubuntu runner.
-  - AgentPier does not end background commands itself; a Gateway stop includes
-    stopping or updating AgentPier.
-- Apart from a Gateway stop on Linux, OpenClaw ends such a session only through
-  the agent's own `process` tool (`kill`/`remove`). `tools.invoke` does not reach
-  it: the Gateway's HTTP surface builds no coding tools and answers
-  `Tool not available: process`. There is no other RPC for exec sessions.
+- **Durable background commands (2026.12.18).** An `exec` with `background: true`
+  and no `pty` on the Gateway host is started as a durable process whenever the
+  host can run one (`canStartDurableExecProcess` in
+  `dist/bash-process-durable-*.mjs`; the opt-in `durable` parameter of 2026.11.10
+  no longer exists and no configuration key switches it off):
+  - **Linux** with systemd 250 or newer and a reachable user manager
+    (`XDG_RUNTIME_DIR` or `DBUS_SESSION_BUS_ADDRESS` in the Gateway's
+    environment): a transient user unit `openclaw-proc-<sha256>.service`. GitHub's
+    Ubuntu runners and a usual AgentPier installation (a systemd user service) are
+    such hosts.
+  - **macOS** when `launchctl managername` answers `Aqua` for the Gateway: a
+    launchd job `ai.openclaw.durable-proc.<sha256>` in the user's GUI domain.
+  - Elsewhere (a container without systemd, a macOS session that is not Aqua such
+    as an SSH or background session) the command is an ordinary one that the
+    Gateway owns.
+
+  The contract reads the kind off the started process itself
+  (`tests/helpers/background-exec.js`: the systemd unit in the process's control
+  group, or a launchd job among its ancestors), never off the platform name, and
+  states both outcomes:
+  - **Durable:** the command survives a Gateway restart (still the same process
+    3 s after the new Gateway answered; in the diagnosis it was still
+    `active running` after 90 s), and the new Gateway adopts it:
+    `sessions.processes.list` shows it as `running` with `canStop`, and the
+    session's row in `sessions.list` counts it (`backgroundProcessCount`). It
+    ends with `sessions.reset` (about 0.2 s), `sessions.delete` (about 0.7 s),
+    `sessions.processes.stop` (20 ms; the list then says `killed`,
+    `manual-cancel`) and `agents.delete`, which drains the agent's commands
+    before it answers (about 1 s). Each leaves no unit behind.
+  - **Owned by the Gateway:** a restart ends it. On `SIGTERM` the Gateway
+    drains active work and waits for background sessions
+    (`still draining active work before stop: backgroundExecSessions=1`), so
+    `RuntimeSupervisor` ends it with `SIGKILL` after its 3-second grace. On
+    Linux OpenClaw's spawn broker (`process/spawn-broker/worker.js`) then sends
+    `SIGTERM` to every child it owns and `SIGKILL` after a grace (the command
+    was gone about 65 ms later in a container); since 2026.11.2 the restart ends it
+    on macOS too. The next start reports it as a lost command.
+  - A command that only moved to the background after its `yieldMs`, and one with
+    a pty, is never durable: `assistant-restart-background-contract.test.js`
+    passes unchanged on a durable host.
+
+- **What AgentPier ends itself.** An abort does not end a background command, and
+  `tools.invoke` does not reach the agent's own `process` tool (the Gateway's HTTP
+  surface builds no coding tools and answers `Tool not available: process`). But
+  the Control UI's process list is a Gateway RPC, and AgentPier uses it
+  (`runtimes/openclaw/background-stop.js`): switching an agent's level to Off, and
+  archiving it, lists the agent's sessions with a running command and stops each
+  one. `assistant-shell-changes-contract.test.js` pins that Off ends the command,
+  durable or not; `assistant-shell-compiled-contract.test.js` pins that a level
+  switched to Off while the Gateway was stopped ends an adopted command at the
+  next ready, and that the chat still counts as running background work after the
+  restart (the plugin's record of the new Gateway process does not know an adopted
+  command, so the sessions port also reads the process list). AgentPier never
+  stops a unit or job by its name.
+- A stop or update of AgentPier stops the Gateway and therefore ends only the
+  commands the Gateway owns. A durable one keeps running under the owner's user
+  account until it exits, its session is reset or deleted, its agent's level goes
+  to Off or the agent is archived or deleted.
 - Without `process` in the agent's tools, `exec` cannot background
   (`processToolAvailabilityRef`): `background: true` runs in the turn, and an abort
   kills it.
@@ -649,15 +691,18 @@ above; the contract now pins `Library/Caches/openclaw` on 2026.10.3 and older an
 ## Boundaries
 
 - macOS arm64 locally; Linux runs in CI and was reproduced for (d) and (h) in a
-  Debian container. On Linux, `/bin/sh` is `dash`, and the observed allow-always
+  Debian container, (h) also in an Ubuntu VM with systemd. On Linux, `/bin/sh` is
+  `dash`, and the observed allow-always
   availability for user-owned executables is unverified.
 - Background exec was qualified only for what ends it (h); PTY and the `process`
   actions themselves were not tested with the shell wrapper.
-- Durable exec (`durable: true`, OpenClaw 2026.11.10: a launchd job or systemd user
-  service that outlives a Gateway stop, the level Off and the agent's deletion) is
-  out of scope: the team plugin's tool guard refuses any `durable` but `false` before
-  the command runs, and `assistant-shell-compiled-contract.test.js` pins that the
-  model gets the refusal and nothing starts. A durable job itself was never run.
+- The durable outcome of (h) was run on Linux only, on a systemd host with a user
+  session (Ubuntu 24.04 arm64, systemd 255). The other outcome was run in a
+  container without systemd and on macOS in a session that is not Aqua. **The
+  launchd path of macOS (an Aqua login session, where an installed AgentPier runs)
+  was not run**: qualifying it means starting jobs in the developer's own GUI
+  domain. The contract detects such a job and would state the durable outcome
+  there.
 - The allow-always plan resolves programs from AgentPier's own view of the file
   system; a program OpenClaw resolves elsewhere gives the plan `unresolved`
   (allowed once), by design.

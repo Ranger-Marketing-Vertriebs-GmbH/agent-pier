@@ -1678,6 +1678,27 @@ description` and read with `skills_read({ name })`. The scripted model servers a
 
 **New upstream defaults AgentPier keeps (owner decisions).**
 
+- **Durable background commands** (owner decision, 2026-12-23). An `exec` with
+  `background: true` and no pty is a durable process wherever the host can run
+  one: a systemd user unit on Linux (systemd 250 or newer with a user session), a
+  launchd job on macOS in an Aqua login session. The opt-in `durable` parameter of
+  2026.11.10 is gone and no setting switches it off. Such a command survives a
+  Gateway stop or restart, and with it stopping, restarting or updating AgentPier;
+  the next Gateway adopts it. Up to 2026.11.13 a Gateway stop ended every
+  background command, and the team plugin refused `durable`. AgentPier now
+  follows upstream: the guard is removed (`team-plugin/tool-guard.js`), nothing is
+  patched and `background: true` is not refused. What ends such a command:
+  its own exit or timeout, a reset or deletion of its chat's session, the agent's
+  deletion (all OpenClaw's own), and, new in AgentPier, the shell level Off and
+  archiving the agent, which stop the agent's commands through
+  `sessions.processes.stop` (`runtimes/openclaw/background-stop.js`), checked
+  again for every agent at Off at each ready. AgentPier has no path that removes
+  the Gateway instance or uninstalls the runtime, so there is none to cover; a
+  stopped AgentPier ends nothing. The first run of the Linux contracts on GitHub's
+  runners found it: `assistant-shell-abort-contract` expected a restart to end
+  the command, which holds only without a systemd user session. See
+  [shell qualification](assistant-shell-qualification.md#h-aborting-turns-and-background-commands)
+  (h) and `assistant-gateway.md`, "Background commands are durable".
 - **Idle prompt cache keep-warm** (`agents.defaults.promptCacheKeepWarm`, on by
   default): for an idle interactive session with a prompt of at least 50,000 tokens,
   on a route with a known cache lifetime of 5 minutes to 1 hour, OpenClaw sends
@@ -1737,6 +1758,14 @@ unless asked to; AgentPier's aborts name a run and never relied on that.
   failed. The three are matrix tests that start the real Codex CLI and the `nono`
   sandbox on the qualifying machine (`adapter-cli-smoke`, `nono-binding-receipt`,
   `nono-confinement`); none imports a file of this change.
+- Durable background commands (2026-12-23): `assistant-shell-abort-contract`,
+  `assistant-shell-changes-contract`, `assistant-shell-compiled-contract` and
+  `assistant-restart-background-contract` on three hosts. Ubuntu 24.04 arm64 with
+  systemd 255 and a user session (a colima VM; background exec durable): 11 of 11
+  passed, no unit left behind. A `node:24-bookworm` container without systemd
+  (owned by the Gateway): 11 of 11 passed. macOS arm64 in a session that is not
+  Aqua (owned by the Gateway): 11 of 11 passed. The launchd path of macOS was not
+  run.
 - Not covered locally: Linux x64 and arm64 and the Intel macOS installation, which
   the `Assistant runtime` workflow runs.
 
