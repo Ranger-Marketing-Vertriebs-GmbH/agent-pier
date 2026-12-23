@@ -709,6 +709,7 @@
   "chatDelivery.cancelImagesPasted": "de:76f332110fa3 en:c1330f98b4ca",
   "chatDelivery.cancelPasted": "de:1772187cf9d8 en:96a6a1ce3078",
   "chatDelivery.conflict": "de:3f0dac769d99 en:aefedbc15cfd",
+  "chatDelivery.dismissed": "de:43f1c9445eb3 en:1a3ee08e45f7",
   "chatDelivery.imagesPasted": "de:60ad260b6d6b en:4fb996aebb70",
   "chatDelivery.imagesPastedReasons.CHAT_DIALOG_NOT_CLOSED": "de:1525dc458d7e en:1e033cdc91f9",
   "chatDelivery.imagesPastedReasons.CHAT_PROMPT_CHANGED": "de:357cd0d589e8 en:a8da3b063f06",

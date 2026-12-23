@@ -194,7 +194,8 @@ test("failed bubble stays recoverable when another message is sent and after rel
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await fixture(page);
-  await page.getByRole("button", { name: "Nach Prüfung als Entwurf übernehmen" }).click();
+  // The uncertain message left the composer free: the next one needs no detour.
+  await expect(page.getByLabel("Nachricht", { exact: true })).toHaveValue("");
   await page.getByLabel("Nachricht", { exact: true }).fill("Andere Nachricht");
   // Keep the original receipt unresolved independently of the newer message.
   await page.route(

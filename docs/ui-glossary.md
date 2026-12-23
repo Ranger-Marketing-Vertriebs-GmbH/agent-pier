@@ -79,12 +79,13 @@ always means such a person, never the operating-system user or the owner.
 
 Use one verb per concept, in both languages:
 
-| Verb               | German     | English | Meaning                                                          |
-| ------------------ | ---------- | ------- | ---------------------------------------------------------------- |
-| Permanent loss     | Löschen    | Delete  | The data is gone: a backup, a key, a version, an artifact.       |
-| Detach a reference | Entfernen  | Remove  | The thing still exists elsewhere: a favorite, a grant, an entry. |
-| End access         | Widerrufen | Revoke  | A client or session loses access it was given.                   |
-| Drop a draft       | Verwerfen  | Discard | Unsaved input is thrown away.                                    |
+| Verb               | German     | English | Meaning                                                           |
+| ------------------ | ---------- | ------- | ----------------------------------------------------------------- |
+| Permanent loss     | Löschen    | Delete  | The data is gone: a backup, a key, a version, an artifact.        |
+| Detach a reference | Entfernen  | Remove  | The thing still exists elsewhere: a favorite, a grant, an entry.  |
+| End access         | Widerrufen | Revoke  | A client or session loses access it was given.                    |
+| Drop a draft       | Verwerfen  | Discard | Unsaved input is thrown away.                                     |
+| Give up a request  | Verwerfen  | Dismiss | A takeover request or an uncertain chat delivery ends unanswered. |
 
 A confirm button repeats the verb of the button that opened it, for example
 **Delete** → **Delete now**, **Remove** → **Remove now**, **Revoke access** →

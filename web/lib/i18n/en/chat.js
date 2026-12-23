@@ -187,7 +187,7 @@ export const chatDeliveryCopy = {
   cancel: "Cancel sending",
   rejected: "Not delivered",
   uncertainHint:
-    "Redeliver first checks the terminal input. If the outcome remains unclear, nothing is written again.",
+    "Deliver again first checks the TUI input. If the outcome remains unclear, nothing is written again. Dismiss ends the delivery and removes this notice; nothing changes in the TUI.",
   disconnected: "No confirmation received. The message remains saved.",
   recovering: "Checking …",
   redeliver: "Deliver again",
@@ -198,6 +198,7 @@ export const chatDeliveryCopy = {
   restore: "Restore as draft after checking",
   edit: "Edit message",
   dismiss: "Dismiss delivery status",
+  dismissDelivery: "Dismiss",
   prepareFailed:
     "The message could not be prepared. Please refresh your browser and try again; your draft is preserved.",
   lockUnavailable:

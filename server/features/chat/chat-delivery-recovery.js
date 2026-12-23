@@ -6,6 +6,7 @@ import {
   missingClaudeImages,
 } from "../sessions/claude-image-paste.js";
 import { cliDriver } from "../clis/drivers.js";
+import { requireOpen, whileRedelivering } from "./chat-delivery-dismiss.js";
 import { problem } from "../../lib/storage.js";
 import { chatDeliveryCopy as copy } from "../../lib/i18n/de/chat-delivery.js";
 import {
@@ -141,7 +142,9 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
     );
   };
   delivery.checkScope(await delivery.sessions.get(id), deliveryScope);
-  const cached = replay(delivery.read(file));
+  const stored = delivery.read(file);
+  requireOpen(stored);
+  const cached = replay(stored);
   if (cached) return cached;
   let blocked = false;
   try {
@@ -149,9 +152,10 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
   } catch {
     blocked = true;
   }
-  return delivery.sessions.withChatInput(id, async (tx) => {
+  const redeliver = async (tx) => {
     delivery.checkScope(tx.session, deliveryScope);
     const receipt = delivery.read(file);
+    requireOpen(receipt);
     const previous = replay(receipt);
     if (previous) return previous;
     if (requestId === receipt.deliveryId) throw problem(copy.conflict, 409);
@@ -329,5 +333,9 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
     // The clear waits for this lock; the receipt is written by then.
     if (dropped) delivery.block(id, file, dropped);
     return result;
-  });
+  };
+  // From the read of the receipt on, no dismissal may interleave.
+  return delivery.sessions.withChatInput(id, (tx) =>
+    whileRedelivering(delivery, file, () => redeliver(tx)),
+  );
 }

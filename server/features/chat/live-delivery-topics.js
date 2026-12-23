@@ -1,7 +1,7 @@
 // The live `session.deliveries:<id>` signal topic, owner only like the chat delivery
 // routes (GET /sessions/:id/input/:deliveryId). It sends `changed` whenever a
 // delivery receipt of the session is written (reserved, pasted, handed off, held,
-// rejected, cancelled, recovered), a held message leaves the queue, or the session's
+// rejected, cancelled, recovered, dismissed), a held message leaves the queue, or the session's
 // receipts are discarded. It carries no data: each chat reads the status of its own
 // pending deliveries, which need the delivery scope the browser holds.
 

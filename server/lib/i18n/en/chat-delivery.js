@@ -18,6 +18,7 @@ export const chatDeliveryCopy = {
   recoveryReadyResend: "The message has not been written yet and can be delivered again.",
   recoveryHandedOff: "The message was handed off to the TUI.",
   unknownDelivery: "This delivery is unknown.",
+  dismissed: "This delivery was dismissed and is not delivered again.",
   invalid: "Invalid delivery request.",
   scope: "The delivery request does not belong to the current session.",
   conflict: "This delivery ID was already used for a different request.",

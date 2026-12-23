@@ -43,6 +43,8 @@ export default function ChatDeliveryStatus({
     const recovering = item.id === delivery.recovering;
     // Held by the server behind a question, request, menu or earlier message.
     const held = item.status === "pending" && Boolean(item.waiting);
+    // An uncertain message left the composer free; its text returns on request.
+    const restorable = !pending && item.status === "uncertain" && item.released;
     // Stable server reason codes are translated here; free text is a fallback.
     // An uncertain outcome before Enter means the text sits in Claude's prompt.
     // With only the image chips in the prompt ("images"), the wording says so.
@@ -167,13 +169,13 @@ export default function ChatDeliveryStatus({
                 {copy.redeliver}
               </button>
             )}
-            {editable && (
+            {(editable || restorable) && (
               <button
                 type="button"
                 className="button"
                 onClick={() => delivery.draft.reuse(item.id)}
               >
-                {copy.edit}
+                {restorable ? copy.restore : copy.edit}
               </button>
             )}
             {(item.recovery?.action === "blocked" ||
@@ -191,6 +193,17 @@ export default function ChatDeliveryStatus({
                 onClick={() => delivery.draft.restore(item.id)}
               >
                 {item.status === "uncertain" ? copy.restore : copy.edit}
+              </button>
+            )}
+            {/* Ends the delivery on the server; the TUI is never touched. */}
+            {item.status === "uncertain" && (
+              <button
+                type="button"
+                className="button"
+                disabled={Boolean(delivery.recovering)}
+                onClick={() => delivery.dismiss(item.id)}
+              >
+                {copy.dismissDelivery}
               </button>
             )}
           </div>

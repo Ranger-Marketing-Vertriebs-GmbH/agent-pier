@@ -9,6 +9,7 @@ import {
   delivered,
   dismissed,
   receiptAdvances,
+  releasesComposer,
   retainRecent,
   supersededByHistory,
 } from "./delivery-confirmation.js";
@@ -502,11 +503,8 @@ export class ChatDraft {
             { ...next, attachments: next.attachments || manifest(saved.attachments) },
           ]),
         });
-      } else if (
-        pending &&
-        (delivered(receipt.status) || (receipt.status === "pending" && receipt.waiting))
-      ) {
-        // Handed off, or held by the server behind a question or an earlier
+      } else if (pending && releasesComposer(receipt)) {
+        // Handed off, uncertain, or held by the server behind a question or an earlier
         // message: either way the composer is free for the next message.
         this.write({
           ...saved,

@@ -11,6 +11,17 @@ export const REREAD_AFTER_ASK_MS = 60000;
 /** Statuses of a finished handoff: the message reached the CLI. */
 export const delivered = (status) => ["handed-off", "accepted"].includes(status);
 
+/**
+ * Whether `receipt` of the message in flight frees the composer for the next one: it
+ * was handed off, the server holds it behind a question or an earlier message, or
+ * its outcome stayed uncertain. An uncertain message keeps its own notice with its
+ * actions; it never keeps the owner from writing and sending.
+ */
+export const releasesComposer = (receipt) =>
+  delivered(receipt.status) ||
+  receipt.status === "uncertain" ||
+  (receipt.status === "pending" && Boolean(receipt.waiting));
+
 /** A rejection the CLI's hook made after the handoff. */
 export const hookBlocked = (receipt) =>
   receipt.status === "rejected" &&
@@ -74,9 +85,12 @@ export const sendHeld = (state) => state.recent.some((item) => holds(state, item
 
 /**
  * The draft without notice `id`. Dismissing a held message also clears its copy
- * in the composer: the message lives on in the CLI prompt, never twice.
+ * in the composer: the message lives on in the CLI prompt, never twice. A message
+ * still in flight (an uncertain one of an earlier version) frees the composer, which
+ * keeps its text.
  */
 export function dismissed(saved, id) {
+  if (saved.outbox?.id === id) return { ...saved, outbox: null };
   const item = saved.recent.find((entry) => entry.id === id);
   const recent = saved.recent.filter((entry) => entry.id !== id);
   return item && holds(saved, item)
