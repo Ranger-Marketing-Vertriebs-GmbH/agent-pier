@@ -240,6 +240,10 @@ export function ShellGroup({ assistant, draft, go, creating = false, runtimeInfo
         ) : (
           <p className="assistant-shell-warning">{shellCopy.warning}</p>
         ))}
+      {/* OpenClaw runs a background command as a durable process (assistant-gateway.md). */}
+      {eligible && level !== "off" && !levels.includes("every") && (
+        <p className="assistant-note">{shellCopy.background}</p>
+      )}
       {eligible && level === "review" && (
         <p className="assistant-shell-warning">{shellCopy.reviewWarning}</p>
       )}

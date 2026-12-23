@@ -69,6 +69,8 @@ for (const [label, use] of [
       await page.goto(baseURL + settingsPath("capabilities"));
       await expect(shell(page).getByRole("radio", { name: /^Off/ })).toBeChecked();
       await expect(shell(page)).toContainText("gh, git or mail programs");
+      await expect(shell(page)).toContainText("started in the background are ended");
+      await expect(shell(page)).not.toContainText("after AgentPier is stopped");
       await expect(header(page).getByText(/^Shell:/)).toHaveCount(0);
       await shell(page)
         .getByRole("link", { name: /^Always allowed commands/ })
@@ -97,6 +99,10 @@ for (const [label, use] of [
         .getByRole("radio", { name: /^With approval/ })
         .check();
       await expect(shell(page)).toContainText("can read AgentPier's own data");
+      // A background command outlives AgentPier (assistant-gateway.md).
+      await expect(shell(page)).toContainText(
+        "can keep running after AgentPier is stopped, restarted or updated",
+      );
       await save(page).click();
       const dialog = page.getByRole("dialog", { name: "Turn on shell access?" });
       await expect(dialog).toContainText("team write guard does not cover shell");
