@@ -276,7 +276,7 @@ test("a Hermes home with AgentPier's Chromium turns Hermes's browser tools on", 
   const home = compileHome(agent, options);
   const config = readHermesConfig(home.files["config.yaml"]);
   assert.equal(config.agent.disabled_toolsets.includes("browser"), false);
-  // Hermes's browser_exec and browser_cdp on that Chromium; v0.22's `backend` goes.
+  // Hermes's browser_exec and browser_cdp on that Chromium.
   assert.deepEqual(config.browser, {
     cdp_url: "http://127.0.0.1:41234",
     allow_private_urls: false,
@@ -296,20 +296,6 @@ test("a Hermes home with AgentPier's Chromium turns Hermes's browser tools on", 
     assert.ok(config.agent.disabled_toolsets.includes("browser"));
     assert.equal(config.browser, undefined);
   }
-});
-
-test("a home compiled for Hermes v0.22 loses browser.backend, whatever else it holds", () => {
-  const agent = desiredAgent({
-    id: "a1",
-    name: "A1",
-    runtimeAgentId: "ap-a1",
-    revision: 1,
-  });
-  const existing = {
-    "config.yaml": "browser:\n  backend: 'off'\n  cdp_url: http://127.0.0.1:41234\n",
-  };
-  const config = readHermesConfig(compileHome(agent, { existing }).files["config.yaml"]);
-  assert.deepEqual(config.browser, { cdp_url: "http://127.0.0.1:41234" });
 });
 
 test("the takeover toolbar navigates, focuses and closes tabs of the agent's Chromium", async (t) => {

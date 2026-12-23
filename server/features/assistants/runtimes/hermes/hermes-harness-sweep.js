@@ -22,9 +22,9 @@ const commandOf = (pid) => {
 
 /**
  * Ends the browser engine daemons that published their pid in `folder`: each runs in
- * a session of its own and outlives its process set (Hermes v0.23 ends its own,
- * v0.22.5 left them running). Only a process that is a browser-harness daemon is
- * signalled.
+ * a session of its own, so it outlives a process set that ended without Hermes's own
+ * shutdown (a killed gateway, a crash). Only a process that is a browser-harness
+ * daemon is signalled.
  */
 export function endHarnessDaemons(
   folder,

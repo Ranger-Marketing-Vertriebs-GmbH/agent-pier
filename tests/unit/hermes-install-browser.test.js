@@ -12,9 +12,9 @@ import {
   writeHermesEnabled,
 } from "../../server/features/assistants/runtimes/hermes/hermes-provisioning.js";
 
-// Since Hermes v0.23 its only browser is browser_exec, whose engine (browser-harness)
-// is a core dependency of Hermes's own environment: AgentPier provisions no
-// agent-browser binary any more and checks the engine imports instead.
+// Hermes's browser is browser_exec, whose engine (browser-harness) is a core
+// dependency of Hermes's own environment: AgentPier provisions no browser binary
+// for it and checks that the engine imports.
 
 test("the pin names no agent-browser and an installation adds none", async (t) => {
   assert.equal("agentBrowser" in hermesManifest, false);

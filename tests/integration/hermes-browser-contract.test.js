@@ -90,7 +90,6 @@ test(
     await app.ready(agent);
     const config = readConfig();
     assert.equal(config.agent.disabled_toolsets.includes("browser"), false);
-    assert.equal(config.browser.backend, undefined);
     assert.match(config.browser.cdp_url, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(config.browser.allow_private_urls, true);
     const listed = (await json(await app.f.request("/api/assistants"))).assistants.find(

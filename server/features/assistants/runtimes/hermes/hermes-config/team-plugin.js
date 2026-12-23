@@ -170,24 +170,22 @@ def _segments(session_id):
     # A compression continues a chat in a new stored session (end_reason
     # "compression" on its parent); AgentPier may still key the chat by an earlier
     # segment until it is opened again. Newest first, through compressions only (never
-    # a subagent's parent), read through Hermes's shared SessionDB in this process.
+    # a subagent's parent), read through Hermes's own store (persistence_assembly).
     ids = [session_id]
     try:
-        from hermes_state_registry import acquire, release_or_close
+        from persistence_assembly import open_persistence, profile_scope
 
-        db = acquire()
-        try:
+        store = open_persistence(profile_scope())
+        with store:
             current = session_id
             for _ in range(200):
-                row = db.get_session(current)
-                parent = row.get("parent_session_id") if row else None
-                above = db.get_session(parent) if parent else None
-                if not above or above.get("end_reason") != "compression" or parent in ids:
+                row = store.sessions.get(current)
+                parent = row.parent_session_id if row else None
+                above = store.sessions.get(parent) if parent else None
+                if not above or above.end_reason != "compression" or parent in ids:
                     break
                 ids.append(parent)
                 current = parent
-        finally:
-            release_or_close(db)
     except Exception:
         pass
     return ids
