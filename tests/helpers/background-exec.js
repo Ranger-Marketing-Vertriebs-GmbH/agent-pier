@@ -84,3 +84,50 @@ export async function endWithSession(client, key, pid) {
 /** The session's background commands as OpenClaw lists them (`[{ status, … }]`). */
 export const backgroundCommands = async (client, key) =>
   (await client.call("sessions.processes.list", { key })).processes;
+
+/**
+ * The session's first command once OpenClaw no longer lists it as running, or as it
+ * is listed after `ms`. A command's process is gone before its row says so: OpenClaw
+ * records the end only when it has read it back from the supervisor, right after
+ * `systemctl stop` returned on systemd, at its next look at the job on launchd (it
+ * polls every 250 ms after `launchctl kill`).
+ */
+export async function endedCommand(client, key, ms = 10000) {
+  for (const end = Date.now() + ms; ; await delay(100)) {
+    const [command] = await backgroundCommands(client, key);
+    if (command?.status !== "running" || Date.now() >= end) return command;
+  }
+}
+
+/**
+ * The durable units or jobs OpenClaw holds for this user right now: the names of
+ * the systemd user units `openclaw-proc-*` or the labels of the launchd jobs
+ * `ai.openclaw.durable-proc.*`. Only reads.
+ */
+export function durableJobs() {
+  if (process.platform === "linux")
+    return run("systemctl", [
+      "--user",
+      "list-units",
+      "--all",
+      "--plain",
+      "--no-legend",
+      "openclaw-proc-*",
+    ])
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/)[0])
+      .filter(Boolean);
+  if (process.platform !== "darwin") return [];
+  return run("launchctl", ["list"])
+    .split("\n")
+    .map((line) => line.split("\t")[2])
+    .filter((label) => label?.startsWith("ai.openclaw.durable-proc."));
+}
+
+/** The durable units or jobs that are not in `before`, once none is left or after `ms`. */
+export async function durableJobsSince(before, ms = 10000) {
+  for (const end = Date.now() + ms; ; await delay(200)) {
+    const added = durableJobs().filter((job) => !before.includes(job));
+    if (!added.length || Date.now() >= end) return added;
+  }
+}

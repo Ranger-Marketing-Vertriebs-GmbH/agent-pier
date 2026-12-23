@@ -11,8 +11,13 @@ import { setTimeout as delay } from "node:timers/promises";
 //   truncated }`: at most 50 rows, running ones first, each `{ processId, instanceId,
 //   status, canStop, … }` (`status` "running", "completed", "failed" or "killed");
 // - sessions.processes.stop `{ key, agentId, sessionId, processId, instanceId }`
-//   answers `{ requested }` at once; the command ends shortly after (20 ms for a
-//   durable `sleep`), and a stop already requested makes `canStop` false.
+//   answers `{ requested }` at once and makes `canStop` false; the command ends
+//   shortly after (a durable `sleep`: 25 ms on systemd, 70 ms on launchd). Its row
+//   stays "running" until OpenClaw has read the end back from the supervisor: at
+//   once on systemd, where `systemctl stop` waits for the unit; on launchd at its
+//   next look at the job, which it polls every 250 ms after `launchctl kill` (the
+//   row said "killed" 345 ms after the stop). So the end is confirmed by the list,
+//   never by the stop's answer.
 // A durable command (a systemd user unit or launchd job, the default for a background
 // command since 2026.12.18) is only ever ended this way: its unit's name is a hash
 // OpenClaw keeps to itself, and nothing here looks for units or jobs.

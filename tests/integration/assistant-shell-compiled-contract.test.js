@@ -14,6 +14,7 @@ import { backgroundMethod } from "../../server/features/assistants/team-plugin/b
 import {
   alive,
   durableCommand,
+  endedCommand,
   endWithSession,
   gone,
 } from "../helpers/background-exec.js";
@@ -477,6 +478,10 @@ test(
       // The next ready checks every agent at Off and ends what it still runs.
       await h.runtime.start();
       assert.ok(await gone(pid, 60000), "the ready ends an Off agent's command");
+      // OpenClaw's list follows the process (tests/helpers/background-exec.js
+      // endedCommand): on launchd it says so about a third of a second later.
+      const ended = await endedCommand(h.runtime.client, key);
+      assert.deepEqual([ended.status, ended.exitReason], ["killed", "manual-cancel"]);
       assert.equal(await sessions.backgroundRunning({ key }), false);
     } finally {
       // Never leave a durable unit or job behind.
