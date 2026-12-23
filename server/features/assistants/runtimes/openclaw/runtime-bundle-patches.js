@@ -9,10 +9,10 @@ import { createHash } from "node:crypto";
  * entry when the pin moves to a release with the fix; a version without entries is
  * installed unchanged. The rollback target keeps the patches it was installed with:
  * its installation is never patched again, and one whose version has no entries
- * here starts without a check of them (runtime-install.js). Since 2026.11.13 the
- * package ships minified, so the texts carry no whitespace.
+ * here starts without a check of them (runtime-install.js). The package ships
+ * minified, so the texts carry no whitespace.
  *
- * 2026.11.13, "lease-release-retry": `releaseOpenClawStateLeaseBestEffort`
+ * 2026.12.18, "lease-release-retry": `releaseOpenClawStateLeaseBestEffort`
  * (src/state/openclaw-state-lease-storage.ts) retries a lease release that met a
  * SQLite lock only until `OPENCLAW_SQLITE_BUSY_TIMEOUT_MS` (5 s) after its first
  * attempt. A release that meets one lock held for about 5 s (another writer of the
@@ -23,13 +23,14 @@ import { createHash } from "node:crypto";
  * release alone; the shared `LEASE_CONTENTION_RETRY_TIMEOUT_MS`, which the agent
  * execution also reads, stays as shipped. 30 s ended the wedge in a throttled
  * reproduction on 2026.11.3 (0 of 11 runs against 6 of 16;
- * docs/assistant-release-qualification.md "Lease release patch").
+ * docs/assistant-release-qualification.md "Lease release patch"). The function is
+ * byte for byte the one of 2026.11.13; only the chunk's file name changed.
  */
 export const runtimeBundlePatches = Object.freeze({
-  "2026.11.13": Object.freeze([
+  "2026.12.18": Object.freeze([
     Object.freeze({
       id: "lease-release-retry",
-      file: "dist/openclaw-state-lease-storage-DibOjvAL.mjs",
+      file: "dist/openclaw-state-lease-storage-Dm9V607u.mjs",
       before:
         "const o=n+(a?OPENCLAW_SQLITE_BUSY_TIMEOUT_MS:LEASE_CONTENTION_RETRY_TIMEOUT_MS);",
       after: "const o=n+(a?3e4:LEASE_CONTENTION_RETRY_TIMEOUT_MS);",

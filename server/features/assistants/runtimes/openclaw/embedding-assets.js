@@ -23,7 +23,7 @@ import { runtimeManifest } from "./runtime-manifest.js";
  *   embeddings/llama.cpp/<release>-<platform>-<arch>/llama-server (+ receipt.json)
  *   embeddings/models/<model file> (+ <model file>.json, its receipt)
  *
- * The server (11 to 17 MB) is installed with the runtime (the installer and the
+ * The server (13 to 23 MB) is installed with the runtime (the installer and the
  * update path, runtime-provisioning.js) and again when the owner switches semantic
  * memory search on; the model (about 329 MB) only then. The Gateway is compiled with
  * both paths and never downloads either (openclaw-config/semantic-memory.js).

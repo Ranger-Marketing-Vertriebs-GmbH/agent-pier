@@ -37,7 +37,7 @@ const agentDatabases = (paths) => {
     .filter((file) => fs.existsSync(file));
 };
 // The agent database schema of the rollback target and the pin.
-const agentSchemas = { "2026.11.6": 38, "2026.11.13": 42 };
+const agentSchemas = { "2026.11.13": 42, "2026.12.18": 48 };
 const schemas = (paths) =>
   Object.fromEntries(
     agentDatabases(paths).map((file) => {
@@ -310,8 +310,8 @@ for (const [variant, title] of Object.entries(variants))
       });
       assert.ok(JSON.stringify(history.messages).includes(input.text));
       assert.ok(JSON.stringify(history.messages).includes("A useful assistant reply."));
-      // OpenClaw 2026.11.13 migrates each agent database from schema 38 to 42
-      // (one-way: 2026.11.6 refuses it), and a committed activation must have done so.
+      // OpenClaw 2026.12.18 migrates each agent database from schema 42 to 48
+      // (one-way: 2026.11.13 refuses it), and a committed activation must have done so.
       if (!rejectCandidate) {
         const files = agentDatabases(runtime.paths);
         assert.ok(

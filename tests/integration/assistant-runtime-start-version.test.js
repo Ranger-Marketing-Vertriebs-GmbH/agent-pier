@@ -7,12 +7,12 @@ import { EventEmitter } from "node:events";
 import { GuardedRuntimeSupervisor as RuntimeSupervisor } from "../helpers/process-guard.js";
 
 // A start's dependence on the OpenClaw version it runs and on its startup settle
-// (OpenClaw 2026.11.6's /startupz wait, gateway-client.js settleStartup).
+// (OpenClaw 2026.11.13's /startupz wait, gateway-client.js settleStartup).
 
 test("a start compiles no heartbeat setting for any supported OpenClaw", async (t) => {
   for (const [version, heartbeat] of [
-    ["2026.11.6", undefined],
     ["2026.11.13", undefined],
+    ["2026.12.18", undefined],
   ]) {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-heartbeat-"));
     t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
