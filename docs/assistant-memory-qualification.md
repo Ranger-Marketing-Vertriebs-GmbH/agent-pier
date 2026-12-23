@@ -72,16 +72,17 @@ cross-version migration, and other operating systems remain outside this contrac
 ## Semantic memory search
 
 `tests/integration/assistant-semantic-memory-contract.test.js` runs the owner's
-semantic memory search end to end on the pinned OpenClaw 2026.11.6, with the real
+semantic memory search end to end on the pinned OpenClaw, with the real
 llama.cpp provider plugin from the runtime lock, the real pinned llama.cpp server
-(release `b10809`) and the real EmbeddingGemma 300M model. There is no embedding
+(release `b12774` since OpenClaw 2026.12.18) and the real EmbeddingGemma 300M model.
+There is no embedding
 service and no model account; nothing leaves the machine. It drives the production
 `SemanticMemory` service through its production wiring
 (`server/application/semantic-memory-wiring.js`); only the Gateway restart is a plain
 stop and start instead of the provider synchronization's.
 
 ```sh
-AGENTPIER_SEMANTIC_MEMORY_CONTRACT_RUNTIME=/absolute/path/to/2026.11.6-node26.12.1-… \
+AGENTPIER_SEMANTIC_MEMORY_CONTRACT_RUNTIME=/absolute/path/to/2026.12.18-node26.15.1-… \
 AGENTPIER_EMBEDDING_ASSETS=/absolute/path/to/a/data/assistants \
   node --test --test-force-exit tests/integration/assistant-semantic-memory-contract.test.js
 ```
@@ -124,6 +125,9 @@ On 2026-11-27 both tests passed on macOS arm64 (Apple silicon, 117 s) and, in a
 Debian 13 container, on Linux arm64 (94 s), each against a runtime provisioned
 through the installer's step; the measurements are in the
 [gateway guide](assistant-gateway.md#semantic-memory-search). Linux x64 runs in CI.
+Those runs used OpenClaw 2026.11.6 and llama.cpp `b10809`. On 2026-12-23 both tests
+passed again on macOS arm64 (Apple silicon, 134 s) on OpenClaw 2026.12.18 with
+llama.cpp `b12774`; Linux runs in CI.
 
 Where CI runs it:
 

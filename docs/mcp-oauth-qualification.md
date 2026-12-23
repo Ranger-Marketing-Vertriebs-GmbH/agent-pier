@@ -479,6 +479,38 @@ Once a release ships the Gateway's `mcp.authLogout` (upstream #188824, on upstre
 `main`, not in 2026.11.3 or 2026.11.5-beta.3), the logout can use that RPC
 (`operator.admin`) without a window; the login keeps the window.
 
+## OpenClaw 2026.12.18
+
+Requalified on 2026-12-23 (macOS arm64) against the pinned 2026.12.18 runtime
+(`assistant-mcp-oauth-contract.test.js`, 3 of 3). AgentPier's flow, the `status
+--json` shape and the maintenance windows work unchanged. What differs from
+2026.11.13:
+
+- **A login beside the running Gateway is no longer refused.** Since 2026.12.1
+  `openclaw mcp login <name>` and `mcp logout <name>` work while the Gateway runs:
+  the Gateway creates the sign-in link, and the provider redirects to the Gateway's
+  own route (`http://127.0.0.1:<gateway-port>/oauth/mcp/callback`, or
+  `<gateway.publicOrigin>/oauth/mcp/callback`), not to the server's
+  `oauth.redirectUrl`. AgentPier keeps its own redirect and listener and therefore
+  keeps signing in and out in a maintenance window, where the CLI still runs the
+  offline flow with the configured redirect URL. Moving to the Gateway's flow would
+  save the restart but needs the owner's browser to reach the Gateway's callback; it
+  is not adopted. A link created beside the Gateway registers a client of its own
+  and does not disturb a later sign-in in a window (the contract creates one and
+  never opens it).
+- **Client registration.** The dynamic registration now also sends
+  `client_uri: "https://openclaw.ai"` and `logo_uri`, which a provider may show on
+  its consent screen.
+- **Sign-in from a chat.** While a server has no usable shared login, OpenClaw
+  withholds its account tools and lets the owner ask the agent in a direct chat to
+  connect; the reply carries a sign-in button for OpenClaw's own clients (Control UI,
+  channels). AgentPier's chat does not show that button: the owner signs in under the
+  agent's MCP settings as before. Per-requester OAuth (`oauth.identity`) is not
+  compiled.
+- **Stdio servers.** A session that only discovers a stdio server's tools no longer
+  keeps a process of that server; the process starts with the session's first call
+  and stays up (`assistant-mcp-contract.test.js`).
+
 ## OpenClaw 2026.11.13
 
 Requalified on 2026-12-01 (macOS arm64) against the pinned 2026.11.13 runtime; the

@@ -743,7 +743,7 @@ When activating a staged version, the confirmation offers **Move running session
 The assistant service is optional and off initially: until the owner turns on
 **Enable agents** (under **Agents**, or **Agents › Runtime › Function**), nothing is created, downloaded or started. Installations that
 already used agents before this switch existed come back enabled. Enabling it provisions a
-private OpenClaw 2026.11.13 installation and Node 26.12.1 under the data directory's
+private OpenClaw 2026.12.18 installation and Node 26.15.1 under the data directory's
 `assistants/runtimes/` directory. AgentPier itself retains its supported Node range `^24.22.1 || >=26.12.1`.
 Downloads are checked against pinned official Node checksums and npm package
 integrity before activation. Failed staging preserves the previously selected runtime.
@@ -812,19 +812,19 @@ reach uv:
   update download with `PROXY_REQUIRES_NEWER_NODE` instead of trying a direct
   connection. Upgrade the Node that runs AgentPier to the supported range `^24.22.1 || >=26.12.1`.
 
-**The update to OpenClaw 2026.11.13 cannot be undone once committed.** Activation
+**The update to OpenClaw 2026.12.18 cannot be undone once committed.** Activation
 runs OpenClaw's own database migration before the agents start (status "Migrating
 data"; a migration still running after 10 minutes is stopped, and the activation
-rolls back): the state database moves from schema 36 to 40 and each agent's OpenClaw
-database from 38 to 42, and OpenClaw 2026.11.6 refuses the migrated databases. If
+rolls back): the state database moves from schema 40 to 42 and each agent's OpenClaw
+database from 42 to 48, and OpenClaw 2026.11.13 refuses the migrated databases. If
 activation fails before the update is committed, AgentPier rolls back to the
 snapshot it took beforehand. After commit, neither **Agents › Runtime** nor an older
-AgentPier can return the agent service to 2026.11.6. Create a host backup under
-**Settings → Operations → Backups** before you activate 2026.11.13.
+AgentPier can return the agent service to 2026.11.13. Create a host backup under
+**Settings → Operations → Backups** before you activate 2026.12.18.
 
 AgentPier supports only the OpenClaw version it pins and rolls back only to the one
-before it (2026.11.6). An installation whose agents still run an older OpenClaw
-starts no agents after the AgentPier update until the owner activates 2026.11.13
+before it (2026.11.13). An installation whose agents still run an older OpenClaw
+starts no agents after the AgentPier update until the owner activates 2026.12.18
 under **Agents › Runtime**; that activation runs every migration in between in one
 pass.
 
@@ -851,8 +851,8 @@ the background; details are in
 ### Toolchains for MCP server packages
 
 AgentPier installs MCP server packages from npm and PyPI with its own pinned
-toolchains under the data directory's `toolchains/` directory: Node 26.12.1 with npm
-11.20.0, uv 0.12.21 and CPython 3.14.7 (python-build-standalone 20260929). They are
+toolchains under the data directory's `toolchains/` directory: Node 26.15.1 with npm
+11.21.3, uv 0.12.21 and CPython 3.14.7 (python-build-standalone 20260929). They are
 separate from the agents' OpenClaw runtime and need no agents. Every archive is
 checked against a SHA-256 pinned in AgentPier before it is unpacked. AgentPier
 unpacks the verified CPython archive itself and records the toolchain folder in
@@ -871,11 +871,11 @@ arm64 and x64; other hosts report `MCP_PACKAGE_TOOLCHAIN_UNAVAILABLE`.
 
 A toolchain that fails verification is never repaired automatically; package
 installs report `MCP_PACKAGE_TOOLCHAIN_UNAVAILABLE`. Delete the affected folder under
-`<data>/toolchains/` (for example `node-v26.12.1-linux-x64`) and AgentPier reinstalls it
+`<data>/toolchains/` (for example `node-v26.15.1-linux-x64`) and AgentPier reinstalls it
 on next use.
 
 A packaged server keeps running on the toolchain it was installed with. After an
-update that moves a pin, for example the Node security release 26.12.1, new
+update that moves a pin, for example the Node security release 26.15.1, new
 installs, updates and **Reinstall** use the new toolchain; reinstall an existing
 packaged server to move it there. Once no packaged MCP server and no running install
 uses an older toolchain version, AgentPier removes its folder (at start, after each

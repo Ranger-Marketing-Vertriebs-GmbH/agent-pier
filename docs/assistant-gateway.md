@@ -229,9 +229,9 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
   failed the Gateway, an AgentPier restart, the timeout below). A reviewed turn is
   never adopted, nor a turn its own run confirmed on the running Gateway meanwhile (a
   late send acknowledgement, a run event): its wait ends, and a later restart starts a
-  new one. Hermes agents' sessions never resume on their own, nor does an OpenClaw
-  before 2026.11.13 (the 2026.11.6 rollback target, the shared host's version below
-  `resumesWork`): there a turn is settled on the first pass, as before.
+  new one. Hermes agents' sessions never resume on their own: there a turn is settled
+  on the first pass. Every OpenClaw AgentPier runs resumes work, the pin and its
+  rollback target (`resumesWork` in the runtime view).
 - **Adopted.** The attempt runs again with the resumed run as its `runtimeRunId`; the
   run it had before stays recorded (`resumedFrom`) and keeps naming the turn in the
   chat history. The turn then ends with the resumed run's real outcome through the
@@ -262,14 +262,13 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
   attempt knows shows up. OpenClaw sends its resumes within seconds of its start;
   three minutes also cover a slow start with many sessions. Without a resume by then,
   an `accepted` or `running` turn becomes `interrupted` and waits for the owner's
-  review, as before 2026.11.13 (an `uncertain` one stays so); a resume that still
+  review (an `uncertain` one stays so); a resume that still
   comes later is adopted while the turn is unreviewed.
 - **Restart service and acknowledge uncertainty**, for a turn whose outcome stays
   unknown (a lost connection while it ran), records the owner's review and restarts
   the service. After the start the agent may continue the interrupted turn and reply,
   as after any restart; the notice says so when the agent runs on the shared host
-  and the running OpenClaw resumes work (2026.11.13 or later, `resumesWork` in the
-  runtime view), never for a Hermes agent. That reviewed turn is not
+  (`resumesWork` in the runtime view), never for a Hermes agent. That reviewed turn is not
   adopted: its resumed run works like any run of the chat without a turn.
 
 A background command still running when the Gateway went down is reported after the
@@ -607,7 +606,7 @@ Sandbox design stays deferred as agreed. Remaining release checks are tracked in
 
 ## Implemented foundation
 
-The foundation now provisions OpenClaw 2026.11.6 with Node 26.12.1 in private
+The foundation now provisions OpenClaw 2026.12.18 with Node 26.15.1 in private
 application data, starts one owned foreground Gateway, and waits for authenticated
 protocol readiness. It is optional: enabling it under Agents › Runtime provisions
 the runtime; enabled installations provision the selected version at startup after
@@ -893,12 +892,10 @@ is not used: OpenClaw scopes it to personal accounts of an authenticated Gateway
 user and refuses the agent's own OAuth profiles with `FORBIDDEN`.
 
 Live discovery asks `chatgpt.com/backend-api/codex/models` with a `client_version`,
-and the backend lists newer models only for a recent enough client. 2026.11.13 sends
-its OpenAI attribution version, which is its own calendar version (`2026.11.13`, or
+and the backend lists newer models only for a recent enough client. OpenClaw sends
+its OpenAI attribution version, which is its own calendar version (`2026.12.18`, or
 `99.0.0` for a version without one), so current models such as GPT-6.2-Astra
-(minimal client 0.166.0) and GPT-6.3-Astra (0.177.0) are listed (2026.11.6 sent its
-bundled Codex client version `0.169.0`, which lists GPT-6.2-Astra but not
-GPT-6.3-Astra; 2026.11.3 shipped `0.164.0`, which the installer patched; see
+(minimal client 0.166.0) and GPT-6.3-Astra (0.177.0) are listed (see
 `assistant-runtime-updates.md` "Package patches"). The installation check fails a
 pinned runtime that asks as a client older than `0.177.0`.
 
@@ -1851,8 +1848,8 @@ What AgentPier makes of it:
 - **Pinned and verified, never fetched by the Gateway.** The plugin is part of the
   runtime lock (`runtime-manifest.js` `embeddingPlugin`, npm integrity; see
   [runtime updates](assistant-runtime-updates.md)). The server build
-  (`embeddingServer`: llama.cpp release `b10809`, the build the plugin was made for,
-  one archive per platform, 11 to 17 MB) and the model (`embeddingModel`) are pinned by
+  (`embeddingServer`: llama.cpp release `b12774`, the build the plugin was made for,
+  one archive per platform, 13 to 23 MB) and the model (`embeddingModel`) are pinned by
   URL, size and SHA-256 and installed by AgentPier (`embedding-assets.js`) below
   `<data>/assistants/embeddings/`: the server with every new runtime installation
   (the installer and the update path, never failing them) and again by the switch,
@@ -1976,11 +1973,10 @@ proves it on the pinned Gateway with the real plugin, server and model
 
 OpenClaw's Skill Workshop (`docs/tools/self-learning.md` and `skill-workshop.md` of
 the pinned runtime) lets an agent save procedures as **learned skills** in
-`<agentDir>/workshop-skills/`. Since 2026.11.13 it is the bundled `skill-workshop`
-plugin: AgentPier lists it in its restrictive `plugins.allow` and writes its review
-mode to `plugins.entries.skill-workshop.config.autonomous.mode` (the rollback target
-2026.11.6 keeps the built-in `skills.workshop.autonomous.mode`; 2026.11.13 refuses to
-start with that key). It also stamps OpenClaw's migration markers
+`<agentDir>/workshop-skills/`. It is the bundled `skill-workshop` plugin: AgentPier
+lists it in its restrictive `plugins.allow` and writes its review mode to
+`plugins.entries.skill-workshop.config.autonomous.mode` (OpenClaw refuses to start
+with the earlier `skills.workshop` key). It also stamps OpenClaw's migration markers
 (`meta.migrations.skillWorkshopPlugin` and `skillLibraryToolSplit`), so Doctor leaves
 the policies as written and does not grant the new `skill_library` tool (authoring and
 sharing a personal skill library) next to `skill_workshop`. The mode is Gateway-wide
@@ -2195,7 +2191,7 @@ for every agent, so AgentPier (`openclaw-config/memory-wiki.js`):
     "config": {
       "vaultMode": "bridge",
       "vault": { "scope": "agent", "renderMode": "native" },
-      "obsidian": { "enabled": false, "useOfficialCli": false, "openAfterWrites": false },
+      "obsidian": { "enabled": false, "useOfficialCli": false },
       "bridge": {
         "enabled": true,
         "readMemoryArtifacts": true,
@@ -2204,7 +2200,7 @@ for every agent, so AgentPier (`openclaw-config/memory-wiki.js`):
         "indexDreamReports": true,
         "followMemoryEvents": false
       },
-      "ingest": { "autoCompile": true, "allowUrlIngest": false },
+      "ingest": { "autoCompile": true },
       "search": { "backend": "local", "corpus": "wiki" },
       "context": { "includeCompiledDigestPrompt": false }
     }
@@ -2462,11 +2458,18 @@ was compacted and the plan was gone. Four rules close that gap:
   `compaction` stream with phase `start` and `end` (`willRetry: true` keeps it
   going). OpenClaw has no own run status for the compaction call
   (`preflight_compacting` stays internal), and a preflight compaction without a
-  memory flush is not signalled at all. Since 2026.11.6 the memory-triggered flush
-  and compaction usually run after a turn as optional, preemptible session
-  maintenance without a run of their own and report neither event; the next turn
-  waits for them (`agent.wait` answers `pending`) and the chat shows no summarising
-  status for that time. `Compactions` (`compactions.js`) follows
+  memory flush is not signalled at all. OpenClaw 2026.12.18 compacts a session that
+  grew too long inside the next turn's run, before its model request: the memory
+  flush still runs as silent maintenance and reports nothing, then the run's
+  `compaction` stream reports `start`, the checkpoint's own model request reports
+  `run_status` / `starting_model` (which does not end the status) and the stream
+  reports `end`, so the chat shows the summarising status for that time. The
+  compaction writes a context checkpoint under nine fixed headings (Goal, Pending
+  asks, In progress, Next, Done, Decisions, Constraints, Exact identifiers,
+  Unverified) and keeps the most recent 20,000 tokens verbatim; a model reply that
+  lacks a heading is asked for once more, and after that the compaction fails and
+  nothing is shortened (a manual compaction then answers `compacted: false` with
+  the reason). `Compactions` (`compactions.js`) follows
   these events per session with the run id; `lifecycle` `end` or `error`, and any
   event of another run on the session (the end of a cancelled or dead run may be
   lost), ends it, a reconnect clears it and a status older than an hour expires on
@@ -2508,14 +2511,13 @@ was compacted and the plan was gone. Four rules close that gap:
   default, which AgentPier keeps). OpenClaw sends an
   ordinary event turn (`enqueueSessionEventForHost`, source `exec`) whose prompt,
   behind OpenClaw's usual timestamp envelope, is headed `[OpenClaw exec completion]`.
-  The pinned 2026.11.13 lists per process an `Exec <status> (<id8>, <exit>,
+  OpenClaw (2026.11.13 and 2026.12.18 alike) lists per process an `Exec <status> (<id8>, <exit>,
 <duration>)` line ending in `:` followed by the raw output (or ` with no output.`),
   joined by newlines, and closes with "Treat each completion result above as an
   internal continuation, …"; the transcript entry keeps only that body.
-  `team-plugin/exec-processes.js` reads it and the older shapes: 2026.11.6's one line
-  `Exec <status> (<id8>, <exit>) :: <output>` per process, and 2026.11.3's framing
-  "An async command you ran earlier has completed. …". Because the output is no
-  longer folded onto one line, a line of command output that imitates a completion
+  `team-plugin/exec-processes.js` reads exactly this shape, in an event turn only;
+  the prompts of OpenClaw before 2026.11.13 are no longer read. Because the output
+  keeps its lines, a line of command output that imitates a completion
   line counts too; at worst the plugin refuses crediting or ends that one process
   early. Its agent events
   carry no mark (`isHeartbeat: false`). It writes the completion's user entry with the
@@ -3515,7 +3517,13 @@ Since OpenClaw 2026.10.10 (upstream #168135 and #168471) `openclaw memory forget
 `openclaw mcp login` (also with `--code`), `mcp logout` and `mcp probe` refuse while
 a Gateway owns the state: "requires exclusive offline state ownership"
 (`src/cli/local-state-owner.ts`). This is deliberate upstream; `mcp status` stays
-allowed. The Gateway offers no replacement AgentPier can use: `mcp.authLogin` needs
+allowed. Since 2026.12.1 `mcp login` and `mcp logout` are no longer refused: the
+running Gateway creates the sign-in link and receives the redirect on its own
+`/oauth/mcp/callback` route, not on the server's configured redirect URL, so
+AgentPier's sign-in (its own redirect and listener) keeps using the window, where
+the CLI runs the offline flow as before
+([MCP OAuth qualification](mcp-oauth-qualification.md#openclaw-20261218)); `memory
+forget` still refuses. The Gateway offers no replacement AgentPier can use: `mcp.authLogin` needs
 a browser-origin Control UI client, there is no forget RPC, and `sessions.delete`
 does not forget memory. AgentPier therefore runs these commands in a short
 maintenance window of its own Gateway (`runtimes/openclaw/offline-commands.js`,
@@ -5957,7 +5965,9 @@ removes an agent's own `tools.codeMode` and any `models.<ref>.codeMode` in an ag
 entry or `agents.defaults`, which OpenClaw ranks above the global switch.
 `assistant-browser-snapshot-contract.test.js` proves on the pinned runtime that a
 Code Mode preferred model finds the browser in the tool search directory and
-receives the page text, both from a call by name and through `dispatch_action`.
+receives the page text, both from a call by name and through `dispatch_action`
+(whose result is, since 2026.12.18, the tool's text wrapped as external untrusted
+content with its source, not a `{ tool, result }` envelope).
 
 <a id="dreaming-is-not-offered"></a>
 

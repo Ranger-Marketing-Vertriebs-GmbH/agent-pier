@@ -173,28 +173,34 @@ group it cannot attribute while it still exists keeps the update in
 running migration. A same-version runtime change (a new Node or lock) runs no
 migration.
 
-#### Routine inference accounts (OpenClaw 2026.11.3)
+#### Routine inference accounts
 
-From 2026.11.3 OpenClaw runs an agent-turn cron job (an AgentPier routine, reminder
-run or a job an agent scheduled itself) on a stored account only when the job
-carries that account as its recorded inference account; otherwise each run fails at
-once with "Automation has no recorded inference account". OpenClaw records it when
-a job is created and on a `cron.update` that selects `model@profile`. Doctor is
-meant to adopt it for older jobs, but not for AgentPier's: AgentPier's access-only
-ChatGPT profiles had no `refresh` field, which 2026.11.3 reads as a retired
-authorization ("MCP authorization was disconnected or replaced"), and Doctor runs
-with the provider keys withheld. Configured provider keys need no recorded account.
+An agent-turn cron job (an AgentPier routine, a reminder run or a job an agent
+scheduled itself) may carry a recorded inference account (`inferenceBinding`), which
+its runs use instead of its agent's account.
+
+OpenClaw 2026.12.18 records none for a new job and selects the account of a job
+without one as a chat turn does, so such a job follows its agent. A job that a
+2026.11.13 installation created keeps the account it recorded through the update,
+and a change of the job's model removes it.
+
+OpenClaw 2026.11.13, the rollback target, runs a job on a stored account (an
+AgentPier-held ChatGPT login) only with that account recorded; otherwise each run
+fails at once with "Automation has no recorded inference account". It records the
+account when a job is created and on a `cron.update` that selects `model@profile`.
+Configured provider keys need no recorded account.
 
 AgentPier therefore:
 
 - writes its access-only profiles with an empty `refresh`
   ([model connections](assistant-model-connections.md)), before every Gateway start;
 - once the Gateway is ready, and after an agent's model or account changes, adopts
-  the agent's account for every agent-turn job of the agent that has none or another
-  one (`openclaw-routine-accounts.js`): one `cron.update` selecting
-  `<model>@<profile>`, then one giving the job its own model choice back (the
-  recorded account stays), so it keeps following the agent's model. It reads the
-  recorded accounts read-only from OpenClaw's cron store, so the repair is idempotent;
+  the agent's account for every agent-turn job of the agent that records another one,
+  and on the rollback target also for one that records none
+  (`openclaw-routine-accounts.js`): one `cron.update` selecting
+  `<model>@<profile>`, then one giving the job its own model choice back, so it keeps
+  following the agent's model. It reads the recorded accounts read-only from
+  OpenClaw's cron store, so the repair is idempotent;
 - reports a job OpenClaw refuses (signed-out or expired login, another provider) in
   the server log, and the routine's failed runs show the account cause in its
   details until the account is usable again.
@@ -466,7 +472,7 @@ update from the rollback target to the pin, activation and rollback after failed
 validation. Other version pairs and native hosts remain unqualified.
 
 AgentPier supports only the OpenClaw version it pins; its one rollback target is the
-directly previous pin (`rollbackTargets`, 2026.11.6 for 2026.11.13). The team plugin
+directly previous pin (`rollbackTargets`, 2026.11.13 for 2026.12.18). The team plugin
 refuses every other version, so an installation still on an older runtime starts no
 agents until the owner activates the staged pin in the update panel. That update runs
 every Doctor migration between the two versions in one pass. When it fails, the
@@ -474,33 +480,31 @@ rollback restores the older runtime's data without starting it, and the owner ca
 activate the pin again (see the rollback paragraph above; AgentPier before this fix
 left such an update in `recovery_required`, which `recover()` now ends).
 
-The update to OpenClaw 2026.11.13 is one-way: its Doctor migrates the state database
-from schema 36 to 40 and each agent database from 38 to 42, and 2026.11.6 refuses the
+The update to OpenClaw 2026.12.18 is one-way: its Doctor migrates the state database
+from schema 40 to 42 and each agent database from 42 to 48, and 2026.11.13 refuses the
 migrated data. Before commit the snapshot restores the previous runtime and its data;
-after commit the update panel offers only the pinned 2026.11.13, and an AgentPier
-release that pins 2026.11.6 refuses 2026.11.13 through its team plugin.
+after commit the update panel offers only the pinned 2026.12.18, and an AgentPier
+release that pins 2026.11.13 refuses 2026.12.18 through its team plugin.
 
-2026.11.13 moves Skill Workshop ("Learns its own skills") from the core into the
-bundled `skill-workshop` plugin and refuses to start while a configuration names
-`skills.workshop`. The compiler follows the version it starts
-(`openclaw-config/skill-learning.js`): on 2026.11.13 it writes the review mode to
+Skill Workshop ("Learns its own skills") is the bundled `skill-workshop` plugin, and
+OpenClaw refuses to start while a configuration names `skills.workshop`. The compiler
+(`openclaw-config/skill-learning.js`) writes the review mode to
 `plugins.entries.skill-workshop.config.autonomous.mode`, adds `skill-workshop` to its
 restrictive `plugins.allow` and stamps OpenClaw's migration markers
 (`meta.migrations.skillWorkshopPlugin`, `skillLibraryToolSplit`), so Doctor treats the
-policies as written for the plugin and does not add the new `skill_library` tool
-(personal skill library authoring) beside `skill_workshop`; on the rollback target
-2026.11.6 it keeps `skills.workshop`. A live apply writes the mode where the running
-configuration keeps it. The activation's Doctor moves a stored `skills.workshop` into
-the plugin's entry itself.
+policies as written for the plugin and does not add the `skill_library` tool
+(personal skill library authoring) beside `skill_workshop`.
 
-OpenClaw retired its heartbeat monitor in 2026.11.6. Every start removes
-`agents.defaults.heartbeat` and any agent's `heartbeat` from the stored configuration,
-and the activation takes them out right before the candidate's Doctor reads it
-(`prepareConfigForVersion`, `runtime-doctor.js`): a configuration that an AgentPier
-release running 2026.11.3 compiled may still carry them, and a Doctor that finds the
-file invalid ("Config unavailable; using environment and default agent directory
-settings") runs its first repairs on default directories instead of the compiled
-agents (AGENTPIER-487).
+An installation that still selects a runtime older than the rollback target is
+updated in one pass, and its stored configuration may hold keys the pinned OpenClaw
+refuses. The activation therefore prepares the file right before the candidate's
+Doctor reads it (`prepareConfigForVersion`, `runtime-doctor.js`): it moves a stored
+`skills.workshop` (2026.11.6 and older) into the plugin's entry and removes
+`agents.defaults.heartbeat` and any agent's `heartbeat` (the monitor OpenClaw retired
+in 2026.11.6), which every start removes too. A Doctor that finds the file invalid
+("Config unavailable; using environment and default agent directory settings") runs
+its first repairs on default directories instead of the compiled agents
+(AGENTPIER-487).
 
 The migration also leaves no agent with the models its ChatGPT account's discovery
 found (such as GPT-6.2-Astra), and OpenClaw (since 2026.11.6) does not run that discovery for a turn:
@@ -520,15 +524,17 @@ the manifest. The graph fixes registry tarball versions and SHA-512 integrities,
 including platform-specific optional packages. Bundled dependencies are covered by
 their containing package archive's integrity. They are not listed in the lock:
 `npm install --package-lock-only` does not record the children of a bundled
-dependency, so Dependabot cannot report advisories for them. In OpenClaw 2026.11.13
+dependency, so Dependabot cannot report advisories for them. In OpenClaw 2026.12.18
 those are npm's own bundle, `chrome-devtools-mcp`, `playwright-core`,
 `@homebridge/ciao` and `acorn`; `@openclaw/proxyline` and `undici` are ordinary dependencies and
 appear in the lock.
 
 When OpenClaw pins a transitive package exactly at a version with a published
 advisory, the manifest's `dependencyOverrides` names the fixed version (exact
-versions only): 2026.11.13 pins `ws` 8.22.0, so the manifest names `{ ws: "8.23.0" }`
-(pong flood memory exhaustion, fixed in 8.23.0). The lock refresh writes them as npm
+versions only): 2026.12.18 pins `parse5` 8.0.1, so the manifest names
+`{ parse5: "8.1.1" }` (denial of service through low-surrogate pairing,
+GHSA-wp8c-jm64-5g84, fixed in 8.1.1); the `ws` override of 2026.11.13 is gone because
+2026.12.18 ships 8.23.0 itself. The lock refresh writes them as npm
 `overrides` into `runtime-lock/package.json`. The lock check refuses a package.json
 whose overrides differ from the manifest and a graph in which any locked copy of an
 overridden package has another version. The receipt records the overrides; a runtime
@@ -552,7 +558,7 @@ staged beside it and the owner activates it through the usual update flow (same
 OpenClaw version, so no Doctor migration). Until then the unpatched runtime keeps
 running as installed. Starting a patched installation verifies its patches again.
 
-2026.11.13 carries this patch (its package ships minified, so it matches text without
+2026.12.18 carries this patch (the package ships minified, so it matches text without
 whitespace):
 
 - `lease-release-retry`: the lease release (`releaseOpenClawStateLeaseBestEffort` in
@@ -562,10 +568,11 @@ whitespace):
   the lease held for 5 minutes (see `assistant-release-qualification.md`, "Lease
   release patch"). Only the release's own window changes: the shared
   `LEASE_CONTENTION_RETRY_TIMEOUT_MS`, which the agent execution also reads, stays as
-  shipped. The code is unchanged since 2026.11.6.
+  shipped. The function is byte for byte the one of 2026.11.13; only the file's
+  content hash in its name changed.
 
-2026.11.13 takes up interrupted work as upstream ships it; AgentPier no longer patches
-that out (owner decision for this pin). After a graceful restart or a crash the start
+OpenClaw takes up interrupted work as upstream ships it; AgentPier does not patch
+that out (owner decision since 2026.11.13). After a graceful restart or a crash the start
 sends each session that was working "The Gateway restarted while you were working.
 Resume your work: …" (`resumeMarkedSessions` in `dist/session-restart-resume-*.mjs`,
 which also continues the user messages queued behind it), and it reports every
@@ -580,19 +587,13 @@ result, is in `assistant-gateway.md`, "Interrupted turns after a restart";
 `assistant-restart-resume-contract.test.js`, `assistant-restart-waiters-contract.test.js`
 and `assistant-restart-background-contract.test.js` check them against a running
 Gateway.
-The patches 2026.11.13 first carried for this (`no-restart-resume`, `-clear`, `-inputs`
-and `no-lost-command-wake`) and their package guards are gone; `-clear` only existed
-because the first patch left markers in place, and has no use once the start adopts
-them again.
 
-The 2026.11.6 installation, the rollback target, keeps the patches it was installed
-with (`1649f3229f2d`): the lease release window, the restart resume (so a rollback
-to it resumes no interrupted turn) and the hydrated tool-search tools
-(`hydrated-tools-kept`, `-kept-list`, `-resolved`). They are no longer listed here:
-an installation is never patched again, and starting a runtime whose version has no
-list skips the check of its patches.
+The 2026.11.13 installation, the rollback target, keeps the patch it was installed
+with (`ab2e89dad20d`, the lease release window). An installation is never patched
+again, and starting a runtime whose version has no list skips the check of its
+patches.
 
-Upstream fixed what the other patches did, so 2026.11.13 has none of them:
+Upstream fixed what earlier patches did, so the pin has none of them:
 
 - `hydrated-tools-*` (2026.11.6): with tool search in directory mode, a directory
   tool the model called by name is not declared in the next request, and 2026.11.6's
@@ -605,15 +606,15 @@ Upstream fixed what the other patches did, so 2026.11.13 has none of them:
   discovery sends `client_version` to `chatgpt.com/backend-api/codex/models`, and the
   backend lists newer models such as GPT-6.2-Astra only for a recent enough client
   (see `assistant-gateway.md`, "ChatGPT assistant accounts"). 2026.11.6 shipped
-  `OPENAI_CODEX_CLIENT_VERSION = "0.169.0"`; 2026.11.13 drops the constant and sends
-  its OpenAI attribution version, its own calendar version (2026.11.13) or `99.0.0`.
+  `OPENAI_CODEX_CLIENT_VERSION = "0.169.0"`; since 2026.11.13 OpenClaw sends its
+  OpenAI attribution version, its own calendar version (2026.12.18) or `99.0.0`.
 - `superseded-publication-retry` (2026.11.3): after a Doctor migration the first
   Gateway start publishes every agent one by one, and a concurrent model runtime
   refresh (a secrets snapshot activation from `models.authRefresh`, for example) makes
   a publication throw `PreparedModelRuntimePublicationSupersededError`. Since
   2026.11.6 the Gateway's `publishAgent` turns that refusal (any plugin lifecycle
   failure) into `AgentDatabaseStartupSupersededError`, which its startup loop retries
-  (2026.11.13 bounds the retries by a retry policy instead of a constant).
+  (a retry policy bounds the retries).
 
 Remove an entry, and with it its part of the patch identity, once the pinned OpenClaw
 fixes the problem itself.
@@ -621,8 +622,9 @@ fixes the problem itself.
 Patches are keyed by OpenClaw version, so a pin bump drops them unless they are
 carried forward. Three guards read the installed package itself, independent of the
 patch list, in the runtime patch contract (`assistant-runtime-patch-contract.test.js`)
-and `scripts/verify-assistant-installation.mjs`; they accept the formatted (2026.11.6)
-and the minified (2026.11.13) package:
+and `scripts/verify-assistant-installation.mjs`; all three pass on 2026.12.18
+unchanged apart from the retry loop's pattern, and accept a formatted and a minified
+package:
 
 - The Codex client version: both fail when any `OPENAI_CODEX_CLIENT_VERSION`, literal
   `client_version=` or attribution fallback in `dist` is older than 0.177.0 (the
@@ -658,7 +660,7 @@ cryptographically attested installed filesystem contents.
 
 The runtime also contains the official OpenClaw web search plugins
 `@openclaw/duckduckgo-plugin`, `@openclaw/perplexity-plugin` and
-`@openclaw/brave-plugin`, each at the OpenClaw version (2026.11.13). They are exact root
+`@openclaw/brave-plugin`, each at the OpenClaw version (2026.12.18). They are exact root
 dependencies in `runtime-lock/package.json`. The manifest pins each one's
 package name, version, plugin id and npm SHA-512 integrity (`searchPlugins`), and
 the lock check refuses a graph whose plugin entry differs from the pin or does not
