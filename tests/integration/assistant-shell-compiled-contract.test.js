@@ -11,7 +11,13 @@ import {
 } from "../helpers/assistant-shell-compiled.js";
 import { eventually } from "../helpers/assistant-shell-gateway.js";
 import { backgroundMethod } from "../../server/features/assistants/team-plugin/background-commands.js";
-import { durableRefusal } from "../../server/features/assistants/team-plugin/tool-guard.js";
+import {
+  alive,
+  durableCommand,
+  endWithSession,
+  gone,
+} from "../helpers/background-exec.js";
+import { runtimeFor } from "../../server/features/assistants/runtimes/runtime-for.js";
 import { appears } from "../helpers/file-appears.js";
 
 // Unlike assistant-shell-contract.test.js, which patches tools.exec by hand to
@@ -305,127 +311,176 @@ test("a restart with a pending approval ends its action", options, async (t) => 
   assert.equal(await appears(at("after")), true);
 });
 
+test("a reset ends the chat's background commands and its record", options, async (t) => {
+  // Before the fixture's own teardown: a command a failed run left is ended
+  // through the Gateway, so a durable one leaves no unit or job behind.
+  const left = [];
+  t.after(async () => {
+    for (const [key, pid] of left) await endWithSession(h.runtime.client, key, pid);
+  });
+  // The model calls exec with the arguments registered for `[cmd:<label>]`.
+  const calls = new Map();
+  const h = await compiledShell(t, installed, {
+    prefix: "shell-compiled-reset-",
+    tool: (input) => {
+      const text = JSON.stringify(input.messages);
+      const label = [...calls.keys()].find((l) => text.includes(`[cmd:${l}]`));
+      return label ? { name: "exec", arguments: calls.get(label) } : null;
+    },
+  });
+  const { at } = h;
+  const agent = h.create("Home");
+  await h.level(agent, "full", confirmFull);
+  await h.runtime.start();
+  await h.config.apply(agent.id);
+  const started = [];
+  t.after(() => {
+    for (const pid of started) if (alive(pid)) process.kill(pid, "SIGKILL");
+  });
+  const sessionOf = (turn) =>
+    h.store.getConversation(
+      h.assistants.ledger.getRequest(
+        h.assistants.ledger.getAttempt(turn.attempt.id).requestId,
+      ).conversationId,
+    ).runtimeSessionKey;
+
+  // A background command counts as running in the plugin's record.
+  const pidFile = at("background.pid");
+  calls.set("background", {
+    command: `echo $$ > ${pidFile}; exec sleep 300`,
+    background: true,
+    timeoutSeconds: 3600,
+  });
+  const turn = await h.send(agent, "background", "unused");
+  assert.match((await h.silent(turn)).result, /Command still running/);
+  const pid = Number(
+    await eventually(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8")),
+  );
+  assert.ok(pid > 0);
+  started.push(pid);
+  const key = sessionOf(turn);
+  left.push([key, pid]);
+  const record = () => h.runtime.client.call(backgroundMethod, { sessionKey: key });
+  assert.deepEqual(await record(), { complete: true, running: 1, completing: 0 });
+
+  // The chat's reset stops it (openclaw#208578), and session_end clears the
+  // record, which would otherwise hold a work goal's nudge until its timeout.
+  // OpenClaw 2026.11.13 refuses a reset with UNAVAILABLE while another lifecycle
+  // mutation of the session runs ("Session <key> has another lifecycle mutation in
+  // progress; try again."), such as the commit of the turn's result that may still
+  // run after agent.wait answered (`background-result`, seen on Linux runners), and
+  // when the session changed before its cleanup ("Reset did not complete because
+  // the session changed before cleanup. Retry /reset."). Only these two are
+  // retried: a reset that could not stop the session's processes or subagents is
+  // the regression this test exists for. The client keeps no message, so the
+  // socket's own frame names the refusal.
+  const refusals = [];
+  const seen = (bytes) => {
+    try {
+      const frame = JSON.parse(bytes);
+      if (frame?.type === "res" && frame.ok === false)
+        refusals.push(frame.error?.message);
+    } catch {
+      // Not a frame this test reads.
+    }
+  };
+  const retryable =
+    /has another lifecycle mutation in progress; try again|^Reset did not complete because the session changed before cleanup\b/;
+  const socket = h.runtime.client.ws;
+  socket.on("message", seen);
+  try {
+    for (let n = 1; ; n++) {
+      const before = refusals.length;
+      const error = await h.runtime.client.call("sessions.reset", { key }).then(
+        () => null,
+        (e) => e,
+      );
+      if (!error) break;
+      const said = String(refusals[before] ?? "");
+      t.diagnostic(`reset ${n} refused: ${error.code} ${said.slice(0, 200)}`);
+      if (n === 5 || error.code !== "UNAVAILABLE" || !retryable.test(said)) throw error;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  } finally {
+    socket.off("message", seen);
+  }
+  assert.ok(
+    await eventually(() => !alive(pid), { tries: 50, ms: 100 }),
+    "the reset ends the command",
+  );
+  // session_end runs detached after the reset answers.
+  let cleared = await record();
+  for (let n = 0; n < 50 && cleared.running; n++) {
+    await new Promise((r) => setTimeout(r, 100));
+    cleared = await record();
+  }
+  t.diagnostic(`after reset=${JSON.stringify(cleared)}`);
+  assert.deepEqual(cleared, { complete: true, running: 0, completing: 0 });
+});
+
+// OpenClaw 2026.12.18 runs a background command as a durable process where the host
+// can (assistant-shell-abort-contract.test.js): it outlives the Gateway, and so a
+// stop or update of AgentPier. AgentPier's part: the chat still counts as running
+// background work after the restart, and an agent whose level is Off keeps no
+// command, also when the level was switched while the Gateway was stopped.
 test(
-  "a durable exec is refused; a reset ends the chat's background commands and its record",
+  "a durable background command survives a restart and ends once its agent is Off",
   options,
   async (t) => {
-    // The model calls exec with the arguments registered for `[cmd:<label>]`.
-    const calls = new Map();
-    const h = await compiledShell(t, installed, {
-      prefix: "shell-compiled-reset-",
-      tool: (input) => {
-        const text = JSON.stringify(input.messages);
-        const label = [...calls.keys()].find((l) => text.includes(`[cmd:${l}]`));
-        return label ? { name: "exec", arguments: calls.get(label) } : null;
-      },
+    const background = (file) => ({
+      command: `echo $$ > ${file}; exec sleep 300`,
+      background: true,
     });
-    const { at } = h;
+    const h = await compiledShell(t, installed, {
+      prefix: "shell-compiled-durable-",
+      tool: (input) =>
+        JSON.stringify(input.messages).includes("[cmd:background]")
+          ? { name: "exec", arguments: background(h.at("background.pid")) }
+          : null,
+    });
     const agent = h.create("Home");
     await h.level(agent, "full", confirmFull);
     await h.runtime.start();
     await h.config.apply(agent.id);
-    const alive = (pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const started = [];
-    t.after(() => {
-      for (const pid of started) if (alive(pid)) process.kill(pid, "SIGKILL");
-    });
-    const sessionOf = (turn) =>
-      h.store.getConversation(
-        h.assistants.ledger.getRequest(
-          h.assistants.ledger.getAttempt(turn.attempt.id).requestId,
-        ).conversationId,
-      ).runtimeSessionKey;
-
-    // 1. durable: true is refused before anything runs (tool-guard.js). Its timeout
-    // bounds a durable job should the guard ever miss it.
-    calls.set("durable", {
-      command: `echo $$ > ${at("durable.pid")}; exec sleep 5`,
-      background: true,
-      durable: true,
-      timeoutSeconds: 10,
-    });
-    const durable = await h.silent(await h.send(agent, "durable", "unused"));
-    t.diagnostic(`durable=${durable.result?.slice(0, 300)}`);
-    assert.ok(durable.result.includes(durableRefusal), "the model reads the refusal");
-    assert.equal(fs.existsSync(at("durable.pid")), false, "the command never ran");
-
-    // 2. A background command counts as running in the plugin's record.
-    const pidFile = at("background.pid");
-    calls.set("background", {
-      command: `echo $$ > ${pidFile}; exec sleep 300`,
-      background: true,
-      timeoutSeconds: 3600,
-    });
     const turn = await h.send(agent, "background", "unused");
     assert.match((await h.silent(turn)).result, /Command still running/);
+    const pidFile = h.at("background.pid");
     const pid = Number(
       await eventually(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8")),
     );
     assert.ok(pid > 0);
-    started.push(pid);
-    const key = sessionOf(turn);
-    const record = () => h.runtime.client.call(backgroundMethod, { sessionKey: key });
-    assert.deepEqual(await record(), { complete: true, running: 1, completing: 0 });
-
-    // 3. The chat's reset stops it (openclaw#208578), and session_end clears the
-    // record, which would otherwise hold a work goal's nudge until its timeout.
-    // OpenClaw 2026.11.13 refuses a reset with UNAVAILABLE while another lifecycle
-    // mutation of the session runs ("Session <key> has another lifecycle mutation in
-    // progress; try again."), such as the commit of the turn's result that may still
-    // run after agent.wait answered (`background-result`, seen on Linux runners), and
-    // when the session changed before its cleanup ("Reset did not complete because
-    // the session changed before cleanup. Retry /reset."). Only these two are
-    // retried: a reset that could not stop the session's processes or subagents is
-    // the regression this test exists for. The client keeps no message, so the
-    // socket's own frame names the refusal.
-    const refusals = [];
-    const seen = (bytes) => {
-      try {
-        const frame = JSON.parse(bytes);
-        if (frame?.type === "res" && frame.ok === false)
-          refusals.push(frame.error?.message);
-      } catch {
-        // Not a frame this test reads.
-      }
-    };
-    const retryable =
-      /has another lifecycle mutation in progress; try again|^Reset did not complete because the session changed before cleanup\b/;
-    const socket = h.runtime.client.ws;
-    socket.on("message", seen);
+    t.after(() => alive(pid) && process.kill(pid, "SIGKILL"));
+    const key = h.store.getConversation(
+      h.assistants.ledger.getRequest(
+        h.assistants.ledger.getAttempt(turn.attempt.id).requestId,
+      ).conversationId,
+    ).runtimeSessionKey;
+    const durable = durableCommand(pid);
+    t.diagnostic(`background exec is durable: ${durable}`);
+    await h.idle();
     try {
-      for (let n = 1; ; n++) {
-        const before = refusals.length;
-        const error = await h.runtime.client.call("sessions.reset", { key }).then(
-          () => null,
-          (e) => e,
-        );
-        if (!error) break;
-        const said = String(refusals[before] ?? "");
-        t.diagnostic(`reset ${n} refused: ${error.code} ${said.slice(0, 200)}`);
-        if (n === 5 || error.code !== "UNAVAILABLE" || !retryable.test(said)) throw error;
-        await new Promise((r) => setTimeout(r, 500));
+      await h.runtime.restart();
+      if (!durable) {
+        assert.ok(await gone(pid), "a restart ends a command the Gateway owns");
+        return;
       }
+      assert.equal(alive(pid), true, "a durable command survives the restart");
+      // The new Gateway's plugin record never saw it start; the sessions port also
+      // reads OpenClaw's own process list, so a work goal's nudge still waits.
+      const { sessions } = runtimeFor(null, h.runtime);
+      assert.equal(await sessions.backgroundRunning({ key }), true);
+      // Off while the Gateway is stopped: nothing can be ended yet.
+      await h.runtime.stop();
+      const off = await h.level(agent, "off");
+      assert.equal(off.pending, true);
+      assert.equal(alive(pid), true);
+      // The next ready checks every agent at Off and ends what it still runs.
+      await h.runtime.start();
+      assert.ok(await gone(pid, 60000), "the ready ends an Off agent's command");
+      assert.equal(await sessions.backgroundRunning({ key }), false);
     } finally {
-      socket.off("message", seen);
+      // Never leave a durable unit or job behind.
+      await endWithSession(h.runtime.client, key, pid);
     }
-    assert.ok(
-      await eventually(() => !alive(pid), { tries: 50, ms: 100 }),
-      "the reset ends the command",
-    );
-    // session_end runs detached after the reset answers.
-    let cleared = await record();
-    for (let n = 0; n < 50 && cleared.running; n++) {
-      await new Promise((r) => setTimeout(r, 100));
-      cleared = await record();
-    }
-    t.diagnostic(`after reset=${JSON.stringify(cleared)}`);
-    assert.deepEqual(cleared, { complete: true, running: 0, completing: 0 });
   },
 );
