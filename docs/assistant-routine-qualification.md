@@ -25,7 +25,10 @@ The pinned native implementation and executable tests establish these behaviors:
   restart before this deadline preserves the existing deferral. These are the
   pinned native defaults; readiness, admission limits and model latency can
   further delay execution.
-- An overdue one-shot remains eligible after thirty days offline. Once completed,
+- An overdue one-shot remains eligible after thirty days offline. Since OpenClaw
+  2026.12.18 the start holds it as a deferred admission (`state.admissionDeferred`,
+  reason "Waiting after restart", `retryAtMs` 120 seconds later) instead of moving
+  its next run; a recurring job keeps `state.startupCatchupAtMs`. Once completed,
   restarting does not run it again. A paused routine and a native-disabled event
   routine stay disabled across downtime.
 - Native `cron.skipMissedJobs: true` drops recurring missed work and advances to

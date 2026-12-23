@@ -1015,8 +1015,8 @@ Telegram bot for an agent, and the first agent with a **Memory wiki**. AgentPier
 **Agent service restart pending**, with what it is for and what it waits for. The
 service restarts by itself as soon as no agent is busy; further changes join the same
 restart. **Restart now** restarts at once after you confirm; it interrupts running agent
-work, which agents on OpenClaw 2026.11.13 or later pick up again after the restart (the
-dialog promises that only then), and can take about a minute or longer. Revoking
+work, which OpenClaw agents pick up again after the restart (the dialog promises that
+only for them), and can take about a minute or longer. Revoking
 access still restarts at
 once after you confirm and is refused while an agent is busy: deleting a connection
 agents use or changing or removing its key, removing an agent's bot or replacing its

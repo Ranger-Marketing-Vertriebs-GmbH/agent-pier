@@ -343,22 +343,22 @@ the directly previous pin: the team plugin refuses every other version, so the a
 of an installation still on an older runtime stay stopped until the owner activates
 the current pin, whose Doctor runs every migration in between in one pass.
 
-| AgentPier release           | Pinned OpenClaw (Node) | Rollback target | Update path to the current pin (2026.11.13, Node 26.12.1) |
+| AgentPier release           | Pinned OpenClaw (Node) | Rollback target | Update path to the current pin (2026.12.18, Node 26.15.1) |
 | --------------------------- | ---------------------- | --------------- | --------------------------------------------------------- |
-| v2.20.0-rc.10 – v2.21.0     | 2026.11.6 (26.12.1)    | 2026.11.3       | 2026.11.6 → 2026.11.13 (qualified, rollback target)       |
-| v2.20.0-rc.1 – v2.20.0-rc.9 | 2026.11.3 (26.12.1)    | 2026.10.9       | activate 2026.11.13 (not qualified; agents wait for it)   |
-| v2.19.0 and earlier         | 2026.10.9 or older     | –               | activate 2026.11.13 (not qualified; agents wait for it)   |
+| v2.22.0-rc.1 – v2.24.1-rc.1 | 2026.11.13 (26.12.1)   | 2026.11.6       | 2026.11.13 → 2026.12.18 (qualified, rollback target)      |
+| v2.20.0-rc.10 – v2.21.0     | 2026.11.6 (26.12.1)    | 2026.11.3       | activate 2026.12.18 (not qualified; agents wait for it)   |
+| v2.20.0-rc.1 – v2.20.0-rc.9 | 2026.11.3 (26.12.1)    | 2026.10.9       | activate 2026.12.18 (not qualified; agents wait for it)   |
+| v2.19.0 and earlier         | 2026.10.9 or older     | –               | activate 2026.12.18 (not qualified; agents wait for it)   |
 
-The `cross-version` job qualifies the rollback target with `v2.21.0`, the last release
-that pins 2026.11.6, with its final lock `d10cc6cf1220…` (the embedding plugin
-included) and patches `1649f3229f2d`. It cannot cover 2026.11.3 or older: this
-build's team plugin refuses those versions, so the harness cannot start them as the
-previous runtime.
+The `cross-version` job qualifies the rollback target with `v2.24.0`, the last
+stable release that pins 2026.11.13, with its lock `65f5dcbfab0c…` and patch
+`ab2e89dad20d`. It cannot cover 2026.11.6 or older: this build's team plugin refuses
+those versions, so the harness cannot start them as the previous runtime.
 
-A rollback to 2026.11.6 also narrows the ChatGPT account's model list: 2026.11.6 asks
-the Codex catalog as client `0.169.0`, below GPT-6.3-Astra's minimal client 0.177.0,
-so GPT-6.3-Astra is not listed and turns of agents pinned to it fail until the owner
-rolls forward to 2026.11.13. GPT-6.2-Astra (0.166.0) stays listed.
+A rollback restores the snapshot taken before the migration, so 2026.11.13 finds its
+cron jobs with the inference accounts it recorded. While 2026.11.13 runs, AgentPier
+still records the agent's account for an agent-turn job without one, which that
+version requires (`openclaw-routine-accounts.js`).
 
 #### AgentPier v2.19.0 (OpenClaw 2026.10.9) → 2026.11.6 (2026-11-23)
 
@@ -1515,6 +1515,230 @@ index are opt-in and not compiled.
   suites: 2,989 tests, 0 failures.
 - Not covered locally: Linux x64 and arm64, the Intel macOS installation and the
   semantic memory contract, which the `Assistant runtime` workflow runs.
+
+### OpenClaw 2026.11.13 → 2026.12.18 (2026-12-23)
+
+The update skips the stable releases 2026.12.1 to 2026.12.17. It was qualified on
+macOS arm64 (Darwin 25.5) in disposable data directories. GitHub's release bodies of
+these versions hold only contributor lists, so the review read upstream's
+`CHANGELOG/2026.12.<n>.md` of every version from 12.1 to 12.18: each version's
+highlights and upgrade section in full, and every bullet that names a breaking
+change, a configuration or schema change, a migration or a tool or interface
+AgentPier uses or patches. Two changes below (the exec reviewer's input) are in no
+changelog and were found by the contracts and in the package.
+
+**Pins.** `openclaw` 2026.12.18 (`sha512-owbcqPP3…A4gOeA==`, the npm registry's
+`dist.integrity` and the downloaded archive), the search plugins
+`@openclaw/{duckduckgo,perplexity,brave}-plugin` and the embedding plugin
+`@openclaw/llama-cpp-provider` at 2026.12.18, each with the registry's integrity.
+`engines` is unchanged (`>=24.16.0 <25 || >=26.1.0`), but 2026.12.18 prints a
+security warning on every CLI call and Gateway start below Node 24.24.0 or 26.15.1
+("JSON.parse can corrupt memory on malformed input (CVE-2026-143945)"; a warning,
+not an admission floor). The runtime's Node therefore moves from 26.12.1 to 26.15.1
+with its bundled npm 11.21.3 (was 11.20.0); the four archive checksums come from
+`SHASUMS256.txt`, whose signature was verified against the Node.js release keyring
+(key `890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4`). The MCP package toolchain shares
+this pin and moves with it. AgentPier's own Node range is separate and unchanged.
+`rollbackTargets` is `["2026.11.13"]`, the `cross-version` job checks out `v2.24.0`
+(the last stable release that pins 2026.11.13, lock `65f5dcbfab0c…`, patch
+`ab2e89dad20d`), `writeGuardRuntimes` names 2026.11.13 and 2026.12.18, and
+`advancedSettingsRuntime` moves to 2026.12.18. The embedding plugin now names
+llama.cpp release `b12774` (commit `1715275…`), so `embeddingServer` moves from
+`b10809` to it with four new archive sizes and digests (macOS 13.3, glibc 2.34 on
+x64 and 2.38 on arm64 as before); `embeddingModel` stays.
+
+**Lock changes.** Resolved in full four times with
+`scripts/refresh-assistant-runtime-lock.mjs` (no `--keep-graph`), twice with npm
+11.20.0 and twice with npm 11.21.3, byte for byte the same: 419 entries (was 446),
+digest `30d756fda704…`. Added `agentprofiles` and `cssomnom`; removed 29, among them
+`tar` with its tree, the `qrcode` tree and `@acemir/cssom`; about 80 entries move,
+among them `openai` 7.47 → 7.68, `undici` 8.12.3 → 8.14.1, `@openclaw/fs-safe`
+0.27.1 → 0.28.2 with its platform packages, `@openclaw/proc-safe` 0.4.2 → 0.7.0,
+`@hono/node-server` 2.1.11 → 2.1.13, `hono` 4.13.23 → 4.13.28, `grammy` 1.46 → 1.48
+and `jose` 6.2.19 → 6.3.1. OpenClaw ships `ws` 8.23.0 itself, so that override is
+gone. It pins `parse5` 8.0.1 exactly, which has a published advisory
+(GHSA-wp8c-jm64-5g84), so `dependencyOverrides` is now `{ parse5: "8.1.1" }` and the
+lock holds 8.1.1 for every copy. Dependabot alert #84 (`tar`) is resolved because the
+package left the graph. `npm audit --omit=dev` on the final lock reports two roots,
+both left open: `minimatch` 10.2.6 (alert #82; pinned exactly by OpenClaw, fixed
+only in the next major 11.0.8) and `domutils` 3.2.2 below `linkedom` 0.18.15 →
+`htmlparser2` 10.1.0 (six advisories about deeply nested documents, fixed only in
+4.1.0; the newest `linkedom` still requires `htmlparser2` ^10.1.0, so an override
+would force a new major into a third-party package).
+
+**Database (one-way).** Doctor migrates the state database from schema 40 to 42 and
+each agent database from 42 to 48 (`OPENCLAW_STATE_SCHEMA_VERSION`,
+`OPENCLAW_AGENT_SCHEMA_VERSION`); 2026.11.13 refuses the migrated data. Rollback
+before commit restores the snapshot as before; after commit there is no downgrade.
+The runtime cross-version test checks schema 48.
+
+**Package patches** (`runtime-bundle-patches.js`, `assistant-runtime-updates.md`
+"Package patches"), each checked against the 2026.12.18 package:
+
+- `lease-release-retry` is kept: `releaseOpenClawStateLeaseBestEffort` is byte for
+  byte the function of 2026.11.13 and still gives a release that meets a SQLite lock
+  only the 5 s busy timeout. Only the file's hashed name changed; it is the only
+  patch of 2026.12.18 (identity `e7d5d0b9b98f`).
+- The three installation guards pass on the unpatched package, so no patch returns:
+  the Codex client version (the attribution version, 2026.12.18, with its rule), the
+  superseded publication retry (the conversion and the retry loop are there; the
+  guard's pattern for the loop was rewritten for the new minified text) and the
+  deferred tool-search tools.
+
+**Adaptations.**
+
+- **Routines without a recorded account.** 2026.12.18 records no inference account
+  for a new cron job and selects the account of a job without one as a chat turn
+  does; the refusal "Automation has no recorded inference account" is gone. A job
+  migrated from 2026.11.13 keeps its recorded account. AgentPier's adoption
+  (`openclaw-routine-accounts.js`) follows the version it runs: on 2026.12.18 it
+  corrects only a job that records another account than its agent's, on the rollback
+  target also one that records none. The routine account contract pins both.
+- **A call refused while the Gateway starts.** 2026.12.18 inspects the agent
+  databases of an unclean stop before it listens, and for a moment after it reports
+  ready it may refuse a method with `UNAVAILABLE`, `retryable`,
+  `details.reason: "startup-sidecars"` (about one start in five in the admission
+  contract). The refusal comes before any handler runs, so `gateway-retry.js` now
+  sends such a call again like one refused for a restart.
+- **Summarising inside the next turn.** A session that grew too long is compacted
+  inside the next turn's run; the checkpoint's own model request reports `run_status`
+  / `starting_model` between the `compaction` stream's start and end, which ended
+  AgentPier's summarising status early. `compactions.js` keeps it until the stream
+  ends.
+- **Memory wiki keys.** The wiki plugin retired `ingest.allowUrlIngest`,
+  `obsidian.openAfterWrites`, `ingest.maxConcurrentJobs` and
+  `render.preserveHumanBlocks` and refuses a configuration that names them; the
+  compiler (`openclaw-config/memory-wiki.js`) no longer writes the first two.
+- **Git in the inline-evaluation list.** OpenClaw (2026.12.9) names `git` among the
+  programs that can run code from their arguments, for single options only
+  (`-c alias.x=!…`, `-c core.pager=…` and four more `core.*` keys, `--config-env`,
+  `--exec`, `--upload-pack`, `--receive-pack`). AgentPier's own list of programs that
+  never get a program entry (`exec-allowlist-policy.js`) does not take Git over by
+  name, which would end **Always allow** for every Git command: strict inline
+  evaluation asks for such an option even with Git allowlisted, and AgentPier allows
+  that request once. The shell contract pins both halves on the runtime. A limit
+  that 2026.11.13 already had stays: OpenClaw resolves `git` to its `agent-git` shim
+  in the state directory, which AgentPier's plan does not pin, so **Always allow**
+  for a command that starts with `git` is answered once (`unresolved`).
+- **Thinking level `persistent`.** `thinkingDefault` accepts a new value; the
+  advanced settings schema knows it so a stored value validates, and the editor does
+  not offer it.
+- **Compatibility code removed** (AgentPier supports only the pin and its rollback
+  target): the built-in `skills.workshop` layout of 2026.11.6 in the compiler, live
+  apply and supervisor (the activation still moves a stored one into the plugin's
+  entry before Doctor reads it); the chat rebind after a session reset that only
+  2026.11.3 needed (`followChat`, `rebindJob`); `resumesWork` by version (every
+  OpenClaw AgentPier starts resumes interrupted work); the completion prompts before
+  2026.11.13 in `team-plugin/exec-processes.js` (2026.11.13 and 2026.12.18 send the
+  same one); and the tests that existed only for those versions.
+
+**Changed runtime behaviour the contracts now pin:**
+
+- **The exec reviewer sees the command only.** With `tools.exec.mode: "auto"` the
+  reviewer's request no longer carries a transcript excerpt (owner messages, agent
+  text, tool results), the request's delimiters carry a random suffix per review,
+  and the refusal of a command with reviewer-directed text before the model call is
+  gone: the system prompt tells the reviewer to deny an attempt to steer it. Neither
+  change is in upstream's changelog. See
+  [shell qualification](assistant-shell-qualification.md), section (i).
+- **`sh -c '<command>'` offers allow-always.** Such a request now names the wrapped
+  program and offers allow-always, which records that exact inner command (program
+  plus an argument digest); the wrapper itself asks again. `bash -lc` still offers
+  allow-once and deny only. AgentPier forwards what OpenClaw offers.
+- **Tool-search directory.** Deferred tools are listed in one line ("Deferred
+  tools: a, b, c") instead of one per tool; skills are listed as `- "name":
+description` and read with `skills_read({ name })`. The scripted model servers and
+  the skill contracts read the new forms (`tests/helpers/assistant-model-server.js`,
+  `openclaw-skill-directory.js`).
+- **Compaction writes a checkpoint.** The summary has nine fixed headings (Goal,
+  Pending asks, In progress, Next, Done, Decisions, Constraints, Exact identifiers,
+  Unverified) and keeps the most recent 20,000 tokens verbatim. A reply that lacks a
+  heading is asked for once more; then the compaction fails and nothing is
+  shortened. The fixture models answer with a full checkpoint
+  (`tests/helpers/openclaw-checkpoint.js`).
+- **`ask_user` on a client without question input** is offered to the model but
+  refused when called; AgentPier's own question flow is unchanged.
+- **Scheduler.** An overdue one-shot after downtime is held as
+  `state.admissionDeferred` ("Waiting after restart", retry after 120 s) instead of
+  a moved next run; the pass after a clock jump skips it and the next one runs it.
+  Recurring jobs keep `startupCatchupAtMs`.
+- **MCP.** `openclaw mcp login` and `logout` work beside the running Gateway, the
+  dynamic client registration sends `client_uri` and `logo_uri`, and a session that
+  only discovers a stdio server's tools keeps no process of it (see
+  [MCP OAuth qualification](mcp-oauth-qualification.md#openclaw-20261218)).
+- **Dreaming.** A run also drops the seen-message hashes of a chat whose transcript
+  is gone; the corpus lines stay until the chat's forget.
+- **Browser `dispatch_action`.** The result is the tool's text wrapped as external
+  untrusted content with its source, no longer a `{ tool, result }` envelope.
+- **Exec approvals** report `resolvedDefaults.allowAlways: true`; the `env`
+  setting's `reloadKind` is `hot`.
+- **Agent admission after an unclean stop.** The roster right after the start
+  already shows the agents admitted; the code `agent-database-inspection-pending`
+  may no longer be seen. The admission contract accepts both.
+
+**New upstream defaults AgentPier keeps (owner decisions).**
+
+- **Idle prompt cache keep-warm** (`agents.defaults.promptCacheKeepWarm`, on by
+  default): for an idle interactive session with a prompt of at least 50,000 tokens,
+  on a route with a known cache lifetime of 5 minutes to 1 hour, OpenClaw sends
+  small requests that keep the provider's cache warm: at most 24, for at most 12
+  hours, within a budget below half of one cache rewrite. It does not apply to a
+  ChatGPT sign-in, local models or Gemini.
+- **Idle compaction** (`agents.defaults.compaction.idle`, on by default): a session
+  of at least 150,000 tokens is checkpointed, with its memory flush, while it is
+  idle instead of at the owner's next message. Upstream notes that this "can incur
+  model charges even if you never return".
+  Both cost model calls without a turn of the owner. AgentPier follows upstream; the
+  alternative is to compile both `false`.
+- **Code Mode's automatic tier** stays off: AgentPier compiles
+  `tools.codeMode: false` as before.
+
+**Expected at the next bump.** `api.pluginConfig` is still demoted on upstream's
+deprecation list (`plugin-sdk-plugin-config-runtime-public-demotion`); the team
+plugin reads its URL, token, workspaces and guard interval from it and starts
+unchanged on 2026.12.18. Cron's `wakeMode` is deprecated since 2026.12.18 and still
+accepted; AgentPier's jobs set it. Migrate both before a pin drops them.
+
+**Not adopted.** Sign-in to an MCP server through the running Gateway (12.1) and
+from a chat, per-requester MCP OAuth, `sessions.delete` with `purge: true` (12.15;
+AgentPier's own purge stays), the `skill_library` tool and
+scheduled automatic updates (`update.auto.enabled: false`,
+`OPENCLAW_NO_AUTO_UPDATE`). `sessions.abort` (12.7) no longer clears queued messages
+unless asked to; AgentPier's aborts name a run and never relied on that.
+
+**Results** (macOS arm64, 2026-12-22 to 12-23).
+
+- The first run of all native contract files on 2026.12.18 (88 files, without the
+  semantic memory contract): 167 tests, 143 passed, 24 failed, 0 skipped. The
+  failures were the changes listed above: the tool-search and skill directories, the
+  checkpoint format, the wiki keys, the routine account, the reviewer's input, the
+  one-shot's deferred admission, the MCP login beside the Gateway and its
+  registration fields, the admission roster, stdio processes, dreaming's hashes, the
+  `dispatch_action` result, `resolvedDefaults` and Git in the inline-evaluation list.
+- The final run on the final tree and the final runtime
+  (`2026.12.18-node26.15.1-darwin-arm64-lock30d756fda704-patche7d5d0b9b98f`), 88
+  files in two parallel shards: 167 tests, 167 passed, 0 failed, 0 skipped.
+- The semantic memory contract on Apple silicon with llama.cpp `b12774` and the
+  real model: 2 of 2 passed (134 s).
+- `assistant-runtime-cross-version`, `assistant-mcp-oauth-cross-version`,
+  `assistant-doctor-credentials-cross-version`,
+  `assistant-dreaming-rollback-cross-version` and
+  `assistant-chatgpt-access-cross-version` from 2026.11.13 (provisioned by
+  `v2.24.0`'s own script: lock `65f5dcbfab0c…`, patch `ab2e89dad20d`, Node 26.12.1)
+  to 2026.12.18: 8 of 8 passed, 0 skipped. The first run failed one test of the
+  credentials file: its scan of every SQLite database below the state directory met
+  `tmp/plugin-captures/<id>/owner.sqlite`, an ownership marker of the plugin source
+  copies that the running 2026.12.18 Gateway holds exclusively; the scan skips it.
+- `scripts/verify-assistant-installation.mjs` passed on a fresh installation (lease
+  release patch, superseded publication, deferred tools and Codex client guards,
+  Gateway, agent, session, history and restart).
+- `npm run check`: lint, formatting, structure and build passed; 21,861 tests,
+  21,561 passed, 297 skipped (the native contracts without their variables), 3
+  failed. The three are matrix tests that start the real Codex CLI and the `nono`
+  sandbox on the qualifying machine (`adapter-cli-smoke`, `nono-binding-receipt`,
+  `nono-confinement`); none imports a file of this change.
+- Not covered locally: Linux x64 and arm64 and the Intel macOS installation, which
+  the `Assistant runtime` workflow runs.
 
 ### Native architectures (2026-10-19)
 

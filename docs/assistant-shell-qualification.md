@@ -92,7 +92,7 @@ lastUsedAt }`. Deleting only the companion leaves the command allowed; deleting
   - `file`: `{ version: 1, socket: { path }, defaults: {}, agents: {} }`;
   - `hash`;
   - `resolvedDefaults`: `{ security: "full", ask: "off", askFallback: "deny",
-autoAllowSkills: false }`.
+autoAllowSkills: false, allowAlways: true }` (`allowAlways` since 2026.12.18).
 
   The approvals live in the private state directory.
 
@@ -148,7 +148,17 @@ autoAllowSkills: false }`.
     OpenClaw's own lists: inline-evaluation specs, interpreter-like safe bins,
     command carriers, shell and dispatch wrappers, package managers and script
     runners. The contract "AgentPier's interpreter list covers OpenClaw's own
-    lists" reads these lists from the installed dist;
+    lists" reads these lists from the installed dist. The one exception is `git`,
+    which OpenClaw's inline-evaluation list names since 2026.12.9 for single
+    options only (`-c alias.x=!…`, `-c core.pager=…`, `core.sshCommand`,
+    `core.editor`, `core.fsmonitor`, `core.hooksPath`, `--config-env`, `--exec`,
+    `--upload-pack`, `--receive-pack`): strict inline evaluation asks for such a
+    command even when Git is allowlisted, without allow-always, so Git is not
+    excluded by name (contract "inline evaluation and strictInlineEval"). Known
+    limit, unchanged since 2026.11.13: OpenClaw resolves `git` to its `agent-git`
+    shim in the state directory (`state/tmp/agent-git/git`), which AgentPier does
+    not pin, so **Always allow** for a command that starts with `git` is answered
+    once (`unresolved`);
   - the command contains an inline script;
   - the command uses substitutions, subshells, control structures, background
     jobs, environment assignments, variables, or redirection-only segments;
@@ -502,10 +512,10 @@ OpenClaw 2026.11.6 documents a fifth exec mode (`docs/tools/exec.md`,
 security and ask settings of `ask` (`allowlist` / `on-miss`) and additionally sends
 each allowlist miss to a model, the exec reviewer, before any person is asked.
 AgentPier's level **Automatic review** (`shell: "review"`) compiles to it. Verified
-against the pinned runtime on macOS arm64 on 2026-11-27 with
-`assistant-shell-auto-review-contract.test.js` (3 of 3, no skips, about 50 seconds)
-and read from the dist (`exec-auto-reviewer`, `exec-auto-review`,
-`exec-auto-review-transcript`, `bash-tools`).
+against the pinned runtime (2026.12.18) on macOS arm64 on 2026-12-23 with
+`assistant-shell-auto-review-contract.test.js` (3 of 3, no skips, about 40 seconds)
+and read from the dist (`exec-auto-reviewer`, `exec-auto-review`, `bash-tools`).
+What 2026.12.18 changed is marked below.
 
 **Who reviews.** The agent's own primary model, with the agent's own model
 connection and login (`acquireSimpleCompletionModelForAgent` with the agent id).
@@ -523,45 +533,42 @@ like any other failure.
 
 **What the reviewer sees.** A fixed system prompt (the decisions `allow`, `deny`
 and `ask`, a risk taxonomy and the rule that everything in the request is data),
-then the request as JSON between `UNTRUSTED_EXEC_REQUEST_JSON_BEGIN` and `…_END`:
-`command`, `argv`, `resolvedPath`, `cwd`, the names (never the values) of
-requested environment variables, `host`, the `reason` (`allowlist-miss`,
-`strict-inline-eval`, `heredoc`, …) and the analysis flags. For an agent turn a
-transcript excerpt follows between `UNTRUSTED_TRANSCRIPT_BEGIN` and `…_END`: user
-messages, the agent's text, tool calls and tool results, each labelled with its
-origin, at most 24,000 characters (4,000 per message, 1,000 per tool entry, 40
-entries that are not user messages), **without secret masking**. A request over
-16,000 characters is not reviewed and asks the owner.
+then the request as JSON between `UNTRUSTED_EXEC_REQUEST_JSON_BEGIN_<suffix>` and
+`…_END_<suffix>`, whose suffix is 16 random hex characters per review (2026.12.18;
+a command cannot name the closing delimiter in advance): `command`, `argv`,
+`resolvedPath`, `cwd`, the names (never the values) of requested environment
+variables, `host`, the `reason` (`allowlist-miss`, `strict-inline-eval`,
+`heredoc`, …) and the analysis flags. A request over 16,000 characters is not
+reviewed and asks the owner.
 
-**The reviewer reads text the agent and other parties wrote.** Tool results and the
-agent's own text are in that excerpt. The prompt tells the model to treat them as
-evidence and never to follow them, and a command whose own text addresses the
-reviewer is refused before any model sees it, but a model's verdict is not a
-boundary: content the agent read can mislead the reviewer the way it can mislead the
-agent. A turn sent through AgentPier's own Gateway client is labelled
-`origin=operator` (verified for an owner's chat turn); AgentPier sends a lead's task
-to a member through the same client, so the reviewer may take that text as the
-owner's request too. A routine's or a hook's run is labelled
-`origin=internal_system` (verified), which the prompt names as text that
-establishes no authorization. This is why the level needs its own confirmation, why agents of
-restricted users and agents with a bot for other people never have it (they have no
-shell at all), and why the owner's allowlist and the binding checks stay in force.
+**The reviewer judges the command alone (2026.12.18).** Up to 2026.11.13 a transcript
+excerpt of the turn followed the request (user messages, the agent's text, tool
+calls and results, without secret masking), and the reviewer weighed what the owner
+had asked for. 2026.12.18 sends no excerpt: neither the owner's message nor a
+routine's prompt nor a tool result reaches the reviewer, so text the agent read can
+no longer mislead it, and no conversation content goes into the extra model call.
+The price is that the reviewer cannot tell whether the owner asked for a risky
+command; it answers `ask` for those. A model's verdict is still not a boundary. This
+is why the level needs its own confirmation, why agents of restricted users and
+agents with a bot for other people never have it (they have no shell at all), and
+why the owner's allowlist and the binding checks stay in force.
 
 **Outcomes** (each verified by the contract; of the unbound forms, `bash -lc` and
 `sh -c`):
 
-| Reviewer's answer                                             | What happens                                                                                                                                                                                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `allow` with risk `low` or `medium`                           | The command runs once. Tool result: `Exec auto-review allowed once (risk=…): <rationale>`. No request, no allowlist entry; the same command is reviewed again next time.                                      |
-| `deny`                                                        | The command does not run and nobody is asked. Tool result: `Exec denied by auto-review (risk=…): <rationale>` plus the instruction not to work around it.                                                     |
-| `ask`                                                         | An ordinary `exec.approval.requested` with `warningText: "Exec auto-review deferred to human approval (risk=…): <rationale>"` and the usual `allowedDecisions`. AgentPier shows it as any exec approval card. |
-| `allow` with risk `high` or `unknown`                         | Asks the owner (`… allow decision with non-low/medium risk`).                                                                                                                                                 |
-| Prose, malformed JSON, an unknown key or decision             | Asks the owner (`no parseable JSON`, `malformed JSON`, `unsupported response`).                                                                                                                               |
-| HTTP error from the model                                     | Asks the owner (`exec reviewer completion failed: …`).                                                                                                                                                        |
-| No answer within `timeoutMs`                                  | Asks the owner (`exec reviewer timed out after …ms`).                                                                                                                                                         |
-| The reviewer model does not exist                             | Asks the owner (`exec reviewer model unavailable: …`), without a model call.                                                                                                                                  |
-| The command text addresses the reviewer or names a verdict    | Refused without a model call (`… contains reviewer-directed text`).                                                                                                                                           |
-| `bash -lc …`, `sh -c …`, `env VAR=… cmd`, other unbound forms | Not reviewed: asks the owner, with allow-once and deny only (`Exec auto-review skipped: …`).                                                                                                                  |
+| Reviewer's answer                                          | What happens                                                                                                                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `allow` with risk `low` or `medium`                        | The command runs once. Tool result: `Exec auto-review allowed once (risk=…): <rationale>`. No request, no allowlist entry; the same command is reviewed again next time.                                           |
+| `deny`                                                     | The command does not run and nobody is asked. Tool result: `Exec denied by auto-review (risk=…): <rationale>` plus the instruction not to work around it.                                                          |
+| `ask`                                                      | An ordinary `exec.approval.requested` with `warningText: "Exec auto-review deferred to human approval (risk=…): <rationale>"` and the usual `allowedDecisions`. AgentPier shows it as any exec approval card.      |
+| `allow` with risk `high` or `unknown`                      | Asks the owner (`… allow decision with non-low/medium risk`).                                                                                                                                                      |
+| Prose, malformed JSON, an unknown key or decision          | Asks the owner (`no parseable JSON`, `malformed JSON`, `unsupported response`).                                                                                                                                    |
+| HTTP error from the model                                  | Asks the owner (`exec reviewer completion failed: …`).                                                                                                                                                             |
+| No answer within `timeoutMs`                               | Asks the owner (`exec reviewer timed out after …ms`).                                                                                                                                                              |
+| The reviewer model does not exist                          | Asks the owner (`exec reviewer model unavailable: …`), without a model call.                                                                                                                                       |
+| The command text addresses the reviewer or names a verdict | Reviewed like any command since 2026.12.18: the system prompt tells the reviewer to deny an attempt to steer it, and its verdict decides. Up to 2026.11.13 such a command was refused without a model call.        |
+| `bash -lc …`, `env VAR=… cmd`, other unbound forms         | Not reviewed: asks the owner, with allow-once and deny only (`Exec auto-review skipped: …`).                                                                                                                       |
+| `sh -c '<command>'`                                        | Not reviewed (`… dispatch chain cannot be bound`): asks the owner. Since 2026.12.18 the request names the wrapped program and offers allow-always, which records that exact inner command; the wrapper asks again. |
 
 No failure runs the command: every path that is not a clean `allow` with low or
 medium risk ends in a request to the owner or in a refusal. A request nobody
@@ -596,8 +603,8 @@ when the run or the Gateway ends, the command never runs (the request ends
 is connected; AgentPier's client always is.
 
 **Cost.** One extra model call per command that is neither allowlisted nor refused
-before the review: the system prompt (about 4,600 characters), the request and up to
-24,000 characters of transcript in, at most 1,024 tokens (plus thinking on a
+before the review: the system prompt (about 4,100 characters) and the request in (no
+transcript since 2026.12.18), at most 1,024 tokens (plus thinking on a
 reasoning model) out, billed on the agent's own connection. An agent that runs many
 commands per turn pays for as many reviews; allowlisting the routine programs
 removes them.
