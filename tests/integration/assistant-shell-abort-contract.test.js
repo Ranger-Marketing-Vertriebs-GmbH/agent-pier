@@ -9,6 +9,9 @@ import {
   alive,
   backgroundCommands,
   durableCommand,
+  durableJobs,
+  durableJobsSince,
+  endedCommand,
   endWithSession,
   gone,
 } from "../helpers/background-exec.js";
@@ -116,6 +119,7 @@ test(
   options,
   async (t) => {
     const gw = await gateway(t, "shell-restart-");
+    const before = durableJobs();
     const tools = ["session_status", "exec", "process"];
     const shell = { tools: { allow: tools, exec: { mode: "full" } } };
     const other = await gw.agent("other");
@@ -183,12 +187,16 @@ test(
         { requested: true },
       );
       assert.ok(await gone(started.stopped.pid), "a stop ends an adopted command");
-      const [stopped] = await backgroundCommands(gw.client, started.stopped.key);
+      // The row follows the process: about 25 ms later on systemd, about 280 ms on
+      // launchd (tests/helpers/background-exec.js endedCommand).
+      const stopped = await endedCommand(gw.client, started.stopped.key);
       assert.deepEqual([stopped.status, stopped.exitReason], ["killed", "manual-cancel"]);
       // AgentPier's permanent delete of an agent: OpenClaw's agents.delete.
       assert.equal(alive(started.agent.pid), true);
       await removeFromGateway(gw.runtime, other);
       assert.ok(await gone(started.agent.pid), "a deleted agent ends its commands");
+      // Every way to end a durable command also removed its unit or job.
+      assert.deepEqual(await durableJobsSince(before), []);
     } finally {
       await gw.cleanup();
     }
