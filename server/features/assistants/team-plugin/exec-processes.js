@@ -32,7 +32,10 @@
 //   before_tool_call names its kind (`code_mode_exec`), so its result (`waiting`
 //   while it awaits a nested call) is recognised by the call and never recorded;
 // - gateway_start: the record is complete only when it existed before the Gateway
-//   started serving, so no earlier process can be missing.
+//   started serving, so no process this Gateway started can be missing. A durable
+//   command an earlier Gateway started (2026.12.18) is adopted without a hook, so
+//   it is never in this record: AgentPier also reads OpenClaw's own process list
+//   (runtimes/openclaw/background-stop.js backgroundCommandRunning).
 // A process leaves the record only when its end is positively observed, never by
 // its pid: OpenClaw's exec session (and its completion) lasts until the command's
 // output closes, so a shell that exits while `cmd &` runs on is still live.
@@ -44,8 +47,8 @@
 //   `marginMs`; its prefix then stays refused for another `dropAfterMs`
 //   (`dropped`), in case its completion is still on its way;
 // - its session was reset, started anew or deleted (session_end): since 2026.11.13
-//   that stops every non-durable command of the session, so the whole session's
-//   entry and completion runs go at once.
+//   that stops every command of the session (2026.12.18: durable ones as well), so
+//   the whole session's entry and completion runs go at once.
 // An ended process leaves the record `dropAfterMs` after its end, past any window
 // its completion run can still prove in. A process without a known end or bound
 // stays (with timeout 0 or none, a silent success that is never polled): its
@@ -511,10 +514,11 @@ export function registerExecProcesses(api) {
     // A completion is read only while its run lasts.
     if (typeof ctx?.runId === "string") record.completions.delete(ctx.runId);
   });
-  // OpenClaw 2026.11.13 stops a session's background commands (durable ones aside,
-  // which tool-guard.js refuses) and retires its completion runs when the session is
-  // reset, started anew or deleted (session-reset-cleanup stopSessionExecProcesses,
-  // openclaw#208578), before session_end names the session key that stays.
+  // OpenClaw 2026.11.13 stops a session's background commands (2026.12.18: the
+  // durable ones too, also those a restarted Gateway adopted) and retires its
+  // completion runs when the session is reset, started anew or deleted
+  // (session-reset-cleanup stopSessionExecProcesses, openclaw#208578), before
+  // session_end names the session key that stays.
   api.on("session_end", (event, ctx) => {
     if (!sessionEnds.has(event?.reason)) return;
     const key = event?.sessionKey ?? ctx?.sessionKey;

@@ -8,6 +8,7 @@ import { learnsSkills } from "./skill-learning.js";
 import {
   hostConnection,
   hostReady,
+  ownProcess,
   runtimeAccepts,
   runtimeFor,
 } from "./runtimes/runtime-for.js";
@@ -16,6 +17,9 @@ export const SHELL_CONFIRMATION_REQUIRED = "ASSISTANT_SHELL_CONFIRMATION_REQUIRE
 // Retry delays of a failed live apply: doubling from one second to one minute.
 const firstRetryMs = 1000;
 const lastRetryMs = 60000;
+// How often ending an agent's background commands is tried before it waits for the
+// Gateway's next ready.
+const stopTries = 6;
 
 /**
  * The shell level change `patch` makes to `current`, or null when it makes none.
@@ -99,12 +103,21 @@ export function withoutUnchanged(patch, changes, current) {
  * qualification.md (c)), so AssistantConfig.apply patches both at once. An apply
  * that does not finish stays pending: it is retried with backoff while the
  * Gateway is ready and at each ready, and a turn of that agent applies it first.
+ *
+ * An agent whose level is Off runs no command: its requests are denied, its turns
+ * aborted and its background commands ended through the runtime
+ * (sessions.stopBackground). Since OpenClaw 2026.12.18 a background command is a
+ * durable process that outlives the Gateway and is adopted by the next one, so the
+ * agents at Off are checked again at every ready: a command a stopped Gateway or a
+ * restart of AgentPier kept from being ended goes then.
  */
 export class ShellChanges {
   constructor(assistants, { now = Date.now, warn = console.warn } = {}) {
     Object.assign(this, { a: assistants, now, warn });
     // Agent id -> { failures, retryAt } while the Gateway may lag behind the store.
     this.pending = new Map();
+    // Agent id -> { failures, retryAt } while its background commands may still run.
+    this.stopping = new Map();
   }
   /** The profile flagged `shellPending` while its level is not live yet. */
   decorate(profile) {
@@ -170,34 +183,108 @@ export class ShellChanges {
       return true;
     }
   }
-  /** Retries pending applies that are due (all of them with `force`, at a ready). */
+  /**
+   * Retries pending applies that are due (all of them with `force`, at a ready), then
+   * ends the background commands still due. A ready queues every agent at Off.
+   */
   retry({ force = false } = {}) {
-    if (this.retrying) return this.retrying;
     const a = this.a;
-    if (!this.pending.size || !hostReady(a.runtime) || a.closed || a.maintenance)
-      return Promise.resolve();
+    // Queued even while a pass runs: the next one ends them.
+    if (force && !a.closed) this.queueOff();
+    if (this.retrying) return this.retrying;
+    if (a.closed || a.maintenance) return Promise.resolve();
+    if (!this.pending.size && !this.stopping.size) return Promise.resolve();
     this.retrying = (async () => {
-      for (const [id, state] of [...this.pending]) {
-        if (!force && this.now() < state.retryAt) continue;
-        if (await this.apply(id).catch(() => true)) {
-          // A Gateway that answers again may still run a turn at the higher level.
-          if (force && this.pending.get(id)?.lowered) await this.abortTurns(id);
-          continue;
-        }
-        a.changed();
-      }
+      if (this.pending.size && hostReady(a.runtime)) await this.retryApplies(force);
+      await this.endDue(force);
     })().finally(() => {
       this.retrying = null;
     });
     return this.retrying;
+  }
+  async retryApplies(force) {
+    for (const [id, state] of [...this.pending]) {
+      if (!force && this.now() < state.retryAt) continue;
+      if (await this.apply(id).catch(() => true)) {
+        // A Gateway that answers again may still run a turn at the higher level.
+        if (force && this.pending.get(id)?.lowered) await this.abortTurns(id);
+        continue;
+      }
+      this.a.changed();
+    }
+  }
+  // Every agent on the shared host whose level is Off (an archived one, a user's and
+  // a temporary member of a lead at Off included): none may keep a command running.
+  queueOff() {
+    let agents = [];
+    try {
+      agents = this.a.store.listAssistants();
+    } catch {
+      // A closing store; the next ready asks again.
+    }
+    for (const agent of agents)
+      if (!agent.deletingAt && !ownProcess(agent) && personalShell(agent) === "off")
+        this.stopping.set(agent.id, { failures: 0, retryAt: 0 });
+  }
+  /**
+   * Ends the background commands of the agents in `ids` whose level is Off (others
+   * are left alone), now if the Gateway answers and otherwise with the retries.
+   */
+  endBackground(ids) {
+    for (const id of ids) this.stopping.set(id, { failures: 0, retryAt: 0 });
+    return this.endDue(true);
+  }
+  // One agent after the other, and one pass after the other.
+  endDue(force) {
+    const pass = async () => {
+      for (const [id, state] of [...this.stopping])
+        if (force || this.now() >= state.retryAt) await this.endCommands(id);
+    };
+    this.ending = (this.ending || Promise.resolve()).then(pass, pass);
+    return this.ending;
+  }
+  // One try for one agent; it leaves the list once nothing of it runs, when its level
+  // was raised again or it is gone, and after `stopTries` until the next ready.
+  async endCommands(id) {
+    const a = this.a;
+    const agent = this.agentOf(id);
+    if (!agent || agent.deletingAt || personalShell(agent) !== "off")
+      return void this.stopping.delete(id);
+    // The next ready queues it again.
+    if (!hostReady(a.runtime, agent) || a.closed || a.maintenance) return;
+    let left = 1;
+    try {
+      const sessions = runtimeFor(agent, a.runtime).sessions.on(
+        hostConnection(a.runtime, agent),
+      );
+      ({ left } = await sessions.stopBackground({ agentId: agent.runtimeAgentId }));
+    } catch {
+      // Counted as a failed try below.
+    }
+    // A level still pending starts nothing new: its turns were aborted, and a turn
+    // of the agent applies the level first.
+    if (!left) return void this.stopping.delete(id);
+    const failures = (this.stopping.get(id)?.failures || 0) + 1;
+    if (failures >= stopTries) {
+      this.stopping.delete(id);
+      this.warn(
+        "The background commands of an agent without shell access could not be ended; trying again at the next start of the agent service.",
+      );
+      return;
+    }
+    this.stopping.set(id, {
+      failures,
+      retryAt: this.now() + Math.min(lastRetryMs, firstRetryMs * 2 ** (failures - 1)),
+    });
   }
   /**
    * Brings a saved level change to the Gateway (`change` from shellChange). Off
    * denies the pending exec requests first. A lowering whose apply fails is tried
    * once more at once; if the Gateway still runs the higher level, the agent's
    * running turns are aborted and its pending requests denied, so nothing keeps
-   * running at that level. Off always aborts the running turns. Returns whether
-   * the Gateway still lags behind.
+   * running at that level. Off always aborts the running turns and then ends the
+   * agent's background commands, and those of its temporary members, whose level
+   * follows it. Returns whether the Gateway still lags behind.
    */
   async settle(id, change) {
     let denied = change.to === "off" ? await this.denyPending(id) : 0;
@@ -214,8 +301,20 @@ export class ShellChanges {
     // Off ends the commands a running turn still executes: an abort kills a
     // foreground exec (docs/assistant-shell-qualification.md (h)).
     if (change.to === "off" && !aborted) await this.abortTurns(id);
+    // An abort leaves a background command running (qualification (h)).
+    if (change.to === "off") await this.endBackground([id, ...this.membersOf(id)]);
     this.audit(id, change, { pending, denied });
     return pending;
+  }
+  // The agents of the lead's team members (their level may follow the lead's).
+  membersOf(id) {
+    try {
+      return (this.a.teams?.store.members() || [])
+        .filter((m) => m.parentAssistantId === id)
+        .map((m) => m.assistantId);
+    } catch {
+      return [];
+    }
   }
   /** Aborts the agent's running turns through the Gateway; returns the count. */
   async abortTurns(id) {

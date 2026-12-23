@@ -7,6 +7,7 @@ import {
   memoryReviewTimeoutMs,
 } from "../../team-plugin/memory-review.js";
 import { openClawUsage } from "./openclaw-usage.js";
+import { backgroundCommandRunning, stopBackgroundCommands } from "./background-stop.js";
 
 // Where OpenClaw serves an artifact's bytes once artifacts.download located it.
 const mediaPath = "/api/chat/media/outgoing/";
@@ -145,11 +146,16 @@ function sessionsOver(current) {
     history: async (params) =>
       withEntries(await call("chat.history", historyParams(params))),
     // The team plugin's count of the session's background commands, and of an
-    // OpenClaw completion run under way (whose agent events carry no mark).
+    // OpenClaw completion run under way (whose agent events carry no mark); then
+    // OpenClaw's own process list, which also knows a durable command that a
+    // restarted Gateway adopted. A session it cannot list runs none.
     async backgroundRunning({ key }) {
       const answer = await call(backgroundMethod, { sessionKey: key });
-      return answer?.running > 0 || answer?.completing > 0;
+      if (answer?.running > 0 || answer?.completing > 0) return true;
+      return backgroundCommandRunning(call, key).catch(() => false);
     },
+    // Ends the background commands of all the agent's sessions (background-stop.js).
+    stopBackground: ({ agentId }) => stopBackgroundCommands(call, agentId),
     // The team plugin's chat title from the agent's own model: `{ title }`, outside
     // any session (team-plugin/chat-title.js).
     title: ({ agentId, message, reply }) =>

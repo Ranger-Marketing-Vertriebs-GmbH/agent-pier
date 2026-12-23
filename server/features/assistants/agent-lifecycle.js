@@ -39,10 +39,10 @@ export function listedAgents(store) {
  * its team's archive (team-service.js lifecycle); every other agent gets the same
  * steps here: refused while a turn runs or its own Telegram bot is connected, its
  * routines, check-ins and own cron jobs paused, its MCP servers and configuration
- * applied again. Archive keeps all data; only an archived agent can be deleted, which
- * marks it `deleting` first: a failed or interrupted delete stays listed as pending,
- * can be retried and finishes at the next start (resume). Restricted users never
- * reach these routes (route-access.js).
+ * applied again, its background commands ended. Archive keeps all data; only an
+ * archived agent can be deleted, which marks it `deleting` first: a failed or
+ * interrupted delete stays listed as pending, can be retried and finishes at the
+ * next start (resume). Restricted users never reach these routes (route-access.js).
  */
 export class AgentLifecycle {
   /** `services`: the assistant graph's scope (assistant-graph.js), or the parts. */
@@ -112,6 +112,11 @@ export class AgentLifecycle {
       await this.a.reminders?.heartbeats?.sync(id).catch(() => {});
     }
   }
+  // An archived agent's shell is Off (native-capabilities.js personalShell): the
+  // background commands it left running end with it (shell-changes.js).
+  async endCommands(ids) {
+    await this.a.shellChanges?.endBackground(ids).catch(() => {});
+  }
   /**
    * Archives the agent at `revision`. A lead's unarchived temporary members are
    * archived with it once `members` confirms it; its permanent members stay.
@@ -123,6 +128,7 @@ export class AgentLifecycle {
       const m = this.teams.store.member(id);
       // The team lifecycle pauses its own jobs as well (agent-own-jobs.js).
       await this.teams.lifecycle("archive", m.id, m.revision);
+      await this.endCommands([id]);
       this.audit({ action: "assistant.archived", resourceType: "assistant" }, id);
       return this.a.store.getAssistant(id);
     }
@@ -147,6 +153,7 @@ export class AgentLifecycle {
       await followArchive(this.a, "archive", [id, ...tasks]);
       const result = this.a.store.storedAssistant(id);
       await this.reconfigure([id, ...tasks.map((m) => m.assistantId)]);
+      await this.endCommands([id, ...tasks.map((m) => m.assistantId)]);
       await this.a.browsers?.stopAgent?.(id).catch(() => {});
       this.a.changed();
       this.audit(
