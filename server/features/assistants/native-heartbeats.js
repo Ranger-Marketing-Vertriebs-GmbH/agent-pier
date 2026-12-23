@@ -275,8 +275,6 @@ export class NativeHeartbeats {
     )
       throw assistantProblem("invalid", 403);
     if (!this.accepts(binding)) return;
-    // A reset of the chat refused its commit: the next check-in goes to the new one.
-    this.reminders.reboundChat(binding, event);
     if (event.status !== "ok") return this.failed(binding, event);
     if (typeof event.summary !== "string" || silent(event.summary)) return;
     // Only a check-in committed to the conversation counts: an owner's reply must

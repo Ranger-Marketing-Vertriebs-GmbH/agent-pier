@@ -1,4 +1,3 @@
-import { atLeast } from "../tools/cli-version-compare.js";
 import { completionTranscriptLimit } from "./completion-runs.js";
 import { ownHostSessionKey } from "./runtimes/runtime-for.js";
 
@@ -42,17 +41,14 @@ import { ownHostSessionKey } from "./runtimes/runtime-for.js";
  */
 export const resumeWindowMs = 3 * 60 * 1000;
 
-// OpenClaw takes up interrupted work from this version on; earlier pins were patched
-// to resume nothing, and the 2026.11.6 rollback target keeps its patches.
-const resumesFrom = "2026.11.13";
-
 /**
- * Whether the shared host's OpenClaw `version` resumes interrupted work (the runtime
- * view's `resumesWork`, runtime-view.js). An unknown version counts as the pinned one
- * only where `unknown` says so.
+ * Whether the shared host's OpenClaw resumes interrupted work (the runtime view's
+ * `resumesWork`, runtime-view.js): every supported version does, the pinned one and
+ * its rollback target. While the version is unknown (no Gateway has run yet) it
+ * counts only where `unknown` says so.
  */
 export const resumesWork = (version, { unknown = false } = {}) =>
-  version ? atLeast(version, resumesFrom) : unknown;
+  version ? true : unknown;
 
 const open = new Set(["accepted", "running", "uncertain", "interrupted"]);
 const unknownOutcome = new Set(["uncertain", "interrupted"]);
@@ -65,8 +61,7 @@ export function noteLaunch(service, attemptId, generation) {
 /**
  * Whether `attempt` (unreviewed and open) of a chat with session `sessionKey` may
  * have lost its run to a restart of OpenClaw's Gateway and await its resume. Hermes
- * agents' sessions never resume on their own, nor does an OpenClaw before 2026.11.13
- * (the rollback target): its turns settle at once, as before OpenClaw resumed work.
+ * agents' sessions never resume on their own: their turns settle at once.
  */
 export function adoptable(service, attempt, sessionKey) {
   if (attempt.reviewedAt || !open.has(attempt.state)) return false;

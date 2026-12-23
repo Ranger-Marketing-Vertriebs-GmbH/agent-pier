@@ -18,7 +18,7 @@ import {
 import { exact, schedule, updateInput } from "./reminder-input.js";
 import { invokeReminder } from "./reminder-tools.js";
 import { runtimeFor } from "./runtimes/runtime-for.js";
-import { bindingRuns, followChat, ownsRun, sessionRebound } from "./chat-rebind.js";
+import { bindingRuns, ownsRun } from "./chat-rebind.js";
 import {
   offeredSchedule,
   reminderMarker,
@@ -436,7 +436,6 @@ export class NativeReminders {
       !["ok", "error"].includes(event.status)
     )
       throw assistantProblem("invalid", 403);
-    this.reboundChat(binding, event);
     const key = `native-reminder:${event.jobId}:${event.runAtMs}`;
     const ok = event.status === "ok";
     if (ok) textValue(event.summary, 65536);
@@ -581,17 +580,6 @@ export class NativeReminders {
       if (job?.enabled)
         await this.scheduler(agent).update({ id: job.id, patch: { enabled: false } });
     }
-  }
-  /** Re-creates the chat's jobs once a reset refused a run's commit (chat-rebind.js). */
-  reboundChat(binding, event) {
-    const id = binding.target?.conversationId;
-    if (sessionRebound(event) && id)
-      this.followChat(id, { at: event.runAtMs, refused: event }).catch((e) =>
-        console.warn("Chat rebind failed:", e?.message),
-      );
-  }
-  followChat(conversationId, options) {
-    return this.assistants.admit(() => followChat(this, conversationId, options));
   }
   invoke(invocation, input) {
     return invokeReminder(this, invocation, input);

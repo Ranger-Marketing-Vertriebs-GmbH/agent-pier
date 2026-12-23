@@ -173,7 +173,7 @@ test("Doctor never sees a provider key, and openclaw.json gets it back", async (
   }
 });
 
-// AGENTPIER-487: the file was compiled for the previous runtime. 2026.11.6 refuses
+// AGENTPIER-487: the file was compiled for an earlier runtime. OpenClaw refuses
 // 2026.11.3's `heartbeat` key, so its Doctor read no configuration at all and ran
 // on default directories; it must see the file as the candidate will run it.
 test("Doctor reads openclaw.json without keys the candidate version refuses", async (t) => {
@@ -199,7 +199,7 @@ test("Doctor reads openclaw.json without keys the candidate version refuses", as
     );
     return seen;
   };
-  const candidate = await read("2026.11.6");
+  const candidate = await read("2026.12.18");
   assert.deepEqual(candidate.agents, {
     defaults: { workspace: "/w" },
     entries: { "ap-1": { model: "m" } },
@@ -209,9 +209,9 @@ test("Doctor reads openclaw.json without keys the candidate version refuses", as
   assert.deepEqual((await read("2026.11.13")).agents, candidate.agents);
 });
 
-// 2026.11.13 refuses the built-in Skill Workshop section a 2026.11.6 start compiled;
+// OpenClaw refuses the built-in Skill Workshop section a 2026.11.6 start compiled;
 // its Doctor then read no configuration and ran on default directories.
-test("Doctor of 2026.11.13 reads Skill Workshop in its plugin's layout", async (t) => {
+test("Doctor reads a built-in Skill Workshop section in its plugin's layout", async (t) => {
   const paths = fixture(t);
   const config = {
     skills: { load: { watch: true }, workshop: { autonomous: { mode: "auto" } } },
@@ -233,7 +233,7 @@ test("Doctor of 2026.11.13 reads Skill Workshop in its plugin's layout", async (
     );
     return seen;
   };
-  const plugin = await read("2026.11.13");
+  const plugin = await read("2026.12.18");
   assert.deepEqual(plugin.skills, { load: { watch: true } });
   assert.deepEqual(plugin.plugins.allow, [
     "agentpier-teams",
@@ -250,10 +250,6 @@ test("Doctor of 2026.11.13 reads Skill Workshop in its plugin's layout", async (
     skillLibraryToolSplit: true,
   });
   assert.deepEqual(plugin.tools, config.tools);
-  // The rollback target keeps the built-in section.
-  const builtIn = await read("2026.11.6");
-  assert.deepEqual(builtIn.skills, config.skills);
-  assert.equal(builtIn.meta, undefined);
 });
 
 test("a non-zero exit rejects with UPDATE_MIGRATION_FAILED", async (t) => {

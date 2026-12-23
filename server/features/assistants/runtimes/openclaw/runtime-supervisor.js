@@ -339,7 +339,6 @@ export class RuntimeSupervisor extends EventEmitter {
     const bundled = bundledSkillNames(runtime.entryPath);
     const token = prepareRuntimeConfig(this.paths, port, desired, {
       maintenance: !!this.maintenance?.(),
-      version: runtime.version,
       tls,
       overrides: this.configOverrides?.(runtime.version) || [],
       shell,

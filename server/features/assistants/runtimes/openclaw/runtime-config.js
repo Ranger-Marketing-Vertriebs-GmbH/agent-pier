@@ -179,8 +179,7 @@ export function compileOpenClawConfig({
   desired,
   teams,
   overrides = [],
-  // The OpenClaw version this start runs; undefined compiles for the pinned one.
-  runtime: { maintenance = false, version } = {},
+  runtime: { maintenance = false } = {},
   tls,
   // { search, browser, searchPlugins }; see openclaw-config/web-tools.js.
   webTools,
@@ -302,9 +301,9 @@ export function compileOpenClawConfig({
         }
       : {}),
   };
-  // Skill Workshop's layout for the version this start runs (skill-learning.js): no
-  // built-in section on 2026.11.13 and later, and policies marked as written for it.
-  stampWorkshopLayout(config, version);
+  // Skill Workshop's plugin layout (skill-learning.js): no built-in section, and
+  // policies marked as written for it.
+  stampWorkshopLayout(config);
   // The agents' own bots, compiled below; their agents lose the session tools.
   const telegramCompiled = telegramSections({
     profiles: agents,
@@ -349,7 +348,7 @@ export function compileOpenClawConfig({
     // agent holds the tool (openclaw-config/skill-learning.js).
     // An agent whose bot for other people this start runs never learns.
     const senderFacing = (agent) => !!telegramCompiled.accounts[agent.runtimeAgentId];
-    applyLearning(config, hostLearns(agents, { senderFacing }), version);
+    applyLearning(config, hostLearns(agents, { senderFacing }));
     // The memory wiki's plugin and tools, only while an agent keeps a wiki.
     applyMemoryWiki(config, hostWiki(agents, { senderFacing }));
     const available = webToolsAvailability(host.webTools);
@@ -474,7 +473,6 @@ export function prepareRuntimeConfig(
   desired,
   {
     maintenance = false,
-    version,
     tls,
     overrides = [],
     webTools,
@@ -501,7 +499,7 @@ export function prepareRuntimeConfig(
       desired,
       teams: desired,
       overrides,
-      runtime: { maintenance, version },
+      runtime: { maintenance },
       tls,
       webTools,
       shell,

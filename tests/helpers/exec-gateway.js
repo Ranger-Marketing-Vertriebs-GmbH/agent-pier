@@ -8,9 +8,9 @@ import {
 // The team plugin's record of background commands (team-plugin/exec-processes.js)
 // with its Gateway hooks driven as OpenClaw would.
 export const prompt = (ids) =>
-  "An async command you ran earlier has completed. The command completion details " +
-  `are:\n\n${ids.map((id) => `Exec completed (${id}, code 0) :: ok`).join("\n")}` +
-  "\n\nTreat this completion as an internal continuation.";
+  "[Sat 2026-12-19 14:31 GMT+1] [OpenClaw exec completion]\n" +
+  ids.map((id) => `Exec completed (${id}, code 0, 2s):\nok`).join("\n") +
+  "\n\nTreat each completion result above as an internal continuation, not a new user request.";
 
 export function gateway(t, { started = true, bounds = {} } = {}) {
   delete globalThis[Symbol.for("agentpier.execProcesses")];
@@ -47,7 +47,11 @@ export function gateway(t, { started = true, bounds = {} } = {}) {
       params,
     );
   const complete = (sessionKey, runId, ids) =>
-    emit("llm_input", { runId, prompt: prompt(ids) }, { sessionKey, runId });
+    emit(
+      "llm_input",
+      { runId, prompt: prompt(ids) },
+      { sessionKey, runId, trigger: "event" },
+    );
   const proof = (sessionKey, runId) => execEvidence(sessionKey, runId);
   return { emit, exec, background, complete, proof };
 }

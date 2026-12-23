@@ -35,9 +35,6 @@ function providerFailure(result) {
   const message = failure.message || "";
   return { failure: "provider", ...(message ? { failureMessage: message } : {}) };
 }
-// OpenClaw's own commands that start the chat's next lifecycle (`/new <model>` too).
-const resetsChat = (text) =>
-  typeof text === "string" && /^\/(?:reset|new)(?:\s|$)/i.test(text.trim());
 // The bare commands: `/reset`, `/new` and `/new default`. Anything after them may be
 // a message body (`/reset soft <message>`, and `/new <text>` whose text names no
 // model), which such a refused run would lose.
@@ -162,12 +159,6 @@ export async function reconcileRuns(service) {
       await service.history(conversation.id);
       // A long member task chat is reported to its lead (member-long-chats.js).
       if (state) service.teams?.memberLongChats?.check(conversation.id).catch(() => {});
-      // OpenClaw's `/reset` or `/new` (from Telegram; the web chat answers both
-      // itself) gave the chat a new lifecycle: its check-ins and routines follow it.
-      if (state === "completed" && resetsChat(request.text))
-        service.reminders
-          ?.followChat?.(conversation.id, { at: Date.parse(request.createdAt) })
-          .catch((e) => console.warn("Chat rebind failed:", e?.message));
       // The chat's first reply lets its agent name it (generated-titles.js).
       if (state === "completed")
         titleAfterReply(service, conversation, request, {
