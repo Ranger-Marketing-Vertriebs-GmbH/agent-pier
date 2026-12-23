@@ -92,7 +92,7 @@ function usage(state) {
                 ? [
                     {
                       id: "home",
-                      name: "Home",
+                      name: state.assistants[0]?.name ?? "Home",
                       kind: "agent",
                       via: "grant",
                       mode: grant.mode,

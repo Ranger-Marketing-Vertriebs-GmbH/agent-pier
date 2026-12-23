@@ -151,6 +151,60 @@ test("on a phone, categories, list and entry are subpages", async ({ page }) => 
   await expect(page.getByRole("navigation", { name: "Categories" })).toBeVisible();
 });
 
+// A granted agent's row holds a mode select and "Revoke" beside the name. In a narrow
+// card (a phone, or the detail pane beside the list) they once squeezed the name to a
+// column of a few letters under the select; now they wrap to their own line.
+for (const [label, viewport, pane] of [
+  ["a phone", { width: 390, height: 844 }, false],
+  ["a small phone", { width: 320, height: 700 }, false],
+  ["the detail pane", { width: 1440, height: 1000 }, true],
+]) {
+  test(`Benutzt von keeps a long agent name readable on ${label}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await connectionsFixture(page, {
+      hosts: 3,
+      assistant: { name: "Network Architect" },
+      access: {
+        revision: 0,
+        projectIds: [],
+        pipelineIds: [],
+        sshAccesses: [{ accessId: hostId(1), mode: "trusted" }],
+      },
+    });
+    if (pane) {
+      await page.goto(baseURL + "/connections?section=ssh");
+      await page.getByRole("button", { name: "server-001", exact: true }).click();
+    } else await page.goto(baseURL + `/connections?section=ssh&item=${hostId(1)}`);
+    const row = usedBy(page).locator(".list-row", { hasText: "Network Architect" });
+    const select = row.getByRole("combobox", { name: "Mode for Network Architect" });
+    await expect(select).toHaveValue("trusted");
+    const boxes = {
+      row: await row.boundingBox(),
+      name: await row.locator(".list-row-label").boundingBox(),
+      select: await select.boundingBox(),
+      revoke: await row
+        .getByRole("button", { name: "Revoke Network Architect" })
+        .boundingBox(),
+    };
+    // The name keeps room for its words and stays on one or two lines.
+    expect(boxes.name.width).toBeGreaterThanOrEqual(100);
+    expect(boxes.name.height).toBeLessThanOrEqual(46);
+    const apart = (a, b) =>
+      a.x + a.width <= b.x ||
+      b.x + b.width <= a.x ||
+      a.y + a.height <= b.y ||
+      b.y + b.height <= a.y;
+    expect(apart(boxes.name, boxes.select)).toBe(true);
+    expect(apart(boxes.name, boxes.revoke)).toBe(true);
+    expect(apart(boxes.select, boxes.revoke)).toBe(true);
+    // Nothing leaves the row.
+    for (const box of [boxes.name, boxes.select, boxes.revoke]) {
+      expect(box.x).toBeGreaterThanOrEqual(boxes.row.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(boxes.row.x + boxes.row.width + 0.5);
+    }
+  });
+}
+
 test("category counts show a dash while unknown and a real zero as zero", async ({
   page,
 }) => {
