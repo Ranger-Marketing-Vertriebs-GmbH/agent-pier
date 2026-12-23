@@ -79,6 +79,8 @@ export function mergeGateway(effective) {
       if (method === "agents.list")
         return { agents: Object.keys(effective.agents.entries).map((id) => ({ id })) };
       if (method === "agents.update") return {};
+      // No session runs a background command (background-stop.js).
+      if (method === "sessions.list") return { sessions: [], hasMore: false };
       if (method === "agents.files.get")
         return {
           file:

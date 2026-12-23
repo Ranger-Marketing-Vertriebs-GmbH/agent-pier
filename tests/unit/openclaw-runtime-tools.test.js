@@ -133,11 +133,27 @@ test("skills.unknownAgent tells only OpenClaw's unknown agent refusal", () => {
 });
 
 test("the team plugin's background and title calls go through sessions", async () => {
-  const answers = [{ running: 0, completing: 1 }, { running: 0 }, null, { title: "T" }];
-  const client = recorder(() => answers.shift());
+  // A session the plugin counts nothing for is looked up in OpenClaw's own list.
+  const listed = (status) => ({ sessionId: "s", processes: [{ status }] });
+  const answers = [
+    { running: 0, completing: 1 },
+    { running: 0 },
+    listed("killed"),
+    null,
+    listed("running"),
+    { running: 0 },
+    Object.assign(Error("no session"), { code: "INVALID_REQUEST" }),
+    { title: "T" },
+  ];
+  const client = recorder(() => {
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
   const { sessions } = createOpenClawRuntime({ client });
   assert.equal(await sessions.backgroundRunning({ key: "agent:a:main" }), true);
   assert.equal(await sessions.backgroundRunning({ key: "agent:a:main" }), false);
+  assert.equal(await sessions.backgroundRunning({ key: "agent:a:main" }), true);
   assert.equal(await sessions.backgroundRunning({ key: "agent:a:main" }), false);
   assert.deepEqual(await sessions.title({ agentId: "ap-1", message: "m", reply: "r" }), {
     title: "T",
@@ -145,7 +161,11 @@ test("the team plugin's background and title calls go through sessions", async (
   assert.deepEqual(client.calls, [
     [backgroundMethod, { sessionKey: "agent:a:main" }],
     [backgroundMethod, { sessionKey: "agent:a:main" }],
+    ["sessions.processes.list", { key: "agent:a:main" }],
     [backgroundMethod, { sessionKey: "agent:a:main" }],
+    ["sessions.processes.list", { key: "agent:a:main" }],
+    [backgroundMethod, { sessionKey: "agent:a:main" }],
+    ["sessions.processes.list", { key: "agent:a:main" }],
     [
       chatTitleMethod,
       { agentId: "ap-1", message: "m", reply: "r" },

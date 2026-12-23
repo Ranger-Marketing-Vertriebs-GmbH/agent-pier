@@ -107,6 +107,9 @@ export { RUNTIME_SLOTS } from "./runtime-surfaces.js";
  *     an error with `artifactRefusal` ("gone", "location", "size") never changes on
  *     a retry.
  *   - backgroundRunning({ key }): whether the session still runs background work.
+ *   - stopBackground({ agentId }): ends the background commands of all the agent's
+ *     sessions that outlive a turn's abort; `{ stopped, left }`, the commands ended
+ *     and those still running.
  *   - title({ agentId, message, reply }): `{ title }`, a chat title the agent's own
  *     model proposes from a message and its reply, outside any session.
  *   - reviewMemory({ agentId, instructions, input, maxTokens = 4000 }): `{ text }`,

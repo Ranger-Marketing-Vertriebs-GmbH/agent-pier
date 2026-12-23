@@ -101,6 +101,33 @@ test("a lead with temporary members asks first, then archives them too", async (
   assert.deepEqual(event.details.memberIds.sort(), temporary.map((m) => m.id).sort());
 });
 
+test("archiving ends the background commands of the agent and its archived members", async (t) => {
+  const f = lifecycleFixture(t);
+  const { lead, members } = await leadWithMembers(f, { count: 2, keep: 1 });
+  const [kept, temporary] = members;
+  const asked = [];
+  f.assistants.shellChanges.endBackground = async (ids) => void asked.push(ids);
+  await f.lifecycle.archive(lead.id, { revision: lead.revision, members: true });
+  assert.deepEqual(asked, [[lead.id, temporary.id]]);
+  // A member archived on its own goes through its team's archive.
+  const member = f.store.getAssistant(kept.id);
+  await f.lifecycle.archive(member.id, { revision: member.revision });
+  assert.deepEqual(asked.at(-1), [member.id]);
+  // The real pass: an archived agent's level is Off, so the Gateway is asked for
+  // its sessions (background-stop.js); one that could not be asked never fails it.
+  delete f.assistants.shellChanges.endBackground;
+  const { agent } = f.populated();
+  const listed = [];
+  const call = f.assistants.runtime.client.call;
+  f.assistants.runtime.client.call = async (method, input) => {
+    if (method !== "sessions.list") return call(method, input);
+    listed.push(input.agentId);
+    throw Object.assign(Error("down"), { code: "UNAVAILABLE" });
+  };
+  await f.lifecycle.archive(agent.id, { revision: agent.revision });
+  assert.deepEqual(listed, [agent.runtimeAgentId]);
+});
+
 test("archiving refuses while a turn of the agent runs", async (t) => {
   const f = lifecycleFixture(t);
   const { agent, chat } = f.populated();

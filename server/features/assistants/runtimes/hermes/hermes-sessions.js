@@ -497,6 +497,12 @@ function sessionsOver(
       const sid = link.runs.sidOf(key);
       return !!sid && link.runs.busy(sid);
     },
+    // Hermes ends a session's background processes with its turn (above); it keeps
+    // none that outlive its own process set.
+    async stopBackground() {
+      await reach();
+      return { stopped: 0, left: 0 };
+    },
     // A title from the agent's own model outside any session (Hermes llm.oneshot,
     // the title_generation task), from the same prompt OpenClaw's plugin sends.
     async title({ message, reply }) {

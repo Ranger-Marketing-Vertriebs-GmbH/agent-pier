@@ -378,3 +378,117 @@ test("a user agent kept as the owner's loses the lock's deny on a live apply", a
   assert.ok(f.live(home).tools.allow.includes("exec"));
   assert.equal(f.live(home).tools.exec.mode, "full");
 });
+
+// The Gateway's process interface for one session of `agent` with a running
+// background command (background-stop.js): a stop ends it at once.
+function backgroundCommand(f, agent) {
+  const key = `agent:${agent.runtimeAgentId}:dashboard:1`;
+  const state = { running: true, stops: [], lists: 0 };
+  f.client.answers["sessions.list"] = ({ agentId }) => {
+    state.lists++;
+    return {
+      sessions:
+        agentId === agent.runtimeAgentId
+          ? [{ key, agentId, backgroundProcessCount: state.running ? 1 : 0 }]
+          : [],
+      hasMore: false,
+    };
+  };
+  f.client.answers["sessions.processes.list"] = () => ({
+    sessionId: "sid",
+    processes: [
+      {
+        processId: "calm-reef",
+        instanceId: "i1",
+        status: state.running ? "running" : "killed",
+        canStop: state.running,
+      },
+    ],
+    truncated: false,
+  });
+  f.client.answers["sessions.processes.stop"] = (params) => {
+    state.stops.push(params);
+    state.running = false;
+    return { requested: true };
+  };
+  return state;
+}
+
+test("Off ends the agent's background commands; another level leaves them", async (t) => {
+  const f = shellService(t, ["Home"]);
+  const [home] = f.agents;
+  await level(f, home, "full", confirm);
+  const command = backgroundCommand(f, home);
+  await level(f, home, "approval");
+  assert.deepEqual([command.running, command.lists], [true, 0]);
+  await level(f, home, "off");
+  assert.equal(command.running, false);
+  assert.deepEqual(command.stops, [
+    {
+      key: `agent:${home.runtimeAgentId}:dashboard:1`,
+      agentId: home.runtimeAgentId,
+      sessionId: "sid",
+      processId: "calm-reef",
+      instanceId: "i1",
+    },
+  ]);
+  assert.equal(f.service.shellChanges.stopping.size, 0);
+  assert.deepEqual(f.warnings, []);
+});
+
+test("a command the Gateway could not end is tried again, and at the next ready", async (t) => {
+  const f = shellService(t, ["Home"]);
+  const [home] = f.agents;
+  const changes = f.service.shellChanges;
+  let now = 0;
+  changes.now = () => now;
+  await level(f, home, "full", confirm);
+  const command = backgroundCommand(f, home);
+  const list = f.client.answers["sessions.processes.list"];
+  f.client.answers["sessions.processes.list"] = failing();
+  await level(f, home, "off");
+  assert.equal(command.running, true);
+  assert.deepEqual(changes.stopping.get(home.id), { failures: 1, retryAt: 1000 });
+  // Not before its backoff; then until it gives up, with one warning.
+  await changes.retry();
+  assert.equal(changes.stopping.get(home.id).failures, 1);
+  for (let n = 2; n <= 6; n++) {
+    now += 60000;
+    await changes.retry();
+  }
+  assert.equal(changes.stopping.size, 0);
+  assert.equal(f.warnings.length, 1);
+  assert.match(f.warnings[0], /background commands .* could not be ended/);
+  assert.equal(command.running, true);
+
+  // The next ready asks about every agent at Off again, whatever this process knew.
+  f.client.answers["sessions.processes.list"] = list;
+  f.runtime.emit("status", { availability: "failed" });
+  f.runtime.emit("status", { availability: "ready" });
+  await changes.retrying;
+  assert.equal(command.running, false);
+  assert.equal(changes.stopping.size, 0);
+});
+
+test("a level switched off while the Gateway is down ends the commands at its ready", async (t) => {
+  const f = shellService(t, ["Home", "Other"]);
+  const [home, other] = f.agents;
+  await level(f, home, "full", confirm);
+  await level(f, other, "full", confirm);
+  const command = backgroundCommand(f, home);
+  f.client.ready = false;
+  const off = await level(f, home, "off");
+  assert.equal(off.pending, true);
+  assert.deepEqual([command.running, command.lists], [true, 0]);
+  f.client.ready = true;
+  f.runtime.emit("status", { availability: "ready" });
+  await f.service.shellChanges.retrying;
+  assert.equal(command.running, false);
+  // Only the agent at Off was asked about; the one with shell keeps its commands.
+  assert.deepEqual(
+    f.client.calls
+      .filter((c) => c.method === "sessions.list")
+      .map((c) => c.params.agentId),
+    [home.runtimeAgentId],
+  );
+});

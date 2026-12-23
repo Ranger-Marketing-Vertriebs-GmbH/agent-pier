@@ -167,6 +167,10 @@ export function sessionExtrasContract(name, make) {
     const runtime = await make({});
     const { key } = await runtime.sessions.create({ agentId: "ap-1", label: "Chat" });
     assert.equal(await runtime.sessions.backgroundRunning({ key }), false);
+    assert.deepEqual(await runtime.sessions.stopBackground({ agentId: "ap-1" }), {
+      stopped: 0,
+      left: 0,
+    });
     const { title } = await runtime.sessions.title({
       agentId: "ap-1",
       message: "the budget",
@@ -183,6 +187,7 @@ export function sessionExtrasContract(name, make) {
     const bound = runtime.sessions.on(runtime.host.connection());
     await runtime.host.restart();
     await assert.rejects(bound.backgroundRunning({ key }));
+    await assert.rejects(bound.stopBackground({ agentId: "ap-1" }));
     await assert.rejects(bound.title({ agentId: "ap-1", message: "m", reply: "r" }));
     await assert.rejects(bound.reviewMemory(review));
   });
@@ -191,6 +196,7 @@ export function sessionExtrasContract(name, make) {
     const { sessions } = await make({ unreachable: true });
     for (const pending of [
       sessions.backgroundRunning({ key: "k" }),
+      sessions.stopBackground({ agentId: "ap-1" }),
       sessions.title({ agentId: "ap-1", message: "m", reply: "r" }),
       sessions.reviewMemory({ agentId: "ap-1", instructions: "i", input: "m" }),
     ]) {
@@ -290,6 +296,7 @@ export function fakeSessionPorts({ reach, runFailure = null, connection }) {
         throw Object.assign(new Error("Artifact gone."), { artifactRefusal: "gone" });
       }),
     backgroundRunning: () => reach(() => false),
+    stopBackground: () => reach(() => ({ stopped: 0, left: 0 })),
     title: ({ message }) => reach(() => ({ title: `About ${message}` })),
     reviewMemory: () => reach(() => ({ text: "[]" })),
   };
