@@ -264,10 +264,7 @@ export function compileHome(
     // written in a call unless the owner's browser network setting allows them
     // (tools/browser_url_policy.py); AgentPier's navigation guard on that Chromium
     // holds every page to the setting (browser-navigation-guard.js). Cloud metadata
-    // addresses stay blocked either way. `browser.backend` ("off" kept Hermes v0.22's
-    // own browser tools) left Hermes with them (config schema 52): a home compiled
-    // before loses it before Hermes starts, so no one-time notice reaches a chat.
-    [["browser", "backend"], undefined],
+    // addresses stay blocked either way.
     ...(browsing
       ? [
           [["browser", "cdp_url"], browser.cdpUrl],

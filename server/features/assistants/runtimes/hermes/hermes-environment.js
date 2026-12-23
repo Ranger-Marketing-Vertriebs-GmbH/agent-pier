@@ -14,9 +14,10 @@ const refused =
  * The runtime folder of an agent's browser engine (browser-harness, which Hermes's
  * browser_exec runs): `/tmp/aph-<12 hex>`, by the agent's HOME. The engine binds an
  * AF_UNIX socket named after the session (up to 64 characters) there, and on macOS
- * the folder may take at most 30 bytes once resolved (`/private/tmp/…`). Hermes v0.23
- * finds a short folder itself; v0.22.5, the release AgentPier may roll back to, binds
- * below the agent's deep HOME and fails without it.
+ * the folder may take at most 30 bytes once resolved (`/private/tmp/…`). Hermes would
+ * claim a short folder of its own (tools/browser_harness_dirs.py `hbh-<12 hex>`);
+ * AgentPier names the folder so that it can end the engine's daemons and remove the
+ * folder when a process set is gone (hermes-harness-sweep.js).
  */
 export const harnessRuntimeDir = (home) =>
   `/tmp/aph-${createHash("sha256")

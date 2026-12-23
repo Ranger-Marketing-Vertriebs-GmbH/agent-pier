@@ -5,7 +5,8 @@ Hermes lets exactly one process own a HERMES_HOME (its gateway.lock): the stdio 
 instead"). The supervised `hermes gateway run` owns the home, so this process attaches
 to it the way Hermes's own TUI does (ui-tui/scripts/gateway_bootstrap.py), except that
 it only ever discovers the owner and never asks Hermes to start one: it mints a session
-ticket over the owner-only control socket and relays the gateway's TUI JSON-RPC
+ticket over the owner-only control socket with Hermes's own client
+(hermes_cli/gateway_runtime_attach.py mint_ticket) and relays the gateway's TUI JSON-RPC
 WebSocket (/api/ws, the same newline-delimited protocol as stdio) to stdin and stdout.
 The ticket never leaves this process.
 
@@ -23,7 +24,7 @@ session's history the way Hermes records a result no one watched
 `internal_notification`, which every later turn of the session reads and no client
 shows as the owner's words, appended through Hermes's own store to the session's
 current compression segment (persistence_assembly.open_persistence, Hermes's one
-door to its store since v0.23). It answers `{ appended: true }`, or `{ appended: false,
+door to its store). It answers `{ appended: true }`, or `{ appended: false,
 reason: "not_found" }` for a session that is gone.
 
 At its start the bridge makes sure the home has a session: Hermes appends a one-time
@@ -79,26 +80,14 @@ def owner(home, deadline):
 
 
 def mint(home, endpoint, purpose):
-    """A ticket of `purpose` from the owner's control socket, or None when refused."""
-    from hermes_cli.gateway_runtime import control_home_for
-    from hermes_cli.gateway_runtime_discovery import connect_private
+    """A single-use ticket of `purpose` from the owner's control socket, or None when
+    the owner refuses it or does not answer."""
+    from hermes_cli.gateway_runtime_attach import TicketUnavailable, mint_ticket
 
-    request = json.dumps({"protocol": 1, "id": 1, "verb": "session-ticket", "params": {
-        "profile_id": endpoint.profile_id, "instance_id": endpoint.instance_id,
-        "purpose": purpose}}).encode() + b"\n"
-    with connect_private(control_home_for(home, endpoint), 5) as peer:
-        peer.sendall(request)
-        with peer.makefile("rb") as stream:
-            raw = stream.readline(65537)
     try:
-        result = json.loads(raw)
-        grant = result.get("result", {})
-        if (result.get("ok") is not True or grant.get("instance_id") != endpoint.instance_id
-                or not isinstance(grant.get("ticket"), str)):
-            raise ValueError
-    except (ValueError, AttributeError):
+        return mint_ticket(home, endpoint, purpose=purpose)
+    except (TicketUnavailable, ValueError):  # ValueError: the owner's identity changed.
         return None
-    return grant["ticket"]
 
 
 def ticket_target(home, endpoint):
@@ -167,8 +156,6 @@ def note_call(params):
             or not isinstance(text, str) or not text.strip() or len(text) > _NOTE_MAX_CHARS):
         raise ValueError("invalid note")
     store = _store()
-    if store is None:
-        return _legacy_note(session_id, text)
     with store:
         from persistence.conversation.messages import NewMessage
 
@@ -181,29 +168,10 @@ def note_call(params):
 
 
 def _store():
-    """A handle on this home's store (persistence_assembly, Hermes v0.23), or None on
-    Hermes v0.22.5, the release AgentPier may roll back to, which has none."""
-    try:
-        from persistence_assembly import open_persistence, profile_scope
-    except ImportError:
-        return None
+    """A handle on this home's store (persistence_assembly)."""
+    from persistence_assembly import open_persistence, profile_scope
+
     return open_persistence(profile_scope())
-
-
-def _legacy_note(session_id, text):
-    """note_call on Hermes v0.22.5 (hermes_state_registry)."""
-    from hermes_state_registry import acquire, release_or_close
-
-    db = acquire()
-    try:
-        if db.get_session(session_id) is None:
-            return {"appended": False, "reason": "not_found"}
-        target = db.get_compression_tip(session_id) or session_id
-        db.append_message(session_id=target, role="user", content=text,
-                          display_kind="internal_notification")
-        return {"appended": True}
-    finally:
-        release_or_close(db)
 
 
 # The session that tells Hermes this home has been talked to before.
@@ -213,8 +181,6 @@ _SEED_SESSION = "agentpier-first-contact"
 def seed_first_contact():
     """Writes the seed session into a home without any session; True when it wrote it."""
     store = _store()
-    if store is None:
-        return _legacy_seed()
     with store:
         from persistence.conversation.sessions import NewSession
 
@@ -224,22 +190,6 @@ def seed_first_contact():
         store.sessions.end(_SEED_SESSION, "agentpier_seed")
         store.sessions.set_archived(_SEED_SESSION, True, notify=False)
         return True
-
-
-def _legacy_seed():
-    """seed_first_contact on Hermes v0.22.5 (hermes_state_registry)."""
-    from hermes_state_registry import acquire, release_or_close
-
-    db = acquire()
-    try:
-        if db.session_count_ge(1):
-            return False
-        db.create_session(_SEED_SESSION, "agentpier")
-        db.end_session(_SEED_SESSION, "agentpier_seed")
-        db.set_session_archived(_SEED_SESSION, True, notify=False)
-        return True
-    finally:
-        release_or_close(db)
 
 
 async def relay(home, endpoint, url, protocols):

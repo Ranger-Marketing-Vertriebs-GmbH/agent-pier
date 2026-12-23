@@ -8,9 +8,9 @@ import {
 
 // browser_exec's engine (browser-harness) binds an AF_UNIX socket named after the
 // session (up to 64 characters) in its runtime folder: on macOS the folder may take at
-// most 30 bytes. Hermes v0.23 finds a short one itself; v0.22.5, the rollback target,
-// binds below the agent's deep HOME and fails ("AF_UNIX path too long"). AgentPier
-// names a short private folder per agent for both.
+// most 30 bytes ("AF_UNIX path too long" otherwise). AgentPier names a short private
+// folder per agent, which it also cleans up after a process set that was killed
+// (hermes-harness-sweep.js).
 
 const agent = (home) => ({ home, hermesHome: `${home}/state`, tmp: `${home}/tmp` });
 const runtime = { pythonPath: "/install/venv/bin/python" };

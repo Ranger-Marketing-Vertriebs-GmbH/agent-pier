@@ -7,12 +7,12 @@ import { metaField } from "./hermes-routine-jobs.js";
 // routineMeta: the marker, the agent, target, delivery, the prompt's run settings, the
 // time zone and a revision), by Hermes job id, in `agentpier-routines.json` beside the
 // agent's HERMES_HOME files, where the run deliveries live too (hermes-routines.js).
-// Hermes v0.22.5 kept it in the job's own `agentpier` field; since v0.23 the cron
-// REST routes refuse to update any field of their own list
+// Hermes's cron REST routes refuse to update any field outside their own list
 // (hermes_cli/web_routers/cron.py _normalize_dashboard_cron_updates), so AgentPier
-// keeps it here. A job written for v0.22.5 still carries its field, which counts until
-// this store names the job: so an update reads jobs of either release, and a rollback
-// to v0.22.5 reads the routines written since from this store as well.
+// keeps it here. A job AgentPier wrote on Hermes v0.22.5, which still took the field,
+// carries its meta in its own `agentpier` field and nowhere else until the routine
+// is saved again: that field counts until this store names the job (stored data, not
+// release compatibility: no update ever moved those entries).
 
 const stores = new WeakMap();
 
@@ -24,7 +24,7 @@ export class HermesRoutineMeta {
   /**
    * The saved meta by job id. A file that is not a JSON object is never written
    * over: it is set aside as `<file>.corrupt-<time>` for the owner and reported, and
-   * the store starts empty (a job written for v0.22.5 still reads its own field).
+   * the store starts empty (a job that carries its own field still reads it).
    */
   records() {
     if (!this.file) return this.memory;

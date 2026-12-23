@@ -13,9 +13,9 @@ import {
   hermesTestRuntime,
 } from "../helpers/hermes-fake-gateway.js";
 
-// Since Hermes v0.23 the cron REST routes refuse to update AgentPier's `agentpier`
-// field, so AgentPier keeps its part of each routine itself (hermes-routine-meta.js);
-// a job written for v0.22.5 still carries its field until AgentPier writes its own.
+// Hermes's cron REST routes refuse to update AgentPier's `agentpier` field, so
+// AgentPier keeps its part of each routine itself (hermes-routine-meta.js); a job it
+// wrote on Hermes v0.22.5, which took the field, carries it until the routine is saved.
 
 const routine = (extra = {}) => ({
   name: "Daily",
@@ -32,7 +32,7 @@ const routine = (extra = {}) => ({
   ...extra,
 });
 
-test("the meta lives in its own file, a v0.22.5 job's field counts until then", (t) => {
+test("the meta lives in its own file, a job's own field counts until then", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-routine-meta-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "agentpier-routines.json");
@@ -65,7 +65,7 @@ test("routines keep their meta although Hermes refuses the field, and old jobs u
   assert.equal(changed.name, "Renamed");
   assert.equal(changed.marker, "agentpier-reminder:d");
   assert.equal(changed.revision, 2);
-  // A job AgentPier wrote for Hermes v0.22.5 keeps its meta in the job itself.
+  // A job AgentPier wrote on Hermes v0.22.5 keeps its meta in the job itself.
   supervisor.store.cron.jobs.set("old1", {
     ...job,
     id: "old1",
