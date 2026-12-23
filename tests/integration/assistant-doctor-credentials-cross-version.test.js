@@ -73,6 +73,7 @@ async function keyedModel() {
   };
 }
 
+const ownershipMarker = /^tmp[\\/]plugin-captures[\\/][^\\/]+[\\/]owner\.sqlite$/;
 // Every OpenClaw SQLite database of the runtime state that holds `secret` in a row.
 function databasesHolding(paths, secret) {
   const hits = [];
@@ -80,8 +81,12 @@ function databasesHolding(paths, secret) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(file);
+      // OpenClaw 2026.12.18 keeps a copy of each plugin's sources below
+      // tmp/plugin-captures/<id>/ and holds its `owner.sqlite`, an ownership marker
+      // without state, exclusively while it runs: nobody else can read it.
+      else if (ownershipMarker.test(path.relative(paths.state, file))) continue;
       else if (entry.isFile() && /\.sqlite$/.test(entry.name)) {
-        const db = new DatabaseSync(file, { readOnly: true });
+        const db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
         try {
           const tables = db
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -95,6 +100,9 @@ function databasesHolding(paths, secret) {
             )
               hits.push(`${path.relative(paths.root, file)}:${name}`);
           }
+        } catch (error) {
+          error.message = `${path.relative(paths.root, file)}: ${error.message}`;
+          throw error;
         } finally {
           db.close();
         }

@@ -136,7 +136,7 @@ test("the pinned version's patches", () => {
   const [lease] = list;
   // A lease release that met a SQLite lock is retried for 30 s instead of 5 s; the
   // shared contention constant, which the agent execution also reads, stays as is.
-  assert.equal(lease.file, "dist/openclaw-state-lease-storage-DibOjvAL.mjs");
+  assert.equal(lease.file, "dist/openclaw-state-lease-storage-Dm9V607u.mjs");
   assert.match(lease.before, /a\?OPENCLAW_SQLITE_BUSY_TIMEOUT_MS:/);
   assert.equal(lease.after, "const o=n+(a?3e4:LEASE_CONTENTION_RETRY_TIMEOUT_MS);");
   // The rollback target keeps the patches its installation carries; none is applied
@@ -158,12 +158,13 @@ const conversionSite =
   "\tawait l();\n" +
   '\tthrow new AgentDatabaseStartupSupersededError(n, "startup");\n' +
   "}); } };\n";
+// The loop as 2026.12.18 ships it (minified).
 const loopSite =
-  "const STARTUP_PUBLICATION_ATTEMPTS = 4;\n" +
-  "for (let e = 1;; e++) try {\n\tawait c.publishAgent(f);\n\tbreak;\n} catch (t) {\n" +
-  "\tconst n = t instanceof AgentDatabaseStartupSupersededError || t instanceof AgentDatabaseSchemaAdmissionChangedError;\n" +
-  "\tif (!n || e >= STARTUP_PUBLICATION_ATTEMPTS) throw n ? new AgentDatabaseStartupPublicationError(t) : t;\n" +
-  "}\n";
+  "for(let t=1;;t++)try{const t=await h.publishAgent({...p,ifMissing:a});" +
+  "e.withdraw=t||e.withdraw;break}catch(e){const n=e instanceof " +
+  "AgentDatabaseStartupSupersededError||e instanceof " +
+  "AgentDatabaseSchemaAdmissionChangedError;if(!n&&!g.shouldRetry(e)||t>=g.attempts)" +
+  "throw n?new AgentDatabaseStartupPublicationError(e):e;await g.sleep(t)}\n";
 
 test("the superseded publication guard checks upstream's own retry", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "superseded-guard-"));

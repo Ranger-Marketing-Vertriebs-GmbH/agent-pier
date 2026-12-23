@@ -462,7 +462,7 @@ export const goldenScenarios = {
             id: "llama-cpp",
             directory: "/golden/runtime/app/node_modules/@openclaw/llama-cpp-provider",
           },
-          command: `${root}/embeddings/llama.cpp/b10809-linux-x64/llama-server`,
+          command: `${root}/embeddings/llama.cpp/b12774-linux-x64/llama-server`,
           model: `${root}/embeddings/models/hf_ggml-org_embeddinggemma-300m-qat-Q8_0.gguf`,
           modelCacheDir: `${root}/embeddings/models`,
           preset: `${root}/embeddings/llama-models.ini`,

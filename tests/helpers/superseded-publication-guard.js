@@ -11,17 +11,16 @@ import path from "node:path";
  * Since 2026.11.6 the Gateway's `publishAgent` turns a plugin lifecycle failure,
  * that refusal included, into `AgentDatabaseStartupSupersededError`, which the loop
  * retries. This guard reads the installed package, so a pin bump that drops the
- * conversion fails until AgentPier patches the retry again. The patterns accept the
- * formatted (2026.11.6) and the minified (2026.11.13) package; 2026.11.13's loop
- * takes its bound from a retry policy (`attempts`) instead of
- * `STARTUP_PUBLICATION_ATTEMPTS`.
+ * conversion fails until AgentPier patches the retry again. The patterns read the
+ * minified package (2026.11.13 and 2026.12.18), whose loop takes its bound from a
+ * retry policy (`attempts`).
  */
 const lifecycle =
   /function isPreparedModelRuntimePluginLifecycleFailure\(\w+\)\s*\{\s*return\s*([^}]*)\}/g;
 const conversion =
   /if\s*\(!isPreparedModelRuntimePluginLifecycleFailure\((\w+)\)\)\s*throw\s+\1;[^}]{0,120}?throw new AgentDatabaseStartupSupersededError\(/g;
 const loop =
-  /(\w+)\s+instanceof AgentDatabaseStartupSupersededError[^;]*;\s*if\s*\(\s*![\w$]+\s*(?:&&[^|]*)?\|\|\s*[\w$]+\s*>=\s*(?:STARTUP_PUBLICATION_ATTEMPTS|[\w$]+\.attempts)\s*\)/g;
+  /(\w+)\s+instanceof AgentDatabaseStartupSupersededError[^;]*;\s*if\s*\(\s*![\w$]+\s*(?:&&[^|]*)?\|\|\s*[\w$]+\s*>=\s*[\w$]+\.attempts\s*\)/g;
 
 function* scripts(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

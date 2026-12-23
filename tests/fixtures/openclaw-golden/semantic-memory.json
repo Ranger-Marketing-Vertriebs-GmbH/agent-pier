@@ -126,7 +126,7 @@
             "echo \"$$\" > \"$1\" && shift && exec \"$@\"",
             "agentpier-embedding-server",
             "/golden/assistants/embeddings/llama-server.pid",
-            "/golden/assistants/embeddings/llama.cpp/b10809-linux-x64/llama-server",
+            "/golden/assistants/embeddings/llama.cpp/b12774-linux-x64/llama-server",
             "--host",
             "127.0.0.1",
             "--port",

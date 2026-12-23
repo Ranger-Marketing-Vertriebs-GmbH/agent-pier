@@ -1,88 +1,92 @@
-// Official npm distribution integrity verified 2026-12-01 (OpenClaw 2026.11.13, its
+// Official npm distribution integrity verified 2026-12-23 (OpenClaw 2026.12.18, its
 // search plugins and the embedding plugin); nodejs.org SHASUMS256 for Node
-// 26.12.1 verified 2026-10-23 (signed by release key
-// 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356).
+// 26.15.1 verified 2026-12-23 (signed by release key
+// 890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4).
 export const runtimeManifest = {
-  version: "2026.11.13",
+  version: "2026.12.18",
   // The directly previous pin, the only version an activation may roll back to (see
   // the release qualification); the managed team plugin must stay compatible with it.
-  rollbackTargets: ["2026.11.6"],
-  nodeVersion: "26.12.1",
-  npmVersion: "11.20.0",
+  rollbackTargets: ["2026.11.13"],
+  // OpenClaw 2026.12.18 warns on every start below Node 26.15.1 (JSON.parse memory
+  // corruption, CVE-2026-143945, and the December 2026 security releases).
+  nodeVersion: "26.15.1",
+  npmVersion: "11.21.3",
   dependencyLockSha256:
-    "65f5dcbfab0c5f2dccaf2ac2dd795d2daa383e9d163dc6ba1e3670524481d58e",
+    "30d756fda7048b879eb4b9ca607b0428a75d62439a1027ca3da3c35a4b2041be",
   // Security fixes for transitive packages OpenClaw pins exactly, as npm `overrides`
   // in the locked package.json; the lock must resolve every copy to these versions.
   // Remove an entry once the pinned OpenClaw ships the fixed version itself.
-  // OpenClaw 2026.11.13 pins ws 8.22.0 (pong flood memory exhaustion, fixed in 8.23.0).
-  dependencyOverrides: { ws: "8.23.0" },
-  packageUrl: "https://registry.npmjs.org/openclaw/-/openclaw-2026.11.13.tgz",
+  // OpenClaw 2026.12.18 pins parse5 8.0.1 (denial of service through low-surrogate
+  // pairing, GHSA-wp8c-jm64-5g84, fixed in 8.1.1). It ships ws 8.23.0 itself, so the
+  // ws override of 2026.11.13 is gone.
+  dependencyOverrides: { parse5: "8.1.1" },
+  packageUrl: "https://registry.npmjs.org/openclaw/-/openclaw-2026.12.18.tgz",
   packageIntegrity:
-    "OILKeVkIL4DREGf+s2abDV3Mv9oz3HdBrqXyAq+X66//3R3mFsl3KVQGIi29yYyc/RJppwj3mLB4Y1Q2dEuJEA==",
-  // Official OpenClaw web search plugins (npm dist integrity, verified 2026-12-01).
+    "owbcqPP3Elnyk5Uj/aMMAKTKTv/LTa/18nzYGK5/JkrGpfICEGf4s/nQ2rUNOLBR1TnZj4I3izrLtJ63A4gOeA==",
+  // Official OpenClaw web search plugins (npm dist integrity, verified 2026-12-23).
   // They join the locked graph; a Gateway only loads one its configuration uses.
   searchPlugins: {
     duckduckgo: {
       id: "duckduckgo",
       package: "@openclaw/duckduckgo-plugin",
-      version: "2026.11.13",
+      version: "2026.12.18",
       integrity:
-        "FcQJowc9Y17qB+70iawK+6/uJcFMK9Swec28q9WgCtHAAgvRyiPyr4Dg6jDunJEPE10cfbzrByaeNIz53BAgig==",
+        "GR0wdLgTXQy7XkxIayF0d6evOejSNiqt1XNTvlf94WThaTUL4jlgxggwDq/LIYRkER6FaK+ICHUsaMrDUyNYKA==",
     },
     perplexity: {
       id: "perplexity",
       package: "@openclaw/perplexity-plugin",
-      version: "2026.11.13",
+      version: "2026.12.18",
       integrity:
-        "WdLtaNmRWOF2QjSVtLJwT/IAEUvRjeUkEzaliAuMnz4Xo8wZBVyKVGfx4SZk/P1ZkhsLcomg678ggfRA7RxXAA==",
+        "5t/wTZAWRFUE5s9LGO+8bOns0FV0LmGvlZ5oWiTNfAR1zJNM6netXbTK3767GtP2rzqYmp8sNBG7grIk5pcreg==",
     },
     brave: {
       id: "brave",
       package: "@openclaw/brave-plugin",
-      version: "2026.11.13",
+      version: "2026.12.18",
       integrity:
-        "KWcQ1YcL/iRxt+v3VwkH5AR3bU1aVE+Z3UIoZ/ojCfK3wH2Y9bD2yK8k6KmQPMvHYP1RLWRSmqazvGCFTC/Rtw==",
+        "Mz8qz2E7kIlStKpzq0eJJuqGY4YjQPuH9FxXORUdP3pSiV2yP2wmny+VmhXsTDaXu2Vh0Vbe2oN+9rUpiW105g==",
     },
   },
   // OpenClaw's llama.cpp provider: the plugin behind `memory.search.provider:
-  // "local"` (npm dist integrity, verified 2026-12-01). It joins the locked graph; a
+  // "local"` (npm dist integrity, verified 2026-12-23). It joins the locked graph; a
   // Gateway loads it only while the owner's semantic memory search is on.
   embeddingPlugin: {
     id: "llama-cpp",
     package: "@openclaw/llama-cpp-provider",
-    version: "2026.11.13",
+    version: "2026.12.18",
     integrity:
-      "94YO5iSMk5sVey1n9St3aBmO0KefGa4u3d/JJJe2xt1sAy2NjY8OQrE22NZ91zJOoMwft45eU8qNroMJOhlr+g==",
+      "T3vA9T8Bk/QhEHbqy4eDPfsCzwcW2haEBL3SniJHR//mVc9hUuxiMSUm6jA1VSLleYXRMhSrib/Avael3YeIlg==",
   },
   // The llama.cpp server that plugin starts for embeddings: the build it was made
   // for (its own LLAMA_SERVER_RELEASE and archive digests), as GitHub release
-  // archives; every SHA-256 was checked against the downloaded file on 2026-11-27.
+  // archives; every SHA-256 was checked against the downloaded file on 2026-12-23.
   // AgentPier installs it itself (embedding-assets.js) and compiles its path, so the
   // Gateway never fetches a build.
   embeddingServer: {
-    release: "b10809",
-    commit: "5266f24da75dc449bd56cbed7addb9c8e4a6a73e",
-    baseUrl: "https://github.com/ggml-org/llama.cpp/releases/download/b10809/",
+    release: "b12774",
+    commit: "171527522610996f5f0acf12334e185156ca8f44",
+    baseUrl: "https://github.com/ggml-org/llama.cpp/releases/download/b12774/",
     archives: {
       "darwin-arm64": {
-        name: "llama-b10809-bin-macos-arm64.tar.gz",
-        size: 11123196,
-        sha256: "7d692df9e1e386e62f1c12b843903218041e6cd74c9415aa39a7ed3176f9eaa2",
+        name: "llama-b12774-bin-macos-arm64.tar.gz",
+        size: 16889601,
+        sha256: "70311c4751ed3221e63f47769327dd088d7400f76dcfb81c66ec843db165814d",
       },
       "darwin-x64": {
-        name: "llama-b10809-bin-macos-x64.tar.gz",
-        size: 11175330,
-        sha256: "13b34aa8a5d87341a21065a83f54a8167e1aaa6fe0d66065de01632a1ed64be6",
+        name: "llama-b12774-bin-macos-x64.tar.gz",
+        size: 12619002,
+        sha256: "0368e3dbdae70065a928c130aa235efc84090bb7817c3267998f00df4e6ed862",
       },
       "linux-arm64": {
-        name: "llama-b10809-bin-ubuntu-arm64.tar.gz",
-        size: 13380118,
-        sha256: "f2b7333971e1b7b42e9268bfdbfa30f5f56e2897156084d2251385df94aec358",
+        name: "llama-b12774-bin-ubuntu-arm64.tar.gz",
+        size: 19014279,
+        sha256: "068e15b27cfaf2733855c313baad26fbce84952cbb770500e806073c41aa4214",
       },
       "linux-x64": {
-        name: "llama-b10809-bin-ubuntu-x64.tar.gz",
-        size: 16734586,
-        sha256: "5e34434ddc6d03cd1584f403201aff0d4bd1a5793a72ff7e286532dfd1e4b941",
+        name: "llama-b12774-bin-ubuntu-x64.tar.gz",
+        size: 23454685,
+        sha256: "ab5837cca2317cfb7ecb5f85b550934e7355cd9df74cdde6e106581457034dbb",
       },
     },
   },
@@ -101,10 +105,10 @@ export const runtimeManifest = {
     termsUrl: "https://ai.google.dev/gemma/terms",
   },
   nodeChecksums: {
-    "darwin-arm64": "1901d539912c02afa10d1cc126943a8855a7eedebe830119463470db5e6c59e8",
-    "darwin-x64": "b85c2ea4420ad0bc4abf2dc6cf1f55130ed681f1cabf60cf3f526e4c9e2712ff",
-    "linux-arm64": "a6c01af459dd8972ab3fb08ee5da81244d26ba8c4944a62d5bbba8c597ae154f",
-    "linux-x64": "0fd1eb7770598f52a21995edf6ed35fc690400fa437c2386af329519e9143132",
+    "darwin-arm64": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+    "darwin-x64": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+    "linux-arm64": "445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5",
+    "linux-x64": "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd",
   },
 };
 /**
