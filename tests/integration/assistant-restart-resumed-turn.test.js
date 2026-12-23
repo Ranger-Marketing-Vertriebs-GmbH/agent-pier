@@ -365,23 +365,9 @@ test("a turn its run confirms after a late acknowledgement keeps running", async
   assert.equal(service.ledger.getAttempt(attempt.id).state, "interrupted");
 });
 
-// The 2026.11.6 rollback target resumes nothing: a crashed turn is settled on the
-// first pass, as before OpenClaw resumed work, and its transcript is not read.
-test("a runtime that resumes nothing settles a crashed turn at once", async (t) => {
-  const { service, gateway, runtime, send } = setup(t);
-  runtime.status = () => ({ version: "2026.11.6" });
-  const attempt = await send("Sort the photos");
-  service.ledger.transition(attempt.id, "uncertain");
-  runtime.generationId = "launch-2";
-  gateway.session = { status: "running", subagentRunState: "interrupted" };
-  await service.reconcile();
-  assert.equal(service.ledger.getAttempt(attempt.id).state, "interrupted");
-  assert.equal(gateway.calls.includes("sessions.get"), false);
-});
-
 test("a runtime that resumes work keeps a crashed turn awaiting its resume", async (t) => {
   const { service, gateway, runtime, send } = setup(t);
-  runtime.status = () => ({ version: "2026.11.13" });
+  runtime.status = () => ({ version: "2026.12.18" });
   const attempt = await send("Sort the photos");
   service.ledger.transition(attempt.id, "uncertain");
   runtime.generationId = "launch-2";

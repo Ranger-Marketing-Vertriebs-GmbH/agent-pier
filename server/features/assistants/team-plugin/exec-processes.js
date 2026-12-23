@@ -22,15 +22,11 @@
 //   completion reports, when they all are one run's (`creditedRun`): a render's
 //   export and its check continue the turn that started the render;
 // - llm_input (conversation access, runtime-config.js): the prompt of a completion
-//   run lists its processes. OpenClaw 2026.10.3 frames them in its completion text
-//   (a heartbeat run, `ctx.trigger: "heartbeat"`); 2026.10.7 sends each as the bare
-//   line of an ordinary event turn (`ctx.trigger: "event"`, which only OpenClaw's
-//   own session events set; a typed message is `"user"`); 2026.11.3 frames them again
-//   after the envelope, 2026.11.5 under an `[OpenClaw exec completion]` header,
-//   2026.11.13 there with each command's raw output on lines of its own. Every
-//   shape but 2026.10.3's counts only with that trigger, and is marked `internal`
-//   for AgentPier's proof, keyed
-//   by the run, since before_tool_call names the run but not its trigger;
+//   run lists its processes under an `[OpenClaw exec completion]` header, each with
+//   its raw output on lines of its own, as an event turn (`ctx.trigger: "event"`,
+//   which only OpenClaw's own session events set; a typed message is `"user"`). It
+//   counts only with that trigger and is marked `internal` for AgentPier's proof,
+//   keyed by the run, since before_tool_call names the run but not its trigger;
 // - a Code Mode cell (2026.10.7) is named `exec` too, but runs no command itself:
 //   each command it starts reports as a nested exec call of its own. Only
 //   before_tool_call names its kind (`code_mode_exec`), so its result (`waiting`
@@ -233,28 +229,13 @@ function endingById(entry, id, now = Date.now()) {
   if (found.length === 1 && !found[0].endedAt) found[0].endedAt = now;
 }
 
-// OpenClaw 2026.10.3's completion prompt (heartbeat-events-filter
-// buildExecEventPrompt): one line per process, `Exec <status> (<first 8 characters
-// of its id>, <exit>)`, then ` :: <output>` folded to one line, or ` without
-// captured stdout/stderr.`.
-const detailsStart =
-  "An async command you ran earlier has completed. The command completion details are:\n\n";
-// OpenClaw 2026.11.5's header (agent-runner-run-params) before the same lines.
 const execHeader = "[OpenClaw exec completion]\n";
-const detailsEnd = "\n\nTreat this completion";
-const processLine =
-  /^Exec [a-z]+ \(([A-Za-z0-9_-]{1,8}), [^)\n]*\)(?: :: .*| without captured stdout\/stderr\.)?$/;
-// OpenClaw's fixed note after a process line when the command hit its timeout
-// (user-facing-text EXEC_TIMEOUT_RETRY_GUIDANCE), accepted verbatim and only there
-// (the same wording in 2026.11.3 and 2026.11.6).
-const timeoutGuidance = new Set([
-  "The command was terminated, but external side effects may already have completed. Verify the resulting state before retrying. Do not automatically rerun commands unless repeating them is safe. Use a higher timeout only when the command is known to be safe to retry.",
-]);
-// OpenClaw 2026.10.7's envelope before a turn's prompt (injectTimestamp:
+// OpenClaw's envelope before a turn's prompt (injectTimestamp:
 // `[<weekday> YYYY-MM-DD HH:MM <zone>] `); it leaves it out for an invalid zone.
 const envelope =
   /^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?: [A-Za-z0-9:+-]{1,16})?\] /;
-// OpenClaw 2026.11.13 (agent-runner-run-params, bash-tools.exec-notify): the header,
+// OpenClaw's completion prompt (agent-runner-run-params, bash-tools.exec-notify; the
+// same in 2026.11.13 and 2026.12.18): the header,
 // then each completion as `Exec <status> (<id>, <exit>, <duration>)` ending in
 // ` with no output.` or `:` (`, last <n> of <m> output chars…:`) and followed by
 // its raw output, several joined by a newline (session-event-batch), then this note
@@ -262,7 +243,7 @@ const envelope =
 const batchEnd = "\n\nTreat each completion result above as an internal continuation";
 const exitLine =
   /^Exec [a-z]+ \(([A-Za-z0-9_-]{1,8}), [^)\n]*\)(?: with no output\.|:|, last \d+ of \d+ output chars(?: \([^\n]*\))?:)$/;
-// The output is no longer folded into one line, so an output line that looks like a
+// The output keeps its lines, so an output line that looks like a
 // completion counts too: the body must start with one, and an extra id can only make
 // a credit fail closed (creditedRun) or end the one process its prefix names early.
 function exitIds(body) {
@@ -270,48 +251,22 @@ function exitIds(body) {
   if (!exitLine.test(lines[0])) return null;
   return lines.map((l) => exitLine.exec(l)?.[1]).filter(Boolean);
 }
-// Every non-empty line a process line, or the guidance once after one.
-function processIds(body) {
-  const ids = [];
-  let noted = 0;
-  for (const line of body.split("\n").filter((l) => l.trim())) {
-    const id = processLine.exec(line)?.[1];
-    if (id) ids.push(id);
-    else if (timeoutGuidance.has(line) && ids.length > noted) noted = ids.length;
-    else return null;
-  }
-  return ids.length ? ids : null;
-}
-/**
- * Whether the prompt has OpenClaw 2026.10.3's framing of a heartbeat run, without an
- * envelope. Every other shape (2026.10.7's bare lines, 2026.11.3's framing and
- * 2026.11.5's header, both after the envelope) comes as an event turn.
- */
-export const framedCompletion = (text) =>
-  typeof text === "string" && text.startsWith(detailsStart);
 /**
  * The process ids a completion prompt reports, or null when they cannot all be read:
- * another prompt (no output, delivery off), a truncated list or any line that is not
- * a process line (an approval's `Exec finished (gateway id=…)` with raw output).
- * After the envelope: OpenClaw 2026.10.3's and 2026.11.3's framed prompt (`An async
- * command…` up to `Treat this completion`), 2026.11.5's header up to the same end,
- * 2026.11.13's header up to its own note, or 2026.10.7's bare lines, the whole prompt
- * and nothing else.
+ * another prompt (no output, delivery off, an approval's `Exec finished (gateway
+ * id=…)`) or one that does not start with a completion. After the envelope it is the
+ * header, the completions and OpenClaw's note as the single last paragraph, the whole
+ * prompt and nothing else; a completion's output may quote anything.
  */
 export function completedProcesses(text) {
   if (typeof text !== "string") return null;
   // Only a prompt that is the completion itself, never text quoting one.
   const body = text.replace(envelope, "");
-  const head = [detailsStart, execHeader].find((h) => body.startsWith(h));
-  // 2026.11.13's note is a single last paragraph; its output may quote anything.
-  const last = head === execHeader ? body.lastIndexOf(batchEnd) : -1;
-  if (last > execHeader.length && !body.includes("\n", last + batchEnd.length))
-    return exitIds(body.slice(head.length, last));
-  if (head) {
-    const end = body.indexOf(detailsEnd, head.length);
-    return end < 0 ? null : processIds(body.slice(head.length, end));
-  }
-  return processIds(body);
+  if (!body.startsWith(execHeader)) return null;
+  const last = body.lastIndexOf(batchEnd);
+  if (last <= execHeader.length || body.includes("\n", last + batchEnd.length))
+    return null;
+  return exitIds(body.slice(execHeader.length, last));
 }
 
 /** The id an unknown process is reported by: it may be any process. */
@@ -570,13 +525,11 @@ export function registerExecProcesses(api) {
     const runId = event?.runId ?? ctx?.runId;
     if (typeof runId !== "string" || typeof ctx?.sessionKey !== "string") return;
     if (record.completions.has(runId)) return;
-    // Whatever a user turn's text says, it reports no process (and ends none).
-    if (ctx.trigger === "user") return;
+    // A completion comes as an event turn. Whatever a user turn's text says, it
+    // reports no process (and ends none).
+    if (ctx.trigger !== "event") return;
     const ids = completedProcesses(event?.prompt);
     if (!ids) return;
-    // The bare line counts only in an event turn: typed by anyone it is a user turn.
-    const internal = ctx.trigger === "event";
-    if (!framedCompletion(event.prompt) && !internal) return;
     // The completion's processes have ended: each that one prefix names alone.
     const entry = session(record, ctx.sessionKey, false);
     if (entry) for (const id of ids) ending(entry, id);
@@ -584,7 +537,7 @@ export function registerExecProcesses(api) {
       sessionKey: ctx.sessionKey,
       ids,
       at: Date.now(),
-      ...(internal && { internal: true }),
+      internal: true,
     });
   });
 }

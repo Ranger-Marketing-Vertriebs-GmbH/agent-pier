@@ -1,4 +1,3 @@
-import { atLeast } from "../../../tools/cli-version.js";
 import { assistantProblem } from "../../assistant-validation.js";
 import { boundPort } from "./openclaw-agents.js";
 import {
@@ -33,20 +32,9 @@ export const openClawRoutines = (supervisor, clientOf) =>
     clientOf,
   );
 
-// OpenClaw 2026.11.3 records a chat-target job's chat lifecycle revision when the job
-// is created and commits into no later one (../../chat-rebind.js); 2026.11.6 follows
-// the chat across a reset itself (openclaw#199512), so only the rollback target needs
-// the re-creation.
-export const chatFollowRuntime = "2026.11.6";
-
 function routinesOver(current, version, stateDir) {
   const call = async (...args) => current().call(...args);
   const port = {
-    // Whether a chat target keeps the chat as it was when the job was created.
-    pinsChat: () => {
-      const running = version();
-      return !!running && !atLeast(running, chatFollowRuntime);
-    },
     // Every routine of `agentId` (every agent's without one), disabled ones included.
     async list({ agentId } = {}) {
       const jobs = [];
@@ -90,9 +78,15 @@ function routinesOver(current, version, stateDir) {
     // Synchronously, the routine run a session key names (`agent:<id>:cron:<job>`).
     runOf: (sessionKey) => cronRunOf(sessionKey),
     // `{ adopted, failed }`: every agent-turn job (of `agentId` alone when given)
-    // records its agent's inference account (openclaw-routine-accounts.js).
+    // runs on its agent's inference account (openclaw-routine-accounts.js).
     adoptAccounts: ({ agentId } = {}) =>
-      adoptRoutineAccounts({ call, list: port.list, stateDir: stateDir(), agentId }),
+      adoptRoutineAccounts({
+        call,
+        list: port.list,
+        stateDir: stateDir(),
+        agentId,
+        version: version(),
+      }),
   };
   return port;
 }

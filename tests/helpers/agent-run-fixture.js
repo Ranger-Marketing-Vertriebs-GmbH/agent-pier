@@ -3,14 +3,13 @@ import { workflowFixture } from "./assistant-workflow-fixture.js";
 import { nativeWriteGuard } from "./native-write-guard.js";
 import { CompletionRuns } from "../../server/features/assistants/completion-runs.js";
 
-// OpenClaw 2026.10.3's completion prompt: one line per process with the first eight
-// characters of its id (heartbeat-events-filter buildExecEventPrompt).
+// OpenClaw's completion turn: the header, each completion with the first eight
+// characters of its process id and its raw output, and the closing note, in the
+// turn's timestamp envelope (agent-runner-run-params, bash-tools.exec-notify).
 export const completionPrompt = (lines) =>
-  "An async command you ran earlier has completed. The command completion details " +
-  `are:\n\n${lines.join("\n")}\n\nTreat this completion as an internal continuation.`;
-
-// OpenClaw 2026.10.7's completion turn: the bare line in the turn's timestamp envelope.
-export const eventPrompt = (line) => `[Sat 2026-10-24 14:31 GMT+2] ${line}`;
+  `[Sat 2026-12-19 14:31 GMT+1] [OpenClaw exec completion]\n${lines.join("\n")}` +
+  "\n\nTreat each completion result above as an internal continuation, not a new user request.";
+export const eventPrompt = (line) => completionPrompt([line]);
 
 // What OpenClaw 2026.10.3's handleToolExecutionEnd sends as the hook's `error`: the
 // first line of the result's message whenever isToolResultError holds for it (an
@@ -86,12 +85,12 @@ export async function agentRunFixture(t, { userAccess, started = true } = {}) {
     f.assistants.ledger.transition(attemptId, "completed");
     return attemptId;
   };
-  // OpenClaw 2026.10.7's follow-up after a background command: an event turn of the
+  // OpenClaw's follow-up after a background command: an event turn of the
   // chat's session without an AgentPier attempt.
   const eventTurn = async (
     runId = "turn-1",
     {
-      line = "Exec completed (brisk-or, code 1) :: done",
+      line = "Exec completed (brisk-or, code 1, 2s):\ndone",
       prompt = eventPrompt(line),
       sessionKey = "session",
     } = {},

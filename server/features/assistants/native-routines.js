@@ -10,7 +10,7 @@ import { runWarnings } from "./routine-results.js";
 import { agentPerson, audienceOf, boundTo, turnAudience } from "./reminder-audience.js";
 import { hostReady, routineRunOf } from "./runtimes/runtime-for.js";
 import { chatTarget, sameRun } from "./routine-definition.js";
-import { finishRebinds, rebindJob } from "./chat-rebind.js";
+import { finishRebinds } from "./chat-rebind.js";
 export const permanentReasons = {
   400: "INVALID",
   403: "FORBIDDEN",
@@ -487,14 +487,7 @@ export class NativeRoutines extends NativeReminders {
         `${connection.url}/complete/${binding.id}`,
       );
       if (sameRun(job, want)) continue;
-      // A job that pins its chat (chat-rebind.js) is re-created for another chat.
-      if (
-        this.scheduler(agent).pinsChat?.() &&
-        job.target?.kind === "chat" &&
-        job.target.sessionKey !== want.target.sessionKey
-      )
-        await rebindJob(this, agent, this.bindings.get(binding.id), job, want);
-      else await this.scheduler(agent).update({ id: job.id, patch: want });
+      await this.scheduler(agent).update({ id: job.id, patch: want });
       changed = true;
     }
     if (changed) this.assistants.changed();
@@ -508,7 +501,8 @@ export class NativeRoutines extends NativeReminders {
   }
   /**
    * Every agent-turn job on the shared OpenClaw host (of `agent` alone when given)
-   * records its agent's model account, without which 2026.11.3 refuses each run
+   * runs on its agent's model account: a job that records another one adopts it, and
+   * on the rollback target, which refuses a run without one, a job that records none
    * (openclaw-routine-accounts.js). A job OpenClaw refuses is logged; its runs show
    * the account reason (routine-failures.js) until the account is usable again.
    */
@@ -527,8 +521,8 @@ export class NativeRoutines extends NativeReminders {
   }
   /**
    * Every agent with routines whose runtime takes calls, outside any admission
-   * (Gateway ready, upgrade, a Hermes agent's set ready). Jobs from before OpenClaw
-   * 2026.11.3 record their agent's model account first, every agent's alike.
+   * (Gateway ready, upgrade, a Hermes agent's set ready). Jobs that record another
+   * model account than their agent's adopt it first, every agent's alike.
    */
   reconcile() {
     return this.assistants.admit(async () => {

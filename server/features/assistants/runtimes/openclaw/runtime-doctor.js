@@ -75,18 +75,19 @@ export function withholdProviderKeys(paths) {
   return keys;
 }
 /**
- * Takes out of openclaw.json what the candidate `version` refuses, before its Doctor
- * reads it: every supported version refuses the retired `heartbeat` key, which a
- * configuration compiled by a release that still ran 2026.11.3 may carry, and
- * 2026.11.13 refuses the built-in `skills.workshop`, which moves into its plugin's
- * entry (migrateWorkshopLayout). A Doctor that cannot read its configuration runs on
- * default directories ("Config unavailable"), not on the compiled agents. The next
- * start compiles the file for the candidate anyway; a rollback restores the snapshot.
+ * Takes out of openclaw.json what the candidate refuses, before its Doctor reads it.
+ * Only a configuration compiled by a release that ran an older runtime than the
+ * rollback target carries either: the retired `heartbeat` key (2026.11.3) and the
+ * built-in `skills.workshop` (2026.11.6), which moves into its plugin's entry
+ * (migrateWorkshopLayout). Such an installation activates the pinned runtime in one
+ * step, and a Doctor that cannot read its configuration runs on default directories
+ * ("Config unavailable"), not on the compiled agents. The next start compiles the
+ * file for the candidate anyway; a rollback restores the snapshot.
  */
-export function prepareConfigForVersion(paths, version) {
+export function prepareConfigForVersion(paths) {
   const config = readJSON(paths.config, null);
   if (!config || typeof config !== "object") return;
-  let changed = migrateWorkshopLayout(config, version);
+  let changed = migrateWorkshopLayout(config);
   const agents = config.agents;
   if (!agents || typeof agents !== "object") {
     if (changed) writePrivate(paths.config, config);
@@ -233,7 +234,7 @@ export async function migrateRuntimeState(
   let outcome = false;
   let keys = [];
   try {
-    prepareConfigForVersion(paths, runtime.version);
+    prepareConfigForVersion(paths);
     keys = withholdProviderKeys(paths);
     const log = openConsoleLog(path.join(paths.logs, "gateway-console.log"));
     let child;

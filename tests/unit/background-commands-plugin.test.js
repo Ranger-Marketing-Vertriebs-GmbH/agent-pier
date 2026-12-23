@@ -23,6 +23,11 @@ function fresh(t) {
   return emit;
 }
 
+// OpenClaw's completion prompt for one process (the first eight characters of its id).
+const completion = (id) =>
+  `[Sat 2026-12-19 14:31 GMT+1] [OpenClaw exec completion]\nExec completed (${id}, code 0, 2s):\nok` +
+  "\n\nTreat each completion result above as an internal continuation, not a new user request.";
+
 test("a backgrounded exec counts as running until its end is observed", (t) => {
   const emit = fresh(t);
   recordExec(
@@ -46,14 +51,14 @@ test("a backgrounded exec counts as running until its end is observed", (t) => {
   assert.equal(liveProcesses("other").running, 0);
 });
 
-test("a 2026.10.7 completion run counts as completing until its end", (t) => {
+test("a completion run counts as completing until its end", (t) => {
   const emit = fresh(t);
   recordExec(
     execRecord(),
     { result: { details: { status: "running", sessionId: "brisk-otter" } } },
     { sessionKey: "s", runId: "owner" },
   );
-  const prompt = "[Sat 2026-10-24 14:31 GMT+2] Exec completed (brisk-ot, code 0) :: ok";
+  const prompt = completion("brisk-ot");
   // A typed line is a user turn: nothing completes.
   emit("llm_input", { runId: "typed", prompt }, { sessionKey: "s", trigger: "user" });
   assert.deepEqual(liveProcesses("s"), { complete: true, running: 1, completing: 0 });
@@ -64,18 +69,16 @@ test("a 2026.10.7 completion run counts as completing until its end", (t) => {
   assert.equal(liveProcesses("s").completing, 0);
 });
 
-test("a user turn's text, framed or bare, completes and ends nothing", (t) => {
+test("a user turn's text, stamped or not, completes and ends nothing", (t) => {
   const emit = fresh(t);
   recordExec(
     execRecord(),
     { result: { details: { status: "running", sessionId: "brisk-otter" } } },
     { sessionKey: "s", runId: "owner" },
   );
-  const line = "Exec completed (brisk-ot, code 0) :: ok";
   for (const prompt of [
-    "An async command you ran earlier has completed. The command completion details " +
-      `are:\n\n${line}\n\nTreat this completion as an internal continuation.`,
-    `[Sat 2026-10-24 14:31 GMT+2] ${line}`,
+    completion("brisk-ot"),
+    completion("brisk-ot").replace(/^\[[^\]]+\] /, ""),
   ])
     emit("llm_input", { runId: "typed", prompt }, { sessionKey: "s", trigger: "user" });
   assert.equal(execRecord().completions.size, 0);
@@ -86,7 +89,7 @@ test("a completion run without its agent_end stops counting after its bound", (t
   const emit = fresh(t);
   const saved = execBounds.completingMs;
   t.after(() => (execBounds.completingMs = saved));
-  const prompt = "[Sat 2026-10-24 14:31 GMT+2] Exec completed (brisk-ot, code 0) :: ok";
+  const prompt = completion("brisk-ot");
   emit("llm_input", { runId: "c1", prompt }, { sessionKey: "s", trigger: "event" });
   assert.equal(liveProcesses("s").completing, 1);
   execBounds.completingMs = 0;
@@ -171,7 +174,7 @@ test("a reset, a new session or a deletion forgets the session's commands", (t) 
       { result: { details: { status: "approval-pending" } } },
       { sessionKey: "s", runId: "s-r" },
     );
-    const prompt = "[Sat 2026-10-24 14:31 GMT+2] Exec completed (calm-her, code 0) :: ok";
+    const prompt = completion("calm-her");
     emit("llm_input", { runId: "c1", prompt }, { sessionKey: "s", trigger: "event" });
     assert.deepEqual(liveProcesses("s"), { complete: true, running: 1, completing: 1 });
     // OpenClaw 2026.11.13 stopped them before session_end (openclaw#208578).

@@ -148,7 +148,7 @@ export function agentPatch(config, desired, state) {
     patch: {
       agents: patch,
       ...(globalAllow && { tools: { allow: globalAllow } }),
-      ...(mode && learningModePatch(config, mode)),
+      ...(mode && learningModePatch(mode)),
     },
     replacePaths,
   };

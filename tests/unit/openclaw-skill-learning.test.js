@@ -13,7 +13,6 @@ import {
   learningModePatch,
   learningTool,
   learningTools,
-  workshopIsPlugin,
 } from "../../server/features/assistants/runtimes/openclaw/openclaw-config/skill-learning.js";
 import { openClawSkills } from "../../server/features/assistants/runtimes/openclaw/openclaw-skills.js";
 import { skillCatalog } from "../../server/features/assistants/agent-skills.js";
@@ -40,7 +39,7 @@ const agent = (id, extra = {}) => ({
   ...extra,
 });
 const ready = { teamsReady: true, nativeReady: true, guardProven: true };
-const compile = (profiles, telegram, version) => {
+const compile = (profiles, telegram) => {
   const scenario = goldenScenarios["no-tools"]();
   return compilerFor(null).compile({
     desired: desiredState({
@@ -61,7 +60,7 @@ const compile = (profiles, telegram, version) => {
     port: scenario.port,
     token: scenario.token,
     overrides: [],
-    runtime: { maintenance: false, version },
+    runtime: { maintenance: false },
     shell: scenario.shell,
     skillShadows: {},
   });
@@ -157,14 +156,8 @@ test("a start compiles mode auto and the tool only while an agent learns", () =>
   assert.equal(JSON.stringify(none).includes(learningTool), false);
 });
 
-test("Skill Workshop follows the layout of the version the start runs", () => {
-  // 2026.11.13 moved it into the bundled plugin and refuses skills.workshop; the
-  // rollback target 2026.11.6 still has it built in.
-  assert.equal(workshopIsPlugin("2026.11.13"), true);
-  assert.equal(workshopIsPlugin(undefined), true);
-  assert.equal(workshopIsPlugin("2026.11.6"), false);
-  const learner = [agent("a1", { skillLearning: true })];
-  const plugin = compile(learner, undefined, "2026.11.13");
+test("Skill Workshop is compiled as the bundled plugin", () => {
+  const plugin = compile([agent("a1", { skillLearning: true })]);
   assert.equal(plugin.skills.workshop, undefined);
   assert.ok(plugin.plugins.allow.includes("skill-workshop"));
   assert.deepEqual(plugin.meta.migrations, {
@@ -173,16 +166,7 @@ test("Skill Workshop follows the layout of the version the start runs", () => {
   });
   // Learning agents get skill_workshop alone, not Doctor's added skill_library.
   assert.equal(JSON.stringify(plugin).includes("skill_library"), false);
-  const builtIn = compile(learner, undefined, "2026.11.6");
-  assert.deepEqual(builtIn.skills.workshop, { autonomous: { mode: "auto" } });
-  assert.equal(builtIn.plugins.allow.includes("skill-workshop"), false);
-  assert.equal(builtIn.plugins.entries["skill-workshop"], undefined);
-  assert.equal(builtIn.meta, undefined);
-  // A live apply writes the mode where the running configuration keeps it.
-  assert.deepEqual(learningModePatch(builtIn, "off"), {
-    skills: { workshop: { autonomous: { mode: "off" } } },
-  });
-  assert.deepEqual(learningModePatch(plugin, "off"), {
+  assert.deepEqual(learningModePatch("off"), {
     plugins: {
       entries: { "skill-workshop": { config: { autonomous: { mode: "off" } } } },
     },
