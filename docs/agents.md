@@ -455,8 +455,9 @@ users. **Archive** sits in the ⋯ menu of the agent's settings header and under
 **Overview › Manage**. An archived agent stops completely: it takes no turns, its
 routines and reminders are paused, its check-ins and hooks do not run, cron jobs it
 created itself are paused in the agent service, nothing is delivered over Telegram and
-it holds no MCP servers. While the agent service is not running, its own jobs are
-paused at its next start. All its data stays: chats,
+it holds no MCP servers. Commands it left running in the background are ended. While
+the agent service is not running, its own jobs are paused and its background commands
+ended at its next start. All its data stays: chats,
 memory, workspace, settings and access. It moves to **Agents › All agents ›
 Archive**; **Restore** brings it back with the same settings and enables the jobs it
 created itself again. Routines and reminders stay paused after a restore until you
@@ -863,6 +864,23 @@ A switch with fresh chats also has the new model review the agent's memory; see
   commands. Temporary team members get
   shell access only through their lead's **Team members may use shell and SSH**
   (see below).
+
+  **Background commands** (OpenClaw agents). A command the agent starts in the
+  background, such as a long build, a render or a local server, keeps running after
+  its turn, and the agent gets the result when it ends. Since OpenClaw 2026.12.18
+  such a command also keeps running when the agent service or AgentPier is stopped,
+  restarted or updated, wherever your computer can run it as a service of your user
+  account: on Linux with systemd and a user session, on macOS when AgentPier runs in
+  your login session, which is how AgentPier is normally installed. It then runs
+  under your user account until it finishes, and the agent gets its result once the
+  agent service is back. A command is ended when you reset or delete its chat,
+  switch the agent's shell access to **Off**, or archive or delete the agent. While
+  AgentPier is stopped, nothing ends it; a level you switch to **Off** takes effect
+  on a running command as soon as the agent service runs again. On a computer that
+  cannot run such services (a container, for example), a background command ends
+  with the agent service as before, and the agent is told so after the next start.
+  The technical details are in
+  [assistant-gateway.md](assistant-gateway.md#no-durable-commands).
 
   **Automatic review** (OpenClaw agents) puts a model between the agent and you.
   Every command that is not always allowed is first reviewed by the agent's own

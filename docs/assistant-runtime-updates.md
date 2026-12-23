@@ -575,7 +575,11 @@ OpenClaw takes up interrupted work as upstream ships it; AgentPier does not patc
 that out (owner decision since 2026.11.13). After a graceful restart or a crash the start
 sends each session that was working "The Gateway restarted while you were working.
 Resume your work: …" (`resumeMarkedSessions` in `dist/session-restart-resume-*.mjs`,
-which also continues the user messages queued behind it), and it reports every
+which also continues the user messages queued behind it), it adopts every durable
+background command that outlived the previous Gateway (since 2026.12.18 every
+`exec` with `background: true` and no pty on a host with systemd user units or an
+Aqua launchd session; `assistant-gateway.md`, "Background commands are durable"),
+and it reports every
 ordinary background command the previous Gateway lost with an exec completion notice
 that starts a turn in its chat (`settleLostOrdinaryProcess` in
 `dist/bash-process-durable-*.mjs`, upstream `docs/gateway/background-process.md` "Lost

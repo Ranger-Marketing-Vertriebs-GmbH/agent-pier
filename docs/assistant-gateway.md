@@ -271,8 +271,13 @@ AgentPier adopts that run into the interrupted turn (`resume-adoption.js`,
   (`resumesWork` in the runtime view), never for a Hermes agent. That reviewed turn is not
   adopted: its resumed run works like any run of the chat without a turn.
 
-A background command still running when the Gateway went down is reported after the
-next start too, after a crash as after a graceful restart: OpenClaw settles it as a
+A background command the Gateway owned that was still running when the Gateway went
+down is reported after the next start too, after a crash as after a graceful restart.
+That is a command that moved to the background after its `yieldMs`, one with a pty,
+and every background command on a host without durable processes; a durable one
+(`background: true` since 2026.12.18) keeps running and is adopted instead, see
+[Background commands are durable](#no-durable-commands). OpenClaw settles the lost
+one as a
 lost command ("This background command (started …) was stopped when the Gateway shut
 down …") with an exec completion notice that starts a model turn in its chat, and the
 agent takes the work up again. The notice carries the exec provenance, so its reply
@@ -3497,7 +3502,9 @@ The global `tools.allow` lists every available web tool, so OpenClaw's own `main
 agent, which is no AgentPier agent, gets an explicit `tools.allow: ["session_status"]`.
 A permanent delete ([Archive and delete](agents.md#archive-and-delete)) removes the
 agent with OpenClaw's own `agents.delete` (`deleteFiles: false`): it drops the entry,
-every cron job of the agent and its exec approvals; AgentPier deletes the agent's
+every cron job of the agent and its exec approvals, and ends the background commands
+of its sessions, durable ones included
+(`assistant-shell-abort-contract.test.js`); AgentPier deletes the agent's
 folders itself, since `deleteFiles: true` would move them into a `.Trash` folder. A
 `config.patch` that drops an entry is refused by OpenClaw 2026.10.7. The delete
 therefore needs a running Gateway (`tests/integration/agent-deletion-contract.test.js`).
@@ -5309,35 +5316,72 @@ its own `tools.allow`, because a global `deny` alone still offers the tool.
   only. Switching to Off first denies the agent's requests still awaiting the
   owner (their actions end with diagnostic `SHELL_OFF`; a deny the Gateway could
   not receive is sent again at the next ready), then aborts the agent's running
-  turns, which ends a command running in the foreground. **A command started in the
-  background (`background: true`, a `process` session) keeps running after the
-  abort:** OpenClaw offers no way to end it from outside the agent's own `process`
-  tool. Since 2026.11.13 a reset of the chat's session (`sessions.reset`, `/new`,
+  turns, which ends a command running in the foreground, and then ends the agent's
+  background commands (`background: true`, a `process` session), which an abort
+  leaves running. For that AgentPier uses OpenClaw's own process list
+  (`runtimes/openclaw/background-stop.js`): `sessions.list` for the agent names
+  every session that still runs a command (`backgroundProcessCount`),
+  `sessions.processes.list` its commands and `sessions.processes.stop` ends each
+  one, also one a restarted Gateway adopted. The agent's team members whose level
+  is Off as well (a temporary member follows its lead) are covered too. An archived agent is at Off as well, so
+  archiving an agent ends its background commands the same way. What could not be
+  ended is tried again with backoff (six times), and at every ready AgentPier checks
+  every agent at Off on the shared host again, so a level switched while the Gateway
+  was stopped, or before AgentPier itself restarted, still ends the commands.
+  Since 2026.11.13 a reset of the chat's session (`sessions.reset`, `/new`,
   `/reset`) or its deletion stops the session's background commands
-  (openclaw#208578; durable ones excepted, which AgentPier refuses, see below), and
-  the team plugin forgets them in its record of background commands at `session_end`
-  (reasons `reset`, `new` and `deleted`), so they no longer hold a work goal's nudge.
-  A Gateway stop or restart (including stopping or
-  updating AgentPier) ends them on Linux, where OpenClaw starts commands through
-  its spawn broker, which terminates its children when the Gateway goes away, and
-  on macOS as well (see the
-  [shell qualification](assistant-shell-qualification.md#h-aborting-turns-and-background-commands)).
+  (openclaw#208578; since 2026.12.18 the durable ones too), and the team plugin
+  forgets them in its record of background commands at `session_end` (reasons
+  `reset`, `new` and `deleted`), so they no longer hold a work goal's nudge.
+  Deleting an agent ends its commands as well: OpenClaw's `agents.delete` drains
+  them before it answers.
   If a lowering cannot be
   applied, AgentPier tries once more, then aborts the agent's running turns and
   denies its pending requests, so nothing keeps running at the higher level; the
   level stays pending (shown in the settings) and is retried with backoff and at
   every ready. A stopped Gateway compiles the stored level at its next start.
-- **No durable commands.** OpenClaw 2026.11.10 added `durable: true` on `exec`: the
-  command runs as a launchd job (macOS) or systemd user service (Linux) that
-  survives a Gateway stop, and with it stopping or updating AgentPier, switching the
-  level to Off and deleting the agent. The team plugin's tool guard
-  (`team-plugin/tool-guard.js`, `before_tool_call` on `exec`) refuses every call
-  whose `durable` is set to anything but `false`, before anything runs, and tells the
-  model to run the command again without it (`background: true` or `yieldMs` still
-  keep it running past the turn). `durable: false` and calls without the parameter
-  pass. The compiled contract
-  (`assistant-shell-compiled-contract.test.js`) pins the refusal on the pinned
-  runtime.
+- <a id="no-durable-commands"></a>**Background commands are durable.** Since
+  OpenClaw 2026.12.18 an `exec` call with `background: true` and no `pty` runs
+  as a durable process wherever the host can run one: a systemd user unit
+  (`openclaw-proc-<hash>.service`) on Linux with systemd 250 or newer and a user
+  session (`XDG_RUNTIME_DIR` or `DBUS_SESSION_BUS_ADDRESS`, which AgentPier
+  passes to the Gateway), a launchd job (`ai.openclaw.durable-proc.<hash>`) on
+  macOS when the Gateway runs in an Aqua login session. A usual installation is
+  such a host: AgentPier runs as a systemd user service or as a LaunchAgent of the
+  logged-in user. The opt-in `durable` parameter of 2026.11.10 is gone, and no
+  setting switches the behaviour off. AgentPier follows upstream (owner decision,
+  2026-12-23): it neither patches this out nor refuses `background: true`, and the
+  tool guard that refused `durable` up to 2026.11.13 is removed.
+
+  **What the owner must know:** such a command keeps running under the owner's user
+  account when the Gateway stops or restarts, and therefore when AgentPier is
+  stopped, restarted or updated. The next Gateway adopts it, and its chat gets the
+  result when it exits. It ends when it exits or reaches the timeout of its call,
+  when its chat is reset or deleted, when its agent's shell level is switched to
+  Off, or when the agent is archived or deleted. While the agent service or
+  AgentPier is stopped, nothing of AgentPier ends it; a level switched to Off in
+  that time takes effect on the command at the next start of the agent service.
+  AgentPier never looks for the units or jobs themselves: their names are hashes
+  that OpenClaw keeps, and another OpenClaw installation of the same user has units
+  of the same form.
+
+  Where the host cannot run a durable process (a container without systemd, a
+  service without a user session, a macOS session that `launchctl managername`
+  does not call Aqua), the Gateway owns the command as before: a Gateway stop or
+  restart ends it, and the next start reports it to its chat as a lost command (see
+  [Interrupted turns after a restart](#interrupted-turns-after-a-restart)). The
+  same holds on every host for a command that only moved to the background after
+  its `yieldMs`, and for one with a pty.
+
+  After a restart the team plugin's record of background commands, which lives in
+  the Gateway process, does not know an adopted command. The sessions port's
+  `backgroundRunning` therefore also reads OpenClaw's own process list, so a work
+  goal's nudge still waits for it.
+  `assistant-shell-abort-contract.test.js` pins both kinds of host on the pinned
+  runtime, `assistant-shell-changes-contract.test.js` the level Off and
+  `assistant-shell-compiled-contract.test.js` the restart, the adopted command and
+  the check at the ready (see the
+  [shell qualification](assistant-shell-qualification.md#h-aborting-turns-and-background-commands)).
 
 **Warning shown before shell is turned on:** with shell access the agent works as
 the owner's user account, with the owner's logins, files and keys, and it can read
