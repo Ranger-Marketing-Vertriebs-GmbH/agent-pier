@@ -497,6 +497,8 @@ writable: [<program>] }`. Always allow writes the entry, resolves allow-once
     such hosts.
   - **macOS** when `launchctl managername` answers `Aqua` for the Gateway: a
     launchd job `ai.openclaw.durable-proc.<sha256>` in the user's GUI domain.
+    GitHub's macOS runners and a usual AgentPier installation (a LaunchAgent of the
+    logged-in user) are such hosts.
   - Elsewhere (a container without systemd, a macOS session that is not Aqua such
     as an SSH or background session) the command is an ordinary one that the
     Gateway owns.
@@ -511,9 +513,35 @@ writable: [<program>] }`. Always allow writes the entry, resolves allow-once
     `sessions.processes.list` shows it as `running` with `canStop`, and the
     session's row in `sessions.list` counts it (`backgroundProcessCount`). It
     ends with `sessions.reset` (about 0.2 s), `sessions.delete` (about 0.7 s),
-    `sessions.processes.stop` (20 ms; the list then says `killed`,
-    `manual-cancel`) and `agents.delete`, which drains the agent's commands
-    before it answers (about 1 s). Each leaves no unit behind.
+    `sessions.processes.stop` and `agents.delete`, which drains the agent's
+    commands before it answers (about 1 s). Each leaves no unit or job behind;
+    the contract compares the user's `openclaw-proc-*` units or
+    `ai.openclaw.durable-proc.*` jobs before and after.
+  - **The stop and its row.** `sessions.processes.stop` answers
+    `{ requested: true }` at once, and the row's `canStop` is false from then on.
+    The command ends shortly after, and its row says `killed`, `manual-cancel`
+    only once OpenClaw has read the end back from the supervisor; until then it
+    still says `running`. Measured on GitHub's runners for a `sleep`:
+
+    | Host                    | Process gone | Row says `killed` |
+    | ----------------------- | ------------ | ----------------- |
+    | systemd (ubuntu-latest) | 24 ms        | 49 ms             |
+    | launchd (macos-latest)  | 67 ms        | 343 ms            |
+
+    On systemd OpenClaw runs `systemctl stop`, which returns when the unit has
+    stopped, and reads the unit right after. On launchd it sends
+    `launchctl kill SIGTERM` to the job's wrapper, which signals the command's
+    process group and records the exit in a status file; OpenClaw looks at that
+    file again every 250 ms (`stopDurableProcess` of
+    `bash-process-launchd` in `dist/bash-process-durable-*.mjs`). The row there
+    also names the signal (`exitSignal: "SIGTERM"`; `null` on systemd). So whoever
+    needs to know that a command has ended asks the list, not the process table
+    and not the stop's answer: `background-stop.js` polls the list until no row
+    is `running`, and the contracts wait for the row
+    (`tests/helpers/background-exec.js` `endedCommand`). The release run of
+    v2.25.0-rc.1 failed on macOS because two contracts read the list as soon as
+    the process was gone and found the row still `running`.
+
   - **Owned by the Gateway:** a restart ends it. On `SIGTERM` the Gateway
     drains active work and waits for background sessions
     (`still draining active work before stop: backgroundExecSessions=1`), so
@@ -696,13 +724,14 @@ above; the contract now pins `Library/Caches/openclaw` on 2026.10.3 and older an
   availability for user-owned executables is unverified.
 - Background exec was qualified only for what ends it (h); PTY and the `process`
   actions themselves were not tested with the shell wrapper.
-- The durable outcome of (h) was run on Linux only, on a systemd host with a user
-  session (Ubuntu 24.04 arm64, systemd 255). The other outcome was run in a
-  container without systemd and on macOS in a session that is not Aqua. **The
-  launchd path of macOS (an Aqua login session, where an installed AgentPier runs)
-  was not run**: qualifying it means starting jobs in the developer's own GUI
-  domain. The contract detects such a job and would state the durable outcome
-  there.
+- The durable outcome of (h) was run on Linux on a systemd host with a user
+  session (Ubuntu 24.04 arm64, systemd 255, and GitHub's Ubuntu runners) and on
+  macOS on GitHub's `macos-latest` runners, whose session is Aqua (launchd jobs;
+  2026-12-23). The other outcome was run in a container without systemd and on
+  macOS in a session that is not Aqua. The launchd path is not run on a
+  developer's Mac: there it would start jobs in the developer's own GUI domain,
+  so its qualification is the `Assistant runtime` workflow on macOS (nightly, on
+  demand and before a release; not on pull requests).
 - The allow-always plan resolves programs from AgentPier's own view of the file
   system; a program OpenClaw resolves elsewhere gives the plan `unresolved`
   (allowed once), by design.

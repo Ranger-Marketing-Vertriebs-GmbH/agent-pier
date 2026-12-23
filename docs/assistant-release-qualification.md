@@ -1766,7 +1766,21 @@ unless asked to; AgentPier's aborts name a run and never relied on that.
   passed, no unit left behind. A `node:24-bookworm` container without systemd
   (owned by the Gateway): 11 of 11 passed. macOS arm64 in a session that is not
   Aqua (owned by the Gateway): 11 of 11 passed. The launchd path of macOS was not
-  run.
+  run before the release candidate.
+- The launchd path (2026-12-23). The release run of v2.25.0-rc.1 was its first
+  run: GitHub's `macos-latest` runners have an Aqua session, so background exec
+  is durable there. Two contracts failed, `assistant-shell-abort-contract` and
+  `assistant-shell-compiled-contract`, both where they read OpenClaw's process
+  list as soon as the stopped command's process was gone: on launchd the row
+  still said `running` for about 280 ms more (OpenClaw polls the job every 250
+  ms after `launchctl kill`), on systemd for about 25 ms. The stop itself worked
+  and AgentPier's own stop, which polls the list, was not affected
+  (`assistant-shell-changes-contract` passed in the same run on a durable macOS
+  host). The contracts now wait for the row and also pin that no unit or job is
+  left behind; with that the four contracts pass on `macos-latest` (launchd
+  jobs) and `ubuntu-latest` (systemd units). Measurements in
+  [shell qualification](assistant-shell-qualification.md#h-aborting-turns-and-background-commands)
+  (h).
 - Not covered locally: Linux x64 and arm64 and the Intel macOS installation, which
   the `Assistant runtime` workflow runs.
 

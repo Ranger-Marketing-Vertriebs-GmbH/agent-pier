@@ -5365,6 +5365,15 @@ its own `tools.allow`, because a global `deny` alone still offers the tool.
   that OpenClaw keeps, and another OpenClaw installation of the same user has units
   of the same form.
 
+  A stop is confirmed by OpenClaw's process list, not by the stop's answer:
+  `sessions.processes.stop` answers at once, the command ends some tens of
+  milliseconds later, and its row says `killed` only when OpenClaw has read the
+  end back from the supervisor (at once on systemd; on launchd, which it polls
+  every 250 ms, about a third of a second after the stop). `background-stop.js`
+  therefore polls the list until no row of the session is `running`, and a
+  command that is still listed after five seconds is retried with the level's
+  backoff.
+
   Where the host cannot run a durable process (a container without systemd, a
   service without a user session, a macOS session that `launchctl managername`
   does not call Aqua), the Gateway owns the command as before: a Gateway stop or
@@ -5378,7 +5387,8 @@ its own `tools.allow`, because a global `deny` alone still offers the tool.
   `backgroundRunning` therefore also reads OpenClaw's own process list, so a work
   goal's nudge still waits for it.
   `assistant-shell-abort-contract.test.js` pins both kinds of host on the pinned
-  runtime, `assistant-shell-changes-contract.test.js` the level Off and
+  runtime (systemd units on the Linux runners, launchd jobs on the macOS runners),
+  `assistant-shell-changes-contract.test.js` the level Off and
   `assistant-shell-compiled-contract.test.js` the restart, the adopted command and
   the check at the ready (see the
   [shell qualification](assistant-shell-qualification.md#h-aborting-turns-and-background-commands)).
