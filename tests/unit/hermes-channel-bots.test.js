@@ -133,7 +133,9 @@ test("an unknown bot keeps the sender lock as the home had it (AGENTPIER-541)", 
   const none = home({}, null).files;
   assert.ok(!disabled(home({}, undefined, none).files).includes("session_search"));
   // The next known read without a bot lifts it.
-  assert.ok(!disabled(home({}, null, unknown.files).files).includes("connections"));
+  assert.ok(!disabled(home({}, null, unknown.files).files).includes("session_search"));
+  // Connector accounts are off with or without a bot (tools.js disabledToolsets).
+  assert.ok(disabled(home({}, null, unknown.files).files).includes("connections"));
 });
 
 test("an unknown bot locks a home with Telegram on that lost its lock (AGENTPIER-541)", () => {
@@ -163,7 +165,9 @@ test("an unknown bot locks a home with Telegram on that lost its lock (AGENTPIER
     ]),
   };
   assert.ok(
-    !read(home({}, undefined, off).files).agent.disabled_toolsets.includes("connections"),
+    !read(home({}, undefined, off).files).agent.disabled_toolsets.includes(
+      "session_search",
+    ),
   );
 });
 

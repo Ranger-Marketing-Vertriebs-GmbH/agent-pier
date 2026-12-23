@@ -364,10 +364,14 @@ their dangerous commands reach the owner through the session's approval queue.
 a ChatGPT login AgentPier holds ([images](#images)), never on a FAL or Nous key AgentPier
 does not hold (`tools/image_generation_tool.py`). `computer_use` stays off until AgentPier serves it on Hermes; `cronjob`, the
 agent's own Hermes jobs, stays off because AgentPier sets up routines on the same
-scheduler ([Routines](#routines)).
+scheduler ([Routines](#routines)). `connections` (`manage_connections`,
+`tools/connectors/tool.py`) stays off for every agent: it connects app accounts of the
+Nous Portal and installs MCP servers into the agent's own home, past the servers
+AgentPier assigns ([MCP servers](#mcp-servers)); Hermes v1.0 offers it to every agent, where earlier
+releases showed it only with a Nous account enabled for connectors.
 
-An agent of restricted users also loses `delegation`, `session_search` and
-`connections`, Hermes's counterparts of the subagent and session tools OpenClaw locks
+An agent of restricted users also loses `delegation` and `session_search`,
+Hermes's counterparts of the subagent and session tools OpenClaw locks
 for it (`native-capabilities.js` `lockedTools`); its shell is off through its shell
 level. A tool of a disabled toolset is neither offered nor run: Hermes answers a
 model that names one anyway with `Tool '<name>' does not exist`
@@ -1300,18 +1304,18 @@ Telegram section, its token and its speech plugin as they are, and a home with
 Telegram on gets the full sender lock below, even one an earlier build left without
 it, so the bot never runs without the lock.
 
-| Setting                                                     | Effect                                                                 |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `.env` `TELEGRAM_BOT_TOKEN`                                 | Enables the adapter; Hermes strips it from every command and process   |
-| `platforms.telegram.extra.allow_from`                       | The allowed people's numeric ids                                       |
-| `dm_policy: allowlist`, `unauthorized_dm_behavior`          | Strangers get no reply and no pairing code                             |
-| `allowed_chats: ["0"]`, `guest_mode: false`                 | No group chat reaches the agent (`allow_from` alone admits groups)     |
-| `allow_admin_from: ["0"]`, `user_allowed_commands`          | Slash commands are admin-only and nobody is admin: only /help, /whoami |
-| `platforms.telegram.extra.fallback_ips`                     | Hermes's seed Bot API addresses: no DNS-over-HTTPS lookups             |
-| `home_channel` chat `0`                                     | No "/sethome" prompt to each person; Hermes delivers nothing there     |
-| `stt.provider: agentpier-deepgram`                          | Voice notes go to AgentPier's Deepgram plugin with the speech settings |
-| `stt.enabled: false`                                        | Without a Deepgram key: no local or other cloud transcription          |
-| `agent.disabled_toolsets` + `session_search`, `connections` | No recall of the owner's conversations or connector accounts           |
+| Setting                                            | Effect                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| `.env` `TELEGRAM_BOT_TOKEN`                        | Enables the adapter; Hermes strips it from every command and process   |
+| `platforms.telegram.extra.allow_from`              | The allowed people's numeric ids                                       |
+| `dm_policy: allowlist`, `unauthorized_dm_behavior` | Strangers get no reply and no pairing code                             |
+| `allowed_chats: ["0"]`, `guest_mode: false`        | No group chat reaches the agent (`allow_from` alone admits groups)     |
+| `allow_admin_from: ["0"]`, `user_allowed_commands` | Slash commands are admin-only and nobody is admin: only /help, /whoami |
+| `platforms.telegram.extra.fallback_ips`            | Hermes's seed Bot API addresses: no DNS-over-HTTPS lookups             |
+| `home_channel` chat `0`                            | No "/sethome" prompt to each person; Hermes delivers nothing there     |
+| `stt.provider: agentpier-deepgram`                 | Voice notes go to AgentPier's Deepgram plugin with the speech settings |
+| `stt.enabled: false`                               | Without a Deepgram key: no local or other cloud transcription          |
+| `agent.disabled_toolsets` + `session_search`       | No recall of the owner's conversations                                 |
 
 The Deepgram plugin registers a transcription provider (`agent/transcription_provider.py`)
 and calls `/v1/listen` as AgentPier's channel layer does: the speech settings' model and

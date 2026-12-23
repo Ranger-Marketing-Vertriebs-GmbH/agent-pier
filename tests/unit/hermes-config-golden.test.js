@@ -76,6 +76,15 @@ test("shell levels map to Hermes's approval model and toolsets", () => {
   ]);
 });
 
+test("no agent gets Hermes's connector tool, whatever else it may use", () => {
+  // Hermes v1.0 offers manage_connections (toolset `connections`) to every agent: it
+  // would install MCP servers into the home past the ones AgentPier assigns.
+  for (const name of Object.keys(hermesGoldenScenarios)) {
+    const config = readHermesConfig(compiled(name).files["config.yaml"]);
+    assert.ok(config.agent.disabled_toolsets.includes("connections"), name);
+  }
+});
+
 test("a lead and a member get the team plugin with their own team tools", () => {
   const plugin = (name) => {
     const home = compiled(name);

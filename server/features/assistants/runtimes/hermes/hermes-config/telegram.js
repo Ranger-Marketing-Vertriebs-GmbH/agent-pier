@@ -36,10 +36,10 @@ export const telegramTokenEnv = "TELEGRAM_BOT_TOKEN";
 // Every .env name this module owns: a home without a bot or key removes them.
 export const channelBotEnvNames = Object.freeze([telegramTokenEnv, deepgramKeyEnv]);
 // Toolsets an agent serving other people does not get, beside shell (which such an
-// agent never has): recall of the owner's past conversations and remote connector
-// accounts (toolsets.py `session_search`, `connections`), as OpenClaw's agents with a
-// bot get no session tools.
-export const senderLockedToolsets = Object.freeze(["connections", "session_search"]);
+// agent never has): recall of the owner's past conversations (tools/toolsets.py
+// `session_search`), as OpenClaw's agents with a bot get no session tools. Connector
+// accounts (`connections`) are off for every agent (tools.js disabledToolsets).
+export const senderLockedToolsets = Object.freeze(["session_search"]);
 
 /**
  * What a home keeps while its bot is unknown (`agent.channelBot` undefined: the bot

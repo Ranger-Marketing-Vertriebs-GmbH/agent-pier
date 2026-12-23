@@ -34,6 +34,7 @@ agent:
   disabled_toolsets:
     - browser
     - computer_use
+    - connections
     - cronjob
     - image_gen
     - vision
