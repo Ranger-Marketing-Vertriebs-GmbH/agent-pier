@@ -39,8 +39,11 @@ export const guardsEveryCommand = (level) => level === everyCommand;
  * Chromium AgentPier runs for the agent (`browser`, ADR 0006 decision 4), `image_gen`
  * only with images through AgentPier's runtime proxy (`images`, images.js). Not yet
  * mapped and therefore off: `cronjob` (the agent's own Hermes jobs, which bypass the
- * routines AgentPier sets up on the same scheduler) and `computer_use` (desktop
- * control AgentPier has no setting for).
+ * routines AgentPier sets up on the same scheduler), `computer_use` (desktop
+ * control AgentPier has no setting for) and `connections` (`manage_connections`,
+ * tools/connectors/tool.py: Nous Portal app accounts, and MCP servers the agent would
+ * install into its own home past the servers AgentPier assigns; Hermes v1.0 offers it
+ * to every agent, earlier releases only with a Nous account enabled for connectors).
  */
 export function disabledToolsets(agent, level, { browser = false, images = false } = {}) {
   const shell = level !== "off";
@@ -48,6 +51,7 @@ export function disabledToolsets(agent, level, { browser = false, images = false
   const off = [
     ...(browser ? [] : ["browser"]),
     "computer_use",
+    "connections",
     "cronjob",
     ...(shell ? [] : ["terminal", "code_execution"]),
     // OpenClaw grants file tools with memory or the shell (native-capabilities.js);

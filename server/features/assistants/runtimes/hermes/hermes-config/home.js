@@ -47,14 +47,11 @@ import {
 /**
  * Hermes's counterparts of the tools an agent of restricted users never holds on
  * OpenClaw (native-capabilities.js lockedTools): subagents (`delegation`, as
- * sessions_spawn), other chats (`session_search`, as the sessions tools) and connector
- * accounts (`connections`). Its shell is off through its shell level already.
+ * sessions_spawn) and other chats (`session_search`, as the sessions tools). Its
+ * shell is off through its shell level already, and connector accounts
+ * (`connections`) are off for every agent (tools.js disabledToolsets).
  */
-export const userLockedToolsets = Object.freeze([
-  "connections",
-  "delegation",
-  "session_search",
-]);
+export const userLockedToolsets = Object.freeze(["delegation", "session_search"]);
 
 /**
  * Practical defaults (ADR 0006 decision 5): AgentPier turns off only what touches

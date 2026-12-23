@@ -48,6 +48,7 @@ agent:
     - browser
     - code_execution
     - computer_use
+    - connections
     - cronjob
     - image_gen
     - terminal

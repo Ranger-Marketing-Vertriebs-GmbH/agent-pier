@@ -4,6 +4,7 @@ agent:
     - browser
     - code_execution
     - computer_use
+    - connections
     - cronjob
     - file
     - image_gen
