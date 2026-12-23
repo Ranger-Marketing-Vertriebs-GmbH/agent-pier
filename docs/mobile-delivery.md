@@ -15,8 +15,11 @@ Nach dem Senden erscheint die Nachricht sofort im Verlauf. Ihr Status zeigt:
   Schreiben abgelehnt. „Neu zustellen“ prüft einen weiteren Versuch; über
   „Nachricht bearbeiten“ wird sie wieder zum Entwurf.
 - **Zustellung unklar:** die Eingabe könnte bereits erfolgt sein. Zuerst Verlauf
-  oder Terminal prüfen. Nur bewusst als Entwurf übernehmen; erneutes Senden kann
-  ansonsten dieselbe Arbeit noch einmal auslösen.
+  oder Terminal prüfen. Das Eingabefeld des Chats ist sofort wieder frei: eine
+  unklare Nachricht hält weder das Schreiben noch das Senden weiterer Nachrichten
+  auf. Ihr Text bleibt am Hinweis erhalten und kommt über „Nach Prüfung als Entwurf
+  übernehmen“ zurück ins Eingabefeld; erneutes Senden kann dieselbe Arbeit noch
+  einmal auslösen. **Verwerfen** beendet die Zustellung endgültig (siehe unten).
 
 Beim Aufwachen oder Neuladen fragt der Chat den vorhandenen Zustellungsbeleg ab.
 Er sendet dabei keine neue Eingabe. Wenn kein Beleg vorhanden ist, lässt sich die
@@ -47,6 +50,17 @@ unter der Session-Sperre, was bereits geschrieben wurde:
 - Bei anderem oder nur teilweise erkennbarem Text, einer geänderten CLI-Session
   oder einem möglicherweise schon erfolgten Submit bleibt die Eingabe unverändert.
   Der Chat zeigt den Grund und bietet **TUI öffnen** an.
+
+**Verwerfen** an einer unklaren Nachricht beendet ihre Zustellung endgültig: Der
+Hinweis und die vorläufige Chatblase verschwinden in allen Tabs und bleiben auch
+nach Neuladen weg. Der Server vermerkt das im Zustellungsbeleg; die Nachricht wird
+danach weder erneut zugestellt noch nachträglich bestätigt. In der TUI ändert sich
+dabei nichts: Dort bereits eingefügter Text bleibt stehen, und eine Nachricht, die
+die CLI doch angenommen hat, steht weiter als gewöhnlicher Eintrag im Verlauf. Das
+ist der Ausweg, wenn „Neu zustellen“ nichts mehr beweisen kann, etwa nach einem
+Neustart der CLI oder wenn unklar bleibt, ob Enter ankam; ohne ihn bliebe ein
+solcher Hinweis dauerhaft stehen. Solange ein Übergabeversuch läuft oder die
+Nachricht noch wartet, lässt sie sich nicht verwerfen („Senden abbrechen“).
 
 Lange, umgebrochene oder eingeklappte native Entwürfe lassen sich derzeit nicht
 zuverlässig vollständig zurücklesen und werden bei Wiederzustellung nicht als

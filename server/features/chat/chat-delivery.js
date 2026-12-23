@@ -53,7 +53,7 @@ function syncDirectory(directory) {
 
 /** Turn a handed-off or uncertain receipt into accepted; false when it is not. */
 function confirm(receipt, outcome) {
-  if (!confirmable.has(receipt.status)) return false;
+  if (!confirmable.has(receipt.status) || receipt.dismissedAt) return false;
   receipt.status = "accepted";
   receipt.acceptedAt = Date.now();
   if (outcome.queued !== undefined) receipt.queued = outcome.queued;
@@ -204,7 +204,7 @@ export class ChatDelivery {
         : { deliveryId: deliveryId.toLowerCase(), status: "absent" };
     };
     const open = (result) =>
-      ["pending", "handed-off", "uncertain"].includes(result.status);
+      !result.dismissed && ["pending", "handed-off", "uncertain"].includes(result.status);
     const first = read();
     if (!open(first)) return Promise.resolve(first);
     return new Promise((resolve) => {
@@ -239,6 +239,7 @@ export class ChatDelivery {
       deliveryId: receipt.deliveryId,
       status,
       attemptId: receipt.attemptId || receipt.deliveryId,
+      ...(receipt.dismissedAt ? { dismissed: true } : {}),
       ...(receipt.observation ? { observation: receipt.observation } : {}),
       ...(receipt.recovery ? { recovery: receipt.recovery } : {}),
       ...(receipt.notices?.length ? { notices: receipt.notices } : {}),
@@ -544,7 +545,7 @@ export class ChatDelivery {
       const text = this.blockable.get(file);
       this.blockable.delete(file);
       const before = this.read(file);
-      if (!confirmable.has(before?.status)) return;
+      if (!confirmable.has(before?.status) || before.dismissedAt) return;
       const prompt =
         text === undefined
           ? "foreign"
@@ -553,6 +554,7 @@ export class ChatDelivery {
       const receipt = this.read(file);
       if (!confirmable.has(receipt?.status) || receipt.attemptId !== before.attemptId)
         return;
+      if (receipt.dismissedAt) return;
       rejectBlocked(receipt, outcome, prompt);
       this.write(file, receipt);
     } catch {

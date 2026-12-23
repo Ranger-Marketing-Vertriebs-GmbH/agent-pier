@@ -196,19 +196,56 @@ test("mutation detects corruption introduced after construction without overwrit
   assert.ok(draft.getSnapshot().storageError);
 });
 
-test("only the current uncertain or rejected outbox can return to draft", async () => {
+test("an uncertain message frees the composer and returns its text once on request", async () => {
   const disk = storage();
   const draft = new ChatDraft(disk, scope, lock);
   await draft.change({ text: "restore me" });
   await draft.enqueue("id", []);
+  // A message still in flight never returns to the draft by itself.
   await draft.restore("id");
   assert.equal(draft.getSnapshot().outbox.id, "id");
   await draft.receipt({ deliveryId: "id", status: "uncertain" });
-  await draft.restore("wrong");
-  assert.equal(draft.getSnapshot().outbox.id, "id");
-  await draft.restore("id");
+  // Chat never blocks: the next message can be written and sent at once.
   assert.equal(draft.getSnapshot().outbox, null);
+  assert.equal(draft.getSnapshot().text, "");
+  assert.equal(draft.getSnapshot().recent[0].status, "uncertain");
+  await draft.change({ text: "next" });
+  assert.equal((await draft.enqueue("next-id", [])).text, "next");
+  await draft.receipt({ deliveryId: "next-id", status: "handed-off" });
+  await draft.reuse("wrong");
+  assert.equal(draft.getSnapshot().text, "");
+  await draft.reuse("id");
   assert.equal(draft.getSnapshot().text, "restore me");
+  // Its notice stays until the owner dismisses it; the text is offered only once.
+  const item = draft.getSnapshot().recent.find((entry) => entry.id === "id");
+  assert.equal(item.status, "uncertain");
+  await draft.reuse("id");
+  assert.equal(draft.getSnapshot().text, "restore me");
+  await draft.dismiss("id");
+  assert.equal(
+    draft.getSnapshot().recent.some((entry) => entry.id === "id"),
+    false,
+  );
+  assert.equal(draft.getSnapshot().text, "restore me");
+});
+
+test("dismissing an uncertain message of an earlier version frees its composer", async () => {
+  const disk = storage();
+  const draft = new ChatDraft(disk, scope, lock);
+  await draft.change({ text: "stuck" });
+  const outbox = await draft.enqueue("id", []);
+  // Earlier versions kept an uncertain message in flight, which locked the composer.
+  const saved = JSON.parse(disk.getItem(draft.key));
+  disk.setItem(
+    draft.key,
+    JSON.stringify({ ...saved, outbox: { ...outbox, status: "uncertain" } }),
+  );
+  const reloaded = new ChatDraft(disk, scope, lock);
+  assert.equal(reloaded.getSnapshot().outbox.status, "uncertain");
+  await reloaded.dismiss("id");
+  assert.equal(reloaded.getSnapshot().outbox, null);
+  assert.equal(reloaded.getSnapshot().text, "stuck");
+  assert.deepEqual(reloaded.getSnapshot().recent, []);
 });
 
 test("typing publishes immediately and older locked commits cannot revert newer input", async () => {
@@ -336,8 +373,17 @@ test("matched delivery cards stay hidden after native history eviction and reloa
   await restored.observeMessages([
     { id: "native-uncertain", role: "user", text: "uncertain prompt" },
   ]);
-  assert.equal(restored.getSnapshot().outbox.status, "uncertain");
-  assert.equal(restored.getSnapshot().outbox.matchedMessageId, undefined);
+  // Its row hides the provisional bubble, never the unresolved notice.
+  const unresolved = restored
+    .getSnapshot()
+    .recent.find((item) => item.id === "uncertain");
+  assert.equal(unresolved.status, "uncertain");
+  assert.deepEqual(
+    deliveryNotices(restored.getSnapshot(), [
+      { id: "native-uncertain", role: "user", text: "uncertain prompt" },
+    ]).map((item) => item.id),
+    ["uncertain"],
+  );
 });
 
 test("saved handed-off notices are grouped separately from current delivery without inferring age or acknowledgement", () => {

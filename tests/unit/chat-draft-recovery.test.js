@@ -59,7 +59,7 @@ test("two tabs and reload share one durable recovery request until its exact res
     other.beginRecovery("original-id", "retry-b", "retry"),
   ]);
   assert.deepEqual(first.recoveryAttempt, second.recoveryAttempt);
-  assert.deepEqual(reload().getSnapshot().outbox.recoveryAttempt, {
+  assert.deepEqual(reload().getSnapshot().recent[0].recoveryAttempt, {
     attemptId: "retry-a",
     expectedAttemptId: "original-id",
     mode: "retry",
@@ -69,14 +69,14 @@ test("two tabs and reload share one durable recovery request until its exact res
     attemptId: "original-id",
     status: "uncertain",
   });
-  assert.equal(reload().getSnapshot().outbox.recoveryAttempt.attemptId, "retry-a");
+  assert.equal(reload().getSnapshot().recent[0].recoveryAttempt.attemptId, "retry-a");
   await draft.receipt({
     deliveryId: "original-id",
     attemptId: "original-id",
     status: "uncertain",
     recovery: { requestId: "retry-a", action: "blocked", reason: "Other text" },
   });
-  assert.equal(reload().getSnapshot().outbox.recoveryAttempt, null);
+  assert.equal(reload().getSnapshot().recent[0].recoveryAttempt, null);
   const next = await draft.beginRecovery("original-id", "retry-c", "retry");
   assert.equal(next.recoveryAttempt.attemptId, "retry-c");
 });

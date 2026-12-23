@@ -3,6 +3,7 @@ import {
   requireChatInput,
   requireCurrentChatInput,
 } from "../../application/request-input-guard.js";
+import { dismissDelivery } from "../../features/chat/chat-delivery-dismiss.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { Router } from "express";
 import { problem, nameValue } from "../../lib/storage.js";
@@ -58,6 +59,17 @@ export function sessionsRoutes(services) {
   router.post("/sessions/:id/input/:deliveryId/cancel", async (req, res) => {
     res.json(
       await chatDelivery.cancel(
+        req.params.id,
+        req.params.deliveryId,
+        req.body?.deliveryScope,
+      ),
+    );
+  });
+  // The owner gives up on an uncertain or rejected delivery; the terminal is untouched.
+  router.post("/sessions/:id/input/:deliveryId/dismiss", async (req, res) => {
+    res.json(
+      await dismissDelivery(
+        chatDelivery,
         req.params.id,
         req.params.deliveryId,
         req.body?.deliveryScope,

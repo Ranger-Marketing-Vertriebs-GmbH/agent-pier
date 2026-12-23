@@ -153,7 +153,7 @@ test("absent receipt stays queued across reload and explicit retry reuses ID", a
   expect(state.inputs[1]).toEqual(state.inputs[0]);
 });
 
-test("uncertain native input never retries automatically and needs explicit draft recovery", async ({
+test("uncertain native input never retries automatically and returns as a draft only on request", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -165,7 +165,9 @@ test("uncertain native input never retries automatically and needs explicit draf
   await expect(page.getByRole("status", { name: "Nachrichtenzustellung" })).toContainText(
     "Zustellung unklar",
   );
-  await expect(input(page)).toHaveAttribute("readonly", "");
+  // Chat never blocks: the composer is free, the text stays on the notice.
+  await expect(input(page)).not.toHaveAttribute("readonly");
+  await expect(input(page)).toHaveValue("");
   await expect(
     page.getByRole("button", { name: "Übergabe erneut versuchen" }),
   ).toHaveCount(0);

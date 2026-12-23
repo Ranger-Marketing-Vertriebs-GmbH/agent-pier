@@ -20,6 +20,7 @@ export const chatDeliveryCopy = {
     "Die Nachricht wurde noch nicht geschrieben und kann neu zugestellt werden.",
   recoveryHandedOff: "Die Nachricht wurde an die TUI übergeben.",
   unknownDelivery: "Diese Zustellung ist nicht bekannt.",
+  dismissed: "Diese Zustellung wurde verworfen und wird nicht erneut zugestellt.",
   invalid: "Ungültiger Zustellauftrag.",
   scope: "Der Zustellauftrag gehört nicht zur aktuellen Session.",
   conflict: "Diese Zustell-ID wurde bereits für einen anderen Auftrag verwendet.",

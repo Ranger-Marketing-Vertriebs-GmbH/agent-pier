@@ -191,7 +191,7 @@ export const chatDeliveryCopy = {
   cancel: "Senden abbrechen",
   rejected: "Nicht zugestellt",
   uncertainHint:
-    "Neu zustellen prüft zuerst die TUI-Eingabe. Bei unklarem Zustand wird nichts erneut geschrieben.",
+    "Neu zustellen prüft zuerst die TUI-Eingabe. Bei unklarem Zustand wird nichts erneut geschrieben. Verwerfen beendet die Zustellung und entfernt diesen Hinweis; in der TUI ändert sich nichts.",
   disconnected: "Keine Bestätigung erhalten. Die Nachricht bleibt gespeichert.",
   recovering: "Wird geprüft …",
   redeliver: "Neu zustellen",
@@ -202,6 +202,7 @@ export const chatDeliveryCopy = {
   restore: "Nach Prüfung als Entwurf übernehmen",
   edit: "Nachricht bearbeiten",
   dismiss: "Zustellungsanzeige schließen",
+  dismissDelivery: "Verwerfen",
   prepareFailed:
     "Die Nachricht konnte nicht vorbereitet werden. Bitte Browser aktualisieren und erneut versuchen; der Entwurf bleibt erhalten.",
   lockUnavailable:

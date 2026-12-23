@@ -165,7 +165,10 @@ typed. A waiter
 lost to a server restart leaves an `uncertain` receipt whose reason says the text
 was not typed yet ("Deliver again" resends it); after twelve hours of waiting the
 receipt ends as `rejected` (nothing typed) or `uncertain` (pasted). A rejected
-message releases the chat composer with its text instead of locking it.
+message releases the chat composer with its text instead of locking it. An
+uncertain message releases the composer as well and keeps its text on its notice;
+the owner can dismiss it there, which ends the delivery on the server without
+touching the terminal (see [native chat delivery](native-chat-delivery.md)).
 
 At the time of this Claude validation, Codex and OpenCode still appended to existing
 drafts. Their subsequent [native prompt guards](native-chat-prompt-validation.md)

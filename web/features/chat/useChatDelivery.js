@@ -74,7 +74,8 @@ export default function useChatDelivery({ session, request, active }) {
             result.deliveryId === pending.id &&
             receiptStatuses.includes(result.status)
           )
-            await draft.receipt(result);
+            // Dismissed in another browser tab or window: the notice goes here too.
+            await (result.dismissed ? draft.dismiss(pending.id) : draft.receipt(result));
         } catch {
           // A failed status read says nothing about native delivery. Retain custody.
         }
@@ -220,6 +221,33 @@ export default function useChatDelivery({ session, request, active }) {
     }
   };
 
+  // The owner gives up on an uncertain delivery: the server ends it for good, and
+  // writes nothing to the TUI, before its notice leaves the chat in every tab.
+  const dismiss = async (id) => {
+    const current = draft.getSnapshot();
+    const item = [current.outbox, ...current.recent].find((entry) => entry?.id === id);
+    if (!item || operation.current) return;
+    setSendError("");
+    try {
+      const result = await request(
+        `/sessions/${session.id}/input/${id}/dismiss`,
+        "POST",
+        {
+          deliveryScope: item.scope,
+        },
+      );
+      if (result?.deliveryId !== id) setSendError(copy.disconnected);
+      // Delivered meanwhile: its receipt says so and nothing was dismissed.
+      else await (result.dismissed ? draft.dismiss(id) : draft.receipt(result));
+    } catch (error) {
+      // The server no longer knows the delivery: nothing is left to end.
+      if (error.status === 404) await draft.dismiss(id);
+      else setSendError(error.message);
+    } finally {
+      await check();
+    }
+  };
+
   // A hook-blocked message whose text left the CLI prompt goes out again as a new
   // message, only from an empty composer so nothing typed meanwhile is sent with it.
   const resend = async (id, messages = []) => {
@@ -238,6 +266,7 @@ export default function useChatDelivery({ session, request, active }) {
   return {
     ...state,
     cancel,
+    dismiss,
     resend,
     storageError: state.storageError || sendError,
     draft,
