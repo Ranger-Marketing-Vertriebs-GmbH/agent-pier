@@ -27,13 +27,15 @@ export const wikiTools = Object.freeze([
  * own memory notes (MEMORY.md, its day notes under memory/ and dream reports, which
  * memory-core exports with search off) as source pages of the agent's vault, so the
  * wiki fills by itself and `wiki_apply` has sources to cite (a synthesis needs one;
- * isolated, nothing could be cited). Memory event logs stay out. Obsidian, URL
- * ingestion, the shared memory search and the compiled digest in the prompt stay off.
+ * isolated, nothing could be cited). Memory event logs stay out. Obsidian, the
+ * shared memory search and the compiled digest in the prompt stay off. OpenClaw
+ * 2026.12.6 retired `ingest.allowUrlIngest` and `obsidian.openAfterWrites`, which
+ * never controlled anything, and refuses them: ingest reads local files only.
  */
 export const wikiConfig = () => ({
   vaultMode: "bridge",
   vault: { scope: "agent", renderMode: "native" },
-  obsidian: { enabled: false, useOfficialCli: false, openAfterWrites: false },
+  obsidian: { enabled: false, useOfficialCli: false },
   bridge: {
     enabled: true,
     readMemoryArtifacts: true,
@@ -42,7 +44,7 @@ export const wikiConfig = () => ({
     indexDreamReports: true,
     followMemoryEvents: false,
   },
-  ingest: { autoCompile: true, allowUrlIngest: false },
+  ingest: { autoCompile: true },
   search: { backend: "local", corpus: "wiki" },
   context: { includeCompiledDigestPrompt: false },
 });

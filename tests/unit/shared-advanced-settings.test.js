@@ -119,7 +119,21 @@ test("OpenClaw takes every shared setting, with the shared group, unit and bound
     assert.equal(setting.format, shared.format);
     assert.equal(setting.fallback, shared.fallback);
     assert.equal(setting.schema.type, shared.type);
-    assert.deepEqual(setting.schema.enum, shared.options);
+    // Every offered choice is one OpenClaw accepts. OpenClaw's own list may be longer:
+    // 2026.12.18 adds the thinking level "persistent", which is not offered.
+    const upstreamOnly = (setting.schema.enum ?? []).filter(
+      (value) => !shared.options?.includes(value),
+    );
+    assert.deepEqual(
+      setting.schema.enum?.filter((value) => shared.options.includes(value)),
+      shared.options,
+      setting.id,
+    );
+    assert.deepEqual(
+      upstreamOnly,
+      setting.id === "thinkingDefault" ? ["persistent"] : [],
+      setting.id,
+    );
     const { minimum, maximum } = settingBounds(setting);
     assert.equal(minimum, shared.minimum, setting.id);
     assert.equal(maximum, shared.maximum, setting.id);

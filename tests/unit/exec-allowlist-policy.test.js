@@ -123,7 +123,6 @@ test("interpreters, shells, launchers and wrappers are recognised by basename", 
   for (const name of [
     "age",
     "gh",
-    "git",
     "rg",
     "jq",
     "touch",
@@ -133,6 +132,8 @@ test("interpreters, shells, launchers and wrappers are recognised by basename", 
     // Programs whose arguments can run code are the owner's accepted risk.
     "tar",
     "rsync",
+    // OpenClaw 2026.12.9 lists Git only for its options that run a program.
+    "git",
   ])
     assert.equal(isInterpreter(`/opt/homebrew/bin/${name}`), false, name);
 });
@@ -244,6 +245,27 @@ test("an interpreter, launcher or inline script anywhere allows the command once
   assert.deepEqual(
     allowAlwaysPlan({ command: "py x" }, { resolve: () => "/opt/bin/python3.12" }),
     once("interpreter", "py"),
+  );
+});
+
+test("Git keeps its program entry; its options that run a program allow once", () => {
+  const resolve = () => "/usr/bin/git";
+  assert.deepEqual(
+    allowAlwaysPlan({ command: "git status --short", cwd: "/work" }, { resolve }).kind,
+    "paths",
+  );
+  // What OpenClaw's strict inline evaluation reports for `-c alias.x=!…`,
+  // `-c core.pager=…`, `--exec` and `--upload-pack`, allowlisted or not.
+  assert.deepEqual(
+    allowAlwaysPlan(
+      {
+        command: "git -c alias.x=!id x",
+        cwd: "/work",
+        riskKinds: ["inline-eval"],
+      },
+      { resolve },
+    ),
+    { kind: "once", reason: "inline" },
   );
 });
 

@@ -12,6 +12,15 @@ const draining = (method) => ({
   retryAfterMs: 1,
   details: { method, reason: "gateway-restarting", phase: "draining" },
 });
+// As OpenClaw 2026.12.18 refuses a method whose handler its start has not
+// registered yet (method-authorization: before any handler runs).
+const starting = (method) => ({
+  code: "UNAVAILABLE",
+  message: `${method} unavailable during gateway startup`,
+  retryable: true,
+  retryAfterMs: 1,
+  details: { reason: "startup-sidecars", method },
+});
 const superseded = {
   code: "UNAVAILABLE",
   message: "prepared model runtime catalog generation was superseded",
@@ -54,6 +63,17 @@ test("a refusal before dispatch is sent again for any method; a read's too", asy
   assert.equal(sent("config.patch"), 2);
   assert.deepEqual(await client.call("models.list", {}), { value: 42 });
   assert.equal(sent("models.list"), 2);
+});
+
+test("a method refused while the Gateway still starts is sent again", async (t) => {
+  const { client, sent } = await connected(t, {
+    "sessions.send": [starting("sessions.send"), starting("sessions.send")],
+    "config.patch": [starting("config.patch")],
+  });
+  assert.deepEqual(await client.call("sessions.send", {}), { value: 42 });
+  assert.equal(sent("sessions.send"), 3);
+  assert.deepEqual(await client.call("config.patch", {}), { value: 42 });
+  assert.equal(sent("config.patch"), 2);
 });
 
 test("a retryable refusal after which OpenClaw may have acted is not repeated", async (t) => {

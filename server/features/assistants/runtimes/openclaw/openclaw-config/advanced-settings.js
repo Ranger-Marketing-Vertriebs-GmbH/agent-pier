@@ -17,7 +17,7 @@ import { ianaZone, sharedSetting } from "../../shared-settings.js";
  * Only scalar paths that no compiler step, dedicated page or credential owns belong
  * here; none carries a `sensitive` hint.
  */
-export const advancedSettingsRuntime = "2026.11.13";
+export const advancedSettingsRuntime = "2026.12.18";
 
 const unbounded = Number.MAX_SAFE_INTEGER;
 
@@ -43,6 +43,9 @@ const taken = [
         "adaptive",
         "max",
         "ultra",
+        // 2026.12.18: a 24-hour reasoning deadline of single models, which may cost
+        // more. The shared setting does not offer it as a default (shared-settings.js).
+        "persistent",
       ],
     },
     reloadKind: "hot",

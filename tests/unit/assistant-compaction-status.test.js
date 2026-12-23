@@ -46,7 +46,10 @@ test("run phases map to the compaction status of the session", () => {
   assert.deepEqual(compacting, { runId: "run-1", stage: "compacting" });
   // The run itself starts preparing its workspace once the history is short again.
   assert.equal(nextCompaction(compacting, status("preparing_workspace")), null);
-  assert.equal(nextCompaction(compacting, status("starting_model")), null);
+  // OpenClaw 2026.12.18: the checkpoint's own model request does not end it.
+  assert.equal(nextCompaction(compacting, status("starting_model")), compacting);
+  assert.equal(nextCompaction(compacting, status("starting_model", "run-2")), null);
+  assert.equal(nextCompaction(null, status("starting_model")), null);
   // preparing_context on its own is an ordinary run start.
   assert.equal(nextCompaction(null, status("preparing_context")), null);
   assert.equal(

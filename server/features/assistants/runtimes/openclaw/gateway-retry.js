@@ -7,8 +7,12 @@ import { setTimeout as delay } from "node:timers/promises";
 // a retryable refusal only where repeating cannot run anything twice:
 //
 // - one the Gateway gave before dispatching the request at all: while it drains for a
-//   restart or a suspension (`details.reason`, 2026.11.3, retryAfterMs 1000), or
-//   before a plugin or config operation entered (`details.mutationAccepted: false`);
+//   restart or a suspension (`details.reason`, 2026.11.3, retryAfterMs 1000), while
+//   its start has not registered the method's handler yet ("<method> unavailable
+//   during gateway startup", `details.reason` "startup-sidecars", retryAfterMs 500;
+//   2026.12.18 answers a sessions.send so right after a start that a configuration
+//   write reached), or before a plugin or config operation entered
+//   (`details.mutationAccepted: false`);
 // - one of a read, which changes nothing either way: a models.list that a newer
 //   catalog generation superseded (2026.11.2), the auth status or a probe;
 // - a sessions.send with its idempotency key that OpenClaw 2026.11.6 refused because
@@ -32,7 +36,11 @@ import { setTimeout as delay } from "node:timers/promises";
 // A list or status read may take whatever is left of the caller's timeout; any other
 // call, a probe or a write, only goes again with at least `fullShare` of its own
 // timeout left, so it ends in an answer, not an ambiguous timeout.
-const beforeDispatch = new Set(["gateway-restarting", "gateway-suspending"]);
+const beforeDispatch = new Set([
+  "gateway-restarting",
+  "gateway-suspending",
+  "startup-sidecars",
+]);
 export const repeatableReads = new Set([
   "models.list",
   "models.authStatus",
