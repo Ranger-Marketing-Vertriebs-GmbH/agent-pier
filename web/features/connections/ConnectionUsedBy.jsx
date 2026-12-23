@@ -124,27 +124,29 @@ export default function ConnectionUsedBy({
         sub={copy.usedBy.agentKinds[agent.kind] ?? copy.usedBy.agentKinds.agent}
         className="connections-used-row"
       >
-        {writable && modes && (
-          <span className="connections-used-mode">
-            <AnchoredSelect
-              label={modeLabel(agent.name)}
-              value={agent.mode}
-              disabled={busy}
-              onChange={(mode) => changeMode(agent, mode)}
-              options={modes}
-            />
-          </span>
-        )}
         {writable && (
-          <button
-            type="button"
-            className="button destructive compact"
-            aria-label={copy.usedBy.revokeNamed(agent.name)}
-            disabled={busy}
-            onClick={() => setConfirm({ type: "revoke", agent })}
-          >
-            {copy.usedBy.revoke}
-          </button>
+          <span className="connections-used-controls">
+            {modes && (
+              <span className="connections-used-mode">
+                <AnchoredSelect
+                  label={modeLabel(agent.name)}
+                  value={agent.mode}
+                  disabled={busy}
+                  onChange={(mode) => changeMode(agent, mode)}
+                  options={modes}
+                />
+              </span>
+            )}
+            <button
+              type="button"
+              className="button destructive compact"
+              aria-label={copy.usedBy.revokeNamed(agent.name)}
+              disabled={busy}
+              onClick={() => setConfirm({ type: "revoke", agent })}
+            >
+              {copy.usedBy.revoke}
+            </button>
+          </span>
         )}
       </ListRow>
     )),
