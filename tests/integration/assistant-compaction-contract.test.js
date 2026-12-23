@@ -18,30 +18,26 @@ import { Compactions } from "../../server/features/assistants/compactions.js";
 import { publicMessages } from "../../server/features/assistants/conversations.js";
 import { withOpenClawEntries } from "../../server/features/assistants/runtimes/openclaw/openclaw-sessions.js";
 import { createGatewaySession } from "../../server/features/assistants/runtimes/openclaw/session-create.js";
+import { asksForCheckpoint, checkpointReply } from "../helpers/openclaw-checkpoint.js";
 
-// OpenClaw's compaction safeguard audits each summary for its five sections, the
-// literal identifiers and the latest ask, and rejects an ask of the retained turn
-// listed as pending; 2026.10.7 regenerates a failing summary and then commits a
-// degraded one, 2026.10.3 cancels the compaction. The fixture answers as a capable
-// model does: every section, with what the owner said recorded as done.
+// OpenClaw 2026.12.18 compacts into a context checkpoint of nine fixed headings
+// (../helpers/openclaw-checkpoint.js) and compacts nothing when one is missing. The
+// fixture answers as a capable model does: every heading, with what the owner said
+// recorded as done.
 function compliantSummary(body) {
-  const text = body.messages
+  const said = body.messages
+    .filter((m) => m.role === "user")
     .map((m) =>
       typeof m.content === "string"
         ? m.content
         : m.content.map((part) => part.text ?? "").join(""),
     )
-    .join("\n");
-  const said = [...text.matchAll(/^\[User\]: (.*)$/gm)].map((m) => `- ${m[1]}`);
-  return [
-    ["## Decisions", "- The owner describes the network.", ...said],
-    ["## Open TODOs", "- (none)"],
-    ["## Constraints/Rules", "- (none)"],
-    ["## Pending user asks", "- (none)"],
-    ["## Exact identifiers", ...said],
-  ]
-    .map((lines) => lines.join("\n"))
-    .join("\n\n");
+    .flatMap((text) => text.match(/10\.0\.0\.\d+/g) ?? []);
+  const lines = [...new Set(said)].map((address) => `- ${address}`);
+  return checkpointReply({
+    Done: ["- The owner described the network."],
+    "Exact identifiers": lines.length ? lines : ["(none)"],
+  });
 }
 
 // Answers every turn near the context window, so the next one compacts first. It
@@ -55,7 +51,7 @@ async function compactingModel(seen, summarising) {
     const all = JSON.stringify(body.messages);
     const kind = all.includes("Pre-compaction memory flush")
       ? "flush"
-      : all.includes("context summarization assistant")
+      : asksForCheckpoint(body)
         ? "summary"
         : "turn";
     seen.push({ kind, summarising: summarising() });
@@ -70,7 +66,7 @@ async function compactingModel(seen, summarising) {
       { choices: [{ index: 0, delta: { content }, finish_reason: null }] },
       {
         choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-        usage: { prompt_tokens: 31000, completion_tokens: 50, total_tokens: 31050 },
+        usage: { prompt_tokens: 29000, completion_tokens: 50, total_tokens: 29050 },
       },
     ])
       res.write(
@@ -91,7 +87,7 @@ async function compactingModel(seen, summarising) {
 
 const packageRoot = process.env.AGENTPIER_ASSISTANT_MEMORY_RUNTIME;
 test(
-  "pinned runtime: memory-triggered compaction runs as silent maintenance between turns",
+  "pinned runtime: a long chat is compacted before the next turn and shown as summarising",
   { skip: !packageRoot, timeout: contractTimeout(180000) },
   async (t) => {
     const runtimeVersion = JSON.parse(
@@ -188,7 +184,7 @@ test(
                 id: "fixture-model",
                 name: "Fixture",
                 contextWindow: 32768,
-                maxTokens: 4096,
+                maxTokens: 1024,
               },
             ],
           },
@@ -202,11 +198,18 @@ test(
       await new Promise((r) => setTimeout(r, 50));
     assert.equal(bridge.guardLive(), true, "the started Gateway reports its guard");
     await config.apply(agent.id);
-    // Any transcript forces the flush, so the second owner turn runs one.
+    // Any transcript forces the flush, so the second owner turn runs one. 2026.12.18
+    // keeps the newest 20,000 tokens out of a checkpoint (keepRecentTokens), which
+    // is this whole chat; the fixture lowers that so the first turn is compacted.
     await patchConfig(runtime.client, () => ({
       patch: {
         agents: {
-          defaults: { compaction: { memoryFlush: { forceFlushTranscriptBytes: 1 } } },
+          defaults: {
+            compaction: {
+              keepRecentTokens: 1,
+              memoryFlush: { forceFlushTranscriptBytes: 1 },
+            },
+          },
         },
       },
     }));
@@ -233,8 +236,8 @@ test(
         idempotencyKey: attempt.id,
       });
       ledger.transition(attempt.id, "accepted", { runtimeRunId: sent.runId });
-      // OpenClaw 2026.11.6 answers a run queued behind the session's compaction at
-      // once as pending; it is awaited again until it ran.
+      // OpenClaw answers a run queued behind the session's compaction at once as
+      // pending; it is awaited again until it ran.
       let done;
       for (let n = 0; n < 240; n++) {
         done = await runtime.client.call(
@@ -253,39 +256,52 @@ test(
       firstFrames = frames.length;
     await turn("And the DNS server at 10.0.0.53.", { kind: "owner" });
     const second = seen.slice(before);
-    // 2026.11.6 flushes memory and summarises after the first turn, as optional
-    // session maintenance (preemptible, without a run of its own); the second turn
-    // waits for it, then answers. The cut splits the first turn: one summary of its
-    // prefix and one reconciliation of the history.
+    // OpenClaw 2026.12.18 flushes memory as silent maintenance and then compacts
+    // inside the second turn's run, before its model request: one request for the
+    // checkpoint, the session's own with one more message (2026.11.13 made two
+    // summary requests between the turns, unreported). That request must fit the
+    // context window with its output, so the fixture reports a prompt below it and a
+    // small output limit.
     assert.deepEqual(
       second.map((s) => s.kind),
-      ["flush", "summary", "summary", "turn"],
+      ["flush", "summary", "turn"],
       JSON.stringify(second),
     );
-    // Maintenance reports nothing on the operator connection: no run_status
-    // `memory_flushing` and no `compaction` stream, so AgentPier shows no summarising
-    // state for it (compactions.js still follows a run's own compaction).
+    // The run reports its compaction on the `compaction` stream, so AgentPier shows
+    // the chat as summarising while the checkpoint is written, and only then.
     assert.deepEqual(
       second.map((s) => s.summarising),
-      [false, false, false, false],
+      [false, true, false],
       JSON.stringify(second),
     );
     assert.equal(compactions.active(created.key), false, "over once the run is");
-    // The summary passed OpenClaw's quality audit the first time.
+    // The checkpoint was accepted the first time and committed.
     assert.doesNotMatch(
       fs.readFileSync(path.join(runtime.paths.logs, "gateway-console.log"), "utf8"),
-      /quality_guard_degraded_fallback|failed quality checks/,
+      /auto-compaction failed|compaction committed nothing|degraded/,
     );
     const later = frames.slice(firstFrames);
+    // The flush stays unreported: no run_status `memory_flushing`.
     assert.deepEqual(
-      later.filter(
-        (f) =>
-          f.stream === "compaction" ||
-          (f.stream === "run_status" && f.phase === "memory_flushing"),
-      ),
+      later.filter((f) => f.stream === "run_status" && f.phase === "memory_flushing"),
       [],
       JSON.stringify(later),
     );
+    // The compaction's frames belong to the turn's run, with the checkpoint request
+    // (`starting_model`) between its start and its end.
+    const own = later
+      .filter(
+        (f) =>
+          f.stream === "compaction" ||
+          (f.stream === "run_status" && f.phase === "starting_model"),
+      )
+      .map((f) => `${f.stream}:${f.phase}`);
+    assert.deepEqual(
+      own.slice(0, 3),
+      ["compaction:start", "run_status:starting_model", "compaction:end"],
+      JSON.stringify(later),
+    );
+    assert.equal(new Set(later.map((f) => f.runId)).size, 1, JSON.stringify(later));
     // The finished compaction is a marker in the history with its token counts.
     const history = await runtime.client.call("chat.history", {
       sessionKey: created.key,

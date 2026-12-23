@@ -16,11 +16,14 @@ import { patchConfig } from "../../server/features/assistants/runtimes/openclaw/
 import { GatewayEventHub } from "../../server/features/assistants/gateway-event-hub.js";
 import { MemoryFlushes } from "../../server/features/assistants/memory-flushes.js";
 import { createGatewaySession } from "../../server/features/assistants/runtimes/openclaw/session-create.js";
+import { asksForCheckpoint, checkpointReply } from "../helpers/openclaw-checkpoint.js";
 
 // Answers owner turns with text; a pre-compaction memory flush appends one note to
 // the daily file the flush prompt names, then stays silent. The flush's first answer
 // takes `flushDelayMs`, as on a loaded runner: OpenClaw 2026.11.6 flushes in session
-// maintenance after the turn answered, so nothing else waits for it.
+// maintenance after the turn answered, so nothing else waits for it. A compaction's
+// checkpoint request gets a complete checkpoint: 2026.12.18 compacts nothing without
+// one, and a session that was not compacted is not flushed again.
 async function flushingModel(seen, { flushDelayMs = 1500 } = {}) {
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -49,7 +52,13 @@ async function flushingModel(seen, { flushDelayMs = 1500 } = {}) {
               },
             ],
           }
-        : { content: flush ? "NO_REPLY" : `Noted. ${"padding ".repeat(200)}` };
+        : {
+            content: flush
+              ? "NO_REPLY"
+              : asksForCheckpoint(body)
+                ? checkpointReply({ Done: ["Noted what the owner said."] })
+                : `Noted. ${"padding ".repeat(200)}`,
+          };
     res.writeHead(200, { "content-type": "text/event-stream" });
     for (const item of [
       { choices: [{ index: 0, delta, finish_reason: null }] },

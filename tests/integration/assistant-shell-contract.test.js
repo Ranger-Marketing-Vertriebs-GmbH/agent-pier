@@ -67,11 +67,14 @@ test("allow-once, allow-always, deny and the allowlist", options, async (t) => {
     `${gw.runtime.paths.state}/state/openclaw.sqlite#exec_approvals_config`,
   );
   assert.deepEqual(empty.file.agents, {});
+  // `allowAlways` (2026.12.18): a host may switch permanent grants off; AgentPier
+  // keeps OpenClaw's default, so "allow always" stays offered.
   assert.deepEqual(empty.resolvedDefaults, {
     security: "full",
     ask: "off",
     askFallback: "deny",
     autoAllowSkills: false,
+    allowAlways: true,
   });
   fs.rmSync(at("once"));
   // The same command asks again; deny never runs it.
@@ -364,9 +367,14 @@ test("AgentPier's interpreter list covers OpenClaw's own lists", options, (t) =>
       "].map(",
     ).matchAll(/name:\s*["`]([^"`]+)["`]/g),
   ].map((m) => m[1]);
+  // Git (2026.12.9) is listed for single options only (`-c alias.x=!…`, `--exec`,
+  // …): strict inline evaluation asks for those, every other Git command may get a
+  // program entry (exec-allowlist-policy.js).
+  assert.ok(lists.inlineEval.includes("git"), "Git left the inline-evaluation list");
+  const byOption = new Set(["git"]);
   for (const [name, list] of Object.entries(lists)) {
     assert.ok(list.length, `${name} is empty`);
-    const missing = list.filter((n) => !isInterpreter(n));
+    const missing = list.filter((n) => !byOption.has(n) && !isInterpreter(n));
     assert.deepEqual(missing, [], `${name}: ${missing.join(", ")}`);
   }
   t.diagnostic(`checked ${Object.values(lists).flat().length} names`);
@@ -414,6 +422,50 @@ test("inline evaluation and strictInlineEval", options, async (t) => {
   assert.deepEqual(strict.request.request.allowedDecisions, ["allow-once", "deny"]);
   assert.match(strict.request.request.warningText, /strict inline-eval mode requires/);
   assert.equal(fs.existsSync(at("s")), false);
+
+  // Git (2026.12.9) counts by option: allowlisted, an ordinary command runs unasked,
+  // and an option that runs a program asks without allow-always. AgentPier therefore
+  // lets Git have a program entry (exec-allowlist-policy.js).
+  const first = await decide(
+    gw,
+    approver,
+    await gw.send("git-first", `git init -q ${at("first")}`),
+    "allow-once",
+  );
+  const git = first.request.request.resolvedPath;
+  t.diagnostic(`git request=${JSON.stringify(first.request.request)}`);
+  assert.equal(typeof git, "string");
+  assert.equal(await appears(at("first")), true);
+  const listed = await approver.call("exec.approvals.get", {});
+  await approver.call("exec.approvals.set", {
+    baseHash: listed.hash,
+    file: {
+      ...listed.file,
+      agents: { main: { allowlist: [{ pattern: node }, { pattern: git }] } },
+    },
+  });
+  await silent(gw, approver, await gw.send("git-plain", `git init -q ${at("repo")}`));
+  assert.equal(await appears(at("repo")), true);
+  for (const [name, option] of [
+    ["alias", `-c 'alias.x=!touch ${at("git-alias")}' x`],
+    ["pager", `-c 'core.pager=touch ${at("git-pager")}' -C ${at("repo")} -p status`],
+  ]) {
+    const asked = await decide(
+      gw,
+      approver,
+      await gw.send(`git-${name}`, `git ${option}`),
+      "deny",
+    );
+    t.diagnostic(`git ${name} request=${JSON.stringify(asked.request?.request)}`);
+    assert.ok(asked.request, `git ${name} asks although Git is allowlisted`);
+    assert.deepEqual(asked.request.request.allowedDecisions, ["allow-once", "deny"]);
+    assert.match(asked.request.request.warningText, /strict inline-eval mode requires/);
+    assert.equal(
+      allowAlwaysPlan(asked.request.request, { resolve: () => git }).kind,
+      "once",
+    );
+    assert.equal(fs.existsSync(at(`git-${name}`)), false);
+  }
 
   // Under full, strictInlineEval still asks; without it, full runs unasked.
   await gw.configure({ tools: { exec: { mode: "full", strictInlineEval: true } } });

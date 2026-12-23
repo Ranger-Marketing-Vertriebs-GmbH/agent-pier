@@ -250,11 +250,12 @@ test(
       [false, true],
       "a hand removal of state rows is undone, its corpus lines are not re-written",
     );
-    // The run drops the files entry of a chat whose transcript is gone, but keeps
-    // its corpus lines and its seen-message hashes.
+    // The run drops the files entry of a chat whose transcript is gone and, since
+    // 2026.12.18, its seen-message hashes too; its corpus lines stay until the
+    // forget below.
     const goneKey = second.files.some((k) => k.endsWith(`/${ids.gone}`));
     const goneSeen = second.seen.some((k) => k.includes(`/${ids.gone}`));
-    assert.deepEqual([/DREAMGONE/.test(corpus), goneKey, goneSeen], [true, false, true]);
+    assert.deepEqual([/DREAMGONE/.test(corpus), goneKey, goneSeen], [true, false, false]);
     const archived = withDb(
       path.join(
         f.runtime.paths.state,

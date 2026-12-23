@@ -280,9 +280,15 @@ test(
         },
         "snapshot-dispatch",
       );
-      // Its result is the {tool, result} envelope, the snapshot text quoted as JSON.
-      assert.match(dispatched, /"name":"browser"/);
-      assert.match(dispatched, new RegExp(`button \\\\*"${label}`));
+      // Up to 2026.11.13 its result was the {tool, result} envelope with the snapshot
+      // quoted as JSON. 2026.12.18 answers the tool's own text, wrapped once more as
+      // external content of the source "API" with the browser's own markers sanitized.
+      assert.doesNotMatch(dispatched, /"name":"browser"/);
+      assert.match(
+        dispatched,
+        /<<<EXTERNAL_UNTRUSTED_CONTENT id="[0-9a-f]+">>>\nSource: API\n---\n[\s\S]*\[\[MARKER_SANITIZED\]\]\nSource: Browser\n---\n/,
+      );
+      assert.match(dispatched, new RegExp(`button "${label}"`));
       assert.match(dispatched, new RegExp(text));
     } finally {
       await browsers.stop(own);

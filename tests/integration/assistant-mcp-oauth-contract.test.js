@@ -123,11 +123,20 @@ test(
       state: "unauthenticated",
     });
 
-    // A login beside the running Gateway is refused; the harness then runs it in a
-    // maintenance window, as AgentPier does (offline-commands.js).
-    const refused = await h.direct(["mcp", "login", "docs"]);
-    assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /exclusive offline state ownership/);
+    // OpenClaw 2026.12.18 no longer refuses a login beside the running Gateway: that
+    // Gateway creates the sign-in link, for its own callback route instead of the
+    // server's `oauth.redirectUrl`. AgentPier's redirect is its own listener, so it
+    // keeps signing in while the Gateway is stopped (offline-commands.js), as the
+    // harness does below. This link is never opened and registers a client of its own.
+    const beside = await h.direct(["mcp", "login", "docs"]);
+    assert.equal(beside.code, 0, beside.stderr);
+    const besideUrl = new URL(beside.stdout.split("\n")[1]);
+    assert.match(
+      besideUrl.searchParams.get("redirect_uri"),
+      /^http:\/\/127\.0\.0\.1:\d+\/oauth\/mcp\/callback$/,
+    );
+    assert.notEqual(besideUrl.searchParams.get("redirect_uri"), redirectUrl);
+    oauth.log.length = 0;
 
     // (a) Login with the redirect port held prints the URL and exits at once.
     // Not stderr: like createMcpCli; OpenClaw may log its WAL upkeep there.
@@ -144,12 +153,14 @@ test(
     ]);
     assert.equal(new URL(printed[2]).href, authorizationUrl.href);
     const query = authorizationUrl.searchParams;
-    // Dynamic client registration as a public native client (2026.11.6) for exactly
-    // that redirect URL.
+    // Dynamic client registration as a public native client for exactly that redirect
+    // URL. 2026.12.18 adds its homepage and logo, which a consent screen may show.
     const [registration] = oauth.log.filter((e) => e.path === "/register");
     assert.deepEqual(registration.metadata, {
       application_type: "native",
       client_name: "OpenClaw MCP",
+      client_uri: "https://openclaw.ai",
+      logo_uri: "https://openclaw.ai/apple-touch-icon.png",
       redirect_uris: [redirectUrl],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

@@ -358,13 +358,27 @@ test(
       assert.ok(expected.includes(dir) || standard.test(dir), `unexpected ${dir}`);
     assert.equal(fs.realpathSync(first.cwd), fs.realpathSync(cwd));
     assert.equal(first.env.MCP_FIXTURE_SECRET, "set");
-    // Stdio processes per session, each kept running. 2026.11.6 started exactly one
-    // per session (eight turns so far); 2026.11.13 also starts and reuses them for a
-    // session's known catalog (openclaw#202902), so the count varies (7 or 8 seen).
-    assert.ok(started.length >= 1, `stdio starts=${started.length}`);
+    // Stdio processes per session. 2026.11.6 started exactly one per session (eight
+    // turns so far) and 2026.11.13 kept every one running. On 2026.12.18 a session
+    // that only discovers the server's tools does not keep its process: the one that
+    // lists the catalog ends again, and a session's own process starts with its first
+    // call and stays up.
+    const called = new Set(
+      stdioRecords(record)
+        .filter((e) => e.event === "call")
+        .map((e) => e.pid),
+    );
+    const ended = started.filter((s) => !alive(s.pid));
+    t.diagnostic(`stdio called=${called.size} ended after discovery=${ended.length}`);
+    assert.ok(called.size >= 1, `stdio starts=${started.length}`);
     assert.ok(
-      started.every((s) => alive(s.pid)),
-      "stdio servers stay up",
+      started.filter((s) => called.has(s.pid)).every((s) => alive(s.pid)),
+      "stdio servers that took a call stay up",
+    );
+    assert.deepEqual(
+      ended.filter((s) => called.has(s.pid)),
+      [],
+      "only discovery processes end",
     );
 
     // Removing a server needs replacePaths for its args array; its processes end.

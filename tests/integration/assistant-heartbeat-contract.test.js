@@ -383,34 +383,14 @@ test(
     const done = (result, text) =>
       result.status === "ok" || resetRotated({ text }, result);
     const first = jobId();
-    // 2026.11.3 keeps the chat as it was when the job was created and refuses a later
-    // one ("session rebound"): AgentPier re-creates the job after the command's turn,
-    // as the run reconciler does, or once a reset refused a commit.
-    const rebinds = /^2026\.11\.[0-5]$/.test(runtimeVersion);
+    // OpenClaw follows the chat across a reset itself: the job is never re-created.
     assert.ok(done(await wait(await send("/reset")), "/reset"));
     assert.equal((await wait(await send("AFTERRESETTOKEN a new topic."))).status, "ok");
-    assert.equal(await reminders.followChat(f.channel.conversationId), rebinds ? 1 : 0);
-    if (rebinds) assert.notEqual(jobId(), first, "/reset: the job is re-created");
     await commit("AFTERRESETTOKEN", "/reset");
     assert.ok(done(await wait(await send("/new")), "/new"));
     assert.equal((await wait(await send("AFTERNEWTOKEN a new topic."))).status, "ok");
-    if (rebinds) {
-      // /new without that step: the refused commit re-creates the job.
-      const stale = jobId();
-      const sentBefore = f.service.outbox.all(f.channel.id).length;
-      checkIn = "AFTERNEWTOKEN refused check-in HEARTBEATCONTRACT";
-      await force();
-      // Read on the job that ran: the refusal may re-create it before this returns.
-      const [refused] = await finished(2, stale);
-      assert.equal(refused.deliveryStatus, "not-delivered");
-      assert.match(refused.deliveryError, /^session rebound for sessionKey/);
-      const rebindDeadline = Date.now() + 15000;
-      while (jobId() === stale && Date.now() < rebindDeadline) await delay(100);
-      assert.notEqual(jobId(), stale, "/new: the refused commit re-creates the job");
-      assert.equal(f.service.outbox.all(f.channel.id).length, sentBefore, "nothing sent");
-    }
     await commit("AFTERNEWTOKEN", "/new");
-    if (!rebinds) assert.equal(jobId(), first, "the job is never re-created");
+    assert.equal(jobId(), first, "the job is never re-created");
     t.diagnostic(
       `MEMORY.md in any prompt: ${memoryInPrompt}; webhook summaries: ${JSON.stringify(received)}; run delivery statuses: ${JSON.stringify(after.map((e) => e.deliveryStatus))}; NO_REPLY run: ${JSON.stringify(runs.find((e) => e.summary === "NO_REPLY") || null).slice(0, 300)}.`,
     );

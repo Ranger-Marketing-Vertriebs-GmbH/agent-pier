@@ -4,11 +4,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { contractTimeout } from "../helpers/contract-timeout.js";
 import { compiledShell } from "../helpers/assistant-shell-compiled.js";
+import { readListedSkill } from "../helpers/openclaw-skill-directory.js";
 import { connectSkillCatalog } from "../../server/application/skill-catalog-wiring.js";
 
 // Which skill files an agent of a restricted user reads on the pinned OpenClaw
 // (AGENTPIER-262). All catalog skills share one live root (`skills.load.extraDirs`),
-// but OpenClaw's read tool admits, beside the workspace (`tools.fs.workspaceOnly`),
+// but OpenClaw's `skills_read` loads only a skill of the agent's own snapshot, and
+// its read tool admits, beside the workspace (`tools.fs.workspaceOnly`),
 // only the folder of each skill the agent's own snapshot resolves
 // (core-coding-tools resolveSkillReadRoots): the catalog skills switched on for it,
 // its bundled skills, and nothing else of the catalog by the spellings tried. Its own
@@ -40,23 +42,12 @@ const meta = { importKind: "upload", scan: { verdict: "clean", rules: [] } };
 const refused =
   /Path escapes sandbox root|not available to this agent|MEMORY_PATH_NOT_ALLOWED/;
 
-// The `<location>` the system prompt lists for skill `name`, if any.
-function location(input, name) {
-  const text = (input.messages || [])
-    .filter((m) => m.role === "system" || m.role === "developer")
-    .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
-    .join("\n");
-  return text
-    .match(new RegExp(`<name>${name}</name>[\\s\\S]*?<location>([^<]+)</location>`))?.[1]
-    .trim();
-}
-
 test(
   "a user agent reads only the catalog skills switched on for it",
   options,
   async (t) => {
     // `[cmd:<label>]` makes the model call what `calls` holds for the label: a tool
-    // call, or a function of the request for a call at a listed location.
+    // call, or a function of the request for the read of a listed skill.
     const calls = new Map();
     const h = await compiledShell(t, installed, {
       prefix: "user-skill-reads-",
@@ -110,13 +101,16 @@ test(
       t.diagnostic(`${label}: ${JSON.stringify(outcome.result?.slice(0, 160))}`);
       return outcome.result || "";
     };
-    const listed = (name) => (input) => {
-      const at = location(input, name);
-      return at && { name: "read", arguments: { path: at } };
-    };
+    const listed = (name) => (input) => readListedSkill(input, name);
 
-    // What is switched on, bundled or its own reads.
+    // What is switched on, bundled or its own reads: by name as the prompt lists it,
+    // and the switched-on skill's file with the plain read tool.
     assert.match(await read("shown", listed("shown-probe")), /SHOWN-MARK-41/);
+    const shownFile = {
+      name: "read",
+      arguments: { path: path.join(shownDir, "SKILL.md") },
+    };
+    assert.match(await read("shown-file", shownFile), /SHOWN-MARK-41/);
     assert.match(await read("bundled", listed(bundled)), new RegExp(`name: ${bundled}`));
     const ownRead = await read("own", {
       name: "read",
@@ -161,11 +155,13 @@ test(
       h.store.getAssistant(agent.id).revision,
     );
     await h.config.apply(agent.id);
-    const off = await read("off", {
-      name: "read",
-      arguments: { path: path.join(shownDir, "SKILL.md") },
-    });
+    const off = await read("off", shownFile);
     assert.match(off, refused);
     assert.doesNotMatch(off, /SHOWN-MARK-41/);
+    const offNamed = await read("off-named", {
+      name: "skills_read",
+      arguments: { name: "shown-probe" },
+    });
+    assert.doesNotMatch(offNamed, /SHOWN-MARK-41/);
   },
 );
