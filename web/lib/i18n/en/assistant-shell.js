@@ -8,7 +8,7 @@ export const assistantShellCopy = {
     full: "Full access",
   },
   levelHints: {
-    off: "The agent cannot run new commands. Commands it already started in the background keep running until they end; on Linux, a restart of the agent service also ends them.",
+    off: "The agent cannot run commands. Commands it started in the background are ended.",
     approval: "The agent asks you before every command that is not always allowed.",
     review:
       "A model reviews every command that is not always allowed. It runs routine commands right away, refuses some, and asks you about the ones it rates as risky or cannot judge.",
@@ -33,6 +33,8 @@ export const assistantShellCopy = {
     "Without shell access, skills and tools that need command-line programs do not work, for example gh, git or mail programs.",
   warning:
     "With shell access the agent works as your user account: with your logins, your files and your keys, and it can read AgentPier's own data. The team write guard does not cover shell commands.",
+  background:
+    "A command the agent starts in the background can keep running after AgentPier is stopped, restarted or updated. It ends when you reset or delete its chat, switch shell access off, or archive or delete the agent.",
   reviewWarning:
     "With automatic review a model, not you, decides which commands run without asking. It uses the agent's own model, and each review costs a model call. It can misjudge a command, and text the agent reads can mislead it. You are asked whenever the review fails or times out.",
   reviewUnavailable: (runtime) =>

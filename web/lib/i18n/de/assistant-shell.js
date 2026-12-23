@@ -8,7 +8,7 @@ export const assistantShellCopy = {
     full: "Voller Zugriff",
   },
   levelHints: {
-    off: "Der Agent kann keine neuen Befehle ausführen. Bereits im Hintergrund gestartete Befehle laufen weiter, bis sie enden; unter Linux beendet sie auch ein Neustart des Agentendienstes.",
+    off: "Der Agent kann keine Befehle ausführen. Befehle, die er im Hintergrund gestartet hat, werden beendet.",
     approval: "Der Agent fragt dich vor jedem Befehl, der nicht immer erlaubt ist.",
     review:
       "Ein Modell prüft jeden Befehl, der nicht immer erlaubt ist. Routinebefehle führt es sofort aus, manche lehnt es ab, und bei Befehlen, die es als riskant einstuft oder nicht beurteilen kann, fragt es dich.",
@@ -34,6 +34,8 @@ export const assistantShellCopy = {
     "Ohne Shell-Zugriff funktionieren Skills und Tools nicht, die Kommandozeilenprogramme brauchen, zum Beispiel gh, git oder Mail-Programme.",
   warning:
     "Mit Shell-Zugriff arbeitet der Agent als dein Benutzerkonto: mit deinen Anmeldungen, deinen Dateien und deinen Schlüsseln, und er kann AgentPiers eigene Daten lesen. Der Schreibschutz für Teams gilt nicht für Shell-Befehle.",
+  background:
+    "Ein Befehl, den der Agent im Hintergrund startet, kann weiterlaufen, nachdem AgentPier beendet, neu gestartet oder aktualisiert wurde. Er endet, wenn du seinen Chat zurücksetzt oder löschst, den Shell-Zugriff ausschaltest oder den Agenten archivierst oder löschst.",
   reviewWarning:
     "Mit automatischer Prüfung entscheidet ein Modell statt dir, welche Befehle ohne Nachfrage laufen. Es nutzt das Modell des Agenten, und jede Prüfung kostet einen Modellaufruf. Es kann einen Befehl falsch einschätzen, und Texte, die der Agent liest, können es täuschen. Du wirst immer gefragt, wenn die Prüfung fehlschlägt oder zu lange dauert.",
   reviewUnavailable: (runtime) =>
