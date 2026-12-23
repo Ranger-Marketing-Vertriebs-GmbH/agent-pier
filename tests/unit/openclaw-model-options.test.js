@@ -56,9 +56,14 @@ const refused = (fn, key, status) =>
   assert.throws(fn, (error) => error.key === key && error.status === status, key);
 
 test("the levels are the ones OpenClaw's own default setting accepts", () => {
+  // Without `persistent` (2026.12.18): a 24-hour reasoning deadline that only single
+  // models take and that may cost more is not offered per agent.
   assert.deepEqual(
-    [...thinkingLevels],
+    [...thinkingLevels, "persistent"],
     advancedSetting("agents.defaults.thinkingDefault").schema.enum,
+  );
+  assert.throws(() =>
+    validateRuntimeOptions(agent("a1"), options({ thinking: "persistent" })),
   );
 });
 

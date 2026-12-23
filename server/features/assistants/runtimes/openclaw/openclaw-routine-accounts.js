@@ -1,21 +1,33 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { atLeast } from "../../../tools/cli-version-compare.js";
 
-// The inference account a routine runs on (OpenClaw 2026.11.3; docs/assistant-runtime-
-// updates.md, "Routine inference accounts"). An agent-turn job that runs on a stored account (an
-// AgentPier-held ChatGPT login is one: `openai/<model>@<profileId>`) must carry that
-// account as its recorded `inferenceBinding`, or each run refuses with "Automation has
-// no recorded inference account". OpenClaw records it when a job is created, and on a
-// `cron.update` that selects `model@profile`; jobs from before 2026.11.3 carry none,
-// and Doctor cannot adopt them for AgentPier (it withholds the provider keys and runs
-// before AgentPier writes its logins). Configured provider keys need no account.
+// The inference account a routine runs on (docs/assistant-runtime-updates.md,
+// "Routine inference accounts"). An agent-turn job may carry a recorded account
+// (`inferenceBinding`), which its runs then use instead of its agent's.
 //
-// Adoption here: a job whose recorded account is missing or is not its agent's selects
-// the agent's account with `model@profile` and gets its own model choice back in a
-// second update (the recorded account stays; a plain model change keeps it), so the
-// job still follows the agent's model. A job that names `model@profile` itself keeps
-// its choice. Idempotent: bound jobs are left alone.
+// OpenClaw 2026.11.13, the rollback target, requires one for a job that runs on a
+// stored account (an AgentPier-held ChatGPT login is one: `openai/<model>@<profileId>`):
+// without it each run refuses with "Automation has no recorded inference account". It
+// records the account when a job is created and on a `cron.update` that selects
+// `model@profile`.
+//
+// OpenClaw 2026.12.18 records none for a new job and selects the account of a job
+// without one like a chat turn does, so such a job follows its agent. A job migrated
+// from 2026.11.13 keeps its recorded account, and a model change removes it.
+//
+// Adoption here: a job whose recorded account is not its agent's (on the rollback
+// target also a job without one) selects the agent's account with `model@profile`
+// and gets its own model choice back in a second update, so the job still follows the
+// agent's model. A job that names `model@profile` itself keeps its choice.
+// Idempotent: jobs on their agent's account are left alone.
+
+/** The first OpenClaw version that runs a job without a recorded account. */
+export const unrecordedAccountsRuntime = "2026.12.18";
+/** Whether OpenClaw `version` refuses a stored-account job without a recorded account. */
+export const accountRequired = (version) =>
+  typeof version === "string" && !atLeast(version, unrecordedAccountsRuntime);
 
 const busyMs = 5000;
 const text = (value) => (typeof value === "string" && value ? value : null);
@@ -70,8 +82,10 @@ export function readAccountBindings(stateDir) {
  * adopt, restore }`, `adopt` the `model@profile` to select, `restore` the job's own
  * model afterwards (null: the agent's; undefined: no second update). `agents` maps an
  * agent id to its model reference, `bindings` is readAccountBindings's answer.
+ * `required`: the runtime refuses a job without a recorded account (accountRequired),
+ * so a job without one adopts too; otherwise only a job that records another one.
  */
-export function accountAdoptions({ jobs, agents, bindings }) {
+export function accountAdoptions({ jobs, agents, bindings, required = false }) {
   const adoptions = [];
   for (const job of jobs) {
     // An agent turn in its own or a chat's session; a main-session event runs none.
@@ -89,7 +103,9 @@ export function accountAdoptions({ jobs, agents, bindings }) {
       restore = own?.model ?? null;
     }
     const wanted = modelAccount(adopt).profileId;
-    if (bindings && bindings.get(job.id)?.profileId === wanted) continue;
+    const recorded = bindings?.get(job.id)?.profileId;
+    if (required ? bindings && recorded === wanted : !recorded || recorded === wanted)
+      continue;
     adoptions.push({ id: job.id, agentId: job.agentId, adopt, restore });
   }
   return adoptions;
@@ -113,8 +129,9 @@ const entryModels = (config) => {
  * failed }`: job ids, and `{ id, agentId, message }` for a job OpenClaw refused (no
  * usable account: logged out, expired, another provider), whose runs keep failing
  * with the account reason (routine-failures.js) until its account is usable.
+ * `version` is the running OpenClaw's (accountRequired).
  */
-export async function adoptRoutineAccounts({ call, list, stateDir, agentId }) {
+export async function adoptRoutineAccounts({ call, list, stateDir, agentId, version }) {
   const { config } = (await call("config.get", {})) || {};
   const agents = entryModels(config);
   const jobs = (await list({ agentId })).filter(
@@ -124,6 +141,7 @@ export async function adoptRoutineAccounts({ call, list, stateDir, agentId }) {
     jobs,
     agents,
     bindings: readAccountBindings(stateDir),
+    required: accountRequired(version),
   });
   const adopted = [];
   const failed = [];

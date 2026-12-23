@@ -6,10 +6,12 @@ import { durablePrivate } from "../../runtime-update-snapshot.js";
 
 /*
  * OpenClaw's offline-only CLI commands and the maintenance window they need
- * (docs/assistant-gateway.md, Offline-only commands). Since 2026.10.10 (upstream
- * #168135 and #168471) `openclaw memory forget`, `mcp login` (with `--code` too) and
- * `mcp logout` refuse while a Gateway owns the state ("requires exclusive offline
- * state ownership"). AgentPier then runs them while its own Gateway is stopped:
+ * (docs/assistant-gateway.md, Offline-only commands). `openclaw memory forget`
+ * refuses while a Gateway owns the state ("requires exclusive offline state
+ * ownership"), and so did `mcp login` (with `--code` too) and `mcp logout` up to
+ * 2026.11.13. 2026.12.18 hands those two to the running Gateway, whose sign-in
+ * redirects to the Gateway's own callback instead of AgentPier's, so AgentPier still
+ * runs all three while its own Gateway is stopped:
  *
  * - at every Gateway start, before the spawn (`beforeSpawn`),
  *   and directly whenever no Gateway process runs;

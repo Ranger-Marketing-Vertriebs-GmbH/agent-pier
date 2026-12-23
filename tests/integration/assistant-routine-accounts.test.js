@@ -2,11 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { routineFixture } from "../helpers/native-routines-fixture.js";
 
-// OpenClaw 2026.11.3 runs an agent-turn job on a stored account (an AgentPier-held
-// ChatGPT login) only with that account recorded on the job. Jobs from before the
-// update carry none; the Gateway's start and an agent's model change adopt it
+// The rollback target, OpenClaw 2026.11.13, runs an agent-turn job on a stored account
+// (an AgentPier-held ChatGPT login) only with that account recorded on the job. The
+// Gateway's start and an agent's model change adopt it for a job without one
 // (openclaw-routine-accounts.js), every agent's jobs, AgentPier's routines or not.
+// The fixture's cron store is unreadable, so on that version every job adopts; on
+// 2026.12.18, which needs no recorded account, none does.
 const profileId = "openai:owner@example.invalid";
+const onVersion = (f, version) => (f.assistants.runtime.status = () => ({ version }));
 
 function withAgentModel(f, model) {
   const call = f.assistants.runtime.client.call;
@@ -26,6 +29,15 @@ test("the Gateway's start records the agent's ChatGPT account on its routines", 
   withAgentModel(f, `openai/gpt-6-astra@${profileId}`);
   await f.routines.create(f.id, f.input);
   const agent = f.store.getAssistant(f.id);
+  // The pinned runtime selects the account itself: nothing is written.
+  onVersion(f, "2026.12.18");
+  f.calls.length = 0;
+  await f.routines.reconcile();
+  assert.deepEqual(
+    updates(f).filter((p) => p.model !== undefined),
+    [],
+  );
+  onVersion(f, "2026.11.13");
   // A job the agent scheduled itself, outside AgentPier's routines.
   f.jobs.set("own-job", {
     id: "own-job",
@@ -54,6 +66,7 @@ test("the Gateway's start records the agent's ChatGPT account on its routines", 
 
 test("an agent on a configured key records nothing; a refused account is reported", async (t) => {
   const f = routineFixture(t);
+  onVersion(f, "2026.11.13");
   withAgentModel(f, { primary: "fixture/fixture-model" });
   await f.routines.create(f.id, f.input);
   f.calls.length = 0;

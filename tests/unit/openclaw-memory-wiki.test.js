@@ -150,12 +150,9 @@ test("a start loads the plugin with one vault per agent while an agent keeps a w
     indexDreamReports: true,
     followMemoryEvents: false,
   });
-  assert.deepEqual(config.obsidian, {
-    enabled: false,
-    useOfficialCli: false,
-    openAfterWrites: false,
-  });
-  assert.equal(config.ingest.allowUrlIngest, false);
+  // Without the settings OpenClaw 2026.12.6 retired and refuses.
+  assert.deepEqual(config.obsidian, { enabled: false, useOfficialCli: false });
+  assert.deepEqual(config.ingest, { autoCompile: true });
   assert.deepEqual(config.search, { backend: "local", corpus: "wiki" });
   assert.deepEqual(config.context, { includeCompiledDigestPrompt: false });
   // Nothing else of the plugins or the memory changed: no search, no embeddings.

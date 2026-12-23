@@ -1,13 +1,13 @@
-// Whether a session's run is shortening its history right now (OpenClaw 2026.10.3,
+// Whether a session's run is shortening its history right now (OpenClaw 2026.12.18,
 // recorded by tests/integration/assistant-compaction-contract.test.js):
 // - before a run (runSessionCompactionIfNeeded): run_status `memory_flushing` for the
 //   pre-compaction memory flush, `preparing_context` when the flush ends and the
 //   compaction model call follows, then `preparing_workspace` for the run itself;
 // - inside a run: the `compaction` stream, phase `start`, then `end` (`willRetry`
-//   keeps it going).
-// 2026.11.6 runs the memory-triggered flush and compaction after a turn as optional
-// session maintenance without a run, and reports neither: only a run's own
-// `compaction` stream (and a preflight that has a run id) still shows here.
+//   keeps it going). 2026.12.18 compacts a session that grew too long before the
+//   next turn's model request this way; the checkpoint's own model request reports
+//   run_status `starting_model` between the two, which does not end it.
+// The memory flush before it runs as silent maintenance and is not reported.
 // A run that ends or fails ends its compaction too, and so does any event of another
 // run on the session. The chat shows it only for the conversation's active attempt. The finished compaction is a
 // `kind: "compaction"` marker in chat.history (publicMessages).
@@ -26,6 +26,13 @@ export function nextCompaction(current, payload) {
       current.runId === runId
     )
       return { runId, stage: "compacting" };
+    // The checkpoint request of the run's own compaction.
+    if (
+      phase === "starting_model" &&
+      current?.stage === "compacting" &&
+      current.runId === runId
+    )
+      return current;
     return null;
   }
   if (payload?.stream === "compaction") {

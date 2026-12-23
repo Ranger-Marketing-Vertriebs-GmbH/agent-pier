@@ -17,6 +17,13 @@ export { splitCommand };
 // and dispatch wrappers, package managers and script runners
 // (tests/integration/assistant-shell-contract.test.js checks it against the
 // installed dist), plus AgentPier's own additions.
+// Git is not among them although OpenClaw's inline-evaluation list names it since
+// 2026.12.9: only its options that run a program count there (`-c alias.x=!…`,
+// `-c core.pager=…` and the like, `--config-env`, `--exec`, `--upload-pack`,
+// `--receive-pack`). Strict inline evaluation, which every level with approvals
+// compiles, asks for such a command even when Git is allowlisted, and that request
+// is allowed once (`inline-eval` below). Every other Git command keeps its program
+// entry.
 export const interpreterNames = new Set([
   // OpenClaw inline-evaluation interpreters.
   ...["python", "python2", "python3", "pypy", "pypy3", "node", "nodejs", "bun", "deno"],
