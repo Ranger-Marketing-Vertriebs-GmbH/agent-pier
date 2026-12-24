@@ -579,4 +579,6 @@ export const assistants = {
   userAgentLocked: "Locked for agents of users.",
   updateRolledBack:
     "The new version could not be activated. The previous version and its data were restored; you can activate again.",
+  updateRecoveryPending:
+    "An agent runtime update still has to be finished, so agents take no requests for now. Choose “Continue recovery” under Agents › Runtime › OpenClaw updates.",
 };

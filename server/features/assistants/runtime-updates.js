@@ -364,6 +364,7 @@ export class RuntimeUpdates {
         if (this.journal.phase === "staged") throw error;
         if (this.journal.phase === "committed") {
           this.persist("committed", { diagnostic: "UPDATE_RESUME_REQUIRED" });
+          this.followResume();
           throw failure("UPDATE_RESUME_REQUIRED");
         }
         if (!stopped) {
@@ -446,6 +447,7 @@ export class RuntimeUpdates {
       await this.host.stop();
       if (this.journal.phase === "rollback_committed") {
         this.persist("rollback_committed", { diagnostic: "UPDATE_RESUME_REQUIRED" });
+        this.followResume();
         throw failure("UPDATE_RESUME_REQUIRED");
       }
       this.persist("recovery_required", { diagnostic: "UPDATE_RECOVERY_REQUIRED" });
@@ -512,10 +514,31 @@ export class RuntimeUpdates {
         }
         await this.maintenance.leave();
         this.persist(completed, { diagnostic: null });
+        this.unfollow();
         await this.retain();
       } else await this.rollback();
       return this.status();
     });
+  }
+  /**
+   * A committed update or rollback that could not resume (UPDATE_RESUME_REQUIRED: its
+   * Gateway crashed at the commit) is finished once the host reports ready again, as
+   * recover() finishes it at the next start: current state is kept, no snapshot is
+   * restored. Three attempts; after that the owner's "Continue recovery" remains.
+   */
+  followResume() {
+    this.unfollow();
+    let attempts = 0;
+    this.following = this.host.subscribe?.(({ availability } = {}) => {
+      if (this.journal.diagnostic !== "UPDATE_RESUME_REQUIRED") return this.unfollow();
+      if (availability !== "ready" || this.busy) return;
+      if (++attempts >= 3) this.unfollow();
+      this.recover().catch(() => {});
+    });
+  }
+  unfollow() {
+    this.following?.();
+    this.following = null;
   }
   /**
    * What would block an activation now, item by item, read without changing anything

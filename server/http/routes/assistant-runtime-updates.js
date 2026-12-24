@@ -10,7 +10,30 @@ const updateFailures = {
   // unavailable. Its diagnostic and failed step are in the status.
   UPDATE_ROLLED_BACK: ["updateRolledBack", 409],
   UPDATE_MIGRATION_FAILED: ["updateRolledBack", 409],
+  // Committed, but admission could not resume (the Gateway crashed at the commit).
+  UPDATE_RESUME_REQUIRED: ["updateRecoveryPending", 503],
 };
+/**
+ * Refuses every change of the agent routes while the agents are in maintenance; reads,
+ * the update actions and the owner's "Restart now" (which waits for a restart attempt
+ * in maintenance itself) pass. While an update awaits its recovery and nothing runs,
+ * the refusal says so and where the owner continues it (`updateRecoveryPending`);
+ * otherwise something is still running (`active`).
+ */
+export function maintenanceGate({ assistants, assistantUpdates }) {
+  return (req, _res, next) => {
+    if (
+      !assistants.maintenance ||
+      ["GET", "HEAD", "OPTIONS"].includes(req.method) ||
+      req.path.startsWith("/assistant-runtime/updates/") ||
+      req.path === "/assistant-runtime/pending-restart"
+    )
+      return next();
+    const status = assistantUpdates?.status();
+    const pending = status?.recoveryRequired && !status.busy;
+    next(assistantProblem(pending ? "updateRecoveryPending" : "active", 409));
+  };
+}
 export function assistantRuntimeUpdateRoutes({ assistantUpdates, assistants }) {
   const router = Router();
   router.use("/assistant-runtime/updates", (_req, res, next) => {

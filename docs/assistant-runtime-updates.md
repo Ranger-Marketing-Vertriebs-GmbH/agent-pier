@@ -51,6 +51,21 @@ key `updateRolledBack`: the previous version and its data are back, the update e
 `rolled_back` with its diagnostic and failed step, and the owner can activate again.
 Only a rollback that needs recovery answers 503.
 
+An update that committed but could not let the agents work again
+(`UPDATE_RESUME_REQUIRED`: the Gateway crashed right at the commit, so the scheduler
+could not be restored) answers 503 with the key `updateRecoveryPending` and stays
+`committed`, in maintenance. The supervisor restarts the Gateway by itself; once it
+reports ready, the journal finishes the update the way startup recovery does
+(`RuntimeUpdates.followResume`: `recover()`, which keeps the current state and never
+restores the snapshot), at most three times per failed resume. The same holds for a
+rollback that committed and could not resume. Until then, and whenever an update
+needs recovery while nothing runs, every refused change of the agent routes (a chat
+message, for example) answers 409 with `updateRecoveryPending` instead of "a request
+is still running": it names the unfinished update and **Agents › Runtime › OpenClaw
+updates › Continue recovery** (`maintenanceGate` in
+`server/http/routes/assistant-runtime-updates.js`). While an update or a recovery is
+running, the refusal stays `active`.
+
 ### Blocker items
 
 `server/features/assistants/runtime-update-blockers.js` reads every item without

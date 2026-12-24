@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import express from "express";
-import { assistantRuntimeUpdateRoutes } from "../../server/http/routes/assistant-runtime-updates.js";
+import {
+  assistantRuntimeUpdateRoutes,
+  maintenanceGate,
+} from "../../server/http/routes/assistant-runtime-updates.js";
 
 test("runtime update routes require owner auth, reject runtime inputs, and sanitize errors", async (t) => {
   const app = express();
@@ -121,6 +124,8 @@ test("an activation refused before any change names its reason, not a running re
     ["UPDATE_ROLLED_BACK", 409, "updateRolledBack"],
     ["UPDATE_MIGRATION_FAILED", 409, "updateRolledBack"],
     ["UPDATE_BUSY", 409, "active"],
+    // Committed, but admission could not resume: says so, not "check the settings".
+    ["UPDATE_RESUME_REQUIRED", 503, "updateRecoveryPending"],
   ]) {
     failure = Object.assign(Error(code), {
       code,
@@ -198,4 +203,46 @@ test("pause agents and update takes exactly the confirmed items, and the preview
     200,
   );
   assert.deepEqual(activations, [{ resolveBlockers: true, items: [item] }, undefined]);
+});
+
+test("a request refused while an update awaits recovery names the recovery, not a running request", async (t) => {
+  const app = express();
+  const assistants = { maintenance: true };
+  let status = { recoveryRequired: true, busy: false };
+  app.use(express.json());
+  app.use(maintenanceGate({ assistants, assistantUpdates: { status: () => status } }));
+  app.all(/.*/, (_req, res) => res.json({ ok: true }));
+  app.use((error, _req, res, _next) =>
+    res.status(error.status || 500).json({ error: error.message, key: error.key }),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (route) =>
+    fetch(base + route, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+  const send = "/assistants/a1/conversations/c1/messages";
+  const refused = await post(send);
+  assert.equal(refused.status, 409);
+  const body = await refused.json();
+  assert.equal(body.key, "updateRecoveryPending");
+  assert.match(body.error, /OpenClaw-Updates/);
+  // Reads, the update actions and "Restart now" still pass.
+  assert.equal((await fetch(base + send)).status, 200);
+  assert.equal((await post("/assistant-runtime/updates/recover")).status, 200);
+  assert.equal((await post("/assistant-runtime/pending-restart")).status, 200);
+  // An update or a recovery under way, or another maintenance: as before.
+  status = { recoveryRequired: true, busy: true };
+  assert.equal((await (await post(send)).json()).key, "active");
+  status = { recoveryRequired: false, busy: false };
+  assert.equal((await (await post(send)).json()).key, "active");
+  assistants.maintenance = false;
+  assert.equal((await post(send)).status, 200);
 });
