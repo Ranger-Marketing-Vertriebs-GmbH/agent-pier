@@ -1,7 +1,10 @@
 import { assistantGroupRoutes } from "./assistant-groups.js";
 import { assistantOrderRoutes } from "./assistant-order.js";
 import { assistantWorkflowRoutes } from "./assistant-workflows.js";
-import { assistantRuntimeUpdateRoutes } from "./assistant-runtime-updates.js";
+import {
+  assistantRuntimeUpdateRoutes,
+  maintenanceGate,
+} from "./assistant-runtime-updates.js";
 import { assistantRoutineRoutes } from "./assistant-routines.js";
 import { assistantHookRoutes } from "./assistant-hooks.js";
 import { assistantTeamRoutes } from "./assistant-teams.js";
@@ -105,17 +108,7 @@ export function assistantRoutes(services) {
 function activeAssistantRoutes(services) {
   const { assistants, assistantRuntime, audit } = services;
   const router = Router();
-  router.use((req, _res, next) => {
-    if (
-      assistants.maintenance &&
-      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      !req.path.startsWith("/assistant-runtime/updates/") &&
-      // The owner's "Restart now" waits for a restart attempt in maintenance itself.
-      req.path !== "/assistant-runtime/pending-restart"
-    )
-      return next(assistantProblem("active", 409));
-    next();
-  });
+  router.use(maintenanceGate(services));
   router.use(assistantGroupRoutes(services));
   router.use(assistantOrderRoutes(services));
   router.use(assistantCapabilityRoutes(services));

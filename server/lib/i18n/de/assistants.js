@@ -603,4 +603,6 @@ export const assistants = {
   userAgentLocked: "Für Agenten von Benutzern gesperrt.",
   updateRolledBack:
     "Die neue Version konnte nicht aktiviert werden. Die vorherige Version und ihre Daten wurden wiederhergestellt; du kannst erneut aktivieren.",
+  updateRecoveryPending:
+    "Ein Update der Agenten-Laufzeit muss noch abgeschlossen werden, daher nehmen die Agenten vorerst keine Anfragen an. Wähle unter Agenten › Laufzeit › OpenClaw-Updates „Wiederherstellung fortsetzen“.",
 };

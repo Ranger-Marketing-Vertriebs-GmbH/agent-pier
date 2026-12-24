@@ -531,6 +531,7 @@
   "assistants.uncertain": "de:8516608d8575 en:b8645ff56a35",
   "assistants.updateBlocked": "de:696e739f9e54 en:563d7dc34dec",
   "assistants.updatePrepareFailed": "de:49553477495b en:b61ec6ce6752",
+  "assistants.updateRecoveryPending": "de:51ddd025becb en:6459af7568a2",
   "assistants.updateRolledBack": "de:a569bde4dfa9 en:6fa2f7401738",
   "assistants.userAgentLocked": "de:069a4c1c5155 en:c96ea554cc69",
   "assistants.userAgentUserGone": "de:3c3de1051a93 en:cf249c2c6568",
