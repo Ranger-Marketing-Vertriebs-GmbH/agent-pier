@@ -6,6 +6,7 @@ import https from "node:https";
 import WebSocket from "ws";
 import { gatewayHandshake, gatewayError } from "./gateway-protocol.js";
 import { readGatewayPin } from "./gateway-tls.js";
+import { claimGatewayOwnerName } from "./gateway-owner-name.js";
 import {
   refusedBeforeDispatch,
   refusedSessionChanged,
@@ -106,9 +107,18 @@ const admissionRefusal = (error) =>
 const downloadPaths = ["/api/chat/media/outgoing/"];
 
 export class GatewayClient extends EventEmitter {
-  constructor({ url, token, certPath, timeoutMs = 10000, caps = [] }) {
+  constructor({
+    url,
+    token,
+    certPath,
+    timeoutMs = 10000,
+    caps = [],
+    ownerNameTimeoutMs = Math.min(timeoutMs, 5000),
+    ownerNameRetryMs = 250,
+  }) {
     super();
     Object.assign(this, { url, token, certPath, timeoutMs, caps });
+    Object.assign(this, { ownerNameTimeoutMs, ownerNameRetryMs });
     this.pending = new Map();
     // Requests that timed out but whose caller still wants a late answer (onLate).
     this.late = new Map();
@@ -242,7 +252,7 @@ export class GatewayClient extends EventEmitter {
           if (frame.event === "connect.challenge" && !challenged) {
             challenged = true;
             this.request("connect", gatewayHandshake(this.token, this.caps))
-              .then((hello) => {
+              .then(async (hello) => {
                 if (hello?.protocol !== 4) throw gatewayError("PROTOCOL_MISMATCH");
                 const features = hello?.features || {};
                 this.features = {
@@ -252,6 +262,17 @@ export class GatewayClient extends EventEmitter {
                   events: new Set(Array.isArray(features.events) ? features.events : []),
                 };
                 clearTimeout(timer);
+                // Before the connection is ready, so before call() lets a turn
+                // through: the sender's name is AgentPier's (gateway-owner-name.js).
+                // A failure fails this connect; the start and the reconnect repeat
+                // it within their own bounds and report OWNER_NAME otherwise.
+                await claimGatewayOwnerName({
+                  request: (method, params) =>
+                    this.request(method, params, { timeoutMs: this.ownerNameTimeoutMs }),
+                  supports: (method) => this.features.methods.has(method),
+                  retryMs: this.ownerNameRetryMs,
+                });
+                if (this.ws !== ws) throw gatewayError();
                 this.ready = true;
                 resolve();
               })

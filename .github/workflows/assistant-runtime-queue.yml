@@ -55,10 +55,10 @@ jobs:
           node scripts/provision-assistant-contracts.mjs
           --data-dir "$RUNNER_TEMP/agentpier-assistant-contracts"
           --env-file "$GITHUB_ENV"
-      # Core contracts only: runtime, provider, chat stream, native interfaces and
-      # writes, shell and MCP (plain and compiled) and the user agent lock. The MCP
-      # OAuth, logout, memory, web tools and scheduling contracts stay in the full
-      # workflow.
+      # Core contracts only: runtime, provider, owner name, chat stream, native
+      # interfaces and writes, shell and MCP (plain and compiled) and the user agent
+      # lock. The MCP OAuth, logout, memory, web tools and scheduling contracts stay in
+      # the full workflow.
       - name: Run the core native contracts
         if: steps.paths.outputs.relevant == 'true'
         timeout-minutes: 30
@@ -69,6 +69,7 @@ jobs:
           --concurrency 1 --retry --no-skips --test-timeout 600000
           tests/integration/assistant-runtime-contract.test.js
           tests/integration/assistant-provider-contract.test.js
+          tests/integration/assistant-owner-name-contract.test.js
           tests/integration/assistant-provider-responses-contract.test.js
           tests/integration/assistant-chat-stream-contract.test.js
           tests/integration/assistant-native-interfaces-contract.test.js

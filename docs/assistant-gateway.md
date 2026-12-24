@@ -135,6 +135,53 @@ calls `listen(port, host)`. It does support `gateway.tls`, so AgentPier uses tha
   `ENDPOINT_UNTRUSTED`; a refused connection while the Gateway is still starting is
   retried.
 
+**The owner's name in a turn.** OpenClaw 2026.12.18 keeps a user profile for the
+Gateway's owner (`gateway-owner`) and attaches it to every operator connection that
+authenticates with the token, as AgentPier's does. Each turn sent on such a connection
+tells the model who sent it, in a context block before the message:
+`Conversation info: {"sender":{"id":"gateway-owner","name":"…"}}`. While the profile
+has no display name, the Gateway fills in the full name of the operating system
+account at its own start and at every such connection (`id -F` or the directory's
+`RealName` on macOS, the GECOS field on Linux; nothing when that is empty or equals
+the login). The owner never gave AgentPier that name, and it would go to the model
+provider of every agent. OpenClaw has no setting for the lookup or for the sender's
+name, but it keeps a display name the profile already has. So AgentPier owns that
+name (`gateway-owner-name.js`):
+
+- The name is the fixed word `Owner`, as AgentPier's own guidance calls the person
+  ("the owner"). AgentPier holds no name the owner chose for themselves, and it never
+  uses the account's name, the login or an email address.
+- `GatewayClient.connect` reads the profile (`users.self`) after the hello and writes
+  the name (`users.setDisplayName`) unless it already stands, before the connection
+  counts as ready. `call` refuses every request until then, so AgentPier sends no
+  turn on a connection whose sender still has another name;
+  this holds for the first connection to a fresh state, where the Gateway stored the
+  account's name a moment earlier, for an installation whose profile already stores
+  it (2026.11.13 stored it too, without naming the sender in a turn), and for every
+  reconnect. The Gateway refreshes the open connection's
+  sender with the write. A name that already stands is not written again.
+- A read or write that fails is repeated twice on the same connection; after that the
+  connect fails with `OWNER_NAME`. A start repeats the connect until its readiness
+  deadline and then ends as `failed` with the diagnostic `OWNER_NAME`; a reconnect
+  repeats it five times and then restarts the Gateway (`CONNECTION_LOST`). The
+  service is never `ready` without the name: a message then meets an unavailable
+  service, as during any other failed start, instead of going out with the account's
+  name. A Gateway that advertises no profile methods has no such name and connects
+  as before.
+- Changing this profile's name inside OpenClaw is not supported: the next connection
+  sets it back.
+
+Limits: a chat that ran turns on 2026.12.18 before this rule (v2.25.0-rc.1 and
+rc.2) keeps those turns' context blocks in its OpenClaw transcript, which the
+Gateway replays to the model with the chat's history and also returns in
+`chat.history`; AgentPier cannot rewrite them (the session databases are sealed),
+so only a new chat is free of the old name. The system prompt's runtime line names
+the computer (`host=<hostname>`), and paths in the prompt contain the login when the
+data directory lies in the home folder; both predate 2026.12.18 and are unchanged.
+`assistant-owner-name-contract.test.js` pins the rule on the real Gateway: a turn on
+fresh state and one on state that already stores a name reach the stub model without
+the account's name and with no sender name but `Owner`.
+
 The Gateway serves no browser surface: every start rewrites
 `gateway.controlUi.enabled` and `gateway.terminal.enabled` to `false`, also over
 values an existing configuration holds. OpenClaw enables the operator terminal by
