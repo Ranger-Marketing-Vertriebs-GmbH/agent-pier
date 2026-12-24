@@ -167,9 +167,9 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.select.outputs.browser-shards) }}
     runs-on: ubuntu-latest
-    # Observed p90 12.3 min with one process; a retry of a few slow specs fits well
-    # inside.
-    timeout-minutes: 25
+    # A shard takes 15 to 22 min and a slow runner adds a few more; 25 min cancelled a
+    # shard whose tests had all passed.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/browser-shard
