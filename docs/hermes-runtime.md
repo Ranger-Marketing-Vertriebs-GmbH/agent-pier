@@ -1245,7 +1245,7 @@ enabled and installed (problem `hermesUnavailable` otherwise).
 | Archived                                 | The set stops; restoring starts it again                    |
 | Deleted                                  | The set stops; its HOME, HERMES_HOME, work, tmp and logs go |
 | Hermes switched off, agents switched off | Every set stops                                             |
-| Hermes update (**Agents › Runtime**)     | All sets stop, the new release starts them, or rolls back   |
+| Hermes update (**Agents › Runtime**)     | All sets stop; ready on the new release, or rolled back     |
 
 The OpenClaw start never compiles Hermes agents, and OpenClaw's roster checks,
 approval resync skip them. Their chats reconcile on their own
@@ -1674,7 +1674,9 @@ previous release (`tests/fixtures/hermes-previous-manifest.json`, made with
 `scripts/refresh-hermes-runtime-lock.mjs`) and the pinned one into a disposable data
 directory and updates an agent between them through AgentPier's Hermes update path: a
 failed validation restores the snapshot and the previous release, the next activation
-commits and the agent's chat is kept; a running turn blocks it until **Pause agents and
+commits and the agent's chat is kept, and the set is ready on the selected release as
+soon as either returns
+([validation](assistant-runtime-updates.md#hermes-update-validation)); a running turn blocks it until **Pause agents and
 update** stops it. With `AGENTPIER_HERMES_DOWNLOAD_CACHE` set (as CI does), the
 archives AgentPier downloads for both pins come from that folder
 (`scripts/hermes-contract-downloads.mjs`); unpacking, `uv`, the identity check and the

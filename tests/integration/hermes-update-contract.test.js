@@ -5,7 +5,6 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { contractTimeout } from "../helpers/contract-timeout.js";
 import { startFakeModel } from "../helpers/hermes-fake-model.js";
-import { eventually } from "../helpers/hermes-fake-runtime.js";
 import {
   collectEvents,
   contractAgent,
@@ -142,7 +141,9 @@ test(
     chat.runtimeSessionKey = key;
 
     let fail = true;
-    const base = hermesUpdateMaintenance(services);
+    // The journal waits for the set on each release, longer than one start may take.
+    const host = hermesUpdateHost(services, { readyWaitMs: 400000 });
+    const base = hermesUpdateMaintenance(services, host);
     const marker = path.join(home.hermesHome, "written-during-validation");
     const maintenance = {
       ...base,
@@ -156,7 +157,6 @@ test(
         throw Object.assign(Error("validation failed"), { code: "CONTRACT_INVALID" });
       },
     };
-    const host = hermesUpdateHost(services);
     const updates = createHermesUpdates({
       dataDir,
       // Staging builds the pinned release through the real install; only its
@@ -204,7 +204,8 @@ test(
     assert.equal(attempts[0].state, "cancelled");
     assert.equal(updates.status().phase, "rolled_back");
     assert.equal(readJSON(selection).version, previous.version);
-    await eventually(() => runtime.host.ready(), 240000, "the rolled-back set");
+    // The rollback waited for the set on the previous release.
+    assert.equal(runtime.host.ready(), true);
     guard();
     assert.equal(runtime.host.version(), previous.version);
     assert.match(runningFrom(set().pids()), new RegExp(`/${previous.version}-py`));
@@ -218,7 +219,8 @@ test(
     await updates.activate();
     assert.equal(updates.status().phase, "complete");
     assert.equal(readJSON(selection).version, hermesManifest.version);
-    await eventually(() => runtime.host.ready(), 240000, "the updated set");
+    // Committed only once the set was ready on the pinned release.
+    assert.equal(runtime.host.ready(), true);
     guard();
     assert.equal(runtime.host.version(), hermesManifest.version);
     assert.match(runningFrom(set().pids()), new RegExp(`/${hermesManifest.version}-py`));
