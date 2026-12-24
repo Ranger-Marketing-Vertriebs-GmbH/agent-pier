@@ -171,13 +171,16 @@ name (`gateway-owner-name.js`):
 - Changing this profile's name inside OpenClaw is not supported: the next connection
   sets it back.
 
-Limits: a chat that ran turns on 2026.12.18 before this rule (v2.25.0-rc.1 and
-rc.2) keeps those turns' context blocks in its OpenClaw transcript, which the
-Gateway replays to the model with the chat's history and also returns in
-`chat.history`; AgentPier cannot rewrite them (the session databases are sealed),
-so only a new chat is free of the old name. The system prompt's runtime line names
-the computer (`host=<hostname>`), and paths in the prompt contain the login when the
-data directory lies in the home folder; both predate 2026.12.18 and are unchanged.
+Limits: every chat that ran turns before this rule keeps the account's name in its
+OpenClaw transcript. That includes chats from 2026.11.13 (v2.24.0), which already
+recorded the name as the sender of each user message; 2026.12.18 replays it to the
+model with the chat's history and also returns it in `chat.history`. Measured on an
+installation updated from v2.24.0 to v2.25.0-rc.3: a chat with four earlier turns
+sent the name with each of them, and only the new turn said `Owner`. AgentPier does
+not rewrite the transcripts (the session databases are sealed), so only a new chat
+is free of the old name. The system prompt's runtime line names the computer
+(`host=<hostname>`), and paths in the prompt contain the login when the data
+directory lies in the home folder; both are unchanged.
 `assistant-owner-name-contract.test.js` pins the rule on the real Gateway: a turn on
 fresh state and one on state that already stores a name reach the stub model without
 the account's name and with no sender name but `Owner`.
