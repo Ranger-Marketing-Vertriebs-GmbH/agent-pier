@@ -630,6 +630,17 @@ takeover, into the field that is focused on the device:
 - **A call cannot see where the text went.** Text typed while no field has the focus is
   lost, and an app that still loads can take the focus back between the tap and the
   text. The tools' descriptions say to read the overview before typing and afterwards.
+- **Keys right behind a tap can wait for the app.** An app may still be busy with the
+  focus when the first keys arrive. Measured on GitHub's Linux runner with Chrome's
+  address bar, right after Chrome came back to the front: Chrome starts a process of its
+  own when the bar gets the focus, and the first 10 characters behind it took 0.9 to
+  2.2 s in 18 of 21 runs, about 4 s in one (Chrome then selected what the bar held after
+  the first character, which was lost although the call had typed it) and more than
+  their 8 seconds in one (`DEVICE_TEXT_UNCERTAIN`, nothing confirmed). After an overview
+  with `wait: "idle"` between the tap and the text they took 0.3 to 0.7 s in 7 of 8
+  runs and 3.7 s in one. So an overview with `wait: "idle"` before the text takes the
+  usual delay away, not the rare long one: after `DEVICE_TEXT_UNCERTAIN`, read the
+  field and type what is missing.
 - **Without the scrcpy server** (an installation of an earlier version until its
   update) only printable ASCII can be typed, as keys, and at most 2,000 characters per
   call (about 12 s on an idle host); a longer text is refused with
