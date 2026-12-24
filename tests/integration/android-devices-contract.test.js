@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { contractTimeout } from "../helpers/contract-timeout.js";
 import { isLoopbackAddress } from "../helpers/loopback-address.js";
+import { typingStep } from "../helpers/typing-step.js";
 import { AndroidSdk } from "../../server/features/devices/android-sdk.js";
 import { DeviceActions } from "../../server/features/devices/device-actions.js";
 import {
@@ -535,6 +536,27 @@ test(
         "the address bar to hold the focus",
       );
     await focusBar();
+    // The bar with the focus on a screen at rest. When the bar gets the focus Chrome
+    // starts a process of its own (`am_proc_start` of a sandboxed process at that
+    // moment in every run that recorded it), and keys that arrive meanwhile wait
+    // for it. On GitHub's runner the first 10 characters right behind the focus,
+    // when Chrome had just come back to the front, took 0.9 to 2.2 s in 18 of 21
+    // runs, about 4 s in one (with the first character lost) and more than their
+    // 8 s in one. Typed into a screen that had rested for a second they took 0.3
+    // to 0.7 s in 7 of 8 runs and 3.7 s in one: the wait takes the usual delay
+    // away, not the rare long one, which typedIntoBar below meets.
+    const focusedBarAtRest = () =>
+      until(
+        async () => {
+          await focusBar();
+          const shown = await run("ui", { wait: "idle" }).catch(() => null);
+          return !!shown?.elements.some(
+            (line) => field.test(line) && /\bfocused\b/.test(line),
+          );
+        },
+        60000,
+        "the address bar to hold the focus on a screen at rest",
+      );
     // What the address bar holds, character for character, from the device's own
     // description of its screen (an overview line cuts a long text).
     const ownerCaller = { kind: "owner" };
@@ -571,65 +593,69 @@ test(
       const held = found?.[1] ?? found?.[2];
       return held === undefined ? null : fromXml(held);
     };
-    const differsAt = (got, wanted) => {
-      let same = 0;
-      while (same < got.length && got[same] === wanted[same]) same++;
-      return same;
+    // What the device says when a typing call did not end in its time: its load
+    // and what holds the focus, for the report. Its log is kept beside the
+    // emulator's output, which CI uploads when the contract fails.
+    const stalled = async () => {
+      const said = (command) =>
+        ownerShell(["shell", command]).then(
+          (out) => out.trim().replace(/\s+/g, " "),
+          (error) => `unknown (${error.code})`,
+        );
+      const load = await said("cat /proc/loadavg");
+      const focused = await said("dumpsys window | grep mCurrentFocus");
+      const log = await ownerShell(["shell", "logcat -d -v threadtime -t 5000"]).catch(
+        () => null,
+      );
+      if (log)
+        fs.writeFileSync(path.join(source.paths.logs, "contract-typing.logcat"), log, {
+          mode: 0o600,
+        });
+      return `device load ${load}; ${focused || "no current focus reported"}`;
     };
     /**
-     * One typing step: the bar is focused anew (Chrome then selects what it holds,
-     * so the text replaces it), `typeIt()` types, and the bar is read back until it
-     * holds `wanted`, character for character (or until `arrived(held)` says so). `type` answers as soon as the device
-     * took the text; where the text went it cannot see. Chrome may take the focus
-     * back between the tap and the text (it still loads after a boot, or shows
-     * something of its own), and what is typed then goes elsewhere: Android's
-     * doing, which a caller meets by reading the screen. So a step is tried up to
-     * four times, and each attempt that did not arrive is recorded with what the
-     * bar held and what had the focus. No attempt arriving fails the test.
+     * One typing step (tests/helpers/typing-step.js): the bar is focused anew
+     * (Chrome then selects what it holds, so the text replaces it) and the screen
+     * comes to rest, `typeIt()` types, and the bar is read back until it holds
+     * `wanted`, character for character (or until `arrived(held)` says so). A
+     * step is tried up to four times: when the text went elsewhere because Chrome
+     * took the focus back, and when the call answered DEVICE_TEXT_UNCERTAIN because
+     * the device did not take a command of keys in its time (Chrome may start
+     * another process at the first characters as well, which no wait can
+     * foresee). Each such attempt is recorded with what the bar held. No attempt
+     * arriving fails the test.
      */
     const typingSteps = [];
-    const typedIntoBar = async (
-      name,
-      wanted,
-      typeIt,
-      { arrived = (got) => got === wanted } = {},
-    ) => {
-      const attempts = 4;
-      for (let attempt = 1; attempt <= attempts; attempt++) {
-        await run("key", { key: "escape" });
-        await focusBar();
-        const result = await typeIt();
-        let got = null;
-        for (const end = Date.now() + contractTimeout(15000); ;) {
-          got = await barText();
-          if ((got !== null && arrived(got)) || Date.now() > end) break;
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        }
-        if (got !== null && arrived(got)) {
-          typingSteps.push({ name, attempt });
-          t.diagnostic(`typing step "${name}": arrived in attempt ${attempt}`);
-          return result;
-        }
-        const focused = await ownerShell(["shell", "dumpsys window | grep mCurrentFocus"])
-          .then((out) => out.trim())
-          .catch((error) => `unknown (${error.code})`);
-        const line = (await run("ui").catch(() => null))?.elements.find((entry) =>
-          field.test(entry),
-        );
-        t.diagnostic(
-          `typing step "${name}": attempt ${attempt} did not arrive. The bar holds ${
-            got === null
-              ? "nothing readable"
-              : `${got.length} of ${wanted.length} characters`
-          }${got ? `, equal up to ${differsAt(got, wanted)}` : ""}; its line: ${
-            line?.slice(0, 300) ?? "none"
-          }; ${focused || "no current focus reported"}`,
-        );
-      }
-      assert.fail(
-        `typing step "${name}": the text did not arrive in ${attempts} attempts`,
-      );
-    };
+    const typedIntoBar = (name, wanted, typeIt, { arrived } = {}) =>
+      typingStep({
+        name,
+        wanted,
+        arrived,
+        prepare: async () => {
+          await run("key", { key: "escape" });
+          await focusedBarAtRest();
+        },
+        type: typeIt,
+        read: barText,
+        note: (said) => t.diagnostic(said),
+        describe: async () => {
+          const focused = await ownerShell([
+            "shell",
+            "dumpsys window | grep mCurrentFocus",
+          ])
+            .then((out) => out.trim())
+            .catch((error) => `unknown (${error.code})`);
+          const line = (await run("ui").catch(() => null))?.elements.find((entry) =>
+            field.test(entry),
+          );
+          return `its line: ${line?.slice(0, 300) ?? "none"}; ${
+            focused || "no current focus reported"
+          }`;
+        },
+        evidence: stalled,
+        onAttempt: (step) => typingSteps.push(step),
+        settleMs: contractTimeout(15000),
+      });
     const text = "a b %s|100%sure $HOME;`id`\"q\"'x'\\n&<>(){}*?!~# -d";
     // As an overview line quotes it.
     const quoted = (value) => JSON.stringify(value).slice(1, -1);
@@ -1082,24 +1108,34 @@ test(
       async () => {
         takeovers++;
         view.take();
-        assert.equal(service.device(created.id).held, true);
-        await assert.rejects(run("ui"), refused("DEVICE_HELD"));
-        const tapMs = await clocked(() =>
-          view.input({
-            type: "tap",
-            x: Math.round((left + right) / 2),
-            y: Math.round((top + bottom) / 2),
-          }),
-        );
-        const textMs = await clocked(() => view.input({ type: "text", text: typed }));
-        const keyMs = await clocked(() => view.input({ type: "key", key: "delete" }));
-        t.diagnostic(
-          `takeover input: tap ${tapMs} ms, text ${textMs} ms, key ${keyMs} ms`,
-        );
-        // The owner's text field types any text as well.
-        const beyondMs = await clocked(() => view.input({ type: "text", text: beyond }));
-        t.diagnostic(`takeover input: text beyond ASCII ${beyondMs} ms`);
-        assert.equal(view.handBack(), true);
+        // Whatever the owner's input answers, the device is handed back: a text
+        // the device did not take in time (DEVICE_TEXT_UNCERTAIN) is typed again
+        // in a takeover of its own, as the owner would.
+        let handedBack = false;
+        try {
+          assert.equal(service.device(created.id).held, true);
+          await assert.rejects(run("ui"), refused("DEVICE_HELD"));
+          const tapMs = await clocked(() =>
+            view.input({
+              type: "tap",
+              x: Math.round((left + right) / 2),
+              y: Math.round((top + bottom) / 2),
+            }),
+          );
+          const textMs = await clocked(() => view.input({ type: "text", text: typed }));
+          const keyMs = await clocked(() => view.input({ type: "key", key: "delete" }));
+          t.diagnostic(
+            `takeover input: tap ${tapMs} ms, text ${textMs} ms, key ${keyMs} ms`,
+          );
+          // The owner's text field types any text as well.
+          const beyondMs = await clocked(() =>
+            view.input({ type: "text", text: beyond }),
+          );
+          t.diagnostic(`takeover input: text beyond ASCII ${beyondMs} ms`);
+        } finally {
+          handedBack = view.handBack();
+        }
+        assert.equal(handedBack, true);
         assert.equal(service.device(created.id).held, false);
       },
       // The owner's tap puts the cursor into what the bar held, so the text is
