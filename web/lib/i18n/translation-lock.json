@@ -587,6 +587,7 @@
   "agents-hub:agentsHubCopy.runtime.hermes.errors.HERMES_PROVISIONING_FAILED": "de:1e140b22fd2a en:8ae9a1236756",
   "agents-hub:agentsHubCopy.runtime.hermes.errors.HERMES_UPDATE_FAILED": "de:e93989744d33 en:ebd72ecad1e9",
   "agents-hub:agentsHubCopy.runtime.hermes.errors.UPDATE_BLOCKED": "de:5edff96c5a59 en:974ba3d722f1",
+  "agents-hub:agentsHubCopy.runtime.hermes.errors.UPDATE_ROLLED_BACK": "de:bf37e9b733d2 en:464e2b68d642",
   "agents-hub:agentsHubCopy.runtime.hermes.hint": "de:c6628bf30467 en:6ecb25b54065",
   "agents-hub:agentsHubCopy.runtime.hermes.installStep": "de:8300c113797e en:8a29faeeb6cd",
   "agents-hub:agentsHubCopy.runtime.hermes.installSteps.check": "de:b5c813cd0628 en:a3e9df266545",

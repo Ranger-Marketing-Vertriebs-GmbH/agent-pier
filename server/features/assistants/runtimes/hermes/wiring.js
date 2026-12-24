@@ -4,7 +4,7 @@ import { runtimesChanged } from "../../live-runtime-topics.js";
 import { ownProcessUpdateScope } from "../../runtime-update-scope.js";
 import { createHermesSwitch, stageHermesInBackground } from "./hermes-provisioning.js";
 import { createHermesUpdates, hermesLifecycle } from "./hermes-lifecycle.js";
-import { HermesFleet } from "./hermes-fleet.js";
+import { HermesFleet, hermesAgentIdOf } from "./hermes-fleet.js";
 import {
   blockerCodes,
   publicItem,
@@ -239,12 +239,45 @@ const hermesAgents = (services) =>
     (a) => a.runtime === hermesDescriptor.id,
   );
 
+// How long an update waits for the sets to get ready on the release it started: one
+// whole start of the supervisor (two minutes at most for a gateway that never gets
+// ready, hermes-supervisor.js) and a restart after it. Sets whose processes die give
+// up earlier, after the supervisor's five starts.
+const UPDATE_READY_WAIT_MS = 180000;
+
+// A set that is not ready, as the update journal records it (runtime-update-
+// failures.js): the agent as the check, the supervisor's diagnostic as the code.
+const notReady = (code, agentId, diagnostic) =>
+  Object.assign(Error(code), {
+    code,
+    check: `roster:${agentId}`,
+    errorCode: stableCode({ code: diagnostic }, code),
+  });
+
 /**
  * The host the update journal (runtime-updates.js) drives for Hermes: every Hermes
  * agent's process set at once. Stop ends them all, start starts those not archived,
  * and the lifecycle methods are Hermes's (hermes-lifecycle.js).
+ *
+ * A release counts as started only once the sets that were ready before the stop are
+ * ready on it: each one's bridge is connected to its gateway (hermes-host.js
+ * `ready()`). `start()` waits for them at most `readyWaitMs`, through the
+ * supervisor's own restarts, and rejects with the set's diagnostic
+ * (HERMES_START_FAILED, HERMES_START_TIMEOUT, …) when one gave up, stopped or is
+ * still not ready then; `assertReady()` rejects when one is no longer ready (the
+ * maintenance's validation). Sets that were not ready before (an archived agent, one
+ * whose set had failed or was still starting, none at all) are started as before and
+ * never waited for, so they neither block nor fail an update.
+ *
+ * A rollback selects the previous release again (`selected()`) and starts it through
+ * the same wait, but a set that does not get ready then fails nothing: the snapshot
+ * and the selection are restored, the set keeps its own state and restarts, and
+ * Hermes has no recovery step the owner could run instead.
  */
-export function hermesUpdateHost(services) {
+export function hermesUpdateHost(
+  services,
+  { readyWaitMs = UPDATE_READY_WAIT_MS, pollMs = 250 } = {},
+) {
   const sets = () => fleetOf(services)?.list() || [];
   const status = () => ({
     availability: sets().some(
@@ -263,14 +296,72 @@ export function hermesUpdateHost(services) {
       for (const { runtime } of sets()) await runtime.host.assertStopped();
     },
   };
+  // The runtime agent ids whose sets were ready before a stop of this update.
+  const ran = new Set();
+  // The release the update activates, and whether another one is selected again.
+  let candidate = null;
+  let restoring = false;
+  // Those of them a start still starts: Hermes available, the agent not archived.
+  const expected = () => {
+    const hosts = fleetOf(services);
+    if (!hosts || hosts.available?.() === false) return [];
+    const active = new Set(
+      hermesAgents(services)
+        .filter((agent) => !agent.archivedAt)
+        .map(hermesAgentIdOf),
+    );
+    return sets().filter(({ agentId }) => ran.has(agentId) && active.has(agentId));
+  };
   return {
     ...hermesLifecycle(fleet),
     status,
+    selected(record) {
+      candidate ??= record;
+      restoring = record?.directory !== candidate?.directory;
+    },
     start: async () => {
-      await fleetOf(services)?.startAll(hermesAgents(services));
+      const deadline = Date.now() + readyWaitMs;
+      let settled = false;
+      // Each set's own start waits for its readiness; the wait below bounds them.
+      Promise.resolve(fleetOf(services)?.startAll(hermesAgents(services)))
+        .catch(() => {})
+        .finally(() => (settled = true));
+      for (;;) {
+        const waiting = expected().filter(({ runtime }) => !runtime.host.ready());
+        if (!waiting.length) return;
+        const late = Date.now() >= deadline;
+        for (const { agentId, runtime } of waiting) {
+          const { availability, diagnostic } = runtime.host.status();
+          // Given up after its starts in a row, or stopped although it was started.
+          const ended =
+            availability === "failed" || (settled && availability === "disabled");
+          if (!ended && !late) continue;
+          const error = ended
+            ? notReady(diagnostic || "HERMES_START_FAILED", agentId, diagnostic)
+            : notReady("HERMES_START_TIMEOUT", agentId, diagnostic);
+          if (!restoring) throw error;
+          console.error(
+            `A Hermes agent did not get ready on the restored release (code ${error.errorCode}).`,
+          );
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, pollMs));
+      }
     },
     stop: async () => {
+      for (const { agentId, runtime } of sets())
+        if (runtime.host.ready()) ran.add(agentId);
       await fleetOf(services)?.stopAll();
+    },
+    async assertReady() {
+      if (restoring) return;
+      for (const { agentId, runtime } of expected())
+        if (!runtime.host.ready())
+          throw notReady(
+            "HERMES_UPDATE_VALIDATION_FAILED",
+            agentId,
+            runtime.host.status().diagnostic,
+          );
     },
   };
 }
@@ -281,8 +372,9 @@ export function hermesUpdateHost(services) {
 // (runtime-update-blockers.js runtimeBlockerItems): turns and chat summaries in their
 // chats and their routine runs under way. "Pause agents and update" resolves the
 // items the owner confirmed as for OpenClaw (runtime-update-resolution.js): turns
-// stopped, unknown outcomes reviewed, routine runs waited for.
-export function hermesUpdateMaintenance(services) {
+// stopped, unknown outcomes reviewed, routine runs waited for. `validate()` checks
+// that the sets `host` (hermesUpdateHost) waited for are still ready.
+export function hermesUpdateMaintenance(services, host) {
   const blockerItems = async ({ settle = true } = {}) => {
     if (!services.assistants) return [];
     if (settle) await services.assistants.settleUserTurns?.();
@@ -299,13 +391,7 @@ export function hermesUpdateMaintenance(services) {
       if (!items.length || !confirmedAll(items, confirmed)) return items;
       return resolveItems(services, items, () => blockerItems(), options);
     },
-    async validate() {
-      for (const { runtime } of fleetOf(services)?.list() || [])
-        if (runtime.host.status().availability === "failed")
-          throw Object.assign(Error("HERMES_UPDATE_VALIDATION_FAILED"), {
-            code: "HERMES_UPDATE_VALIDATION_FAILED",
-          });
-    },
+    validate: async () => host?.assertReady(),
   };
 }
 
@@ -367,12 +453,12 @@ export function createHermesRuntime({ config, services = {}, updates: journalOf 
     await fleetOf(services)?.stopAll();
     return hermes.state();
   };
-  const journal = () =>
+  const journal = (host = hermesUpdateHost(services)) =>
     journalOf?.() ??
     createHermesUpdates({
       dataDir,
-      host: hermesUpdateHost(services),
-      maintenance: hermesUpdateMaintenance(services),
+      host,
+      maintenance: hermesUpdateMaintenance(services, host),
       // Its agents' folders of the shared workspace root, and no other's.
       scope: () => ownProcessUpdateScope(services.assistants?.store),
     });

@@ -824,8 +824,8 @@ When this AgentPier pins a newer release than the installed one, the group shows
 **Update** (`POST /api/assistant-runtime/hermes/update`): the new release is installed
 beside the selected one and activated through the update journal below; every Hermes
 agent's set stops, the snapshot is taken, the sets start on the new release, and a set
-that fails to start rolls the installation and the agents' homes back. OpenClaw agents
-keep running. Work of Hermes agents blocks the update as OpenClaw's work blocks its own
+that does not get ready on it rolls the installation and the agents' homes back
+([validation](#hermes-update-validation)). OpenClaw agents keep running. Work of Hermes agents blocks the update as OpenClaw's work blocks its own
 (`runtimeBlockerItems` in `runtime-update-blockers.js`): a turn or chat summary running
 in a Hermes agent's chat (`ASSISTANT_WORK`) and a routine run under way on its scheduler
 (`SCHEDULED_WORK`); OpenClaw's work does not block it. A refused update reports
@@ -896,7 +896,42 @@ a rollback leaves those as they are). Each home's `.env`, `auth.json` and Hermes
 own `.env` backups are sealed with the snapshot's key, as in a host backup, and a
 restore unseals them. Hermes has no downgrade path and migrates its own `config.yaml` when
 it starts, so there is no migration step; a failed validation restores the snapshot
-and the previous selection. AgentPier supports only the release it pins; the one
+and the previous selection.
+
+<a id="hermes-update-validation"></a>**Validation.** The new release counts only once
+the agents that ran before the update run on it (`hermesUpdateHost` and
+`hermesUpdateMaintenance` in `runtimes/hermes/wiring.js`). Before the stop the host
+notes every set that was ready. Its start then waits until each of them is ready
+again, which is the readiness the runtime defines: the RPC bridge reported the
+gateway and the JSON-RPC client connected over it. The wait follows the supervisor's
+own restarts, so a first start that dies and a second one that stays up is a valid
+update. It ends as failed when a set gave up (`failed`, after five starts in a row
+that never got ready), when a set was stopped although it was started, or after 3
+minutes (`readyWaitMs`): one whole start of the supervisor, which gives a gateway 2
+minutes to get ready, and a restart after it. Processes that die at once fail much
+earlier, after the supervisor's five starts (about 15 seconds of pauses). The
+journal's validation step then checks that those sets are still ready. A failure
+records `diagnosticStep` (`start` or `validate`), `diagnosticCheck`
+(`roster:<runtimeAgentId>`, the agent whose set was not ready) and
+`diagnosticErrorCode` (the set's diagnostic: `HERMES_START_FAILED`,
+`HERMES_START_TIMEOUT`, `HERMES_EXITED`, `HERMES_PREPARE_FAILED`, …) in Hermes's
+journal and the server log, the snapshot and the previous selection are restored, the
+previous release starts again, and the group shows "The new version did not start.
+The previous version and the agents' data were restored; you can update again."
+(`UPDATE_ROLLED_BACK`). The previous installation is removed by retention only after
+an update that completed, so it is still there for every rollback.
+
+Agents that did not run before the update never decide it: an archived agent is not
+started, and a set that had failed, was still starting or had been stopped is started
+on the new release as before but not waited for. With no Hermes agent, or none
+running, the update commits as soon as the selection is switched. The rollback starts
+the previous release through the same wait; a set that does not get ready there
+either is logged and left to its supervisor, and the update still ends `rolled_back`
+(Hermes has no recovery action the owner could run). The regression tests are
+`tests/integration/hermes-update-validation.test.js` (the journal over the fake
+installation's real processes).
+
+AgentPier supports only the release it pins; the one
 rollback target is the previous pin (now `v0.23.5`), and the homes it
 compiles run on both: the RPC bridge and the team plugin read and write Hermes's store
 through `persistence_assembly`, the bridge mints its tickets with
@@ -913,7 +948,7 @@ restores each home from the snapshot taken before the update, so `v0.23.5` reads
 own schema 54 again; a home `v1.0.8` migrated is never handed to `v0.23.5`.
 A native contract (`tests/integration/hermes-update-contract.test.js`)
 updates an agent from the previous release to the pinned one this way, a rollback first
-and then a commit. Runtime retention keeps the installations a selection,
+and then a commit, and finds the agent's set ready the moment each of them returns. Runtime retention keeps the installations a selection,
 candidate or backup names. The owner's advanced settings apply to the Hermes version they were
 approved for ([Hermes runtime](hermes-runtime.md#advanced-settings)): each start writes
 them for the installation it runs, so an activated or rolled-back version they are not
