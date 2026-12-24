@@ -8,12 +8,15 @@ import { issueGatewayCertificate } from "../../server/features/assistants/runtim
 // Mirrors the managed Gateway transport: loopback WSS with a certificate whose
 // public half is written to a private file that the client pins.
 // `refusals[method]`: errors the method answers first, one per request, before its
-// normal answer.
+// normal answer. `owner`: the Gateway owner's profile as OpenClaw 2026.12.18 keeps
+// it (`displayName`); users.self reads it and users.setDisplayName writes it
+// (unless `owner.keeps`), answered after `owner.delay` ms.
 export async function gatewayFixture({
   token = "fixture",
   delay = 0,
   features,
   refusals = {},
+  owner,
 } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-gateway-tls-"));
   const { cert, key } = issueGatewayCertificate();
@@ -38,6 +41,20 @@ export async function gatewayFixture({
       if (refusals[req.method]?.length) {
         const error = refusals[req.method].shift();
         ws.send(JSON.stringify({ type: "res", id: req.id, ok: false, error }));
+        return;
+      }
+      if (owner && ["users.self", "users.setDisplayName"].includes(req.method)) {
+        if (req.method === "users.setDisplayName" && !owner.keeps)
+          owner.displayName = req.params.displayName;
+        const payload = {
+          profile: { id: "gateway-owner", displayName: owner.displayName },
+        };
+        setTimeout(
+          () =>
+            ws.readyState === 1 &&
+            ws.send(JSON.stringify({ type: "res", id: req.id, ok: true, payload })),
+          owner.delay || 0,
+        );
         return;
       }
       const ok =

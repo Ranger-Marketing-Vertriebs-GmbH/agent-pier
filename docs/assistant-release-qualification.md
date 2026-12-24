@@ -1595,6 +1595,14 @@ The runtime cross-version test checks schema 48.
   (`openclaw-routine-accounts.js`) follows the version it runs: on 2026.12.18 it
   corrects only a job that records another account than its agent's, on the rollback
   target also one that records none. The routine account contract pins both.
+- **The owner's name in every turn.** 2026.12.18 names the sender of a turn to the
+  model from the Gateway owner's profile and fills an unnamed profile with the full
+  name of the operating system account. AgentPier gives that profile the fixed name
+  `Owner` at every connection, before the connection is ready
+  (`gateway-owner-name.js`,
+  [assistant-gateway.md](assistant-gateway.md#gateway-transport-and-authentication));
+  found after v2.25.0-rc.2, whose turns carried the account's name. The owner name
+  contract pins it.
 - **A call refused while the Gateway starts.** 2026.12.18 inspects the agent
   databases of an unclean stop before it listens, and for a moment after it reports
   ready it may refuse a method with `UNAVAILABLE`, `retryable`,

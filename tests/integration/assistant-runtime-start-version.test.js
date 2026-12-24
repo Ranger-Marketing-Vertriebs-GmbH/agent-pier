@@ -82,3 +82,50 @@ test("the startup settle does not grow the next start's readiness budget", async
   // Measured at the connection: the settle wait is bounded by the deadline itself.
   assert.ok(runtime.lastReadyMs < 450, `${runtime.lastReadyMs} ms`);
 });
+
+// GatewayClient.connect fails with OWNER_NAME while the Gateway owner's profile does
+// not carry AgentPier's name (gateway-owner-name.js): no turn may be sent then.
+test("a start repeats a refused owner name and never reports ready without it", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-owner-name-start-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const entryPath = path.join(dataDir, "alive.mjs");
+  fs.writeFileSync(entryPath, "setInterval(() => {}, 1000)");
+  const refused = () =>
+    Object.assign(Error("Assistant Gateway unavailable (OWNER_NAME)."), {
+      code: "OWNER_NAME",
+    });
+  let refusals = 2;
+  let connects = 0;
+  const seen = [];
+  const runtime = new RuntimeSupervisor({
+    dataDir,
+    install: async () => ({ nodePath: process.execPath, entryPath, version: "fixture" }),
+    timing: { readyMs: 700, readyPollMs: 50, restartMs: 60000 },
+    clientFactory: () =>
+      Object.assign(new EventEmitter(), {
+        ready: false,
+        async connect() {
+          connects++;
+          if (refusals-- > 0) throw refused();
+          this.ready = true;
+        },
+        close() {
+          this.ready = false;
+        },
+      }),
+  });
+  t.after(() => runtime.close());
+  runtime.on("status", (status) => seen.push(status.availability));
+  await runtime.start();
+  assert.equal(connects, 3);
+  assert.equal(runtime.status().availability, "ready");
+  await runtime.stop();
+
+  refusals = Infinity;
+  seen.length = 0;
+  await assert.rejects(runtime.start(), { code: "OWNER_NAME" });
+  assert.equal(seen.includes("ready"), false);
+  assert.equal(runtime.status().availability, "failed");
+  assert.equal(runtime.status().diagnostic, "OWNER_NAME");
+  assert.equal(runtime.client?.ready ?? false, false);
+});
