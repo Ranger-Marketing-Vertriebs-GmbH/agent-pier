@@ -51,12 +51,12 @@ test("the Ultra prompt also reads in a 256-color tmux", () => {
   });
 });
 
-// Codex 0.177.3 draws an orange › on Max; Persistent keeps the bold ›.
+// Codex 0.180.0 draws an orange › on Max; Persistent keeps the bold ›.
 for (const [name, model] of [
-  ["codex-0177-max.json", "GPT-6.3-Astra max"],
-  ["codex-0177-persistent.json", "GPT-6.3-Astra persistent"],
+  ["codex-0180-max.json", "GPT-6.3 Astra max"],
+  ["codex-0180-persistent.json", "GPT-6.3 Astra persistent"],
 ]) {
-  test(`the Codex 0.177.3 composer reads in ${name}`, () => {
+  test(`the Codex 0.180.0 composer reads in ${name}`, () => {
     const screens = JSON.parse(
       fs.readFileSync(new URL(`../fixtures/tui-input/${name}`, import.meta.url)),
     );
@@ -79,7 +79,7 @@ for (const [name, model] of [
 test("an orange › that is not Codex's styled prompt stays unread", () => {
   const { idle: max } = JSON.parse(
     fs.readFileSync(
-      new URL("../fixtures/tui-input/codex-0177-max.json", import.meta.url),
+      new URL("../fixtures/tui-input/codex-0180-max.json", import.meta.url),
     ),
   );
   const styled = "\x1b[1m\x1b[38;2;255;178;66m›\x1b[0m ";
