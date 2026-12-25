@@ -14,7 +14,11 @@ import { setTimeout as delay } from "node:timers/promises";
 //   write reached), or before a plugin or config operation entered
 //   (`details.mutationAccepted: false`);
 // - one of a read, which changes nothing either way: a models.list that a newer
-//   catalog generation superseded (2026.11.2), the auth status or a probe;
+//   catalog generation superseded (2026.11.2), the auth status or a probe; and a
+//   chat.history that OpenClaw 2026.12.18 could not read in one piece (retryAfterMs
+//   250, `details` only `{ method }`): the session's run changed during both of its
+//   two attempts ("session run changed while reading history", around the end of a
+//   run), its history worker was busy, or the transcript projection was rebuilding;
 // - a sessions.send with its idempotency key that OpenClaw 2026.11.6 refused because
 //   the session changed between the request's authorization and the turn's admission
 //   (INVALID_REQUEST "session changed before sessions.send; retry the request",
@@ -33,7 +37,7 @@ import { setTimeout as delay } from "node:timers/promises";
 // (a drain usually closes it: the supervisor reconnects, and a request sent before
 // the new connection's handshake would break it), and never once that connection
 // closed while waiting. Each repeat waits what the Gateway asks, 250 ms to 2 s.
-// A list or status read may take whatever is left of the caller's timeout; any other
+// A list, status or history read may take whatever is left of the caller's timeout; any other
 // call, a probe or a write, only goes again with at least `fullShare` of its own
 // timeout left, so it ends in an answer, not an ambiguous timeout.
 const beforeDispatch = new Set([
@@ -45,9 +49,10 @@ export const repeatableReads = new Set([
   "models.list",
   "models.authStatus",
   "models.probe",
+  "chat.history",
 ]);
 // Reads that may run in whatever time is left.
-const shortReads = new Set(["models.list", "models.authStatus"]);
+const shortReads = new Set(["models.list", "models.authStatus", "chat.history"]);
 const fullShare = 0.75;
 
 /** Whether a refusal frame's error says the Gateway did not dispatch the request. */
