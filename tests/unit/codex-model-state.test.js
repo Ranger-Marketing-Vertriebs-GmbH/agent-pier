@@ -140,13 +140,13 @@ test("Codex 0.169.1 is ready with its footer wrapped over a long working directo
   assert.equal(currentModel("codex", quoted), null);
 });
 
-test("Codex 0.177.3 reads GPT-6.3-Astra's footer at every captured level", async () => {
+test("Codex 0.180.0 reads GPT-6.3 Astra's footer at every captured level", async () => {
   const { modelPromptReady } =
     await import("../../server/features/models/model-parser.js");
   for (const [name, expected] of [
-    ["codex-0177-composer-persistent.ansi", "GPT-6.3-Astra persistent"],
+    ["codex-0180-composer-persistent.ansi", "GPT-6.3 Astra persistent"],
     // Max colors the prompt orange and, right after /model, dims the footer.
-    ["codex-0177-composer-max.ansi", "GPT-6.3-Astra max"],
+    ["codex-0180-composer-max.ansi", "GPT-6.3 Astra max"],
   ]) {
     const raw = await fs.readFile(
       new URL(`../fixtures/models/${name}`, import.meta.url),

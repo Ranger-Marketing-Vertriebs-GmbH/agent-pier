@@ -39,17 +39,21 @@ opens Codex's "Advanced Reasoning" list (Max, Ultra), a picker of its own. Ultra
 to the conversation only and turns the composer prompt into a purple `»`
 (`tests/fixtures/tui-input/codex-0173-ultra.json`).
 
-`codex-0177-*.ansi` are Codex 0.177.3 screens (120 × 40) on `gpt-6.3-astra`, taken on
-2026-12-12 the same way (disposable `HOME` and `CODEX_HOME`, a custom provider at an
+`codex-0180-*.ansi` are Codex 0.180.0 screens (120 × 40) on `gpt-6.3-astra`, taken on
+2026-12-25 the same way (disposable `HOME` and `CODEX_HOME`, a custom provider at an
 unreachable loopback address, a private tmux socket; the working directory is
-`~/fixture` in that `HOME`): `-model-select.ansi` (`/model`, GPT-6.3-Astra current),
+`~/fixture` in that `HOME`): `-model-select.ansi` (`/model`, GPT-6.3 Astra current),
 `-effort.ansi` with the new level Persistent between Extra high and "More reasoning…",
 `-effort-persistent.ansi` (Persistent focused), `-effort-current-persistent.ansi`
 (Persistent current), `-effort-more.ansi` ("More reasoning…" focused), and the
 composer between gray rules after `/model` chose Persistent (`-composer-persistent.ansi`,
-bold `›`) and Max (`-composer-max.ansi`, an orange `›` and a dimmed footer). The
-Advanced Reasoning list and the Ultra prompt looked the same on 0.177.3 as on 0.173.0
-and were not captured again; the older captures above stand for them.
-`tests/fixtures/tui-input/codex-0177-max.json` and `codex-0177-persistent.json` hold the
+bold `›`) and Max (`-composer-max.ansi`, an orange `›` and a dimmed footer, the last
+frame of the two seconds in which Codex slides the old name out of the footer and
+shows "M A X" there; until then the footer names no model). 0.180.0 writes the model
+names with spaces ("GPT-6.3 Astra") where 0.177.3 and the app-server's `model/list`
+write hyphens. The Advanced Reasoning list read the same on 0.180.0 as on 0.173.0; it
+and the Ultra prompt were not captured again, and the older captures above stand for
+them.
+`tests/fixtures/tui-input/codex-0180-max.json` and `codex-0180-persistent.json` hold the
 composer of a Codex started with `model_reasoning_effort="max"` or `"persistent"`, empty
 and with a draft.

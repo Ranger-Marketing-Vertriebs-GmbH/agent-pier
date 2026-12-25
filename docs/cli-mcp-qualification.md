@@ -15,7 +15,7 @@ AGENTPIER_CLI_MCP_LOGIN_PROBE=1 AGENTPIER_CLI_CONTRACT_DATA_DIR=<AgentPier data 
   node --test tests/integration/cli-mcp-login-probe.test.js
 ```
 
-Qualified versions: Claude Code 2.1.340, Codex 0.177.3, OpenCode 1.19.6, the minimum versions of [CLI updates](cli-updates.md#minimum-cli-versions). On 2026-12-12 the Codex cases of the native-entry contract and the login probe and the brokered Codex login (now pinned to 0.177.3) passed with Codex 0.177.3; on 2026-12-09 all three passed with Claude Code 2.1.340, Codex 0.175.0 and OpenCode 1.19.6. Earlier runs: on 2026-12-03 with Claude Code 2.1.335, Codex 0.173.0 and OpenCode 1.19.6; on 2026-11-20 with Claude Code 2.1.329, Codex 0.169.1 and OpenCode 1.19.6; on 2026-11-29 the native-entry contract with Claude Code 2.1.332, Codex 0.172.0 and OpenCode 1.19.6, and the brokered Codex login with Codex 0.172.0. OpenCode 2 is not qualified: it has no `mcp debug`, prints another `mcp list`, and its per-user background service on a fixed port fails in a second temporary HOME ([CLI updates](cli-updates.md#opencode-2)). They were first qualified with Claude Code 2.1.296, Codex 0.160.1 and OpenCode 1.18.35.
+Qualified versions: Claude Code 2.1.340, Codex 0.180.0, OpenCode 1.19.6, the minimum versions of [CLI updates](cli-updates.md#minimum-cli-versions). On 2026-12-25 the native-entry contract, the login probe and the brokered Codex login (now pinned to 0.180.0) passed with Codex 0.180.0, run beside Claude Code 2.1.358 and OpenCode 1.19.6; on 2026-12-12 the Codex cases of the three passed with Codex 0.177.3; on 2026-12-09 all three passed with Claude Code 2.1.340, Codex 0.175.0 and OpenCode 1.19.6. Earlier runs: on 2026-12-03 with Claude Code 2.1.335, Codex 0.173.0 and OpenCode 1.19.6; on 2026-11-20 with Claude Code 2.1.329, Codex 0.169.1 and OpenCode 1.19.6; on 2026-11-29 the native-entry contract with Claude Code 2.1.332, Codex 0.172.0 and OpenCode 1.19.6, and the brokered Codex login with Codex 0.172.0. OpenCode 2 is not qualified: it has no `mcp debug`, prints another `mcp list`, and its per-user background service on a fixed port fails in a second temporary HOME ([CLI updates](cli-updates.md#opencode-2)). They were first qualified with Claude Code 2.1.296, Codex 0.160.1 and OpenCode 1.18.35.
 
 The temporary HOME (`tests/helpers/cli-contract.js` `isolatedHome()`) also holds
 `CODEX_HOME`, the XDG directories and Claude Code's `CLAUDE_CONFIG_DIR` and
@@ -117,7 +117,7 @@ Details from the probe:
   delivered to that listener completes the login (`authenticated`).
 
 Built for Codex in AgentPier-managed accounts (docs/mcp.md, "Codex accounts";
-`server/features/mcp-servers/codex-mcp-logins.js`). What it relies on in Codex 0.177.3 (first established with 0.160.1),
+`server/features/mcp-servers/codex-mcp-logins.js`). What it relies on in Codex 0.180.0 (first established with 0.160.1),
 established by `codex-mcp-login-contract.test.js`:
 
 - `codex -c mcp_oauth_credentials_store="file" -c mcp_oauth_callback_url="<base>" mcp
