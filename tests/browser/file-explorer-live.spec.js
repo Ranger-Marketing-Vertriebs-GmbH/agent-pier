@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -161,10 +162,10 @@ test("owned live Explorer creates, transfers, edits, resolves and restores", asy
     const editor = page.getByRole("textbox", { name: `Document content: ${document}` });
     await expect(editor).toBeVisible();
     if (process.platform === "darwin") {
-      await editor.fill("first-save");
+      await fillEditor(editor, "first-save");
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-      await editor.fill("local-edit");
+      await fillEditor(editor, "local-edit");
       await fs.writeFile(document, "disk-edit!");
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(

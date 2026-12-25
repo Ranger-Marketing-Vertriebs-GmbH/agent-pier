@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import { stubContext } from "../helpers/live-stub.js";
 import { actionsFixture } from "../helpers/file-actions-browser.js";
 import { baseURL } from "../helpers/browser.js";
@@ -246,7 +247,10 @@ test("a tab close uses the retained-draft guard and restores focus after cancell
   );
   await page.getByRole("button", { name: "Open in editor", exact: true }).click();
   await openExplorerDisclosure(page, ".explorer-path-options");
-  await page.getByRole("textbox", { name: `Document content: ${path}` }).fill("draft");
+  await fillEditor(
+    page.getByRole("textbox", { name: `Document content: ${path}` }),
+    "draft",
+  );
   const close = page.getByRole("button", { name: `Close tab ${path}`, exact: true });
   await close.click();
   await expect(page.getByRole("dialog", { name: "Save changes?" })).toBeVisible();
@@ -338,9 +342,10 @@ test("mobile editor keeps multiple tabs, a dirty draft, and conflict controls", 
           exact: true,
         })
         .tap();
-      await mobile
-        .getByRole("textbox", { name: new RegExp(firstPath) })
-        .fill("local dirty draft");
+      await fillEditor(
+        mobile.getByRole("textbox", { name: new RegExp(firstPath) }),
+        "local dirty draft",
+      );
       await expect(mobile.getByRole("tab")).toHaveCount(2);
       const closeButtons = mobile.locator(".file-editor-tab-close");
       await expect(closeButtons).toHaveCount(2);
@@ -506,7 +511,7 @@ test("file shortcuts do not intercept CodeMirror editing", async ({ page }) => {
   await page.getByRole("button", { name: "a.txt", exact: true }).click();
   await page.getByRole("button", { name: "Open in editor", exact: true }).click();
   const editor = page.getByRole("textbox", { name: `Document content: ${path}` });
-  await editor.fill("keep this");
+  await fillEditor(editor, "keep this");
   await editor.press("ControlOrMeta+a");
   await editor.press("Delete");
   await expect(editor).toHaveText("");

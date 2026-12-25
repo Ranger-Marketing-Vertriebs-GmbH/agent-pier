@@ -1,6 +1,7 @@
 // A saved split view at /views/:id: panes side by side with live sessions and agent
 // chats, saved tabs and ratios, stale panes, renaming, presence and the narrow note.
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import { baseURL } from "../helpers/browser.js";
 import { navigateTo } from "../helpers/navigation.js";
 import {
@@ -209,7 +210,7 @@ for (const language of ["en", "de"]) {
       await files.getByText("readme.txt", { exact: true }).click();
       await files.getByRole("button", { name: text.open, exact: true }).click();
       const editor = files.getByRole("textbox", { name: text.editor("readme.txt") });
-      await editor.fill("draft");
+      await fillEditor(editor, "draft");
       // Another pane's navigation does not ask about this pane's document.
       await paneOf(page, S1).getByRole("button", { name: "Chat", exact: true }).click();
       await expect.poll(() => layoutWrites(controls).length).toBe(1);
@@ -243,7 +244,7 @@ for (const language of ["en", "de"]) {
       await files.getByText("readme.txt", { exact: true }).click();
       await files.getByRole("button", { name: text.open, exact: true }).click();
       const editor = files.getByRole("textbox", { name: text.editor("readme.txt") });
-      await editor.fill("draft");
+      await fillEditor(editor, "draft");
       await page.getByRole("button", { name: text.deleteView, exact: true }).click();
       const confirm = page.getByRole("dialog").filter({ hasText: "Design review" });
       await confirm.getByRole("button", { name: text.deleteView, exact: true }).click();

@@ -1,5 +1,6 @@
 import { openExplorerDisclosure } from "../helpers/file-explorer-layout.js";
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import {
   explorerFixture,
   explorerContext,
@@ -118,13 +119,13 @@ test("lost reply retries exactly once on explicit action and keeps edits made du
   const content = page.getByRole("textbox", {
     name: "Document content: /home/test/a.txt",
   });
-  await content.fill("attempt");
+  await fillEditor(content, "attempt");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("FILE_INVALID_RESPONSE");
   expect(requests.length).toBe(1);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
-  await content.fill("newer edits");
+  await fillEditor(content, "newer edits");
   reply.resolve();
   await expect(
     page.getByText("Saved the attempted version. Newer edits remain unsaved."),
@@ -210,10 +211,12 @@ test("project drafts survive session, mode and CWD transitions without rebinding
   );
   await page.getByRole("button", { name: "Open in editor", exact: true }).click();
   const content = page.getByRole("textbox", { name: "Document content: folder/a.txt" });
-  await content.fill("project draft");
+  await fillEditor(content, "project draft");
   await spa(page, "/sessions/editor-session/terminal");
   await page.getByRole("button", { name: "Save and continue", exact: true }).click();
   await expect(page.locator(".cm-editor")).toHaveCount(0);
+  // The document on disk ends with a line break; the draft replaces all of it.
+  expect(writes.map((write) => write.bytes.toString())).toEqual(["project draft"]);
   await spa(page, "/sessions/editor-session/files");
   await expect(content).toContainText("project draft");
   await spa(page, "/files?path=%2Fhome%2Ftest");
@@ -221,7 +224,7 @@ test("project drafts survive session, mode and CWD transitions without rebinding
   await expect(content).toContainText("project draft");
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   await spa(page, "/sessions/editor-session/files");
-  await content.fill("stale scope draft");
+  await fillEditor(content, "stale scope draft");
   session.cwd = "/work/two";
   await expect(
     page.getByText(

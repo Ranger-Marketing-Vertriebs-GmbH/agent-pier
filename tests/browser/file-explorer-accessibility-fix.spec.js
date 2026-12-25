@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import { stubContext } from "../helpers/live-stub.js";
 import { actionsFixture } from "../helpers/file-actions-browser.js";
 import { baseURL } from "../helpers/browser.js";
@@ -69,9 +70,10 @@ test("accepted last-tab close restores the surviving open control", async ({ pag
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(open).toBeFocused();
   await page.keyboard.press("Enter");
-  await page
-    .getByRole("textbox", { name: `Document content: ${path}` })
-    .fill("retained draft");
+  await fillEditor(
+    page.getByRole("textbox", { name: `Document content: ${path}` }),
+    "retained draft",
+  );
   await page.getByRole("button", { name: `Close tab ${path}`, exact: true }).click();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(page.getByRole("tab")).toHaveCount(0);
@@ -362,7 +364,7 @@ test("editor search merge and Save As controls retain native keyboard ownership"
   await page.keyboard.press("ControlOrMeta+v");
   await expect(find).toHaveValue("searchable");
 
-  await editor.fill("local conflict draft");
+  await fillEditor(editor, "local conflict draft");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const merge = page.locator(".cm-mergeView .cm-content").first();
   await merge.click();

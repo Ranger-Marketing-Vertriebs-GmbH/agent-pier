@@ -653,6 +653,10 @@ npx playwright show-trace /tmp/traces/process-1/<test folder>/trace.zip
 
 `gh run view <run id>` lists the artifacts of a run; without `-n` the download takes all of them. The folder of a first attempt ends in the project name (`-desktop`), that of a retry in `-retry1`. The traces hold only what the fixtures and the job's disposable server produced: no browser job has secrets, and no spec signs in anywhere else.
 
+### Typing into the file editor
+
+Replace the content of the file editor (CodeMirror) with `fillEditor(editor, text)` from `tests/helpers/file-editor-browser.js`, never with `locator.fill()`. `fill()` selects the content with a DOM range and sends the text at once, while CodeMirror learns of a DOM selection only from the browser's later `selectionchange` event. On a busy runner the text arrives first; CodeMirror still holds its old cursor, reads the browser's replacement as an edit of the first line, and a document that ended with a line break keeps it: the save then carries `draft\n` where the spec expects `draft`. The helper announces the selection before it types, so the order is certain. Typing at the cursor (`pressSequentially`, `keyboard.type`) is not affected.
+
 ### Live socket stub
 
 Every browser spec imports `test` and `expect` from `tests/helpers/browser-test.js`, never from `@playwright/test` (`tests/unit/browser-spec-imports.test.js` enforces this). Its `page` fixture routes the live channel of every page in the default context (the first page and every later one from `context.newPage()` or a popup), `/api/live`, to `stubLive(page, { mode })` from `tests/helpers/live-stub.js` before the spec runs, so live topics answer from the spec's own mocks instead of the test server. Choose the mode with the `live` option:
