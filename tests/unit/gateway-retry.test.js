@@ -76,6 +76,38 @@ test("a method refused while the Gateway still starts is sent again", async (t) 
   assert.equal(sent("config.patch"), 2);
 });
 
+// As OpenClaw 2026.12.18 answers a chat.history it could not read in one piece: the
+// run changed during both of its attempts, or its history worker was busy.
+const historyRefused = (message) => ({
+  code: "UNAVAILABLE",
+  message,
+  retryable: true,
+  retryAfterMs: 1,
+  details: { method: "chat.history" },
+});
+
+test("a history read OpenClaw could not finish is read again", async (t) => {
+  const { client, sent } = await connected(t, {
+    "chat.history": [
+      historyRefused(
+        "session run changed while reading history; reload the conversation",
+      ),
+      historyRefused("session history is busy; retry shortly"),
+    ],
+    // The same answer to a write names no reason that it did nothing.
+    "chat.send": [{ ...historyRefused("busy"), details: { method: "chat.send" } }],
+  });
+  assert.deepEqual(await client.call("chat.history", { sessionKey: "k" }), { value: 42 });
+  assert.equal(sent("chat.history"), 3);
+  // The refusal names its method, so a failure says which call was refused.
+  await assert.rejects(client.call("chat.send", {}), {
+    code: "UNAVAILABLE",
+    retryable: true,
+    method: "chat.send",
+  });
+  assert.equal(sent("chat.send"), 1);
+});
+
 test("a retryable refusal after which OpenClaw may have acted is not repeated", async (t) => {
   const { client, sent } = await connected(t, {
     "models.authLogout": [afterEffect],

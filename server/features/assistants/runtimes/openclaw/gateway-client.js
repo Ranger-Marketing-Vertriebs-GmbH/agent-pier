@@ -188,6 +188,8 @@ export class GatewayClient extends EventEmitter {
                 ),
                 {
                   answered: true,
+                  // The refused method, for logs and test failures (as on a timeout).
+                  method: pending.method,
                   // OpenClaw marks an answer that did nothing and may be repeated
                   // (sessions.create while its model catalog loads, 2026.10.3).
                   // An explicit false says it did nothing and repeating will not help.
@@ -323,7 +325,7 @@ export class GatewayClient extends EventEmitter {
         // The method names the call that went unanswered in logs and test failures.
         reject(Object.assign(gatewayError("TIMEOUT"), { method, timeoutMs }));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer, final });
+      this.pending.set(id, { resolve, reject, timer, final, method });
       this.ws.send(JSON.stringify({ type: "req", id, method, params }), (error) => {
         if (!error) return;
         clearTimeout(timer);

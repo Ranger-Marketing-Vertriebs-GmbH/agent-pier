@@ -1609,6 +1609,23 @@ The runtime cross-version test checks schema 48.
   `details.reason: "startup-sidecars"` (about one start in five in the admission
   contract). The refusal comes before any handler runs, so `gateway-retry.js` now
   sends such a call again like one refused for a restart.
+- **A history read refused around a run's end.** `chat.history` reads a session twice
+  at most and answers `UNAVAILABLE`, `retryable`, `retryAfterMs: 250`, `details` only
+  `{ method: "chat.history" }` when it could not read it in one piece: the session's
+  run changed during both attempts ("session run changed while reading history;
+  reload the conversation"), its history worker was busy ("session history is busy;
+  retry shortly") or the transcript projection was rebuilding. A read changes
+  nothing, so `gateway-retry.js` reads again within the call's timeout, like a
+  refused `models.list`; before, such an answer failed a history page and left a
+  generated image uncopied until the chat was read again. Found after the v2.25.0
+  release run, where the image contract failed on macOS and Linux arm64 with this
+  kind of refusal (`UNAVAILABLE`, `retryable`, 250 ms, no reason) after the
+  completion turn had started. The run kept neither the refused method nor the
+  Gateway log; locally only `chat.history` answered so, under CPU load with parallel
+  reads (up to 155 refusals in one contract run, none reaching the caller since),
+  never a `sessions.send` sent while the completion run ended. A refusal the Gateway
+  answers now carries its `method`, as a timeout does, so a test failure names the
+  call.
 - **Summarising inside the next turn.** A session that grew too long is compacted
   inside the next turn's run; the checkpoint's own model request reports `run_status`
   / `starting_model` between the `compaction` stream's start and end, which ended
