@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import { explorerFixture, selectEnglish } from "../helpers/file-explorer-browser.js";
 import { baseURL } from "../helpers/browser.js";
 import { navigateTo } from "../helpers/navigation.js";
@@ -53,7 +54,7 @@ test("English guarded navigation keeps full history, saves CRLF/BOM, and offers 
   const content = page.getByRole("textbox", { name: `Document content: ${path}` });
   await expect(content).toBeVisible();
   await expect(page.locator(".cm-editor")).toHaveCount(1);
-  await content.fill("Changed\nworld\n");
+  await fillEditor(content, "Changed\nworld\n");
   await page.getByRole("button", { name: "Close document", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Save changes?" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();

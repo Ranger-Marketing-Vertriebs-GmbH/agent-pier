@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import { explorerFixture, selectEnglish } from "../helpers/file-explorer-browser.js";
 import { baseURL } from "../helpers/browser.js";
 import { navigateTo } from "../helpers/navigation.js";
@@ -57,7 +58,7 @@ async function setup(page, { english = true, saveError = null, saveGate = null }
   const editor = page.getByRole("textbox", {
     name: english ? `Document content: ${path}` : `Dokumentinhalt: ${path}`,
   });
-  await editor.fill("draft");
+  await fillEditor(editor, "draft");
   return editor;
 }
 
@@ -137,7 +138,7 @@ test("an obsolete save continuation cannot resolve a newer navigation decision",
 }) => {
   const saveGate = deferred();
   const first = await setup(page, { saveGate });
-  await first.fill("original");
+  await fillEditor(first, "original");
   const secondPath = "/home/test/second.txt";
   await page.evaluate(
     (next) => {
@@ -150,9 +151,9 @@ test("an obsolete save continuation cannot resolve a newer navigation decision",
   const second = page.getByRole("textbox", {
     name: `Document content: ${secondPath}`,
   });
-  await second.fill("second draft");
+  await fillEditor(second, "second draft");
   await page.getByRole("tab", { name: path, exact: true }).click();
-  await first.fill("first draft");
+  await fillEditor(first, "first draft");
   await expect(first).toHaveText("first draft");
   await navigateTo(page, "Settings");
   await page.getByRole("button", { name: "Save and continue", exact: true }).click();
@@ -171,10 +172,10 @@ test("an obsolete save continuation cannot resolve a newer navigation decision",
 
 test("Back restores the indexed route once while the guard decides", async ({ page }) => {
   const editor = await setup(page);
-  await editor.fill("original");
+  await fillEditor(editor, "original");
   await navigateTo(page, "Settings");
   await navigateTo(page, "Files");
-  await editor.fill("draft after history");
+  await fillEditor(editor, "draft after history");
   const committedURL = page.url();
   await page.goBack({ waitUntil: "commit" }).catch(() => {});
   await expect(page.getByRole("heading", { name: "Save changes?" })).toBeVisible();
@@ -185,11 +186,11 @@ test("Back restores the indexed route once while the guard decides", async ({ pa
 
 test("accepted Back replays once to the indexed route", async ({ page }) => {
   const editor = await setup(page);
-  await editor.fill("original");
+  await fillEditor(editor, "original");
   await navigateTo(page, "Settings");
   const targetURL = page.url();
   await navigateTo(page, "Files");
-  await editor.fill("history draft");
+  await fillEditor(editor, "history draft");
   await page.goBack({ waitUntil: "commit" }).catch(() => {});
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(page).toHaveURL(targetURL);
@@ -202,11 +203,11 @@ test("application navigation during history replay reconciles before push", asyn
   page,
 }) => {
   const editor = await setup(page);
-  await editor.fill("original");
+  await fillEditor(editor, "original");
   await navigateTo(page, "Settings");
   await navigateTo(page, "Files");
   await expect(page).toHaveURL(/\/files\?path=/);
-  await editor.fill("interleaved draft");
+  await fillEditor(editor, "interleaved draft");
   const committedURL = page.url();
   await page.goBack({ waitUntil: "commit" }).catch(() => {});
   await expect(page.getByRole("heading", { name: "Save changes?" })).toBeVisible();
@@ -245,12 +246,12 @@ test("rapid Back Back keeps the latest indexed intent and cancellation restores 
   page,
 }) => {
   const editor = await setup(page);
-  await editor.fill("original");
+  await fillEditor(editor, "original");
   await navigateTo(page, "Settings");
   await navigateTo(page, "Files");
   await navigateTo(page, "Settings");
   await navigateTo(page, "Files");
-  await editor.fill("rapid draft");
+  await fillEditor(editor, "rapid draft");
   const current = {
     url: page.url(),
     length: await page.evaluate(() => history.length),
@@ -281,11 +282,11 @@ test("rapid Back Forward returns to the current indexed entry without a stale co
     });
   });
   const editor = await setup(page);
-  await editor.fill("original");
+  await fillEditor(editor, "original");
   await navigateTo(page, "Settings");
   await navigateTo(page, "Files");
   await expect(page).toHaveURL(/\/files\?path=/);
-  await editor.fill("forward draft");
+  await fillEditor(editor, "forward draft");
   const current = {
     url: page.url(),
     length: await page.evaluate(() => history.length),
@@ -310,7 +311,7 @@ test("a newer indexed traversal owns history before an older save completes", as
 }) => {
   const saveGate = deferred();
   const editor = await setup(page, { saveGate });
-  await editor.fill("original");
+  await fillEditor(editor, "original");
   await navigateTo(page, "Connections");
   const target = {
     url: page.url(),
@@ -318,7 +319,7 @@ test("a newer indexed traversal owns history before an older save completes", as
   };
   await navigateTo(page, "Settings");
   await navigateTo(page, "Files");
-  await editor.fill("overlap draft");
+  await fillEditor(editor, "overlap draft");
   const length = await page.evaluate(() => history.length);
   await page.goBack({ waitUntil: "commit" }).catch(() => {});
   await expect(page.getByRole("heading", { name: "Save changes?" })).toBeVisible();
@@ -398,9 +399,9 @@ test("navigation rechecks an earlier tab protected during a later decision", asy
   const second = page.getByRole("textbox", {
     name: `Document content: ${secondPath}`,
   });
-  await second.fill("second draft");
+  await fillEditor(second, "second draft");
   await page.getByRole("tab", { name: path, exact: true }).click();
-  await first.fill("first draft again");
+  await fillEditor(first, "first draft again");
   const committedURL = page.url();
   await navigateTo(page, "Settings");
   await page.getByRole("button", { name: "Save and continue", exact: true }).click();
@@ -431,6 +432,6 @@ test("beforeunload registration follows protected editor state", async ({ page }
   });
   const editor = await setup(page);
   await expect.poll(() => page.evaluate(() => window.__unloadListeners.added)).toBe(1);
-  await editor.fill("original");
+  await fillEditor(editor, "original");
   await expect.poll(() => page.evaluate(() => window.__unloadListeners.removed)).toBe(1);
 });

@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { fillEditor } from "../helpers/file-editor-browser.js";
 import { explorerFixture, selectEnglish } from "../helpers/file-explorer-browser.js";
 import { baseURL } from "../helpers/browser.js";
 
@@ -53,7 +54,7 @@ test("endpoint-mocked first, second and third revisions require fresh replacemen
   );
   await page.getByRole("button", { name: "Open in editor", exact: true }).click();
   const editor = page.getByRole("textbox", { name: `Document content: ${path}` });
-  await editor.fill("draft");
+  await fillEditor(editor, "draft");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const comparison = page.getByRole("region", { name: "Conflict comparison" });
   await expect(comparison).toBeVisible();
@@ -250,7 +251,7 @@ test("manual conflict resolution adopts disk text and format as the dirty baseli
   );
   await page.getByRole("button", { name: "Open in editor", exact: true }).click();
   const editor = page.getByRole("textbox", { name: `Document content: ${path}` });
-  await editor.fill("draft");
+  await fillEditor(editor, "draft");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page
     .getByRole("button", { name: "Continue manual resolution", exact: true })
