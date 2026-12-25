@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { nativePromptState } from "../server/features/sessions/native-prompt.js";
+import { chatInputSnapshot } from "../server/features/sessions/session-chat-input.js";
 
 export async function waitFor(read, predicate, timeout = 15000) {
   const started = performance.now();
@@ -20,6 +22,41 @@ export function summary(samples) {
     p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
     max: sorted.at(-1),
   };
+}
+
+/**
+ * Waits until AgentPier itself reads the CLI's empty prompt box on a start screen that
+ * has stopped changing, and returns how long that took. A fresh Codex draws its
+ * placeholder first, then its status footer, then its tips above the prompt. Until the
+ * footer shows, and during each redraw, the chat route reads the prompt as unknown and
+ * holds a message (`pending`, `waiting: "starting"`) instead of handing it off. The
+ * probe measures handoffs, so it sends its first message only to a prompt the route
+ * reads, with the route's own snapshot.
+ */
+export async function waitForReadablePrompt({ manager, session, settleMs = 300 }) {
+  const started = performance.now();
+  const read = () => chatInputSnapshot(manager, session);
+  let screen, since;
+  await waitFor(
+    read,
+    (shot) => {
+      const now = performance.now();
+      if (
+        nativePromptState(session.tool, shot).state !== "empty" ||
+        shot.raw !== screen
+      ) {
+        screen = shot.raw;
+        since = now;
+        return false;
+      }
+      return now - since >= settleMs;
+    },
+    30000,
+  ).catch(async (error) => {
+    console.error("PROMPT_UNREADABLE", JSON.stringify(await read()));
+    throw error;
+  });
+  return performance.now() - started - settleMs;
 }
 
 export async function waitForProbeBinding({ fixture, session, tool, capture, env }) {

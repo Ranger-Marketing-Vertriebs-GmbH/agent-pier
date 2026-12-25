@@ -1,5 +1,10 @@
 import { probePromptSpike } from "./probe-chat-tui-prompt.mjs";
-import { waitFor, summary, waitForProbeBinding } from "./probe-chat-tui-utils.mjs";
+import {
+  waitFor,
+  summary,
+  waitForProbeBinding,
+  waitForReadablePrompt,
+} from "./probe-chat-tui-utils.mjs";
 import { startQueueStreamProbe } from "./probe-queue-stream.mjs";
 import * as claude from "./probe-claude-startup.mjs";
 import { probeCodexHookTrust } from "./probe-codex-hook-trust.mjs";
@@ -376,6 +381,10 @@ async function probeNative(fixture, cleanup) {
     } else if (tool === "claude") {
       await claude.prepareClaude({ fixture, session, capture, keys, options, waitFor });
     } else await waitFor(capture, (screen) => screen.includes("Ask anything"));
+    const promptReadableMs =
+      httpMode && tool === "codex"
+        ? await waitForReadablePrompt({ manager, session })
+        : undefined;
     if (bound && bootstrap) {
       await paste(manager, session, "AP_PROBE_BOOTSTRAP");
       await waitFor(capture, (screen) =>
@@ -475,7 +484,15 @@ async function probeNative(fixture, cleanup) {
           : tool === "claude"
             ? /Press up to edit queu|ctrl\+x ctrl\+s to send/.test(screen)
             : screen.includes("QUEUED")),
-    );
+    ).catch(async (error) => {
+      // What the provider was asked and the screen before the second message.
+      console.error(
+        "QUEUE_NOT_SHOWN",
+        JSON.stringify(provider.events),
+        busy.replaceAll(fixture.root, "<temporary-root>"),
+      );
+      throw error;
+    });
     snapshots.queued = await snapshot();
     await queueProbe?.queued(secondReceipt);
     await queueProbe?.additional(send);
@@ -552,6 +569,7 @@ async function probeNative(fixture, cleanup) {
           paneSize: { width: 120, height: 35 },
           nativeBinding: bound,
           bindingAtFirstInput,
+          promptReadableMs,
           directBootstrap: bootstrap,
           tool,
           version,
