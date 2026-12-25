@@ -49,6 +49,27 @@ separately from caller-start-to-receipt and visible-echo latency. Native runs us
 one stable delivery ID per HTTP operation, without automatically retrying failed
 operations. Without `--http`, measurements describe direct tmux input only.
 
+With `--http`, the Codex probe sends its first message only once AgentPier reads
+Codex's empty prompt on a start screen that has stopped changing, using the route's
+own snapshot (`waitForReadablePrompt`; the report's `promptReadableMs` is the wait
+after the placeholder appeared, 66 to 98 ms on the settled runs of 2026-12-25). A fresh
+Codex draws its start screen in steps: first the placeholder `Ask Codex to do anything`
+above a `? for shortcuts` footer, then the status footer (`probe default · ~/project`),
+then its tips above the prompt, which move the composer down. Until the status footer
+is there the route reads the prompt as unknown and, in a session younger than two
+minutes, holds the message as `pending` with `waiting: "starting"` (see
+[Chat never blocks on terminal state](#chat-never-blocks-on-terminal-state-2026-09-23));
+the probe asserts `handed-off` and
+failed on its first message whenever it was faster than the footer.
+
+Without `--bound`, the Codex probe's queue step is not reliable with Codex 0.177.4 and
+0.180.0 (2026-12-25): Codex sends the second message to the provider at once, about
+1.5 s into the held response, instead of listing it under "Messages to be submitted
+after next tool call", and the step times out (`QUEUE_NOT_SHOWN` prints the provider's
+requests and the busy screen). It failed in all 9 runs with 0.177.4 and in 4 of 6 with
+0.180.0. With `--bound`, which adds AgentPier's hooks as every AgentPier session has
+them, the second message was queued in every run of both versions.
+
 ## Native input characterization
 
 ### Original explicit fresh input policy (2026-09-12)
