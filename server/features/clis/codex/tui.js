@@ -180,9 +180,13 @@ function promptReady(screen) {
   return chars.length === 0 || chars.every((x) => x.dim);
 }
 
+const spaced = (label) => label.replaceAll("-", " ");
 /**
  * The model behind the name the picker displays, for a reload: a listed label or id
  * (`models` from history.models), else "<name> <effort>" with a reasoning effort.
+ * Codex 0.180.0 writes a name in its picker and footer with spaces where the
+ * app-server's `displayName` has hyphens ("GPT-6.3 Astra" for "GPT-6.3-Astra", "GPT-6
+ * Astra" for "GPT-6-Astra"), so labels compare with hyphens read as spaces.
  * Without a list only an exact id that `observed` or `fallback` confirms counts.
  */
 function resolveDisplayed(
@@ -192,7 +196,7 @@ function resolveDisplayed(
   const lookup = (name) => {
     const matches = new Set(
       (codexModels || [])
-        .filter((model) => model.label === name || model.modelId === name)
+        .filter((model) => spaced(model.label) === spaced(name) || model.modelId === name)
         .map((model) => identifier(model.modelId))
         .filter(Boolean),
     );

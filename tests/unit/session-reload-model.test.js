@@ -119,13 +119,29 @@ test("Codex native display capitalization preserves the canonical OpenAI model o
       reasoningEffort: "max",
     },
   );
-  // Codex 0.177.3's footer on GPT-6.3-Astra's new level (codex-0177-composer-*.ansi).
+  // Codex 0.180.0's footer (codex-0180-composer-*.ansi) writes spaces where the
+  // app-server's display name (model/list) has hyphens.
+  const listed = [
+    { modelId: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
+    { modelId: "gpt-6.2-astra", label: "GPT-6.2-Astra" },
+    { modelId: "gpt-6-astra", label: "GPT-6-Astra" },
+    { modelId: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
+  ];
   assert.deepEqual(
-    resolve("codex", "GPT-6.3-Astra persistent", "gpt-6.2-astra", {
-      models: [{ modelId: "gpt-6.3-astra", label: "GPT-6.3-Astra" }],
-    }),
+    resolve("codex", "GPT-6.3 Astra persistent", "gpt-6.2-astra", { models: listed }),
     { modelId: "gpt-6.3-astra", reasoningEffort: "persistent" },
   );
+  assert.deepEqual(resolve("codex", "GPT-6 Astra", "gpt-6.2-astra", { models: listed }), {
+    modelId: "gpt-6-astra",
+  });
+  assert.deepEqual(
+    resolve("codex", "GPT-6.1 Terra high", "gpt-6.2-astra", { models: listed }),
+    { modelId: "gpt-6.1-terra", reasoningEffort: "high" },
+  );
+  // Two listed models that read alike stay unresolved.
+  unresolved("codex", "GPT-6 Astra", "gpt-6.2-astra", {
+    models: [...listed, { modelId: "gpt-6-astra-2", label: "GPT 6 Astra" }],
+  });
   assert.deepEqual(
     resolve("codex", "GPT-6.1-Sol", "gpt-6-astra", {
       models: [{ modelId: "gpt-6.1-sol", label: "GPT-6.1-Sol" }],

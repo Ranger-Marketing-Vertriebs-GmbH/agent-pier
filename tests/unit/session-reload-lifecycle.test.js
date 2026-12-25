@@ -234,8 +234,9 @@ test("Codex reload keeps GPT-6.3-Astra's persistent reasoning level", async () =
   f.services.history.readCodexModels = async () => [
     { modelId: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
   ];
-  // Codex 0.177.3's footer (codex-0177-composer-persistent.ansi).
-  f.services.models.read = async () => ({ currentModel: "GPT-6.3-Astra persistent" });
+  // Codex 0.180.0's footer (codex-0180-composer-persistent.ansi); model/list keeps
+  // the hyphen.
+  f.services.models.read = async () => ({ currentModel: "GPT-6.3 Astra persistent" });
   const plan = await f.prepareReload(f.session, "native-exact");
   assert.deepEqual(plan.launch.args.slice(0, 4), [
     "--model",
