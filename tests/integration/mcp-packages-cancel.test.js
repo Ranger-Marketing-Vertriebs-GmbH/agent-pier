@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runProcessTree } from "../../server/features/mcp-packages/child-process-tree.js";
-import { attach, deferred, harness } from "../helpers/mcp-packages-harness.js";
+import { attach, harness } from "../helpers/mcp-packages-harness.js";
 import {
   createPackaged,
   installsOf,
@@ -46,20 +46,30 @@ function treeCi(t, { ignoreTerm = false } = {}) {
   });
   const trap = ignoreTerm ? "process.on('SIGTERM',()=>{});" : "";
   const grandchild = `${trap}setInterval(()=>{},1e3)`;
+  // Written beside and renamed: the reader below polls for the file, and a file that
+  // is written in place exists, still empty, before its content arrives.
   const child = `${trap}
     const g = require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "ignore" });
-    require("fs").writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify([process.pid, g.pid]));
+    require("fs").writeFileSync(${JSON.stringify(`${pidFile}.part`)}, JSON.stringify([process.pid, g.pid]));
+    require("fs").renameSync(${JSON.stringify(`${pidFile}.part`)}, ${JSON.stringify(pidFile)});
     setInterval(()=>{},1e3);`;
-  const started = deferred();
+  let started;
+  const tree = new Promise((resolve, reject) => (started = { resolve, reject }));
   const onCi = async (options) => {
     const run = runProcessTree(process.execPath, ["-e", child], options);
-    run.catch(() => {});
-    while (!fs.existsSync(pidFile)) await new Promise((r) => setTimeout(r, 20));
+    // A tree that ends before it reported its pids fails the test instead of leaving
+    // it waiting for them.
+    let ended = null;
+    run.catch((error) => started.reject((ended = error)));
+    while (!fs.existsSync(pidFile)) {
+      if (ended) throw ended;
+      await new Promise((r) => setTimeout(r, 20));
+    }
     pids.push(...JSON.parse(fs.readFileSync(pidFile, "utf8")));
     started.resolve();
     await run;
   };
-  return { onCi, started: started.promise, pids };
+  return { onCi, started: tree, pids };
 }
 const alive = (pid) => {
   try {
