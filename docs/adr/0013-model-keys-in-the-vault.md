@@ -535,7 +535,9 @@ against a loopback fake provider through the vault's forwarder: a 4-minute silen
 6-minute stream and an answer head at 9 minutes (scaled 1:50, with control cases the
 bounds cut; unscaled against the real daemon with `AGENTPIER_LONG_TESTS=1`), 100 MiB in
 each direction, 256 streams over 4 holders with a 65th of one holder answered 429 and a
-fifth holder 503, a client abort and backpressure.
+fifth holder 503, a client abort and backpressure. The 256 streams arrive at once, which
+overflows the accept queue of the forwarder socket on macOS (128 places): the door tries
+a refused connect again within a bound (`tests/integration/vault-exchange-connect.test.js`).
 
 `tests/integration/model-vault-e2e.test.js` runs a real vault daemon, unprivileged, with
 connections moved at a start, and with `AGENTPIER_CLI_MODEL_DOOR_CONTRACT=1` the real
