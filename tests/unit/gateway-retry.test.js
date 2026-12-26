@@ -314,3 +314,16 @@ test("repeats wait the minimum or what is asked, capped, within the caller's tim
   );
   assert.equal(calls, 1);
 });
+
+test("the first attempt gets the caller's whole timeout, whatever the clock reads next", async () => {
+  // A clock that moves on between the deadline's reading and the attempt's, as the
+  // real one does across a millisecond's edge: the attempt once got 9 of 10 ms, and
+  // its TIMEOUT named 9 as the call's budget.
+  let clock = 0;
+  const timeouts = [];
+  await repeating("slow", async (timeoutMs) => timeouts.push(timeoutMs), {
+    timeoutMs: 10,
+    now: () => clock++,
+  });
+  assert.deepEqual(timeouts, [10]);
+});
