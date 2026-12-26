@@ -61,7 +61,7 @@ export function pickerFooter(lines, start = -1) {
   const index = lines.findLastIndex(
     (line, position) =>
       position > start &&
-      /^\s*(?:↑\/↓ to navigate · |(?:press )?enter to (?:confirm|save|expand|collapse)|enter (?:select|confirm|default|apply) · |s to use this session only · )/i.test(
+      /^\s*(?:↑\/↓ to navigate · |(?:press )?enter to (?:confirm|save|expand|collapse)|enter (?:select|confirm|default|apply|session) · |s to use this session only · )/i.test(
         line.text,
       ),
   );
@@ -75,13 +75,15 @@ export function pickerFooter(lines, start = -1) {
   // Codex renders short key hints: "enter select · esc back" while a model still
   // needs an effort, "enter default · s session · esc back" on the last step, and
   // "enter apply · s session · esc back" on a level it applies to this
-  // conversation only (Ultra, Codex 0.173).
+  // conversation only (Ultra, Codex 0.173). In a session started at Max (`-c
+  // model_reasoning_effort`, as after a reload) 0.180.0's Advanced Reasoning list
+  // offers the session alone: "enter session · esc back".
   // Claude Code puts the session-only key first ("s to use this session only ·
   // Enter to save · Esc to cancel") and names its expander's action; 2.1.337
   // leads with "↑/↓ to navigate · " where the width allows. A generic
   // confirmation reads "Press enter to confirm or esc to cancel".
   return /^(?:press )?enter to confirm or esc to cancel$/i.test(footer) ||
-    /^enter (?:select|confirm|default|apply) · (?:s session · )?esc back$/i.test(
+    /^enter (?:select|confirm|default|apply|session) · (?:s session · )?esc back$/i.test(
       footer,
     ) ||
     /^(?:↑\/↓ to navigate · )?(?:s to use this session only · )?enter to (?:save|confirm|expand|collapse) · esc to cancel$/i.test(
@@ -108,9 +110,11 @@ export function pickerTitle(lines, matches) {
 /**
  * The numbered options of a Claude or Codex picker. `wrapped`: descriptions
  * continue on indented rows (Claude wraps them at mobile terminal widths).
+ * `numbers` holds the number each option's row shows.
  */
 export function numberedOptions(lines, start, kind, { wrapped = false } = {}) {
-  const options = [];
+  const options = [],
+    numbers = [];
   let selected = null,
     current = null;
   let descriptionColumn = Infinity;
@@ -134,6 +138,7 @@ export function numberedOptions(lines, start, kind, { wrapped = false } = {}) {
       .replace(/\s*\(current\)/g, "")
       .trim();
     const id = String(options.length);
+    numbers.push(Number(row[2]));
     options.push({
       id,
       label,
@@ -149,7 +154,7 @@ export function numberedOptions(lines, start, kind, { wrapped = false } = {}) {
         .match(/currently (.+?)\)\s*(?:·|$)/)?.[1]
         ?.replace(/\(1M context$/, "(1M context)") ||
       active.label.replace(/\s*\((?:default|recommended)\)/g, "");
-  return { options, selected, current };
+  return { options, selected, current, numbers };
 }
 
 /** The parsed picker, or null when its options cannot be trusted. */

@@ -22,32 +22,67 @@ const { snapshots, palette, multiline } = JSON.parse(
 );
 const filled = JSON.parse(
   fs.readFileSync(
-    new URL("../fixtures/tui-input/codex-0175-filled.json", import.meta.url),
+    new URL("../fixtures/tui-input/codex-0180-filled.json", import.meta.url),
   ),
 );
 const empty = { state: "empty", text: "" };
 
-// With a known terminal background Codex fills its composer rows instead.
+// With a known terminal background Codex fills its composer rows instead (screens of
+// Codex 0.180.0 with a ChatGPT login, in truecolor and in 256 colors).
 test("the filled Codex composer reads like the plain one", () => {
-  for (const name of ["empty", "truecolor"]) {
+  for (const [name, model] of [
+    ["idle", "GPT-6.3 Astra max"],
+    ["after", "GPT-6.3 Astra max"],
+    ["ultraIdle", "GPT-6.3 Astra ultra"],
+    ["palette", "GPT-6.3 Astra low"],
+    ["paletteUltra", "GPT-6.3 Astra ultra"],
+    ["paletteMax", "GPT-6.3 Astra max"],
+  ]) {
     const frame = filled[name];
     assert.match(frame.raw, /\x1b\[48;[25];/, name);
     assert.deepEqual(inspectChatComposer("codex", frame.raw, frame.pane), empty, name);
     assert.equal(nativePromptState("codex", frame).state, "empty", name);
     assert.equal(modelPromptReady("codex", frame.raw), true, name);
-    assert.equal(currentModel("codex", frame.raw), "Probe medium", name);
+    assert.equal(currentModel("codex", frame.raw), model, name);
     assert.equal(parseSessionActivity("codex", frame.raw).state, "idle", name);
   }
-  const { draft, multiline } = filled;
-  assert.deepEqual(inspectChatComposer("codex", draft.raw, draft.pane), {
-    state: "text",
-    text: "hello draft",
-  });
-  assert.equal(modelPromptReady("codex", draft.raw), false);
-  assert.deepEqual(nativePromptState("codex", multiline), {
+  for (const [name, model] of [
+    ["draft", "GPT-6.3 Astra max"],
+    ["ultraDraft", "GPT-6.3 Astra ultra"],
+    ["paletteUltraDraft", "GPT-6.3 Astra ultra"],
+  ]) {
+    const frame = filled[name];
+    assert.deepEqual(
+      inspectChatComposer("codex", frame.raw, frame.pane),
+      { state: "text", text: "hello draft" },
+      name,
+    );
+    assert.equal(modelPromptReady("codex", frame.raw), false, name);
+    assert.equal(currentModel("codex", frame.raw), model, name);
+    assert.equal(parseSessionActivity("codex", frame.raw).state, "idle", name);
+  }
+  assert.deepEqual(nativePromptState("codex", filled.multiline), {
     state: "draft",
     rows: ["a", "b"],
   });
+  // The Ultra » and the orange Max ›, in truecolor and as palette colors.
+  assert.match(filled.ultraIdle.raw, /\x1b\[38;2;186;130;255m»\x1b\[0m\x1b\[48;2;/);
+  assert.match(filled.paletteUltra.raw, /\x1b\[38;5;141m»\x1b\[0m\x1b\[48;5;/);
+  assert.match(filled.paletteMax.raw, /\x1b\[38;5;215m›\x1b\[0m\x1b\[48;5;/);
+});
+
+test("a turn above the filled composer reads as working", () => {
+  for (const [name, composer] of [
+    ["busy", empty],
+    ["busyDraft", { state: "text", text: "AP_PROBE_SECOND" }],
+    ["held", empty],
+  ]) {
+    const frame = filled[name];
+    assert.equal(parseSessionActivity("codex", frame.raw).state, "working", name);
+    assert.deepEqual(inspectChatComposer("codex", frame.raw, frame.pane), composer, name);
+    assert.equal(currentModel("codex", frame.raw), "GPT-6.3 Astra max", name);
+  }
+  assert.match(filled.held.raw, /Queued follow-up inputs\n.*↳ .*AP_PROBE_SECOND/);
 });
 
 test("the bordered Codex composer reads like the plain one", () => {

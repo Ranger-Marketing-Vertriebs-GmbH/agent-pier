@@ -223,3 +223,39 @@ test("a model id with shell characters is still not an identifier", () => {
     { modelId: undefined, unresolved: "a;rm -rf b" },
   );
 });
+
+// The app-server's `model/list` of Codex 0.180.0 with a ChatGPT login (2026-12-26): id,
+// display name and reasoning efforts. The picker and footer write the names of the
+// nine listed models with spaces.
+test("every model and reasoning level of Codex 0.180.0's catalog resolves on a reload", () => {
+  const catalog = [
+    ["gpt-6.3-astra", "GPT-6.3-Astra", "low medium high xhigh max ultra persistent"],
+    ["gpt-6.2-astra", "GPT-6.2-Astra", "low medium high xhigh max ultra"],
+    ["gpt-6.2-sol", "GPT-6.2-Sol", "low medium high xhigh max ultra"],
+    ["gpt-reserve", "GPT-Reserve", "low medium high xhigh max"],
+    ["gpt-6.1-terra", "GPT-6.1 Terra", "low medium high xhigh max ultra"],
+    ["gpt-6.1-sol", "GPT-6.1-Sol", "low medium high xhigh max ultra"],
+    ["gpt-6-astra", "GPT-6-Astra", "low medium high xhigh max ultra"],
+    ["gpt-6-sol", "GPT-6-Sol", "low medium high xhigh max ultra"],
+    ["gpt-6-luna", "GPT-6-Luna", "low medium high xhigh max"],
+    ["gpt-5.6-sol", "GPT-5.6-Sol", "low medium high xhigh max ultra"],
+    ["gpt-5.6-terra", "GPT-5.6-Terra", "low medium high xhigh max ultra"],
+    ["gpt-5.6-luna", "GPT-5.6-Luna", "low medium high xhigh max"],
+    ["codex-auto-review", "Codex Auto Review", "low medium high xhigh max"],
+  ];
+  const models = catalog.map(([modelId, label]) => ({ modelId, label }));
+  const options = { models, fallbackModel: "gpt-6-luna" };
+  for (const [modelId, label, efforts] of catalog) {
+    // "GPT-6.3 Astra": the hyphen after "GPT" stays, the others read as spaces.
+    const shown = label.replace(/(?<!^GPT)-/g, " ");
+    for (const name of new Set([shown, label, modelId])) {
+      assert.deepEqual(resolve("codex", name, null, options), { modelId }, name);
+      for (const reasoningEffort of efforts.split(" "))
+        assert.deepEqual(
+          resolve("codex", `${name} ${reasoningEffort}`, null, options),
+          { modelId, reasoningEffort },
+          name,
+        );
+    }
+  }
+});

@@ -1,0 +1,40 @@
+  [38;2;99;168;248m>_ [1m[39mOpenAI Codex[0;2m (v0.180.0)[0m
+     [2m/fixture[0m
+
+[2m• [0mModel changed to gpt-6.3-astra ultra for this conversation
+
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m[39m› [0m[38;2;238;238;238m[48;2;68;68;68mRun the shell command [38;2;166;227;161msleep 30[38;2;238;238;238m once, then reply with only: ok[39m
+[38;2;238;238;238m
+[39m[49m
+[2m• [0mI’ll run [38;2;166;227;161msleep 30[39m once and wait for it to finish.
+[2m    ▸ Ran sleep 30
+[0m
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m› [0m[38;2;238;238;238m[48;2;68;68;68mAP_PROBE_SECOND
+
+[39m[49m
+[2m• [0mok
+
+[2m  Worked for 36s • 08:43
+[0m
+[2m• [0mModel changed to gpt-6.3-astra high for this session only
+
+[2m• [0mModel changed to gpt-6.3-astra xhigh for this session only
+
+[2m• [0mModel changed to gpt-5.6-luna max for this session only
+
+
+  [1mSelect Model and Effort[0m
+
+[38;2;99;168;248m↑[39m
+  2. GPT-6.2 Astra           [2mPrevious generation model for complex coding and professional work.[0m
+  3. GPT-6.2 Sol             [2mFast, go-to model for coding and everyday work.[0m
+  4. GPT-6.1 Terra           [2mEfficient model that excels at visual understanding and computer use.[0m
+  5. GPT-6.1 Sol             [2mPrevious generation model for coding and everyday work.[0m
+  6. GPT-6 Astra             [2mPrevious generation model for complex coding and professional work.[0m
+  7. GPT-6 Sol               [2mLegacy model for coding and everyday work.[0m
+  8. GPT-6 Luna              [2mFast and affordable model for easier tasks.[0m
+[1;7m› 9. GPT-5.6 Luna (current)  [0;7mLegacy fast model for simpler tasks.[1m
+[0m
+  [1menter[0;2m select · [0;1mesc[0;2m back

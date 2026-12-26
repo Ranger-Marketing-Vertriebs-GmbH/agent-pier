@@ -50,35 +50,140 @@ test("Codex 0.160 pickers with short key-hint footers are recognized", async () 
     null,
   );
 });
-test("Codex 0.173 lists Max and Ultra behind its More reasoning… row", async () => {
-  const effort = parseModelPicker("codex", await fixture("codex-0173-effort.ansi"));
-  assert.equal(effort?.kind, "effort");
+test("Codex 0.180.0 lists Max and Ultra behind its More reasoning… row", async () => {
+  // A model without Ultra and Persistent, and Max as the current level.
+  const luna = parseModelPicker("codex", await fixture("codex-0180-effort-luna.ansi"));
+  assert.equal(luna?.kind, "effort");
+  assert.equal(luna.title, "Select Reasoning Level for GPT-5.6 Luna");
   assert.deepEqual(
-    effort.options.map((o) => o.label),
-    ["Low (default)", "Medium", "High", "Extra high", "More reasoning…"],
+    luna.options.map((o) => o.label),
+    ["Low", "Medium (default)", "High", "Extra high", "More reasoning…"],
   );
+  const max = parseModelPicker("codex", await fixture("codex-0180-effort-max.ansi"));
+  assert.equal(max.options.find((o) => o.current)?.label, "More reasoning…");
+  assert.equal(max.selected, "5");
   // Enter on the row opens Codex's own "Advanced Reasoning" list, a picker of its own.
-  for (const [name, current] of [
-    ["codex-0173-advanced.ansi", null],
-    ["codex-0173-advanced-max.ansi", "Max"],
+  for (const [name, levels, current, selected] of [
+    ["codex-0180-advanced.ansi", ["Max", "Ultra"], null, "0"],
+    ["codex-0180-advanced-max.ansi", ["Max", "Ultra"], "Max", "0"],
+    ["codex-0180-advanced-ultra.ansi", ["Max", "Ultra"], null, "1"],
+    ["codex-0180-advanced-luna.ansi", ["Max"], null, "0"],
+    // A session started at Max: "enter session · esc back", over a filled background.
+    ["codex-0180-advanced-session.ansi", ["Max", "Ultra"], "Ultra", "1"],
   ]) {
     const advanced = parseModelPicker("codex", await fixture(name));
     assert.equal(advanced?.kind, "effort", name);
     assert.equal(advanced.title, "Advanced Reasoning");
     assert.deepEqual(
       advanced.options.map((o) => o.label),
-      ["Max", "Ultra"],
+      levels,
+      name,
     );
-    assert.equal(advanced.options.find((o) => o.current)?.label ?? null, current);
-    assert.equal(advanced.selected, "0");
+    assert.equal(advanced.options.find((o) => o.current)?.label ?? null, current, name);
+    assert.equal(advanced.selected, selected, name);
     assert.equal(advanced.selectKey, "Enter");
+    // The list's own rows are no composer footer ("enter default · …").
+    assert.equal(currentModel("codex", await fixture(name)), null, name);
   }
+  assert.match(await fixture("codex-0180-advanced-session.ansi"), /enter\S* session · /);
   // The same title quoted above the composer is no picker.
-  const quoted = await fixture("codex-0173-advanced.ansi");
+  const quoted = await fixture("codex-0180-advanced.ansi");
   assert.equal(
     parseModelPicker("codex", quoted.trimEnd() + "\n› Ask Codex\n  model medium"),
     null,
   );
+});
+test("Codex 0.180.0's model list of nine reads by its row numbers", async () => {
+  const names = [
+    "GPT-6.3 Astra",
+    "GPT-6.2 Astra",
+    "GPT-6.2 Sol",
+    "GPT-6.1 Terra",
+    "GPT-6.1 Sol",
+    "GPT-6 Astra",
+    "GPT-6 Sol",
+    "GPT-6 Luna",
+    "GPT-5.6 Luna",
+  ];
+  for (const [name, first, selected, current, window] of [
+    [
+      "codex-0180-models-top.ansi",
+      0,
+      "0",
+      "GPT-6.3 Astra",
+      { above: false, below: true },
+    ],
+    ["codex-0180-models-end.ansi", 1, "8", null, { above: true, below: false }],
+    [
+      "codex-0180-models-end-current.ansi",
+      1,
+      "8",
+      "GPT-5.6 Luna",
+      { above: true, below: false },
+    ],
+  ]) {
+    const menu = parseModelPicker("codex", await fixture(name));
+    assert.equal(menu?.kind, "model", name);
+    assert.deepEqual(
+      menu.options.map((o) => [o.id, o.label]),
+      names.slice(first, first + 8).map((label, i) => [String(first + i), label]),
+      name,
+    );
+    assert.equal(menu.selected, selected, name);
+    assert.equal(menu.currentModel, current, name);
+    assert.deepEqual(menu.window, window, name);
+  }
+});
+test("the chat lists and chooses a Codex model the native list hides", async () => {
+  const top = await fixture("codex-0180-models-top.ansi");
+  const end = await fixture("codex-0180-models-end.ansi");
+  const idle = JSON.parse(await fixture("../tui-input/codex-0180-ultra.json")).idle.raw;
+  const { sessions, state, calls } = fakeManager("codex", idle);
+  const down = Array(8).fill("Down").join();
+  state.onKeys = (keys) => {
+    if (keys.join() === "Enter") state.screen = state.screen === idle ? top : idle;
+    else if (keys.join() === down && state.screen === top) state.screen = end;
+    else if (keys.join() === down.replaceAll("Down", "Up") && state.screen === end)
+      state.screen = top;
+  };
+  const models = new ModelController({ sessions, timeout: 300 });
+  const opened = await models.open("one");
+  // Down to the hidden ninth row and back to the model that was selected.
+  assert.deepEqual(calls.slice(-2), [Array(8).fill("Down"), Array(8).fill("Up")]);
+  assert.equal(state.screen, top);
+  assert.deepEqual(
+    opened.picker.options.map((o) => o.label),
+    [
+      "GPT-6.3 Astra",
+      "GPT-6.2 Astra",
+      "GPT-6.2 Sol",
+      "GPT-6.1 Terra",
+      "GPT-6.1 Sol",
+      "GPT-6 Astra",
+      "GPT-6 Sol",
+      "GPT-6 Luna",
+      "GPT-5.6 Luna",
+    ],
+  );
+  assert.equal(opened.picker.selected, "0");
+  assert.equal(opened.currentModel, "GPT-6.3 Astra");
+  assert.deepEqual((await models.read("one")).picker.options, opened.picker.options);
+  calls.length = 0;
+  await models.select("one", { token: opened.picker.token, optionId: "8" });
+  assert.deepEqual(calls, [Array(8).fill("Down"), ["Enter"]]);
+  // Opened on the last row, the walk goes up for the hidden first one.
+  state.screen = end;
+  calls.length = 0;
+  const scrolled = await models.open("one");
+  assert.deepEqual(calls, [Array(8).fill("Up"), Array(8).fill("Down")]);
+  assert.equal(scrolled.picker.options.length, 9);
+  assert.equal(scrolled.picker.selected, "8");
+  // A list whose rows do not move is left as it is shown.
+  state.onKeys = null;
+  state.screen = top;
+  models.remove("one");
+  const stuck = await models.open("one");
+  assert.equal(stuck.picker.options.length, 8);
 });
 test("Codex 0.180.0 lists Persistent among GPT-6.3 Astra's reasoning levels", async () => {
   const select = parseModelPicker("codex", await fixture("codex-0180-model-select.ansi"));
@@ -121,14 +226,14 @@ test("Codex 0.180.0 lists Persistent among GPT-6.3 Astra's reasoning levels", as
 test("choosing More reasoning… in the chat shows the advanced levels", async () => {
   const { sessions, state, calls } = fakeManager(
     "codex",
-    await fixture("codex-0173-effort.ansi"),
+    await fixture("codex-0180-effort.ansi"),
   );
-  const focused = await fixture("codex-0173-effort-more.ansi");
-  const advanced = await fixture("codex-0173-advanced.ansi");
-  const ultra = await fixture("codex-0173-advanced-ultra.ansi");
-  const applied = "• Model changed to gpt-6.2-sol ultra for this conversation\n› x\n";
+  const focused = await fixture("codex-0180-effort-more.ansi");
+  const advanced = await fixture("codex-0180-advanced.ansi");
+  const ultra = await fixture("codex-0180-advanced-ultra.ansi");
+  const applied = "• Model changed to gpt-6.3-astra ultra for this conversation\n› x\n";
   state.onKeys = (keys) => {
-    if (keys.join() === "Down,Down,Down,Down") state.screen = focused;
+    if (keys.join() === "Down,Down,Down,Down,Down") state.screen = focused;
     else if (keys.join() === "Enter")
       state.screen = state.screen === focused ? advanced : applied;
     else if (keys.join() === "Down") state.screen = ultra;
@@ -137,9 +242,9 @@ test("choosing More reasoning… in the chat shows the advanced levels", async (
   const opened = await models.read("one");
   const result = await models.select("one", {
     token: opened.picker.token,
-    optionId: "4",
+    optionId: "5",
   });
-  assert.deepEqual(calls, [["Down", "Down", "Down", "Down"], ["Enter"]]);
+  assert.deepEqual(calls, [Array(5).fill("Down"), ["Enter"]]);
   assert.equal(result.picker?.title, "Advanced Reasoning");
   assert.deepEqual(
     result.picker.options.map((o) => o.label),
