@@ -76,6 +76,15 @@ const read = (name, fallback) => {
     return fallback;
   }
 };
+// Written whole, then renamed: the fake usbmuxd, the fake test session and the
+// tracker's devicectl read these files at any moment, and half a phone list reads
+// as no phone, which is a phone unplugged.
+const write = (name, text) => {
+  const file = path.join(state, name);
+  const temporary = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, text);
+  fs.renameSync(temporary, file);
+};
 const behaviour = () => read("wda-behaviour.json", {});
 const log = (entry) => {
   try {
@@ -96,10 +105,7 @@ const setPhone = (change) => {
   const found = list.find((entry) => entry.udid === udid);
   if (!found) return;
   Object.assign(found, change);
-  fs.writeFileSync(
-    path.join(state, "iphones.json"),
-    `${JSON.stringify(list, null, 2)}\n`,
-  );
+  write("iphones.json", `${JSON.stringify(list, null, 2)}\n`);
 };
 const isLocked = () => (iphone ? phone().locked === true : locked);
 const fakePng = () =>
@@ -318,14 +324,10 @@ process.on("SIGTERM", () => process.exit(0));
 // An iPhone's runner names the ports it got under the phone's own (fake-usbmuxd.mjs).
 const devicePorts = [option("device-port"), option("device-mjpeg-port")];
 const routes = (change) => {
-  const file = path.join(state, "ports.json");
-  let ports = {};
-  try {
-    ports = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {}
+  const ports = read("ports.json", {});
   ports[udid] = change(ports[udid] ?? {});
   try {
-    fs.writeFileSync(file, JSON.stringify(ports));
+    write("ports.json", JSON.stringify(ports));
   } catch {}
 };
 const listen = (target, listenPort) =>
