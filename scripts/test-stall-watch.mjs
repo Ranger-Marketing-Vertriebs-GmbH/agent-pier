@@ -47,10 +47,12 @@ export function stallWatch({ limitMs, cwd = process.cwd() }) {
           tests: [...entry.tests].filter(([, open]) => open > 0).map(([name]) => name),
         }));
     },
-    /** Starts the file's limit again, after its processes were stopped. */
-    touch(file, now) {
-      const entry = running.get(file);
-      if (entry) entry.last = now;
+    /**
+     * Starts every running file's limit again. Called after the watch itself kept
+     * the runner busy: no event was read meanwhile, so that time says nothing.
+     */
+    resume(now) {
+      for (const entry of running.values()) entry.last = Math.max(entry.last, now);
     },
   };
 }
@@ -155,7 +157,10 @@ export function stacksOf(pid, { lines = 200, platform = process.platform } = {})
  * fails the file and continues. Without a process left to stop the run cannot go
  * on: the runner ends itself, which fails the run without a retry.
  */
-export function stopStalled(watch, { now = Date.now(), cwd = process.cwd() } = {}) {
+export function stopStalled(
+  watch,
+  { now = Date.now(), cwd = process.cwd(), clock = Date.now } = {},
+) {
   const stalled = watch.stalled(now);
   if (!stalled.length) return;
   const list = processes();
@@ -172,7 +177,11 @@ export function stopStalled(watch, { now = Date.now(), cwd = process.cwd() } = {
       } catch {
         /* Gone meanwhile. */
       }
-    if (tree.length) watch.touch(stall.file, now);
-    else process.kill(process.pid, "SIGTERM");
+    if (!tree.length) process.kill(process.pid, "SIGTERM");
   }
+  // Listing, sampling and stopping block the runner for seconds per file, on a loaded
+  // host for longer than a short limit. Counted from `now`, a file stopped above was
+  // stalled again at the next check, before the runner had read that it ended: its
+  // processes were gone by then, and that ended the whole run instead of the file.
+  watch.resume(clock());
 }

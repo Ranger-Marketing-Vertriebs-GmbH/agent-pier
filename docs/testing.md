@@ -57,7 +57,9 @@ synchronous call waits on is in it), on macOS also with the call graph of up to 
 of those processes (`sample`, one second), and those processes are killed. The file then
 fails by name and takes part in the retry; when no process is left to kill, the runner
 ends the run instead. A synchronous child process in a test still gets its own
-`timeout`, which fails faster and with the command's output.
+`timeout`, which fails faster and with the command's output. Listing, sampling and
+killing block the runner for seconds; the watch starts every running file's limit
+again afterwards, so that time is never read as a second stall.
 
 The contract steps of `assistant-runtime.yml` call `node --test` directly, with
 `--test-force-exit`: since Node 24 a file whose timed-out test left a handle open (a
