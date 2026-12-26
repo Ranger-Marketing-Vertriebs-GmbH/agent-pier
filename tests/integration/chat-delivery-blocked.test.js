@@ -20,9 +20,13 @@ function setup(t, model, { afterSubmit } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-blocked-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const manager = claudeModelManager(model, { createdAt: "x" });
+  // Short settles for the model, which answers at once. The clear keeps the product's
+  // own time limit: it ends as soon as the box is empty, and a limit of 400 ms here
+  // ran out on a loaded host while a two-line prompt was still being cleared, which
+  // left the message as a draft.
   manager.chatInputTiming = {
     dialog: { settleMs: 30, waitMs: 30 },
-    clear: { settleMs: 30, timeoutMs: 400 },
+    clear: { settleMs: 30 },
     confirm: { timeoutMs: 300 },
   };
   const hooks = { capture: null };
