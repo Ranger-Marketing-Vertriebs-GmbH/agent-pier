@@ -1,4 +1,6 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import net from "node:net";
@@ -13,6 +15,7 @@ import {
   targetAddress,
 } from "../../server/features/previews/preview-targets.js";
 import { freePortRange } from "../helpers/preview-ports.js";
+import { portAvailable } from "../../server/features/pipelines/run-ports.js";
 
 const file = () =>
   path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slots-")), "previews", "slots.json");
@@ -26,6 +29,37 @@ test("freePortRange stays below every port the system hands out, listeners inclu
     const found = await freePortRange(3);
     assert.equal(found.end - found.start, 2);
     assert.ok(found.start > 20999 && found.end + 1000 < 32768, JSON.stringify(found));
+  }
+});
+
+test("freePortRange gives every test process ports no other one gets", async (t) => {
+  // Regression: ranges were picked anywhere in one span, checked free and bound later.
+  // Test files run side by side and a preview service binds every slot of its range,
+  // so two files could pick overlapping ranges and the second found its range full.
+  const helper = new URL("../helpers/preview-ports.js", import.meta.url).href;
+  const script =
+    `const { freePortRange } = await import(${JSON.stringify(helper)});\n` +
+    "console.log(JSON.stringify(await freePortRange(10)));\nprocess.stdin.resume();\n";
+  // Each process keeps its region for as long as it lives.
+  const others = await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      t.after(() => child.kill("SIGKILL"));
+      const [line] = await once(child.stdout, "data");
+      return JSON.parse(String(line));
+    }),
+  );
+  const ranges = [await freePortRange(10), ...others];
+  const region = ({ start }) => Math.floor(start / 100);
+  assert.equal(new Set(ranges.map(region)).size, ranges.length, JSON.stringify(ranges));
+  for (const found of ranges) {
+    assert.equal(region(found), region({ start: found.end }));
+    // Its process holds the region by listening on the region's first port.
+    assert.equal(await portAvailable(region(found) * 100), false, JSON.stringify(found));
+    // The Tailscale listeners of a range (slot + 1000) are never slots of another.
+    assert.equal(Math.floor(found.start / 1000) % 2, 0, JSON.stringify(found));
   }
 });
 
