@@ -46,12 +46,25 @@ test("completed, queued and unknown files are never stalled", () => {
   assert.deepEqual(watch.stalled(100000), []);
 });
 
-test("touching a stalled file starts its limit again", () => {
+test("resuming starts the limit of every running file again, never earlier", () => {
   const watch = stallWatch({ limitMs: 1000, cwd });
   watch.event(whole("test:dequeue"), 0);
-  watch.touch(file, 5000);
+  watch.event(whole("test:dequeue", "tests/b.test.js"), 0);
+  watch.event(whole("test:dequeue", "tests/done.test.js"), 0);
+  watch.event(whole("test:complete", "tests/done.test.js"), 10);
+  watch.resume(5000);
   assert.deepEqual(watch.stalled(5999), []);
-  assert.equal(watch.stalled(6000).length, 1);
+  assert.deepEqual(
+    watch.stalled(6000).map((stall) => stall.file),
+    [file, "/repo/tests/b.test.js"],
+  );
+  // An event read after the moment it resumes from stays the file's last activity.
+  watch.event(inner("test:dequeue", "late"), 7000);
+  watch.resume(6500);
+  assert.deepEqual(
+    watch.stalled(7999).map((stall) => stall.file),
+    ["/repo/tests/b.test.js"],
+  );
 });
 
 test("a file's processes are the runner's child that runs it and all below", () => {

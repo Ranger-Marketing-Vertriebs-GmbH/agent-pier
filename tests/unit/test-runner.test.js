@@ -186,6 +186,42 @@ test("a file the per-test timeout cannot end is stopped and fails by name", (t) 
   assert.ok(Date.now() - started < 60000);
 });
 
+test("the time the runner needs to stop a stuck file is not a second stall", (t) => {
+  // Regression: the stopped file's limit restarted from the moment the stall was
+  // noticed. On a loaded host listing and sampling its processes took longer than
+  // the limit, so the next check found the file stalled again before the runner had
+  // read its end, with no process left: that ended the whole run, not the file.
+  const block = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);";
+  const root = runnerRoot(t, {
+    "blocked.test.js":
+      'import { setTimeout as pause } from "node:timers/promises";\n' +
+      `test("never returns", async () => { await pause(200); ${block} });\n`,
+    "ok.test.js": 'test("ok", () => {});\n',
+  });
+  // A process list that takes longer than the stall limit, once.
+  const ps = ["/bin/ps", "/usr/bin/ps"].find((file) => fs.existsSync(file));
+  const tools = path.join(root, "tools");
+  fs.mkdirSync(tools);
+  fs.writeFileSync(
+    path.join(tools, "ps"),
+    `#!/bin/sh\nif [ ! -e "${tools}/slow" ]; then : > "${tools}/slow"; sleep 5; fi\nexec ${ps} "$@"\n`,
+    { mode: 0o755 },
+  );
+  const result = runFiles(
+    root,
+    ["--concurrency", "2", "--test-timeout", "2000", "blocked.test.js", "ok.test.js"],
+    { ...quickStall, PATH: `${tools}${path.delimiter}${process.env.PATH}` },
+  );
+  assert.equal(result.signal, null, "the runner must end on its own");
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.equal(fs.existsSync(path.join(tools, "slow")), true, "the slow list was used");
+  assert.equal(result.stderr.match(/STUCK TEST FILE/g)?.length, 1, result.stderr);
+  assert.doesNotMatch(result.stderr, /Its process is gone/);
+  assert.doesNotMatch(result.stdout, /Interrupted while running/);
+  assert.match(result.stdout, /✖ blocked\.test\.js/);
+  assert.match(result.stdout, /✔ ok/);
+});
+
 test("output a finished file's process still holds open ends the run by name", (t) => {
   const root = runnerRoot(t, {
     // The file ends, but its detached child inherited the output the runner reads.
