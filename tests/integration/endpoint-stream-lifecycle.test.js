@@ -19,16 +19,23 @@ test("a slow consumer is not reported as an upstream timeout", async (t) => {
   });
   const client = createUpstreamClient({ baseUrl: up.base });
   t.after(() => client.close());
+  // The idle timeout runs from the request's start, so it bounds the wait for the
+  // answer's head too: on a busy host the process's first request takes over 100 ms.
+  // One second leaves that wait room; only the consumer's hold may outlast it.
+  const idleTimeoutMs = 1000;
   const response = await client.request({
     path: "/s",
     body: {},
     headers: {},
-    idleTimeoutMs: 100,
+    idleTimeoutMs,
   });
   let text = "";
+  let held = false;
   for await (const chunk of response.chunks) {
     text += chunk;
-    await delay(250); // the consumer holds every chunk longer than the idle timeout
+    if (held) continue;
+    held = true;
+    await delay(idleTimeoutMs + 300); // the consumer holds a chunk longer than the timeout
   }
   assert.equal(text, "data: 0\n\ndata: 1\n\ndata: 2\n\n");
 });
