@@ -195,7 +195,7 @@ test("actual authenticated HTTPS clone isolates inherited Git config and stores 
 });
 
 test("real Git failures are sanitized, redirects blocked and only reserved clone directories removed", async (t) => {
-  const { store, dir } = setup(t, { cloneTimeoutMs: 500 });
+  const { store, dir } = setup(t, { cloneTimeoutMs: 60000 });
   const fixture = await gitFixture(t, dir);
   environment(t, { GIT_SSL_CAINFO: fixture.ca });
   const credential = store.createCredential({
@@ -204,6 +204,9 @@ test("real Git failures are sanitized, redirects blocked and only reserved clone
     token: "private-fixture-token",
   });
   for (const repo of ["redirect", "failure", "missing", "hang"]) {
+    // Only the repository that never answers runs into the time limit. With 500 ms
+    // for all four, a Git that needed longer for a refused clone ended as 504 too.
+    if (repo === "hang") store.cloneTimeoutMs = 500;
     await assert.rejects(
       store.clone({
         credentialId: credential.id,
