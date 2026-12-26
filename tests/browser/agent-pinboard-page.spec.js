@@ -137,6 +137,19 @@ async function open(page) {
 const pageFrame = (page) =>
   page.frames().find((frame) => frame.url().includes("/api/pinboard-pages/"));
 
+// The pinned page itself has loaded in the frame. The reader counts the frame's
+// loads to know that it left the page; a link followed before the page's own load
+// (its heading shows earlier) replaces that load, so one load is counted where the
+// spec expects two, and "Back to the page" stays off.
+const pinnedPageLoaded = (page) =>
+  expect
+    .poll(async () => {
+      const frame = pageFrame(page);
+      if (!frame?.url().endsWith("/index.html")) return null;
+      return frame.evaluate(() => document.readyState).catch(() => null);
+    })
+    .toBe("complete");
+
 test("a pinned HTML page shows its images without running its scripts", async ({
   page,
 }, testInfo) => {
@@ -185,9 +198,11 @@ test("a pinned HTML page shows its images without running its scripts", async ({
   expect(state.pages).toEqual(["GET", "GET"]);
 
   // A sibling page opens in the frame; an external link goes nowhere.
+  await pinnedPageLoaded(page);
   await frame.getByRole("link", { name: "Szenen" }).click();
   await expect(frame.getByRole("heading", { name: "Szenen" })).toBeVisible();
   await back.click();
+  await pinnedPageLoaded(page);
   await frame.getByRole("link", { name: "Extern" }).click();
   await expect(back).toBeEnabled();
   expect(page.url()).toBe(baseURL + "/agents/home/chats/dinner");
@@ -206,6 +221,7 @@ test("Back to the page opens a new frame even when the grant arrives first", asy
   const reader = page.locator(".pinboard-reader");
   const frame = page.frameLocator("iframe.pinboard-reader-page");
   const back = reader.getByRole("button", { name: "Back to the page" });
+  await pinnedPageLoaded(page);
   await frame.getByRole("link", { name: "Szenen" }).click();
   await expect(frame.getByRole("heading", { name: "Szenen" })).toBeVisible();
   await expect(back).toBeEnabled();
