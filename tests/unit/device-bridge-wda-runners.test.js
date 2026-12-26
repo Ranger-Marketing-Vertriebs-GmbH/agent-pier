@@ -67,6 +67,17 @@ function wdaServer(state, udid) {
   });
 }
 
+// A range of loopback ports for one fake Mac, at a random place so that test
+// files running beside this one rarely meet. A test holds up to four ports (two
+// simulators) and a fake WDA keeps a port of an ended start until the test ends,
+// so the range is never the last few ports before its end: a start that finds
+// fewer than two free ones answers DEVICE_PORTS_BUSY.
+const PORT_RANGE = 40;
+const portRange = () => {
+  const first = 39200 + Math.floor(Math.random() * 380) * 2;
+  return [first, first + PORT_RANGE - 1];
+};
+
 async function fakeMac(t, more = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wda-runners-"));
   const state = {
@@ -147,7 +158,7 @@ async function fakeMac(t, more = {}) {
     simctl,
     tracker: { refresh: async () => {}, get: () => ({ state: "booted" }) },
     home: { config: path.join(dir, "config.json"), cache: path.join(dir, "cache") },
-    ports: more.ports ?? [39200 + Math.floor(Math.random() * 400) * 2, 39999],
+    ports: more.ports ?? portRange(),
     startMs: 3000,
     callMs: 400,
     ps: (pid) => {
