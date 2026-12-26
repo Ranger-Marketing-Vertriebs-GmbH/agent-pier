@@ -12,7 +12,10 @@ import {
   pairingCommand,
   run,
 } from "../helpers/device-bridge-computer.js";
-import { readConfig } from "../../server/features/device-bridges/client/bridge-home.js";
+import {
+  readConfig,
+  readState,
+} from "../../server/features/device-bridges/client/bridge-home.js";
 
 // The whole way a bridge computer goes, with the built client: the pairing command
 // the owner copies (the served install.sh through real curl and sh), the wrapper,
@@ -60,6 +63,10 @@ async function pairConnectUnpair(t, f, place, command, url) {
   const second = await run(t, place.home.node, [bundle, "start"], place.env).done;
   assert.equal(second.code, 76, second.stdout + second.stderr);
   assert.match(second.stderr, /The bridge already runs \(process \d+\)/);
+  // AgentPier counts the bridge as online from its hello on; the bridge notes it in
+  // its state file, which `status` reads, once the welcome reached it. The two are
+  // apart by the bridge process's next turn, so the note is waited for.
+  await until(() => readState(place.home).online === true, 20_000);
   const status = await run(t, place.home.bin, ["status", "--json"], place.env).done;
   assert.equal(status.code, 0, status.stderr);
   assert.deepEqual(
