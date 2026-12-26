@@ -14,6 +14,13 @@ import { parseProcessTable } from "../../server/features/system-status/process-s
 import { applicationFixture } from "../helpers/application.js";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(check, message, timeoutMs = 5000) {
+  const end = Date.now() + timeoutMs;
+  while (!check()) {
+    assert.ok(Date.now() < end, message);
+    await wait(5);
+  }
+}
 async function temporary(t) {
   const root = await fs.realpath(
     await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-status-")),
@@ -208,20 +215,26 @@ test("the summary history keeps the last 40 points of the details history", asyn
 });
 
 test("live sampling runs only while viewed and the slow disk check idles otherwise", async (t) => {
-  const { status, calls } = sampler({ diskCheckMs: 40 });
+  // The test's clock says when the last view is too long ago. On the real one a host
+  // that stalled for more than the 80 ms idle limit right after the view ended the
+  // live sampling before its second sample.
+  let clock = 10 * 60 * 60 * 1000;
+  const { status, calls } = sampler({ diskCheckMs: 40, now: () => clock });
   t.after(() => status.close());
   await status.summary();
-  await wait(70);
-  const viewed = calls.processes;
-  assert.ok(viewed >= 2, `sampled ${viewed} times while viewed`);
-  await wait(200);
+  await until(() => calls.processes >= 2, "live sampling goes on while viewed");
+  // Nobody looked for longer than the idle limit: the next tick ends the sampling.
+  clock += 81;
+  await until(
+    () => status.liveTimer === null && !status.sampling,
+    "live sampling ends without viewers",
+  );
   const idle = calls.processes;
   await wait(120);
   assert.equal(calls.processes, idle, "no process sampling without viewers");
   const disk = calls.disk;
   status.start();
-  await wait(130);
-  assert.ok(calls.disk > disk, "the slow disk check still runs");
+  await until(() => calls.disk > disk, "the slow disk check still runs");
   assert.equal(calls.processes, idle);
 });
 
