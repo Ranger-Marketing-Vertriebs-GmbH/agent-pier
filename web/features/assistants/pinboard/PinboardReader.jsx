@@ -119,18 +119,21 @@ function PlayerBody({ entry, src, loaded }) {
 // A pinned HTML page as the agent built it, in a frame without scripts, same origin,
 // forms, popups or top navigation; the server's page policy holds besides
 // (agent-pinboard-pages.js). Its links move the frame only, an image link shows the
-// image; "Back to the page" opens the pinned page again under a new grant. Loaded
-// with the frame.
+// image; "Back to the page" opens the pinned page again under a new grant, in a new
+// frame: the frame is keyed by its opening, not by its address alone, because the
+// loading state between two openings is not always rendered (React applies both
+// updates at once when the grant arrives first) and the address can be the same.
+// Loaded with the frame.
 function PageBody({ entry, assistantId, download, loaded }) {
   const [opened, setOpened] = useState(0);
-  const [page, setPage] = useState({ url: null, failed: false });
+  const [page, setPage] = useState({ url: null, failed: false, opening: 0 });
   const [loads, setLoads] = useState(0);
   useEffect(() => {
     let current = true;
-    setPage({ url: null, failed: false });
+    setPage({ url: null, failed: false, opening: opened });
     pinboardApi.page(assistantId, entry.id).then(
-      (url) => current && setPage({ url, failed: false }),
-      () => current && setPage({ url: null, failed: true }),
+      (url) => current && setPage({ url, failed: false, opening: opened }),
+      () => current && setPage({ url: null, failed: true, opening: opened }),
     );
     return () => {
       current = false;
@@ -161,7 +164,7 @@ function PageBody({ entry, assistantId, download, loaded }) {
       </div>
       {page.url ? (
         <iframe
-          key={page.url}
+          key={`${page.opening}:${page.url}`}
           className="pinboard-reader-page"
           src={page.url}
           sandbox=""
