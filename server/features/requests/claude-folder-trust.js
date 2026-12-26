@@ -25,31 +25,61 @@ export function wrappedPath(lines, expected) {
   }
   return offsets.has(expected.length);
 }
+const trustChoices =
+  /([❯ ]*)No, exit ([❯ ]*)Yes, I trust this folder [Ee]nter to confirm · [Ee]sc to cancel$/;
+// The dialog's last own rule and heading, never the top of the screen: Claude prints
+// settings warnings (about permission rules, for example) above it.
+const dialogFrom = (screen, heading) => {
+  const start = [
+    ...screen.matchAll(new RegExp(`(?:^|\\n)(?=\u2500{20,}\\n ${heading}\\n)`, "g")),
+  ].at(-1);
+  return start ? screen.slice(start.index).replace(/^\n/, "") : null;
+};
+const selectedOf = (choices) =>
+  !choices || [choices[1], choices[2]].filter((s) => s.includes("❯")).length !== 1
+    ? null
+    : { selected: choices[2].includes("❯") ? "trust" : "exit" };
+
+// Up to Claude Code 2.1.352: "Accessing workspace:", the path, a safety check.
+function accessingWorkspace(screen, cwd) {
+  const text = dialogFrom(screen, "Accessing workspace:");
+  const match = text?.match(
+    /^─{20,}\n Accessing workspace:\n\n([\s\S]+?)\n\n Quick safety check:/,
+  );
+  if (!match || !wrappedPath(match[1].split("\n"), cwd)) return null;
+  const compact = text.replace(/\s+/g, " ");
+  if (!compact.includes("Claude Code'll be able to read, edit, and execute files here."))
+    return null;
+  return selectedOf(compact.match(new RegExp("Security guide " + trustChoices.source)));
+}
+
+// Claude Code 2.1.358: "Trust this folder?", the path (behind a bar when it wraps), one
+// warning line and "Learn more".
+function trustThisFolder(screen, cwd) {
+  const text = dialogFrom(screen, "Trust this folder\\?");
+  const match = text?.match(
+    /^─{20,}\n Trust this folder\?\n\n([\s\S]+?)\n\n Files here can run code without asking\./,
+  );
+  if (!match) return null;
+  const rows = match[1].split("\n");
+  const barred = rows.every((row) => row.startsWith(" │ "));
+  if (!wrappedPath(barred ? rows.map((row) => row.slice(3)) : rows, cwd)) return null;
+  return selectedOf(
+    text
+      .replace(/\s+/g, " ")
+      .match(
+        new RegExp(
+          "Files here can run code without asking\\. Learn more " + trustChoices.source,
+        ),
+      ),
+  );
+}
+
 export function folderTrustScreen(raw, cwd) {
   if (typeof raw !== "string" || raw.length > 64000 || typeof cwd !== "string")
     return null;
   const screen = stripVTControlCharacters(raw).replaceAll("\u00a0", " ").trim();
-  // Anchor on the dialog's own rule and heading, never on the top of the screen:
-  // Claude prints settings warnings (about permission rules, for example) above it.
-  const start = [
-    ...screen.matchAll(/(?:^|\n)(?=\u2500{20,}\n Accessing workspace:\n)/g),
-  ].at(-1);
-  if (!start) return null;
-  const text = screen.slice(start.index).replace(/^\n/, "");
-  const match = text.match(
-    /^─{20,}\n Accessing workspace:\n\n([\s\S]+?)\n\n Quick safety check:/,
-  );
-  if (!match) return null;
-  if (!wrappedPath(match[1].split("\n"), cwd)) return null;
-  const compact = text.replace(/\s+/g, " ");
-  if (!compact.includes("Claude Code'll be able to read, edit, and execute files here."))
-    return null;
-  const choices = compact.match(
-    /Security guide ([❯ ]*)No, exit ([❯ ]*)Yes, I trust this folder [Ee]nter to confirm · [Ee]sc to cancel$/,
-  );
-  if (!choices || [choices[1], choices[2]].filter((s) => s.includes("❯")).length !== 1)
-    return null;
-  return { selected: choices[2].includes("❯") ? "trust" : "exit" };
+  return trustThisFolder(screen, cwd) || accessingWorkspace(screen, cwd);
 }
 async function json(file) {
   try {

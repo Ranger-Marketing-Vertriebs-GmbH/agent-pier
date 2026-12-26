@@ -338,6 +338,13 @@ strings, as the billing notice needs a real classifier call. Synthetic frames ar
 in `tests/fixtures/requests/claude-startup-prompts.js` and
 `tests/fixtures/requests/claude-folder-trust.js`.
 
+Claude Code 2.1.358 redrew folder trust: the heading is `Trust this folder?`, the
+workspace path follows (behind a `│` bar on every row when it wraps), then one line,
+`Files here can run code without asking.`, and `Learn more`; the choices and the
+footer are unchanged. The chat showed it as an unknown startup menu without
+options. Both layouts are read (`claude-folder-trust.js`), the new one verified with
+2.1.358 at 50 and 120 columns.
+
 ```sh
 node --test tests/unit/claude-startup-prompts.test.js tests/unit/claude-folder-trust.test.js \
   tests/integration/claude-auto-mode-prompts.test.js

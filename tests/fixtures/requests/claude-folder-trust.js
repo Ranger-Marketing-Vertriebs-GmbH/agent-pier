@@ -55,3 +55,42 @@ ${"─".repeat(100)}
 
  enter to confirm · esc to cancel
 `;
+/**
+ * Claude Code 2.1.358 at 120 columns: "Trust this folder?", the path, one warning line.
+ * At 50 columns (`narrow`) the path wraps behind a bar and "Learn more" has its own row.
+ */
+export const folderScreen358 = (
+  cwd = "/fixture/project",
+  selected = "exit",
+  { narrow = false, pathRows = [cwd] } = {},
+) => `
+${"─".repeat(narrow ? 50 : 120)}
+ Trust this folder?
+
+${pathRows.map((row) => (narrow ? ` │ ${row}` : ` ${row}`)).join("\n")}
+
+ Files here can run code without asking.${narrow ? "\n" : ""} Learn more
+
+ ${selected === "exit" ? "❯" : " "} No, exit
+ ${selected === "trust" ? "❯" : " "} Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+`;
+/** The styled rows tmux captured from Claude Code 2.1.358 at 50 columns. */
+export const folderScreen358Styled = (first, second) =>
+  [
+    `\x1b[38;5;220m${"─".repeat(50)}`,
+    "\x1b[39m \x1b[1m\x1b[38;5;220mTrust this folder?\x1b[0m",
+    "",
+    ` \x1b[2m│ \x1b[0;1m${first}\x1b[0m`,
+    ` \x1b[2m│ \x1b[0;1m${second}\x1b[0m`,
+    "",
+    " Files here can run code without asking.",
+    " \x1b[38;5;248m\x1b]8;id=tq3bj3;https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust\x1b\\Learn more\x1b[39m\x1b]8;;\x1b\\",
+    "",
+    " \x1b[38;5;153m❯ No, exit\x1b[39m",
+    "   Yes, I trust this folder",
+    "",
+    " \x1b[38;5;248menter to confirm · esc to cancel\x1b[39m",
+    "",
+  ].join("\n");
