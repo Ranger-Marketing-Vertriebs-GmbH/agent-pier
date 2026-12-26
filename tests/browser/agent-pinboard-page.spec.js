@@ -4,6 +4,7 @@ import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
 import { chatFixture } from "../helpers/assistant-chat-fixture.js";
 import { png } from "../helpers/craft-pictures.js";
+import { heldRendering } from "../helpers/held-rendering.js";
 import { PAGE_CSP } from "../../server/features/assistants/agent-pinboard-pages.js";
 
 // A pinned HTML page in the pinboard reader: shown in a frame sandboxed without
@@ -191,4 +192,38 @@ test("a pinned HTML page shows its images without running its scripts", async ({
   await expect(back).toBeEnabled();
   expect(page.url()).toBe(baseURL + "/agents/home/chats/dinner");
   expect(state.escaped).toEqual([]);
+});
+
+// "Back to the page" asks for a new grant and shows a loading line meanwhile. When
+// the grant arrives before React has rendered that line (a busy page), both updates
+// are applied at once; with an unchanged address the old frame then stayed, on the
+// page the reader had left, and the button stayed off.
+test("Back to the page opens a new frame even when the grant arrives first", async ({
+  page,
+}) => {
+  const rendering = await heldRendering(page);
+  const state = await open(page);
+  const reader = page.locator(".pinboard-reader");
+  const frame = page.frameLocator("iframe.pinboard-reader-page");
+  const back = reader.getByRole("button", { name: "Back to the page" });
+  await frame.getByRole("link", { name: "Szenen" }).click();
+  await expect(frame.getByRole("heading", { name: "Szenen" })).toBeVisible();
+  await expect(back).toBeEnabled();
+  const grants = () =>
+    page.evaluate(
+      () =>
+        performance
+          .getEntriesByType("resource")
+          .filter((entry) => entry.name.endsWith("/pinboard/entries/gallery/page"))
+          .length,
+    );
+  const before = await grants();
+  await rendering.hold();
+  await back.click();
+  // The page has received the new grant while its rendering is still held.
+  await expect.poll(grants).toBe(before + 1);
+  await rendering.release();
+  await expect(frame.getByRole("heading", { name: "Galerie Abnahme v1" })).toBeVisible();
+  await expect(back).toBeDisabled();
+  expect(state.pages).toEqual(["GET", "GET"]);
 });
