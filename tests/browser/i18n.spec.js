@@ -26,6 +26,29 @@ test("login detects browser language and preserves typed values when switching",
   await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
 });
 
+// The tab's draft takes the loaded settings one render after they arrive. The
+// directory was editable in between, still empty: fill() selected the empty field,
+// the loaded directory replaced it, and the typed text was appended to it (the test
+// below then read "<home>/tmp/unchanged-language-draft").
+test("the default directory is editable only with its loaded value", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__editableWith = [];
+    new MutationObserver(() => {
+      const input = document.querySelector(".directory-row input");
+      if (!input || input.disabled || input.dataset.seen) return;
+      input.dataset.seen = "yes";
+      window.__editableWith.push(input.value);
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
+  await page.goto("/settings");
+  const directory = page.locator(".directory-row input");
+  await expect(directory).toBeEnabled();
+  await expect(directory).not.toHaveValue("");
+  expect(await page.evaluate(() => window.__editableWith)).toEqual([
+    await directory.inputValue(),
+  ]);
+});
+
 test("settings switches the workspace language on save and keeps unsaved form values", async ({
   page,
   context,

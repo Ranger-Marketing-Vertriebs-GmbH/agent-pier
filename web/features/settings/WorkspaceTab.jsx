@@ -84,7 +84,12 @@ export default function WorkspaceTab({ frame, state, refresh, ready }) {
     setSaved(false);
     draft.set(key, value);
   };
-  const locked = !ready || draft.saving;
+  // The draft takes the loaded record one render after `ready`. Until then the
+  // directory is still empty and stays locked: text typed into the enabled, empty
+  // field was joined to the loaded directory that replaced it under the cursor.
+  const following =
+    ready && !draft.dirty && !draft.values.defaultCwd && Boolean(server.defaultCwd);
+  const locked = !ready || draft.saving || following;
   const fieldError =
     ready && draft.changedKeys.includes("defaultCwd") ? directoryError(draft.values) : "";
   // A refused registry address is named at its field, not in the bar, while the
