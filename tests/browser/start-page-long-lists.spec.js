@@ -1,5 +1,6 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { serveLongLists } from "../helpers/long-lists-browser.js";
+import { startPageLoaded } from "../helpers/start-page.js";
 
 // The start page with a busy host: 24 sessions (18 running, 6 stopped) and 14 agents
 // (tests/fixtures/long-lists.js). Browsing never writes anything.
@@ -146,6 +147,9 @@ test("agents sort needing you first, filter and show five", async ({ page }) => 
 test("the gateway row counts the agents in System status", async ({ page }) => {
   await serveLongLists(page);
   await page.goto("/");
+  // The tile has reached its place: below the Needs you section of this fixture.
+  await expect(page.getByRole("region", { name: "Needs you" })).toBeVisible();
+  await startPageLoaded(page);
   await page.getByRole("button", { name: /System status/ }).click();
   const dialog = page.getByRole("dialog", { name: "System status" });
   await dialog.getByRole("tab", { name: /Processes/ }).click();
