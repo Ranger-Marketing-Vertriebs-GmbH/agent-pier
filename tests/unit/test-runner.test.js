@@ -27,6 +27,10 @@ function runnerRoot(t, tests) {
       path.join(root, "scripts", name),
     );
   fs.writeFileSync(path.join(root, "tests/helpers/tmux-reaper.js"), "");
+  fs.copyFileSync(
+    fileURLToPath(new URL("../helpers/forced-exit-collect.js", import.meta.url)),
+    path.join(root, "tests/helpers/forced-exit-collect.js"),
+  );
   for (const [name, body] of Object.entries(tests))
     fs.writeFileSync(path.join(root, name), `import test from "node:test";\n${body}`);
   return root;
@@ -143,6 +147,29 @@ test("a hung test fails its file at the per-test timeout", (t) => {
   assert.equal(result.status, 1);
   assert.match(result.stdout, /FAILED twice: hang\.test\.js/);
   assert.ok(Date.now() - started < 30000);
+});
+
+test("a file that is made to exit collects its garbage first", (t) => {
+  // Regression: process.exit() joins V8's worker threads before it releases the heap.
+  // A concurrent compile that waited for a garbage collection of the exiting main
+  // thread never ended, so a file that ended right after allocating large buffers
+  // stayed, all tests passed, until the stall watch stopped it (10 minutes in CI).
+  const root = runnerRoot(t, {
+    "exit.test.js":
+      'import fs from "node:fs";\n' +
+      "let ref;\n" +
+      'test("leaves garbage", () => { ref = new WeakRef({ big: Buffer.alloc(1 << 20) }); });\n' +
+      // Registered after the runner's own handler, so it sees what that one did.
+      'process.on("exit", () => fs.writeFileSync("exit.json", JSON.stringify({\n' +
+      "  collected: ref.deref() === undefined, gc: typeof globalThis.gc })));\n",
+  });
+  const result = runFiles(root, ["--test-timeout", "20000", "exit.test.js"]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "exit.json"), "utf8")), {
+    collected: true,
+    // The collection is the runner's own: tests still see no global gc().
+    gc: "undefined",
+  });
 });
 
 // The runner never calls less than a minute of silence a stall; these tests do.

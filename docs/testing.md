@@ -61,6 +61,14 @@ ends the run instead. A synchronous child process in a test still gets its own
 killing block the runner for seconds; the watch starts every running file's limit
 again afterwards, so that time is never read as a second stall.
 
+With the ceiling the runner also ends every file with `--test-force-exit` and loads
+`tests/helpers/forced-exit-collect.js` into it. `process.exit()` joins V8's worker
+threads before it releases the heap; a concurrent compile that waits there for a
+garbage collection of the main thread never ends, and the file's process stays after
+all its tests passed (seen for files that end right after allocating large buffers).
+The helper runs a full collection in the exit handler, so no thread is left waiting
+for one.
+
 The contract steps of `assistant-runtime.yml` call `node --test` directly, with
 `--test-force-exit`: since Node 24 a file whose timed-out test left a handle open (a
 Gateway socket, a timer) otherwise never exits and holds the job until its timeout.

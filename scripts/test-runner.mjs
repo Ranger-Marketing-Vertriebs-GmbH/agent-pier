@@ -97,7 +97,16 @@ export function runTestFiles({
           // Since Node 24 a file whose timed-out test leaves a handle open (a timer,
           // a socket) never exits, and the runner waits for it forever. Exiting once
           // the file's tests are done makes the per-test timeout end the file.
-          ...(timeout ? [`--test-timeout=${timeout}`, "--test-force-exit"] : []),
+          // That exit hangs while a compiler thread of V8 waits for a collection only
+          // the exiting main thread could run: forced-exit-collect.js runs it first.
+          ...(timeout
+            ? [
+                "--import",
+                path.join(root, "tests/helpers/forced-exit-collect.js"),
+                `--test-timeout=${timeout}`,
+                "--test-force-exit",
+              ]
+            : []),
           ...nodeArgs,
           ...selected,
         ],
