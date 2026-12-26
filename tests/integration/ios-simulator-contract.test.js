@@ -61,6 +61,16 @@ test(
       runTool("/usr/bin/xcrun", ["simctl", "--set", set, ...args], { timeoutMs });
     let udid = null;
     let ios = null;
+    // What the bridge logged and what the test last did: told when the test fails,
+    // since a hosted runner's failure cannot be looked at afterwards.
+    const logs = [];
+    let step = "start";
+    let passed = false;
+    t.after(() => {
+      if (passed) return;
+      t.diagnostic(`failed at: ${step}`);
+      for (const line of logs.slice(-60)) t.diagnostic(`bridge: ${line}`);
+    });
     // Runs after everything else, even when the test fails: the bridge stops (its
     // runner ends), then only this set's own simulator and the set itself go.
     t.after(async () => {
@@ -73,7 +83,13 @@ test(
     });
     const home = bridgeHome({ AGENTPIER_DEVICE_BRIDGE_HOME: path.join(dir, "bridge") });
     writeConfig(home, { url: "http://127.0.0.1:1", name: "Mac", simulatorApps: false });
-    ios = await startIos({ home, env, platform: "darwin", pollMs: 2000 });
+    ios = await startIos({
+      home,
+      env,
+      platform: "darwin",
+      pollMs: 2000,
+      log: (line) => logs.push(`${new Date().toISOString().slice(11, 23)} ${line}`),
+    });
     const { server, client } = muxPair({
       onOpen: (channel, message) => ios.open(channel, message),
     });
@@ -102,18 +118,21 @@ test(
       deviceType: type.id,
       runtime: runtime.id,
     }));
+    step = "boot";
     let start = performance.now();
     // A new simulator's first boot may take minutes on a slow Mac (CI's runner);
     // the bridge allows it, and AgentPier waits as long.
     await ask("ios.boot", {}, IOS_REQUEST_MS.boot);
     t.diagnostic(`boot: ${ms(start)} ms (${type.name}, iOS ${runtime.version})`);
 
+    step = "runner download";
     start = performance.now();
     await ask("ios.prepare");
     await until(() => capability().wda.state !== "downloading", 5 * 60_000);
     assert.equal(capability().wda.state, "ready", JSON.stringify(capability().wda));
     t.diagnostic(`runner download and unpack: ${ms(start)} ms`);
 
+    step = "first runner start";
     start = performance.now();
     // A first runner start that takes longer than a request waits for it goes on
     // and serves a later request (client/ios/wda-runner.js START_WAIT_MS).
@@ -157,6 +176,7 @@ test(
     for (const match of addresses) assert.equal(match[1], "127.0.0.1");
 
     // The element tree of the home screen.
+    step = "source";
     start = performance.now();
     const source = await server.open(
       "ios",
@@ -168,6 +188,7 @@ test(
     assert.equal(tree.value.type, "Application");
 
     // A screenshot through simctl and one through WDA.
+    step = "screenshots";
     start = performance.now();
     const shot = await server.open(
       "ios",
@@ -182,6 +203,12 @@ test(
       await fetch(`http://127.0.0.1:${runner.port}/screenshot`)
     ).json();
     t.diagnostic(`WDA screenshot: ${ms(start)} ms`);
+    // WDA's own refusal (it gives up a screenshot after 30 s) is told as it is.
+    assert.equal(
+      typeof wdaShot.value,
+      "string",
+      `WDA's screenshot: ${JSON.stringify(wdaShot).slice(0, 400)}`,
+    );
     assert.equal(Buffer.from(wdaShot.value, "base64").subarray(1, 4).toString(), "PNG");
 
     // Spotlight (a swipe down on the home screen) takes typed text. A freshly
@@ -207,12 +234,28 @@ test(
       yield node;
       for (const child of node.children ?? []) yield* nodes(child);
     };
+    // WDA cannot read the tree of an app that leaves the front while it reads
+    // (Spotlight opening or closing): that read saw nothing.
+    const stale = (error) =>
+      error?.code === "DEVICE_SIMULATOR_DRIVER_FAILED" &&
+      /^stale element reference/.test(error.detail ?? "");
+    // Reads the tree until `look` finds what it wants and resolves that tree, or
+    // null when a read that began after `timeoutMs` still does not show it. One
+    // read takes 4 to 15 s on CI's runner: the time is not over while a read runs,
+    // or a tree read before the screen changed would be the only one looked at.
     const poll = async (look, timeoutMs) => {
       const end = Date.now() + timeoutMs;
       for (;;) {
-        const tree = await sourceTree();
-        if (look(tree)) return tree;
-        if (Date.now() > end) return null;
+        const began = Date.now();
+        let tree = null;
+        try {
+          tree = await sourceTree();
+        } catch (error) {
+          if (!stale(error) || began > end) throw error;
+          t.diagnostic("the tree was read while the app in front changed; read again");
+        }
+        if (tree && look(tree)) return tree;
+        if (began > end) return null;
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
     };
@@ -222,6 +265,7 @@ test(
         ["Keyboard", "SearchField", "TextField"].includes(node.type),
       );
     const middle = { x: Math.round(screen.width / 2), y: Math.round(screen.height / 2) };
+    step = "Spotlight";
     let spotlight = null;
     for (let attempt = 1; attempt <= 4 && !spotlight; attempt++) {
       await ask("ios.ui.key", { key: "homescreen" });
@@ -242,6 +286,7 @@ test(
           (text) => typeof text === "string" && text.normalize("NFC").includes(wanted),
         ),
       );
+    step = "type";
     start = performance.now();
     await ask("ios.ui.type", { text: "Grüße 👋" });
     t.diagnostic(`type: ${ms(start)} ms`);
@@ -252,19 +297,35 @@ test(
     t.diagnostic(`tap: ${ms(start)} ms`);
     await ask("ios.ui.key", { key: "homescreen" });
 
-    // MJPEG frames for 5 s.
+    // MJPEG frames for 5 s, and for ten frames at least: the simulator of CI's
+    // runner paints as few as 1.5 a second (24 on a Mac), so the test waits for the
+    // frames, not for a rate.
+    step = "video";
     const frames = [];
     const video = await server.open(
       "ios",
       { op: "video", udid },
       { timeoutMs: IOS_CHANNEL_MS.video },
     );
-    video
-      .stream(0)
-      .pipe(readFrames((frame) => frames.push({ at: performance.now(), frame })));
-    await until(() => frames.length > 0, 30_000);
+    // A video that ends by itself is told, not waited for.
+    let videoEnded = null;
+    const videoStream = video.stream(0);
+    videoStream.on("error", (error) => (videoEnded ??= error?.code ?? String(error)));
+    videoStream.on("close", () => (videoEnded ??= "closed"));
+    videoStream.pipe(
+      readFrames((frame) => frames.push({ at: performance.now(), frame })),
+    );
+    await until(() => frames.length > 0 || videoEnded !== null, 30_000);
+    assert.equal(videoEnded, null, "the video ended before its first frame");
     const first = frames.length;
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    const measured = performance.now() + 5000;
+    await until(
+      () =>
+        videoEnded !== null ||
+        (frames.length >= first + 10 && performance.now() >= measured),
+      60_000,
+    );
+    assert.equal(videoEnded, null, `the video ended after ${frames.length} frames`);
     video.close();
     const counted = frames.slice(first - 1);
     const bytes = counted.reduce((sum, entry) => sum + entry.frame.length, 0);
@@ -276,17 +337,19 @@ test(
     assert.equal(counted[0].frame[0], 0xff);
 
     // simctl's own paths still work beside WDA: logs and the app list.
-    const logs = await server.open(
+    step = "logs and apps";
+    const simulatorLogs = await server.open(
       "ios",
       { op: "logs", udid, last: "1m", maxBytes: 1 << 20 },
       { timeoutMs: IOS_CHANNEL_MS.logs },
     );
-    assert.ok((await collect(logs.stream(0))).length > 0);
+    assert.ok((await collect(simulatorLogs.stream(0))).length > 0);
     const { apps } = await ask("ios.apps", { all: true });
     assert.ok(apps.some((app) => app.bundleId === "com.apple.mobilesafari"));
     assert.ok(!apps.some((app) => app.bundleId.includes("WebDriverAgent")));
 
     // A shutdown through the bridge ends the runner.
+    step = "shutdown";
     await ask("ios.shutdown");
     await until(() => {
       try {
@@ -298,5 +361,6 @@ test(
     }, 30_000);
     await ask("ios.delete");
     udid = null;
+    passed = true;
   },
 );
