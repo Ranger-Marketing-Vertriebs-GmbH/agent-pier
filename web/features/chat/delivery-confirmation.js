@@ -132,13 +132,21 @@ export function deliveryView(item, now) {
   return null;
 }
 
+// A shell command (`! ls`), told apart as the server does (delivery-commands.js).
+const shellCommand = (item) => typeof item.text === "string" && item.text.startsWith("!");
+
 /**
  * Whether the card of a local command is done once its brief notice ended: no
- * native row ever follows a command (Codex `/status`), so the card would otherwise
- * stay below every later reply. An unconfirmed command keeps its question.
+ * native row ever follows a slash command (Codex `/status`), so the card would
+ * otherwise stay below every later reply. An unconfirmed command keeps its question.
+ *
+ * A shell command does get a native row, but Claude Code writes it together with
+ * the output, once the command ended. Its card therefore stays like an accepted
+ * message's, until that row is matched or a later user row supersedes it;
+ * otherwise a command that runs for a while was missing from the chat meanwhile.
  */
 export const retiredCommand = (item, now) =>
-  Boolean(item.command) && deliveryView(item, now) === "accepted";
+  Boolean(item.command) && !shellCommand(item) && deliveryView(item, now) === "accepted";
 
 /** Milliseconds until the view of one of `items` changes by time alone, or null. */
 export function nextDeliveryChange(items, now) {

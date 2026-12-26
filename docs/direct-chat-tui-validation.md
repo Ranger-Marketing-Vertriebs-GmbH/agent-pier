@@ -30,7 +30,14 @@ node scripts/probe-chat-tui.mjs --native --tool opencode --local-mock
 node scripts/probe-chat-tui.mjs --native --tool codex --local-mock --http --bound
 node scripts/probe-chat-tui.mjs --native --tool claude --local-mock --http --bound
 node scripts/probe-chat-tui.mjs --native --tool opencode --local-mock --http --bound
+node scripts/probe-chat-tui-bang.mjs
 ```
+
+`probe-chat-tui-bang.mjs` sends chat messages that start with `!` (Claude Code bash
+mode) through the HTTP route of a bound Claude session with the bridge mod and prints,
+per step, the receipt, the terminal, the new transcript records, the chat rows and the
+busy/idle reading; `--only name,name` selects steps, `--width 40` narrows the pane.
+Its findings are in [native chat delivery](native-chat-delivery.md#evidence-and-scope).
 
 Native mode without explicit `--local-mock` exits with status 2 and a
 `not-executable` result. The probe never imports real credentials. The fixture owns
