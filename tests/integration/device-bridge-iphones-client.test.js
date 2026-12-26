@@ -251,7 +251,12 @@ test(
   { timeout },
   async (t) => {
     const mac = await bridgeMac(t, { iphones: [{ udid: IPHONE_UDID }] });
-    const before = mac.fake.devicectlCalls().length;
+    // The tracker lists the phones every 200 ms beside this test, so the number of
+    // devicectl calls grows by itself: what counts is that nothing but that
+    // listing ran, and nothing that names the phone.
+    const beyondThePoll = () =>
+      mac.fake.devicectlCalls().filter((argv) => argv.join(" ") !== "list devices");
+    assert.deepEqual(beyondThePoll(), []);
     for (const type of ["ios.boot", "ios.shutdown", "ios.erase", "ios.delete"])
       await assert.rejects(
         mac.ask(type, { udid: IPHONE_UDID }),
@@ -268,7 +273,11 @@ test(
       mac.ask("ios.prepare", { target: "watch" }),
       codeOf("DEVICE_BRIDGE_VERB_REFUSED"),
     );
-    assert.equal(mac.fake.devicectlCalls().length, before);
+    assert.deepEqual(beyondThePoll(), []);
+    assert.ok(
+      mac.fake.devicectlCalls().every((argv) => !argv.includes(IPHONE_UDID)),
+      JSON.stringify(mac.fake.devicectlCalls()),
+    );
     assert.ok(mac.fake.simctlCalls().every((call) => !call.includes(IPHONE_UDID)));
     // A simulator's UDID still reaches the simulators.
     const sim = mac.fake.simulator({ name: "Sim", state: "Booted" });
