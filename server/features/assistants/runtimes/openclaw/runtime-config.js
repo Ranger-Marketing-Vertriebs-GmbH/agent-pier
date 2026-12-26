@@ -11,7 +11,7 @@ import {
   recallTools,
 } from "../../native-capabilities.js";
 import { agentEntry, modelDefaultKeys } from "./openclaw-config/agent-entry.js";
-import { hardenedDefaults } from "./openclaw-config/locked-core.js";
+import { hardenedDefaults, withheldPlugins } from "./openclaw-config/locked-core.js";
 import { applyOverrides } from "./openclaw-config/overrides.js";
 import { applyShell, shellSections, withoutShell } from "./openclaw-config/shell.js";
 import { dreamingSection } from "./openclaw-config/dreaming.js";
@@ -279,6 +279,7 @@ export function compileOpenClawConfig({
   }
   config.plugins = {
     slots: { memory: "none" },
+    entries: withheldPlugins(),
     ...(enabled
       ? {
           // The allow list is restrictive: OpenClaw offers only the provider logins
@@ -286,6 +287,7 @@ export function compileOpenClawConfig({
           allow: ["agentpier-teams", "openai"],
           load: { paths: [plugin.directory] },
           entries: {
+            ...withheldPlugins(),
             "agentpier-teams": {
               enabled: true,
               // The plugin reads each run's model input to know which background
