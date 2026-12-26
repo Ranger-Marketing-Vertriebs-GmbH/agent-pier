@@ -298,14 +298,22 @@ test("the owner's input is bounded in rate", { timeout }, async (t) => {
   await stream.until(() => stream.states.length > 0, "the first state");
   stream.send({ type: "take" });
   await stream.until(() => stream.state().control.held, "the lease");
-  for (let i = 0; i < 60; i++) stream.send({ type: "key", key: "volume_up" });
-  await stream.until(() => stream.errors.length >= 36, "the dropped inputs");
+  const sent = 60;
+  for (let i = 0; i < sent; i++) stream.send({ type: "key", key: "volume_up" });
+  // Each input ends one of two ways: refused, or pressed on the device. An
+  // accepted one is an adb command of its own, which takes as long as the host
+  // needs to start a process, so the test waits for all of them, not for a while.
+  await stream.until(
+    () => stream.errors.length + phone.read().events.length >= sent,
+    "every input's outcome",
+  );
   assert.ok(stream.errors.every((error) => error.code === "DEVICE_INPUT_DROPPED"));
   // At most the burst and what was refilled meanwhile was accepted, and of those
   // only a few wait for the device at once.
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.ok(phone.read().events.length <= 24, String(phone.read().events.length));
-  assert.ok(phone.read().events.length >= 1);
+  const pressed = phone.read().events;
+  assert.equal(stream.errors.length + pressed.length, sent);
+  assert.ok(pressed.length <= 24, String(pressed.length));
+  assert.ok(pressed.length >= 1);
   stream.ws.close();
   await stream.closed;
 });
