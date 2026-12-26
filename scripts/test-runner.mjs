@@ -148,7 +148,9 @@ export function runTestFiles({
     fs.rmSync(events, { force: true });
     const status =
       leaked.length && process.env.AGENTPIER_TEST_ALLOW_LEAKS !== "1" ? 1 : child.status;
-    return { status: status ?? 1, signal: child.signal, ...runEvents(lines, root) };
+    const { ended, ...result } = runEvents(lines, root);
+    for (const entry of ended) console.log(`ENDED WITHOUT A FAILING TEST: ${entry}`);
+    return { status: status ?? 1, signal: child.signal, ...result };
   };
   const relative = files.map((file) => path.relative(root, path.resolve(root, file)));
   const first = run(relative);

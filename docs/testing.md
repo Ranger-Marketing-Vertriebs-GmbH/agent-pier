@@ -61,6 +61,12 @@ ends the run instead. A synchronous child process in a test still gets its own
 killing block the runner for seconds; the watch starts every running file's limit
 again afterwards, so that time is never read as a second stall.
 
+A file whose process ends by a signal or an exit code while none of its tests failed
+(a crash, a kill from outside, an exit in the middle of a test) fails with nothing but
+`test failed` in the readable report. The runner adds
+`ENDED WITHOUT A FAILING TEST: <file> (signal <name>)` or `(exit code <n>)`, so the
+log says what ended it.
+
 With the ceiling the runner also ends every file with `--test-force-exit` and loads
 `tests/helpers/forced-exit-collect.js` into it. `process.exit()` joins V8's worker
 threads before it releases the heap; a concurrent compile that waits there for a

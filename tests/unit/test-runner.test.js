@@ -79,6 +79,25 @@ test("the files runner fails a file that fails twice", (t) => {
   assert.match(result.stdout, /FAILED twice: broken\.test\.js/);
 });
 
+test("a file whose process is killed is named with what ended it", (t) => {
+  // Regression: such a file failed with nothing but "test failed" in the log, which
+  // names neither the signal nor the exit code.
+  const root = runnerRoot(t, {
+    "killed.test.js":
+      'test("one", () => {});\n' +
+      'test("two", () => new Promise(() => process.kill(process.pid, "SIGKILL")));\n',
+    "broken.test.js": 'test("b", () => { throw new Error("x"); });\n',
+  });
+  const result = runFiles(root, ["--retry", "killed.test.js", "broken.test.js"]);
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stdout,
+    /^ENDED WITHOUT A FAILING TEST: killed\.test\.js \(signal SIGKILL\)$/m,
+  );
+  // A file that fails by a test is not one of them.
+  assert.doesNotMatch(result.stdout, /ENDED WITHOUT A FAILING TEST: broken/);
+});
+
 test("the files runner never retries without --retry and rejects skips with --no-skips", (t) => {
   const root = runnerRoot(t, {
     "broken.test.js": 'test("b", () => { throw new Error("x"); });\n',

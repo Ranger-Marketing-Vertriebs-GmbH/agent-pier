@@ -19,13 +19,17 @@ const records = (lines) =>
 export function runEvents(lines, root) {
   const failures = new Set();
   const skipped = [];
+  // Files whose process ended by itself or by a signal, without a failing test.
+  const ended = [];
   let complete = false;
-  for (const { file, name, skip, complete: done } of records(lines)) {
+  for (const { file, name, skip, ended: how, complete: done } of records(lines)) {
+    const relative = file ? path.relative(root, path.resolve(root, file)) : null;
     if (done) complete = true;
     else if (skip) skipped.push(name);
-    else failures.add(file ? path.relative(root, path.resolve(root, file)) : null);
+    else failures.add(relative);
+    if (how) ended.push(`${relative ?? name} (${how})`);
   }
-  return { failures, skipped, complete };
+  return { failures, skipped, ended, complete };
 }
 
 // Only a runner that exited on its own after its final summary has run every

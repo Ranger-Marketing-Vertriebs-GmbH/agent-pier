@@ -39,8 +39,17 @@ test("reporter lines give failing files, skipped tests and completion", () => {
   assert.deepEqual(runEvents(`${lines}\n${skipped}\n${done}`, "/repo"), {
     failures: new Set(files),
     skipped: ["s"],
+    ended: [],
     complete: true,
   });
+  const killed = JSON.stringify({
+    file: "/repo/tests/unit/a.test.js",
+    name: "a.test.js",
+    ended: "signal SIGKILL",
+  });
+  assert.deepEqual(runEvents(killed, "/repo").ended, [
+    "tests/unit/a.test.js (signal SIGKILL)",
+  ]);
 });
 
 test("a passing run needs no retry", () => {
@@ -206,5 +215,7 @@ test("the reporter names the files of real node:test failures", (t) => {
   );
   const events = runEvents(fs.readFileSync(destination, "utf8"), directory);
   assert.deepEqual(events.skipped, ["skipped"]);
+  // The file that ended by an exit code without a failing test says so.
+  assert.deepEqual(events.ended, [`${crashing} (exit code 1)`]);
   assert.equal(events.complete, true);
 });
