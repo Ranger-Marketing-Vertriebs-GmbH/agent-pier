@@ -219,3 +219,30 @@ test("a CLI without a native prompt box and a non-coding tool read unknown", () 
   for (const tool of ["claude", "shell", undefined])
     assert.deepEqual(nativePromptState(tool, frame), { state: "unknown" });
 });
+
+test("Codex 0.180 paints its composer: the prompt row carries colours", () => {
+  const paint = "\x1b[38;2;133;133;133m\x1b[48;2;30;30;30m";
+  const screen = (prompt) =>
+    [
+      "\x1b[2m• \x1b[0mJa, der Zugriff funktioniert jetzt.",
+      "",
+      paint,
+      prompt,
+      "",
+      "\x1b[39m\x1b[49m  \x1b[38;2;246;226;183mGPT-6.3 Astra high\x1b[38;2;117;117;117m · \x1b[38;2;171;223;167m/tmp/project\x1b[39m",
+      "",
+    ].join("\n");
+  const pane = { cursorX: 2, cursorY: 3, width: 50, height: 30 };
+  const idle = `\x1b[1m›\x1b[0m${paint} \x1b[2mAsk Codex to do anything\x1b[0m${paint}`;
+  assert.deepEqual(nativePromptState("codex", { raw: screen(idle), pane }), {
+    state: "empty",
+    rows: ["Ask Codex to do anything"],
+  });
+  assert.deepEqual(
+    nativePromptState("codex", {
+      raw: screen(`\x1b[1m›\x1b[0m${paint} hello`),
+      pane: { ...pane, cursorX: 7 },
+    }),
+    { state: "draft", rows: ["hello"] },
+  );
+});
