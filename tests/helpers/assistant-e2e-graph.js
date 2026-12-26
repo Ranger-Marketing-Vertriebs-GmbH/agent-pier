@@ -65,6 +65,17 @@ export async function e2eGraph(t, installed, { prefix, services: extra = {} }) {
   const graph = connectAssistantServices(constructAssistantGraph(host));
   // Every service the routes look up, host services included (the routes spread it).
   const services = { ...host, ...graph };
+  // The channel routes answer a bare 503 (`channelUnavailable`) for any failure behind
+  // them: the run names the failed Gateway call (codes only, never the bot token).
+  const createChannel = graph.assistantChannels.create.bind(graph.assistantChannels);
+  graph.assistantChannels.create = (...args) =>
+    createChannel(...args).catch((error) => {
+      const { status, code, key, method, timeoutMs } = error || {};
+      t.diagnostic(
+        `channel create failed: ${JSON.stringify({ status, code, key, method, timeoutMs })}`,
+      );
+      throw error;
+    });
   const runtime = guardRuntimeWorkers(graph.assistantRuntime);
   runtime.install = async () => ({
     version: runtimeManifest.version,
