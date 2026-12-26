@@ -54,13 +54,15 @@ for (const [kind, target] of [
       await fs.rm(root, { recursive: true, force: true });
     });
     // Both processes ignore TERM. The grandchild confirms its handler is installed
-    // before the native process exposes the fixture's identities to the test.
+    // before the native process exposes the fixture's identities to the test. They
+    // are written beside the marker and renamed: written in place, the marker exists
+    // while still empty, and the test below read it as soon as it existed.
     await fs.writeFile(
       native,
       `const fs=require('node:fs');const{spawn}=require('node:child_process');
 process.on('SIGTERM',()=>{});
 const child=spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});process.send('ready');setInterval(()=>{},1000)"],{stdio:['ignore','ignore','ignore','ipc']});
-child.once('message',()=>fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({native:process.pid,descendant:child.pid})));
+child.once('message',()=>{fs.writeFileSync(${JSON.stringify(`${marker}.part`)},JSON.stringify({native:process.pid,descendant:child.pid}));fs.renameSync(${JSON.stringify(`${marker}.part`)},${JSON.stringify(marker)});});
 setInterval(()=>{},1000);`,
     );
     if (kind === "pipeline") {
