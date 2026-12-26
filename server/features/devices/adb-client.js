@@ -25,13 +25,17 @@ import { deviceError } from "./device-source.js";
  * pid, start time and executable), or a listener on the port whose process runs an
  * executable below this data folder's SDK. Any other listener is left alone, a
  * second AgentPier on the same host included (its adb server holds the connection
- * to its devices), and so is one that cannot be identified; the start then fails
- * with DEVICE_ADB_FAILED and `reason: "DEVICE_ADB_PORT_IN_USE"`.
+ * to its devices), and so is one that cannot be identified and stays for a second
+ * (a server that is just ending cannot be identified either, and is gone by then);
+ * the start then fails with DEVICE_ADB_FAILED and
+ * `reason: "DEVICE_ADB_PORT_IN_USE"`.
  */
 // `sh` sets the umask and replaces itself with the program: the pid is the program's.
 const shell = "/bin/sh";
 const wrapper = ["-c", 'umask 077; exec "$@"', "sh"];
 const stderrBytes = 65536;
+// How long a listener that cannot be named may take to leave the port (#freePort).
+const ENDING_MS = 1000;
 
 const alive = (pid) => {
   try {
@@ -91,8 +95,8 @@ export const adbRequest = (text) =>
 export class AdbClient {
   /**
    * `paths` are devicePaths(); `port` is the private server port; `env` the
-   * environment of every adb process; `spawn`, `identity` and `listeners`
-   * (tcpListeners) are replaced in tests.
+   * environment of every adb process; `spawn`, `identity`, `listeners`
+   * (tcpListeners) and `endingMs` are replaced in tests.
    */
   constructor({
     paths,
@@ -101,8 +105,9 @@ export class AdbClient {
     spawn = nodeSpawn,
     identity = processIdentity,
     listeners = tcpListeners,
+    endingMs = ENDING_MS,
   }) {
-    Object.assign(this, { paths, port, env, spawn, identity, listeners });
+    Object.assign(this, { paths, port, env, spawn, identity, listeners, endingMs });
     this.recordFile = path.join(paths.run, "adb-server.json");
     // The server child of this process, and the chain its starts and stops run on.
     this.server = null;
@@ -231,27 +236,39 @@ export class AdbClient {
     fs.rmSync(this.recordFile, { force: true });
     return stopped;
   }
-  // Whether every process that listens on the port runs an executable of this data
-  // folder's SDK. False for any other program and whenever that cannot be told.
-  #ours() {
+  // Who listens on the port: "ours" when every listener runs an executable of this
+  // data folder's SDK, "other" when one runs another program, and "unknown" when
+  // that cannot be told (no program names the listener, or its process cannot be
+  // read).
+  #holder() {
     try {
       const pids = [
         ...new Set(this.listeners({ port: this.port }).map((row) => row.pid)),
       ];
+      if (!pids.length) return "unknown";
       const root = fs.realpathSync(this.paths.sdk) + path.sep;
-      return (
-        pids.length > 0 &&
-        pids.every((pid) => this.identity(pid).executable.startsWith(root))
-      );
+      return pids.every((pid) => this.identity(pid).executable.startsWith(root))
+        ? "ours"
+        : "other";
     } catch {
-      return false;
+      return "unknown";
     }
   }
   // Asks an adb server of ours that holds the port to end. True when the port is free
-  // then; a listener that is not ours is not asked and keeps the port.
+  // then; a listener that is not ours is not asked and keeps the port. One that
+  // cannot be named may be a server that is just ending (signalled a moment ago, by
+  // an AgentPier that stops or by reclaimRecorded): its process still accepts
+  // connections while the system takes it apart, and neither its executable nor,
+  // then, its port's listing can be read. So an unknown listener is looked at again
+  // for `endingMs` before the port counts as held.
   async #freePort() {
-    if (!(await listening(this.port))) return true;
-    if (!this.#ours()) return false;
+    for (const end = Date.now() + this.endingMs; ;) {
+      if (!(await listening(this.port))) return true;
+      const holder = this.#holder();
+      if (holder === "ours") break;
+      if (holder === "other" || Date.now() >= end) return false;
+      await delay(25);
+    }
     const answer = await this.#client(["kill-server"], { timeoutMs: 5000 }).catch(
       () => null,
     );

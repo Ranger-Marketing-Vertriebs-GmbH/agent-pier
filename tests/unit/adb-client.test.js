@@ -359,7 +359,8 @@ test("a listener that cannot be identified is never ended", async (t) => {
     },
     () => [],
   ]) {
-    const blind = client({ listeners });
+    // It is looked at for a moment (it might be ending), then the port is its own.
+    const blind = client({ listeners, endingMs: 100 });
     await assert.rejects(blind.startServer(), {
       code: "DEVICE_ADB_FAILED",
       reason: "DEVICE_ADB_PORT_IN_USE",
@@ -371,4 +372,50 @@ test("a listener that cannot be identified is never ended", async (t) => {
     sdk.calls().some((call) => call.argv.includes("kill-server")),
     false,
   );
+});
+
+test("a server that ends while the start looks at the port does not hold it", async (t) => {
+  // The server of a run before was signalled a moment ago and still accepts
+  // connections: by the time its listener is looked up it is gone from the
+  // listing, or its process can no longer be read. Neither is another program on
+  // the port.
+  const { sdk, paths, env, client } = await fixture(t);
+  const daemonOf = async () => {
+    await new Promise((resolve) =>
+      execFile(paths.adbBin, ["start-server"], { env }, resolve),
+    );
+    return sdk.servers().find((server) => server.daemon);
+  };
+  for (const ending of [
+    // It left the listing between the connection and the look.
+    (daemon) => ({
+      listeners: () => {
+        process.kill(daemon.pid, "SIGKILL");
+        return [];
+      },
+    }),
+    // It is listed, and ends before its executable is read.
+    (daemon) => ({
+      listeners: () => [{ pid: daemon.pid, address: "127.0.0.1", port: daemon.port }],
+      identity: (pid) => {
+        process.kill(pid, "SIGKILL");
+        throw Error("No such process.");
+      },
+    }),
+  ]) {
+    const daemon = await daemonOf();
+    assert.equal(alive(daemon.pid), true);
+    const later = client(ending(daemon));
+    await later.startServer();
+    await gone(daemon.pid);
+    const [server] = sdk.servers();
+    assert.equal(server.daemon, false);
+    assert.equal(record(paths).pid, server.pid);
+    assert.equal(
+      sdk.calls().some((call) => call.argv.includes("kill-server")),
+      false,
+    );
+    await later.stopServer();
+    await gone(server.pid);
+  }
 });
