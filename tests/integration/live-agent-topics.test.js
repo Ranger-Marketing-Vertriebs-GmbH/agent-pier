@@ -159,10 +159,13 @@ test("agent.coding-requests carries the team requests only", { timeout }, async 
   reserve(f);
   await reads.next();
   assert.equal(instance.revision, revision);
-  f.service.workflows.store.patch(team.id, { state: "approved" });
+  // A state the workflows leave alone: their pass every second carries out an
+  // approved action, and this one, made up for the list, then ends as failed. When
+  // that pass ran before the hub's read, the frame carried `failed`.
+  f.service.workflows.store.patch(team.id, { state: "declined" });
   // Not a latency check (the actions test has one).
   const frame = await live.next((frame) => frame.topic === topic, loaded);
-  assert.equal(frame.data.actions[0].state, "approved");
+  assert.equal(frame.data.actions[0].state, "declined");
   assert.equal(frame.revision, revision + 1);
   live.ws.close();
 });
