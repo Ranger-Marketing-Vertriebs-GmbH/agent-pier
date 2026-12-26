@@ -83,16 +83,10 @@
     "slots": {
       "memory": "none"
     },
-    "allow": [
-      "agentpier-teams",
-      "openai"
-    ],
-    "load": {
-      "paths": [
-        "/golden/plugin"
-      ]
-    },
     "entries": {
+      "codex": {
+        "enabled": false
+      },
       "agentpier-teams": {
         "enabled": true,
         "hooks": {
@@ -107,6 +101,15 @@
           "allowAgentIdOverride": true
         }
       }
+    },
+    "allow": [
+      "agentpier-teams",
+      "openai"
+    ],
+    "load": {
+      "paths": [
+        "/golden/plugin"
+      ]
     }
   },
   "meta": {
