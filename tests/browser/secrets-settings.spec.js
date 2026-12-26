@@ -1,5 +1,6 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
+import { heldRendering } from "../helpers/held-rendering.js";
 import { secretsFixture } from "./secrets-fixture.js";
 
 test.beforeEach(async ({ page }) => {
@@ -184,6 +185,40 @@ test("delete asks for confirmation and sends DELETE", async ({ page }) => {
   expect(writes(state)).toEqual([
     { path: "/api/secrets/secret-github", method: "DELETE", body: null },
   ]);
+});
+
+// The deletion is answered outside a user event, so React renders the closed
+// confirmation in a later task. The add button was focused in an animation frame,
+// which on a busy page came first: the confirmation was still open, the page behind
+// it inert, and the focus ended on the body.
+test("the add button takes the focus after a deletion that renders late", async ({
+  page,
+}) => {
+  const rendering = await heldRendering(page);
+  await secretsFixture(page);
+  await page.goto(baseURL + "/settings/secrets");
+  await item(page, "GITHUB_TOKEN").click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete secret 'GITHUB_TOKEN'?" });
+  await expect(dialog).toBeVisible();
+  const deleted = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await rendering.hold();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await (await deleted).finished();
+  // Two animation frames pass while the page still shows the confirmation.
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  await rendering.release();
+  await expect(item(page, "GITHUB_TOKEN")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "New secret", exact: true }),
+  ).toBeFocused();
 });
 
 test("a narrow viewport opens a secret as its own view and closes it", async ({
