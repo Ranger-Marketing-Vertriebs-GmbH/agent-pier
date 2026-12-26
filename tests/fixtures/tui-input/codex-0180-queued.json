@@ -1,0 +1,24 @@
+{
+  "_comment": "Codex 0.180.0 on macOS, bound native probe with the loopback provider (scripts/probe-chat-tui.mjs --native --tool codex --local-mock --bound --http --samples 1 --queue-spike; truecolor, 120 x 35, composer between gray rules): busy while the provider holds the first answer, queued with a second message in Codex's own list above the composer while that turn still runs. Trailing blank rows were dropped.",
+  "version": "codex-cli 0.180.0",
+  "snapshots": {
+    "busy": {
+      "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m~/project\u001b[0m\n\n\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[38;2;238;238;238m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_HOLD\u001b[39m\n\n\u001b[49m\n\u001b[1m\u001b[38;2;128;128;128m•\u001b[0m \u001b[2mWorking\u001b[0m \u001b[2m(1s • \u001b[0;1mesc\u001b[0;2m to interrupt)\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mprobe default\u001b[39m · \u001b[38;2;171;223;167m~/project\u001b[39m · \u001b[38;2;116;199;236mAP_PROBE_HOLD\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                              ⚠ \u001b[38;2;196;167;103m3 warnings\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+      "pane": {
+        "cursorX": 2,
+        "cursorY": 11,
+        "width": 120,
+        "height": 35
+      }
+    },
+    "queued": {
+      "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m~/project\u001b[0m\n\n\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[38;2;238;238;238m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_HOLD\u001b[39m\n\n\u001b[49m\n\u001b[1m\u001b[38;2;128;128;128m•\u001b[0m \u001b[2mWorking\u001b[0m \u001b[2m(1s • \u001b[0;1mesc\u001b[0;2m to interrupt)\u001b[0m\n\n\u001b[2m• \u001b[0mMessages to be submitted after next tool call\u001b[2m (press \u001b[0;1mesc\u001b[0;2m to interrupt and send immediately)\u001b[0m\n\u001b[2m  ↳ AP_PROBE_SECOND\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[39m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mprobe default\u001b[39m · \u001b[38;2;171;223;167m~/project\u001b[39m · \u001b[38;2;116;199;236mAP_PROBE_HOLD\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                              ⚠ \u001b[38;2;196;167;103m3 warnings\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+      "pane": {
+        "cursorX": 2,
+        "cursorY": 13,
+        "width": 120,
+        "height": 35
+      }
+    }
+  }
+}

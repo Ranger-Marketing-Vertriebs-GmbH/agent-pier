@@ -665,7 +665,14 @@ rows (`tests/unit/codex-composer-frame.test.js`). The bound native probe
 on 2026-12-12 and with Codex 0.180.0 on 2026-12-25, as did its `--queue-spike
 --narrow-queue`, `--clear-only`, `--hook-trust`, `--prompt-spike` and `--keyboard-only`
 forms; AgentPier read the idle, busy, queued and draft frames of 0.180.0 as it read
-those of 0.177.4. Codex colors the prompt by reasoning level: a purple `»` for Ultra and an
+those of 0.177.4. While a turn runs, Codex lists a message it holds for later
+("Messages to be submitted after next tool call") between its status row and the
+composer; the activity reader takes the status row above that list, so such a screen
+reads as working, not idle (`tests/fixtures/tui-input/codex-0180-queued.json`, busy and
+queued frames of 0.180.0 from the probe's `--queue-spike` form on 2026-12-26). The
+terminal reading decides alone where Codex sends no report of its own (a pipeline
+session, which starts without the request wrapper) and ends a reported turn once the
+screen has stood still for 15 seconds. Codex colors the prompt by reasoning level: a purple `»` for Ultra and an
 orange `›` for Max (`tests/fixtures/tui-input/codex-0173-ultra.json`,
 `codex-0180-max.json`); the readers take both for the bold `›`.
 Codex uses a dim placeholder and bold `›`; Claude uses a `❯` composer between
