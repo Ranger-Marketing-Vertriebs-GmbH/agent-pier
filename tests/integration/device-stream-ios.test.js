@@ -33,6 +33,14 @@ async function until(check, ms) {
   }
 }
 
+// `until` for a check that has to ask the application.
+async function eventually(check, ms) {
+  for (const end = Date.now() + ms; !(await check());) {
+    if (Date.now() > end) throw new Error("condition not reached");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 async function portRange(size = 8) {
   const free = (port) =>
     new Promise((resolve) => {
@@ -220,23 +228,40 @@ test(
     await until(() => stream.state().control?.held === false, 5_000);
 
     // A socket that stops reading skips frames: when it reads again, the newest
-    // frame comes soon, not a backlog of old ones.
+    // frame comes soon, not a backlog of old ones. A second view that keeps
+    // reading tells which frame is the newest at any moment.
     fs.writeFileSync(
       path.join(xcode.state, "wda-behaviour.json"),
       JSON.stringify({ frameBytes: 200_000 }),
     );
     await until(() => stream.frames.at(-1).image.length > 200_000, 10_000);
+    const watcher = openStream(f, device.id);
+    t.after(() => watcher.ws.terminate());
+    await watcher.opened;
+    const newest = () => watcher.frames.map(frameNumber).findLast(Boolean) ?? 0;
+    await until(() => newest() > 0, 10_000);
     const paused = frameNumber(stream.frames.at(-1));
     stream.ws._socket.pause();
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    // Stalled for a hundred of the simulator's frames: 2 s at its 50 a second.
+    await until(() => newest() - paused >= 100, 30_000);
     const count = stream.frames.length;
+    const resumed = newest();
     stream.ws._socket.resume();
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    const after = stream.frames.slice(count).map(frameNumber).filter(Boolean);
-    t.diagnostic(`after the pause: ${after.length} frames, ${paused} -> ${after.at(-1)}`);
-    // At 50 frames a second, 2 s of them would be about a hundred.
-    assert.ok(after.length < 40, `${after.length} frames after the pause`);
-    assert.ok(after.at(-1) - paused > 60, `${paused} -> ${after.at(-1)}`);
+    const since = () => stream.frames.slice(count).map(frameNumber).filter(Boolean);
+    await until(() => since().some((number) => number > resumed), 10_000);
+    // What arrives of the stall is what was sent before the socket stood still: two
+    // frames in AgentPier (a view is sent none while a quarter megabyte waits for
+    // it) and what the system's socket buffers took, 8 frames on macOS and up to 22
+    // on Linux as measured. Without the skipping, the 60 that 2 s make at 30 a
+    // second. Frames newer than the stall are the live video and do not count:
+    // how many of those arrive depends on how long the test looks.
+    const old = since().filter((number) => number <= resumed);
+    t.diagnostic(
+      `after the stall: ${old.length} old frames, ${paused} -> ${resumed} -> ${since().at(-1)}`,
+    );
+    assert.ok(old.length < 40, `${old.length} frames of the stall`);
+    watcher.ws.close();
+    await eventually(async () => (await listed()).viewers === 1, 10_000);
 
     // Shut down in Simulator.app: the view says so; the viewer still counts.
     xcode.setState(UDID, "Shutdown");
