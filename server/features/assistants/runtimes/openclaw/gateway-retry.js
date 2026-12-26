@@ -105,7 +105,9 @@ export async function repeating(
   const floor = shortReads.has(method) ? 0 : timeoutMs * fullShare;
   for (let n = 0; ; n++) {
     try {
-      return await attempt(Math.max(1, deadline - now()));
+      // The first attempt gets the caller's whole budget, not the clock's reading of
+      // it a moment later: its TIMEOUT names `timeoutMs` as the caller gave it.
+      return await attempt(n === 0 ? timeoutMs : Math.max(1, deadline - now()));
     } catch (error) {
       const asked = Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : 0;
       const wait = Math.min(maxWaitMs, Math.max(minWaitMs, asked));
