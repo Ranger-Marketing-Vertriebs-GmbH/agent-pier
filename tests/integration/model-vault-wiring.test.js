@@ -407,11 +407,15 @@ test("a broker that listens only on a later try refreshes the agents once and op
   s.services.assistantProviderSynchronization = feature.synchronization;
   const original = GithubBroker.prototype.start;
   let tries = 0;
+  // The later try listens only once the state without a broker was looked at: its
+  // 5 ms wait may be over before wire() returns on a busy host.
+  let listen;
+  const looked = new Promise((resolve) => (listen = resolve));
   t.mock.method(GithubBroker.prototype, "start", function () {
     tries += 1;
     if (tries === 1)
       return Promise.reject(Object.assign(new Error("no"), { code: "EADDRINUSE" }));
-    return original.call(this);
+    return looked.then(() => original.call(this));
   });
   await s.wire({ startRetryMs: [5] });
   const holder = agentHolder("h1");
@@ -420,6 +424,7 @@ test("a broker that listens only on a later try refreshes the agents once and op
     status: 503,
   });
   assert.deepEqual(feature.requests, []);
+  listen();
   const deadline = Date.now() + 5000;
   while (!feature.requests.length && Date.now() < deadline)
     await new Promise((resolve) => setTimeout(resolve, 5));
