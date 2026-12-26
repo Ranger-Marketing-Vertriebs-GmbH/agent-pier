@@ -250,20 +250,10 @@
     "slots": {
       "memory": "memory-core"
     },
-    "allow": [
-      "agentpier-teams",
-      "openai",
-      "memory-core",
-      "skill-workshop",
-      "llama-cpp"
-    ],
-    "load": {
-      "paths": [
-        "/golden/plugin",
-        "/golden/runtime/app/node_modules/@openclaw/llama-cpp-provider"
-      ]
-    },
     "entries": {
+      "codex": {
+        "enabled": false
+      },
       "agentpier-teams": {
         "enabled": true,
         "hooks": {
@@ -294,6 +284,19 @@
           }
         }
       }
+    },
+    "allow": [
+      "agentpier-teams",
+      "openai",
+      "memory-core",
+      "skill-workshop",
+      "llama-cpp"
+    ],
+    "load": {
+      "paths": [
+        "/golden/plugin",
+        "/golden/runtime/app/node_modules/@openclaw/llama-cpp-provider"
+      ]
     }
   },
   "meta": {

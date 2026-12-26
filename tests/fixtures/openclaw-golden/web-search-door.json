@@ -171,20 +171,10 @@
     "slots": {
       "memory": "memory-core"
     },
-    "allow": [
-      "agentpier-teams",
-      "openai",
-      "memory-core",
-      "brave",
-      "skill-workshop"
-    ],
-    "load": {
-      "paths": [
-        "/golden/plugin",
-        "/golden/plugins/brave"
-      ]
-    },
     "entries": {
+      "codex": {
+        "enabled": false
+      },
       "agentpier-teams": {
         "enabled": true,
         "hooks": {
@@ -223,6 +213,19 @@
           }
         }
       }
+    },
+    "allow": [
+      "agentpier-teams",
+      "openai",
+      "memory-core",
+      "brave",
+      "skill-workshop"
+    ],
+    "load": {
+      "paths": [
+        "/golden/plugin",
+        "/golden/plugins/brave"
+      ]
     }
   },
   "meta": {

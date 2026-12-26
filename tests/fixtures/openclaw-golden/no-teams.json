@@ -20,6 +20,11 @@
   "plugins": {
     "slots": {
       "memory": "none"
+    },
+    "entries": {
+      "codex": {
+        "enabled": false
+      }
     }
   },
   "skills": {

@@ -237,18 +237,10 @@
     "slots": {
       "memory": "memory-core"
     },
-    "allow": [
-      "agentpier-teams",
-      "openai",
-      "memory-core",
-      "skill-workshop"
-    ],
-    "load": {
-      "paths": [
-        "/golden/plugin"
-      ]
-    },
     "entries": {
+      "codex": {
+        "enabled": false
+      },
       "agentpier-teams": {
         "enabled": true,
         "hooks": {
@@ -279,6 +271,17 @@
           }
         }
       }
+    },
+    "allow": [
+      "agentpier-teams",
+      "openai",
+      "memory-core",
+      "skill-workshop"
+    ],
+    "load": {
+      "paths": [
+        "/golden/plugin"
+      ]
     }
   },
   "meta": {
