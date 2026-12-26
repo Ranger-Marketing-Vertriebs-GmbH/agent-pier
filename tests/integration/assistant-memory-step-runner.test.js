@@ -10,10 +10,14 @@ import {
   memoryStepText,
 } from "../../server/features/assistants/memory-step.js";
 
-const fast = { limitMs: 200, pollMs: 5, idleMs: 200 };
+// A step whose test settles its attempt has the time it needs: with a limit of
+// 200 ms the step gave up ("timeout") on a loaded host before the test had settled it.
+const patient = { limitMs: 30000, pollMs: 5, idleMs: 200 };
+// Only a test of the limit itself runs into it.
+const fast = { ...patient, limitMs: 200 };
 
 // A chat of the fixture's owner agent with memory on and the write guard live.
-function setup(t, { writeGuard = true } = {}) {
+function setup(t, { writeGuard = true, timing = patient } = {}) {
   const f = teamFixture(t);
   const agent = f.store.createAssistant({
     name: "Home",
@@ -25,7 +29,7 @@ function setup(t, { writeGuard = true } = {}) {
     runtimeSessionKey: `home-${agent.id}`,
   });
   f.assistants.config.writeGuard = () => writeGuard;
-  const step = new MemoryStep({ service: f.assistants, ...fast });
+  const step = new MemoryStep({ service: f.assistants, ...timing });
   const attempts = () =>
     f.assistants.ledger
       .requests(chat.id)
@@ -143,7 +147,7 @@ test("a refused step saved nothing and sent nothing", async (t) => {
 });
 
 test("a step over its limit is aborted as Stop does, and ends once the chat is idle", async (t) => {
-  const f = setup(t);
+  const f = setup(t, { timing: fast });
   const aborts = [];
   const cancel = f.assistants.cancel.bind(f.assistants);
   let idleAt = 0;
@@ -168,7 +172,7 @@ test("a step over its limit is aborted as Stop does, and ends once the chat is i
 });
 
 test("a step's abort that never settles still ends after its idle bound", async (t) => {
-  const f = setup(t);
+  const f = setup(t, { timing: fast });
   f.assistants.cancel = async () => {
     throw Object.assign(Error("unavailable"), { status: 503 });
   };
@@ -186,7 +190,7 @@ test("a memory step's reply never reaches Telegram", async (t) => {
   f.assistants.config = { writeGuard: () => true };
   f.assistants.cancel = async () => {};
   f.assistants.memoryStepWrites = new MemoryStepWrites();
-  const step = new MemoryStep({ service: f.assistants, ...fast });
+  const step = new MemoryStep({ service: f.assistants, ...patient });
   const conversation = f.store.getConversation(f.channel.conversationId);
   const run = step.run(conversation);
   while (!f.sent.length) await new Promise((r) => setTimeout(r, 2));
