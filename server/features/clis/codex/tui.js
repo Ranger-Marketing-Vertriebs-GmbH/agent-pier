@@ -33,7 +33,10 @@ const promptGlyph = (raw) =>
 // gray rule above and below instead; tmux carries the rule's color into the next row,
 // which then resets it (`\x1b[1m\x1b[39m›`). The readers below know the composer
 // without either, so backgrounds are dropped and the two rules around the live
-// prompt, never a rule in the transcript, read as its blank padding rows.
+// prompt, never a rule in the transcript, read as its blank padding rows. On some
+// terminals (seen with 0.180.0) the fill sets a text color too, right before its
+// background (`\x1b[38;2;133;133;133m\x1b[48;2;30;30;30m`); that color goes with it.
+const fillText = /\x1b\[38;(?:2;\d+;\d+;\d+|5;\d+)m(?=\x1b\[48;)/g;
 const background = (codes) => {
   const kept = [];
   for (let i = 0; i < codes.length; i++) {
@@ -44,7 +47,7 @@ const background = (codes) => {
 };
 const unfilled = (row) =>
   /\x1b\[(?:[\d;]*;)?4[89][;m]/.test(row)
-    ? row.replace(/\x1b\[([\d;]+)m/g, (sequence, codes) => {
+    ? row.replace(fillText, "").replace(/\x1b\[([\d;]+)m/g, (sequence, codes) => {
         const kept = background(codes.split(";"));
         return kept.length ? `\x1b[${kept.join(";")}m` : "";
       })
