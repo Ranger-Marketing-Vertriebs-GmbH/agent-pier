@@ -5,6 +5,7 @@ import { waitUntil } from "../helpers/fake-android-sdk.js";
 import { fakeConfig, fakeDeviceName } from "../fixtures/fake-scrcpy-server.mjs";
 import {
   MAX_SESSIONS,
+  pushServer,
   startScrcpy,
 } from "../../server/features/devices/scrcpy-session.js";
 import { SCRCPY_REMOTE } from "../../server/features/devices/scrcpy-protocol.js";
@@ -217,9 +218,14 @@ test("a server that does not come up fails the start and leaves nothing running"
     return true;
   });
   // One that never listens, one that sends something else than the protocol, and a
-  // start the caller gives up.
+  // start the caller gives up. The start's time covers the push too, and a push
+  // that outlasts it is adb's timeout (DEVICE_ADB_TIMEOUT): the right file is put
+  // there first, so the 300 ms are the server's alone.
+  await pushServer(f.transport, file);
   f.fake.behaviour({ scrcpy: { silent: true } });
-  await assert.rejects(f.start({ timeoutMs: 300 }), { code: "DEVICE_HELPER_TIMEOUT" });
+  await assert.rejects(f.start({ pushed: true, timeoutMs: 300 }), {
+    code: "DEVICE_HELPER_TIMEOUT",
+  });
   f.fake.behaviour({ scrcpy: { garbage: true } });
   await assert.rejects(f.start({ video: true }), { code: "DEVICE_HELPER_FAILED" });
   await assert.rejects(f.start(), { code: "DEVICE_HELPER_FAILED" });
