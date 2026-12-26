@@ -138,8 +138,11 @@ test("hooks: a veto ends the chain and names the mod", async (t) => {
 });
 
 test("hooks: a hanging filter times out, later mods still run, the total is bounded", async (t) => {
+  // Every mod has the same time for its answer, also the one that does answer: a real
+  // process that answers over its socket. With 120 ms each (and 160 ms left of the
+  // total) that answer came too late on a loaded host and the value stayed unchanged.
   const { mods, hooks, install, logs } = await boot(t, {
-    hookOptions: { filterTimeoutMs: 120, filterTotalMs: 400 },
+    hookOptions: { filterTimeoutMs: 1000, filterTotalMs: 6000 },
   });
   await install("hook-slow", { id: "slow1" });
   await install("hook-slow", { id: "slow2" });
@@ -151,7 +154,7 @@ test("hooks: a hanging filter times out, later mods still run, the total is boun
   const result = await hooks.filter(POINT, { title: "t" }, { accept });
   const took = Date.now() - started;
   assert.deepEqual(result, { value: { title: "t [after]" }, vetoedBy: null });
-  assert.ok(took >= 230 && took < 400, `took ${took} ms`);
+  assert.ok(took >= 1950 && took < 6000, `took ${took} ms`);
   assert.match(
     logs("slow1").join("\n"),
     /hook notification\.beforeSend: no answer in time, paused for 60 s/,
