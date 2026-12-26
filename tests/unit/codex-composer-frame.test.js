@@ -78,6 +78,38 @@ test("activity and queued messages read above the composer's upper rule", () => 
     );
 });
 
+// Codex 0.180.0 lists a message it holds for later between its status row and the
+// composer: the row above the prompt is then the list, not "Working".
+test("a held message above the composer does not hide that Codex is working", () => {
+  const held = JSON.parse(
+    fs.readFileSync(
+      new URL("../fixtures/tui-input/codex-0180-queued.json", import.meta.url),
+    ),
+  ).snapshots;
+  assert.match(held.queued.raw, /Messages to be submitted after next tool call/);
+  assert.match(held.queued.raw, /↳ AP_PROBE_SECOND/);
+  for (const frame of [held.busy, held.queued, snapshots.queued]) {
+    const reading = parseSessionActivity("codex", frame.raw);
+    assert.equal(reading.state, "working");
+    assert.match(reading.evidence, /^• Working \(\d+s • esc to interrupt\)$/);
+  }
+  assert.deepEqual(nativeInputQueue("codex", held.queued.raw, held.queued.pane), [
+    inputHash("AP_PROBE_SECOND"),
+  ]);
+  // The list alone, without a status row above it, is no work.
+  const rows = held.queued.raw.split("\n");
+  const status = rows.findIndex((row) => row.includes("to interrupt)\x1b[0m"));
+  assert.match(rows[status], /Working/);
+  assert.equal(
+    parseSessionActivity("codex", rows.toSpliced(status, 1).join("\n")).state,
+    "idle",
+  );
+  // Text of the transcript that only reads like the list's heading is not skipped.
+  const quoted = held.queued.raw.replace("\x1b[2m• \x1b[0mMessages", "• Messages");
+  assert.notEqual(quoted, held.queued.raw);
+  assert.equal(parseSessionActivity("codex", quoted).state, "idle");
+});
+
 test("a draft between the rules is read, also over two rows", () => {
   const typed = palette.raw.replace("\x1b[2mAsk Codex to do anything\x1b[0m", "hello");
   assert.notEqual(typed, palette.raw);

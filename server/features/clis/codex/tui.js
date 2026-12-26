@@ -70,6 +70,12 @@ function plainComposer(screen) {
 /** A raw screen as the readers below expect it: no composer rules, a bold ›. */
 const screenOf = (raw) => promptGlyph(plainComposer(raw.split("\n")).join("\n"));
 
+// The headings of Codex's list of held messages (0.180.0). Only the first was seen on
+// screen (tests/fixtures/tui-input/codex-0180-queued.json); the other two are the
+// headings its binary names for the same list.
+const heldHeader =
+  /^• (?:Messages to be submitted (?:after next tool call|at end of turn)|Queued follow-up inputs)/;
+
 /** `{ lines, original }`: the last screen rows, plain and styled. */
 export function activity({ lines: rows, original: screen }) {
   const original = plainComposer(screen);
@@ -83,7 +89,16 @@ export function activity({ lines: rows, original: screen }) {
   const prompt = nativePromptRow(lines, { near: 10 });
   if (prompt < 0) return { state: "unknown" };
   let index = prompt - 1;
-  while (index >= 0 && !lines[index].trim()) index--;
+  // Codex lists the messages it holds for later between its status row and the
+  // composer; the status row is the one above that list.
+  for (;;) {
+    while (index >= 0 && !lines[index].trim()) index--;
+    let header = -1;
+    for (let i = index; i >= 0 && lines[i].trim(); i--)
+      if (heldHeader.test(lines[i]) && original[i].startsWith("\x1b[2m• ")) header = i;
+    if (header < 0) break;
+    index = header - 1;
+  }
   const status = lines[index]?.trim() || "";
   const styled = /\x1b\[(?:\d+;)*2(?:;\d+)*m/.test(original[index] || "");
   if (
