@@ -155,6 +155,47 @@ test("an accepted command shows handed over briefly, then retires its card", asy
   await expect(page.locator(".chat-delivery-message")).toHaveCount(0);
 });
 
+test("the card of a running ! command stays until its row arrives", async ({
+  page,
+  liveStub,
+}) => {
+  const state = await fixture(page, { command: true, confirmation: "screen" });
+  await sendMessage(page, "! sleep 20; echo done");
+  state.receipt = {
+    status: "accepted",
+    command: true,
+    confirmation: "screen",
+    acceptedAt: Date.now(),
+  };
+  await liveStub.changed(topic);
+  const card = page.locator(".chat-delivery-message");
+  await expect(status(page)).toHaveText("Command handed over");
+  // Claude Code writes the command's row with its output, once the command ended
+  // (tests/fixtures/chat-delivery/claude-bash-mode.json): until then the card is
+  // the only trace of the command in the chat.
+  await expect(status(page)).toHaveCount(0, { timeout: 6000 });
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText("! sleep 20; echo done");
+  await page.reload();
+  await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
+  await expect(card).toContainText("! sleep 20; echo done");
+  state.messages = [
+    { id: "row", role: "user", text: "! sleep 20; echo done", timestamp: Date.now() },
+    {
+      id: "output",
+      role: "tool",
+      toolName: "Bash",
+      shellOutput: true,
+      status: "completed",
+      text: JSON.stringify({ stdout: "done" }),
+      timestamp: Date.now(),
+    },
+  ];
+  state.publish();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText("! sleep 20; echo done")).toHaveCount(1);
+});
+
 test("a handoff without confirmation asks after eight seconds", async ({ page }) => {
   // The server clock is a minute behind: the ask still follows the browser's handoff.
   await fixture(page, { submittedAt: Date.now() - 60000 });

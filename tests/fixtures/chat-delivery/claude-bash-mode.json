@@ -1,0 +1,177 @@
+{
+  "note": "Recorded from Claude Code 2.1.358 through AgentPier's delivery path (scripts/probe-chat-tui-bang.mjs --record: tests/helpers/application.js, the probe provider, private tmux socket, bridge mod active): the receipts of chat messages and the non-assistant chat rows read afterwards. `row` names the chat row a delivery became. Claude writes the `<bash-input>` record of a `!` command together with its output, once the command ended, dated with the command's start: the row of `! sleep 20; …` reached the chat 20 s after its receipt was accepted. Receipts keep only the fields the browser reads.",
+  "cli": "2.1.358",
+  "deliveries": [
+    {
+      "label": "no space after the !",
+      "text": "!echo AP_BANG_TIGHT",
+      "row": "0ca17b55-a51b-4ed5-b0be-3c5c79625ef5",
+      "receipt": {
+        "status": "accepted",
+        "observation": { "startedAt": 1798271632138, "baseline": [] },
+        "confirmation": "screen",
+        "command": true,
+        "submittedAt": 1798271632736,
+        "acceptedAt": 1798271632829
+      }
+    },
+    {
+      "label": "one space after the !",
+      "text": "! echo AP_BANG_SPACED",
+      "row": "a3013e18-bf90-4020-8edd-8ecf215f8c0b",
+      "receipt": {
+        "status": "accepted",
+        "observation": { "startedAt": 1798271636085, "baseline": [] },
+        "confirmation": "screen",
+        "command": true,
+        "submittedAt": 1798271636697,
+        "acceptedAt": 1798271636781
+      }
+    },
+    {
+      "label": "a line that wraps three times in a 120-column prompt",
+      "text": "! AP_BANG_HOME=/tmp/ap-bang-probe/profiles/0000/codex /bin/echo AP_BANG_LONG login -c key=value --first-option=alpha --second-option=beta --third-option=gamma /a/rather/long/path/that/keeps/going/and/going/until/the/line /wraps/in/the/terminal/more/than/once/bin/codex AP_BANG_LONG_END",
+      "row": "12b05069-2fe7-4769-a258-e2d92ffe5f67",
+      "receipt": {
+        "status": "accepted",
+        "observation": { "startedAt": 1798271640038, "baseline": [] },
+        "confirmation": "screen",
+        "command": true,
+        "submittedAt": 1798271640635,
+        "acceptedAt": 1798271640728
+      }
+    },
+    {
+      "label": "a command that runs for 20 s",
+      "text": "! sleep 20; echo AP_BANG_SLEPT",
+      "row": "c48a7b71-1ec0-4f4c-9eeb-10d6cf692aa9",
+      "receipt": {
+        "status": "accepted",
+        "observation": { "startedAt": 1798271644040, "baseline": [] },
+        "confirmation": "screen",
+        "command": true,
+        "submittedAt": 1798271644631,
+        "acceptedAt": 1798271644725
+      }
+    },
+    {
+      "label": "a message sent while that command ran (queued by Claude)",
+      "text": "AP_PROBE_DURING",
+      "row": "8ad11016-40f9-4cfd-80de-70cf8f4f39ec",
+      "receipt": {
+        "status": "accepted",
+        "observation": { "startedAt": 1798271648012, "baseline": [] },
+        "confirmation": "events",
+        "submittedAt": 1798271648093,
+        "acceptedAt": 1798271665113
+      }
+    },
+    {
+      "label": "a ! command sent while that command ran (queued by Claude)",
+      "text": "! echo AP_BANG_DURING",
+      "row": "091e17f7-a97d-4bb7-b793-a8a8f73b6f0e",
+      "receipt": {
+        "status": "accepted",
+        "observation": { "startedAt": 1798271653355, "baseline": [] },
+        "confirmation": "screen",
+        "command": true,
+        "submittedAt": 1798271653963,
+        "acceptedAt": 1798271654048
+      }
+    }
+  ],
+  "messages": [
+    {
+      "id": "0ca17b55-a51b-4ed5-b0be-3c5c79625ef5",
+      "role": "user",
+      "text": "! echo AP_BANG_TIGHT",
+      "timestamp": "2026-12-26T07:53:52.790Z",
+      "images": []
+    },
+    {
+      "id": "447c9d6e-06d1-4bd1-a254-c1e2c8a28d19",
+      "role": "tool",
+      "toolName": "Bash",
+      "shellOutput": true,
+      "status": "completed",
+      "text": "{\"stdout\":\"AP_BANG_TIGHT\"}",
+      "timestamp": "2026-12-26T07:53:52.807Z",
+      "images": []
+    },
+    {
+      "id": "a3013e18-bf90-4020-8edd-8ecf215f8c0b",
+      "role": "user",
+      "text": "! echo AP_BANG_SPACED",
+      "timestamp": "2026-12-26T07:53:56.744Z",
+      "images": []
+    },
+    {
+      "id": "bc552b48-6ca9-4c72-9edd-96fb9218a590",
+      "role": "tool",
+      "toolName": "Bash",
+      "shellOutput": true,
+      "status": "completed",
+      "text": "{\"stdout\":\"AP_BANG_SPACED\"}",
+      "timestamp": "2026-12-26T07:53:56.755Z",
+      "images": []
+    },
+    {
+      "id": "12b05069-2fe7-4769-a258-e2d92ffe5f67",
+      "role": "user",
+      "text": "! AP_BANG_HOME=/tmp/ap-bang-probe/profiles/0000/codex /bin/echo AP_BANG_LONG login -c key=value --first-option=alpha --second-option=beta --third-option=gamma /a/rather/long/path/that/keeps/going/and/going/until/the/line /wraps/in/the/terminal/more/than/once/bin/codex AP_BANG_LONG_END",
+      "timestamp": "2026-12-26T07:54:00.688Z",
+      "images": []
+    },
+    {
+      "id": "d158c0f3-c4a4-43c4-8278-5fc5a570f717",
+      "role": "tool",
+      "toolName": "Bash",
+      "shellOutput": true,
+      "status": "completed",
+      "text": "{\"stdout\":\"AP_BANG_LONG login -c key=value --first-option=alpha --second-option=beta --third-option=gamma /a/rather/long/path/that/keeps/going/and/going/until/the/line /wraps/in/the/terminal/more/than/once/bin/codex AP_BANG_LONG_END\"}",
+      "timestamp": "2026-12-26T07:54:00.704Z",
+      "images": []
+    },
+    {
+      "id": "c48a7b71-1ec0-4f4c-9eeb-10d6cf692aa9",
+      "role": "user",
+      "text": "! sleep 20; echo AP_BANG_SLEPT",
+      "timestamp": "2026-12-26T07:54:04.689Z",
+      "images": []
+    },
+    {
+      "id": "ada9c8fe-f289-48ad-8a08-28a06d9862d7",
+      "role": "tool",
+      "toolName": "Bash",
+      "shellOutput": true,
+      "status": "completed",
+      "text": "{\"stdout\":\"AP_BANG_SLEPT\"}",
+      "timestamp": "2026-12-26T07:54:24.853Z",
+      "images": []
+    },
+    {
+      "id": "8ad11016-40f9-4cfd-80de-70cf8f4f39ec",
+      "role": "user",
+      "text": "AP_PROBE_DURING",
+      "timestamp": "2026-12-26T07:54:24.893Z",
+      "images": []
+    },
+    {
+      "id": "091e17f7-a97d-4bb7-b793-a8a8f73b6f0e",
+      "role": "user",
+      "text": "! echo AP_BANG_DURING",
+      "timestamp": "2026-12-26T07:54:25.025Z",
+      "images": []
+    },
+    {
+      "id": "4cd741a3-901f-4a37-be07-42f96bf62052",
+      "role": "tool",
+      "toolName": "Bash",
+      "shellOutput": true,
+      "status": "completed",
+      "text": "{\"stdout\":\"AP_BANG_DURING\"}",
+      "timestamp": "2026-12-26T07:54:25.032Z",
+      "images": []
+    }
+  ]
+}
