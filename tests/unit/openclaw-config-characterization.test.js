@@ -24,7 +24,7 @@ const profile = {
   capabilities: { memory: true, reminders: true },
 };
 
-test("without teams the Gateway gets only session_status and no plugins", (t) => {
+test("without teams the Gateway gets only session_status and no plugin of its own", (t) => {
   const paths = fixture(t);
   prepareRuntimeConfig(paths, 1234);
   const config = readJSON(paths.config);
@@ -38,7 +38,12 @@ test("without teams the Gateway gets only session_status and no plugins", (t) =>
     exec: { mode: "deny" },
     sessions: { visibility: "agent" },
   });
-  assert.deepEqual(config.plugins, { slots: { memory: "none" } });
+  // The Codex harness is switched off on purpose (locked-core.js withheldPlugins), so
+  // the Gateway's plugin convergence never installs it for an `openai/…` model.
+  assert.deepEqual(config.plugins, {
+    slots: { memory: "none" },
+    entries: { codex: { enabled: false } },
+  });
   assert.equal(config.cron.enabled, false);
   assert.deepEqual(config.agents.defaults.skills, []);
   assert.equal(config.agents.defaults.maxConcurrent, 8);
@@ -158,6 +163,8 @@ test("native teams wire the plugin, memory, tools, cron and skills", (t) => {
     "skill-workshop",
   ]);
   assert.deepEqual(config.plugins.load, { paths: ["/private/plugin"] });
+  // Kept beside the plugins AgentPier enables, and never in the allow list.
+  assert.deepEqual(config.plugins.entries.codex, { enabled: false });
   assert.deepEqual(config.plugins.entries["agentpier-teams"], {
     enabled: true,
     // Its exec record reads each run's model input (team-plugin/exec-processes.js).

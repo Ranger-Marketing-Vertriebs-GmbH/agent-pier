@@ -52,6 +52,24 @@ export function isLockedPath(target) {
   );
 }
 
+/**
+ * Plugins OpenClaw must never install on its own, as `plugins.entries` (an entry
+ * that only says `enabled: false` is OpenClaw's marker for a plugin switched off on
+ * purpose; a `plugins.deny` item for a plugin that is not installed is reported as
+ * a stale entry on every load).
+ *
+ * `codex`: after every start the Gateway converges its plugins in a child process
+ * (`openclaw update plugins`), which installs `@openclaw/codex` from npm while an
+ * agent names an `openai/…` model whose entry does not pin the `openclaw` agent
+ * runtime yet. AgentPier pins it (model-accounts.js `agentRuntime`), but only with
+ * the entry it writes after `agents.create` and `agents.update`; an install that
+ * fell between them held the plugin lifecycle lease while it downloaded, and the
+ * writes that followed stayed unanswered.
+ */
+export function withheldPlugins() {
+  return { codex: { enabled: false } };
+}
+
 // Written on every start, not only into a fresh file.
 export function hardenedDefaults() {
   return {

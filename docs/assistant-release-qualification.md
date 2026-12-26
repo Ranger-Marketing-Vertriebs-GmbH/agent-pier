@@ -1626,6 +1626,20 @@ The runtime cross-version test checks schema 48.
   never a `sessions.send` sent while the completion run ended. A refusal the Gateway
   answers now carries its `method`, as a timeout does, so a test failure names the
   call.
+- **The Codex harness, never installed.** A ready Gateway converges its plugins in a
+  child process (`openclaw update plugins`), which installs `@openclaw/codex` from
+  npm under the plugin lifecycle lease while an agent names an `openai/…` model whose
+  entry does not pin the `openclaw` agent runtime yet, that is between
+  `agents.create` and the entry AgentPier writes two calls later. The
+  `agents.update` in between then timed out after 10 s: the account logout contract
+  failed that way in the v2.25.2 release run (Linux x64, shard 6/6). Locally the
+  contract failed in 3 of 14 runs under CPU load, with that install in every failed
+  run and in no passing one, and in 4 of 4 runs with the convergence held back by 3 s
+  and `agents.update` by 5 s. With `plugins.entries.codex` compiled as switched off
+  (`locked-core.js` `withheldPlugins`,
+  [assistant-gateway.md](assistant-gateway.md#degraded-agents-agentpier-238)) the same
+  forced order passed 5 of 5 times, 8 of 8 runs passed under CPU load, and no
+  convergence started npm.
 - **Summarising inside the next turn.** A session that grew too long is compacted
   inside the next turn's run; the checkpoint's own model request reports `run_status`
   / `starting_model` between the `compaction` stream's start and end, which ended

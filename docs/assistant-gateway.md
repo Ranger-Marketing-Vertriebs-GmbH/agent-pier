@@ -817,6 +817,23 @@ another full wait, until a read shows it applied again. A patch builds on the
 unchanged one too, so the provider of an agent's model connection is written only when
 the configuration as written (`config.get`'s `sourceConfig`) does not already hold it.
 
+OpenClaw's own plugin convergence takes the same lease. Once a Gateway is ready it
+starts a child process (`openclaw update plugins --json --channel … --timeout 600`,
+whatever `update.checkOnStart` and `OPENCLAW_NO_AUTO_UPDATE` say) that installs from
+npm every plugin the configuration calls for and that is missing. An agent on a
+ChatGPT login names an `openai/<model>@<profile>` model, which calls for the Codex
+harness (`@openclaw/codex`) until its entry pins the `openclaw` agent runtime, and
+AgentPier writes that pin only with the entry, after `agents.create` and
+`agents.update`. A convergence that read the configuration between those writes
+downloaded the harness under the lease; the `agents.update` or `config.patch` that
+followed was persisted, but its reload waited ("Waiting for plugin lifecycle lease")
+and the write timed out (`TIMEOUT`, `agents.update`, 10 s), mostly on a slow or busy
+host, where the child process starts late. The compile therefore switches the plugin
+off on purpose: `plugins.entries.codex` is `{ "enabled": false }`
+(`withheldPlugins` in `openclaw-config/locked-core.js`), which OpenClaw's convergence
+leaves alone and does not report as a stale entry. AgentPier's agents never run on
+that harness.
+
 The same happens after a Doctor migration (a runtime update): OpenClaw then opens,
 migrates and publishes every agent one by one once the first Gateway start listens,
 each agent pending until it is published. A model runtime refresh meanwhile, such as
