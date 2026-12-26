@@ -47,10 +47,11 @@ async function fixture(t, { sampleMs = 30, graceMs = 0 } = {}) {
     nativeRequests: { enabled: true },
     nativeBinding: { enabled: true },
   };
-  const counts = { screens: 0 };
+  const counts = { screens: 0, lookups: 0 };
   const services = { live: null, chatEvents: new ChatEvents() };
   const sessions = {
     get: async (id) => {
+      counts.lookups += 1;
       if (id !== session.id) throw new Error("unknown session");
       return session;
     },
@@ -206,6 +207,20 @@ test("a terminal notice and its clearing push frames", async (t) => {
   tab.stop();
 });
 
+/**
+ * Resolves once no sample that began inside the startup window, which ended at
+ * `windowEnd`, can still be running. Samples run one after another and each begins
+ * with one session lookup; the one under way when the window ended may still read the
+ * list (a second lookup, then the screen). The third lookup after the window therefore
+ * belongs to a sample that began after that one had finished. A fixed pause instead
+ * let a read that a loaded host delayed count as sampling after the window.
+ */
+async function samplingEnded(f, windowEnd) {
+  await delay(Math.max(0, windowEnd - Date.now()));
+  const lookups = f.counts.lookups;
+  await until(() => f.counts.lookups >= lookups + 3, 10000);
+}
+
 test("the startup sampler stops once startup is complete", async (t) => {
   const f = await fixture(t);
   const tab = subscribe(f.hub, topic);
@@ -214,7 +229,7 @@ test("the startup sampler stops once startup is complete", async (t) => {
   await until(() => f.counts.screens >= screens + 3);
   // Claude confirmed its launch: no screen capture runs on a timer any more.
   await f.startupDone();
-  await delay(100);
+  await samplingEnded(f, Date.now());
   const settled = f.counts.screens;
   await delay(400);
   assert.equal(f.counts.screens, settled);
@@ -231,8 +246,9 @@ test("sampling goes on for the grace period after the receipt, then stops", asyn
   const confirmed = f.counts.screens;
   await until(() => f.counts.screens >= confirmed + 3, 500);
   assert.ok(Date.now() - written < 600);
-  // Past the grace period (and one sample that may still run), nothing samples.
-  await delay(Math.max(0, written + 700 - Date.now()));
+  // Past the grace period (and one sample that may still run), nothing samples. The
+  // receipt was written no later than `written`; 50 ms cover the file time's grain.
+  await samplingEnded(f, written + 650);
   const settled = f.counts.screens;
   await delay(400);
   assert.equal(f.counts.screens, settled);
