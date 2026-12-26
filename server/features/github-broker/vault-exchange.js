@@ -7,6 +7,7 @@
 // token, a ref or a request target in an error or an answer.
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import {
   accessForSocket,
   forwardAccessProblem,
@@ -191,13 +192,69 @@ function exchange(request, options, { req, res, headMs = 0, idleMs = 0 }) {
 export const directLimits = Object.freeze({ headMs: 30_000, idleMs: 300_000 });
 
 /**
+ * Bounds of the connect to the vault's forwarder socket. A Unix socket refuses a connect
+ * while its accept queue is full (128 places on macOS, whatever the listener asks for),
+ * and a burst of requests fills it before the vault's loop accepts: a refused connect is
+ * tried again after `firstDelayMs`, doubling up to `maxDelayMs`, for `waitMs` in all.
+ * Nothing of the request was sent by then. A socket nobody listens on is refused as
+ * well, so a stopped vault answers after `waitMs`; a socket that is gone answers at once.
+ */
+export const forwarderConnectLimits = Object.freeze({
+  waitMs: 3000,
+  firstDelayMs: 5,
+  maxDelayMs: 200,
+});
+
+// Resolves a connection to the forwarder `socketPath`, or null when it cannot be had or
+// the client went away meanwhile.
+function connectForwarder(socketPath, req, limits) {
+  const { waitMs, firstDelayMs, maxDelayMs } = { ...forwarderConnectLimits, ...limits };
+  return new Promise((resolve) => {
+    const deadline = Date.now() + waitMs;
+    let delay = firstDelayMs;
+    let timer = null;
+    let connection = null;
+    const settle = (value) => {
+      clearTimeout(timer);
+      req.socket?.off("close", gone);
+      resolve(value);
+    };
+    const gone = () => {
+      connection?.destroy();
+      settle(null);
+    };
+    if (req.socket?.destroyed) return resolve(null);
+    req.socket?.once("close", gone);
+    const attempt = () => {
+      connection = net.connect(socketPath);
+      const failed = (error) => {
+        const wait = delay;
+        if (error?.code !== "ECONNREFUSED" || Date.now() + wait > deadline)
+          return settle(null);
+        delay = Math.min(delay * 2, maxDelayMs);
+        timer = setTimeout(attempt, wait);
+      };
+      connection.once("error", failed);
+      connection.once("connect", () => {
+        connection.off("error", failed);
+        // The request listens from its next step on; an error before that ends nothing.
+        connection.on("error", () => {});
+        settle(connection);
+      });
+    };
+    attempt();
+  });
+}
+
+/**
  * Sends `req` through the forwarder `socket` with the token record `ref` and streams
  * the answer to `res`; resolves `{ status, vaultError }` once the exchange ended
  * (`status` null: the vault did not answer). With `res: null` it resolves at the
  * answer's head with `{ status, vaultError, response }` and the caller relays or
  * discards `response`. The control header carries the vault's access key when the vault
  * requires it (`access`, by default the socket's: vault-access.js); a request without a
- * body is sent once more after an access denial, one with a body never is.
+ * body is sent once more after an access denial, one with a body never is. A connect the
+ * socket refuses is tried again within `connectLimits` (forwarderConnectLimits).
  */
 export async function forwardExchange({
   socket,
@@ -206,22 +263,26 @@ export async function forwardExchange({
   res,
   path = req.url,
   access = accessForSocket(socket),
+  connectLimits,
 }) {
-  const send = (key) =>
-    exchange(
+  const send = async (key) => {
+    const connection = await connectForwarder(socket, req, connectLimits);
+    if (!connection) return null;
+    return exchange(
       http.request,
       {
-        socketPath: socket,
+        // Without an agent the request takes this connection as it is.
+        createConnection: () => connection,
         method: req.method,
         path,
         headers: {
           ...outgoingHeaders(req),
           [VAULT_TOKEN_HEADER]: key ? keyedControlValue(key, [ref]) : ref,
         },
-        agent: false,
       },
       { req, res },
     );
+  };
   const head = await sendWithAccess(access, send, {
     problem: (answer, keyed) =>
       Boolean(answer) && forwardAccessProblem(answer.headers[errorHeader], keyed),
