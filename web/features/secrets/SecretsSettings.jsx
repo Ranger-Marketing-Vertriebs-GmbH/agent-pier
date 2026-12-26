@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import Icon from "../../components/Icon.jsx";
 import ListDetail from "../../components/ListDetail.jsx";
+import { returnFocus } from "../../components/return-focus.js";
 import api from "../../lib/api.js";
 import { requestNavigation } from "../../lib/navigation-guard.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
@@ -36,6 +37,14 @@ export default function SecretsSettings({
   // A just created secret's form mounts anew; its heading takes the focus.
   const [createdId, setCreatedId] = useState("");
   const addButton = useRef(null);
+  // A deleted secret's confirmation closes with its form, and its opener is gone:
+  // the add button takes the focus. In an effect, which runs after the dialog closed;
+  // an animation frame can come before React renders the deletion, while the
+  // confirmation is still open and the page behind it inert.
+  const [removals, setRemovals] = useState(0);
+  useEffect(() => {
+    if (removals) returnFocus(addButton.current);
+  }, [removals]);
   // Switching secrets asks the open form's unsaved-changes guard first.
   const select = (id) =>
     requestNavigation({
@@ -164,8 +173,7 @@ export default function SecretsSettings({
                   removed={(id) => {
                     setSecrets((current) => current.filter((secret) => secret.id !== id));
                     setSelectedId("");
-                    // The dialog's opener is gone; the add button keeps the focus.
-                    requestAnimationFrame(() => addButton.current?.focus());
+                    setRemovals((count) => count + 1);
                     onChanged?.();
                   }}
                 />
