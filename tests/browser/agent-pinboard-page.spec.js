@@ -150,6 +150,30 @@ const pinnedPageLoaded = (page) =>
     })
     .toBe("complete");
 
+// A click on something in the pinned page. Chromium shows a new frame before it
+// sends pointer input into it: until then the press and the click end on the
+// reader's <iframe> element in the outer page and the pinned page sees nothing, so
+// no link opens. A click that the outer page received has not reached the frame and
+// is made again; one that reached the frame leaves the outer page without an event.
+async function clickInPage(page, target) {
+  await page.evaluate(() => {
+    if (window.__frameClicks !== undefined) return;
+    window.__frameClicks = 0;
+    window.addEventListener(
+      "click",
+      (event) => {
+        if (event.target instanceof HTMLIFrameElement) window.__frameClicks += 1;
+      },
+      true,
+    );
+  });
+  await expect(async () => {
+    const before = await page.evaluate(() => window.__frameClicks);
+    await target.click();
+    expect(await page.evaluate(() => window.__frameClicks)).toBe(before);
+  }).toPass();
+}
+
 test("a pinned HTML page shows its images without running its scripts", async ({
   page,
 }, testInfo) => {
@@ -188,7 +212,7 @@ test("a pinned HTML page shows its images without running its scripts", async ({
   await expect(back).toBeDisabled();
 
   // An image link shows the image itself in the frame.
-  await first.click();
+  await clickInPage(page, first);
   await expect.poll(() => pageFrame(page)?.url()).toMatch(/\/bilder\/01\.png$/);
   await expect(back).toBeEnabled();
   await back.click();
@@ -199,11 +223,11 @@ test("a pinned HTML page shows its images without running its scripts", async ({
 
   // A sibling page opens in the frame; an external link goes nowhere.
   await pinnedPageLoaded(page);
-  await frame.getByRole("link", { name: "Szenen" }).click();
+  await clickInPage(page, frame.getByRole("link", { name: "Szenen" }));
   await expect(frame.getByRole("heading", { name: "Szenen" })).toBeVisible();
   await back.click();
   await pinnedPageLoaded(page);
-  await frame.getByRole("link", { name: "Extern" }).click();
+  await clickInPage(page, frame.getByRole("link", { name: "Extern" }));
   await expect(back).toBeEnabled();
   expect(page.url()).toBe(baseURL + "/agents/home/chats/dinner");
   expect(state.escaped).toEqual([]);
@@ -222,7 +246,7 @@ test("Back to the page opens a new frame even when the grant arrives first", asy
   const frame = page.frameLocator("iframe.pinboard-reader-page");
   const back = reader.getByRole("button", { name: "Back to the page" });
   await pinnedPageLoaded(page);
-  await frame.getByRole("link", { name: "Szenen" }).click();
+  await clickInPage(page, frame.getByRole("link", { name: "Szenen" }));
   await expect(frame.getByRole("heading", { name: "Szenen" })).toBeVisible();
   await expect(back).toBeEnabled();
   const grants = () =>
