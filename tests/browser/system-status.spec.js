@@ -282,6 +282,10 @@ for (const [name, viewport] of [
       })),
     ).toEqual({ same: true, open: true, pageTop });
     await page.screenshot({ path: testInfo.outputPath(`details-open-${name}.png`) });
+    // The page keeps reading /api/state through the route above. A read still inside
+    // the handler when the context closes fails there ("Response has been disposed"
+    // after route.fetch()), and Playwright reports it as this test's failure.
+    await page.unrouteAll({ behavior: "wait" });
   });
 }
 
