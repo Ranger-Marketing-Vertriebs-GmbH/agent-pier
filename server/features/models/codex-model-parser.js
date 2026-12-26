@@ -9,10 +9,14 @@ export function codexModelFooter(text) {
   const lines = text.trimEnd().split("\n");
   const prompt = lines.findLastIndex((line) => /^\s*›(?:\s|$)/.test(line));
   // Codex 0.160 prints a key hint ("? for shortcuts", "← for agents · …") below it.
+  // 0.180.0 adds notices at the right of that row ("⚠ 1 warning · f2 to view",
+  // "∞ Persistent · …"); with a draft they are all the row holds.
   const last =
     lines.length -
     1 -
-    (/^ {2}\S.*\bfor (?:shortcuts|agents)$/.test(lines.at(-1)) ? 1 : 0);
+    (/^ {2}\S.*\bfor (?:shortcuts|agents)(?: {2,}\S.*)?$|^ {3,}\S/.test(lines.at(-1))
+      ? 1
+      : 0);
   // A long working directory wraps the footer over several rows; a blank row
   // separates the footer from the composer above it.
   let first = last;

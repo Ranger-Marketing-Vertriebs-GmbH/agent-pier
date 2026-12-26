@@ -1,0 +1,67 @@
+{
+  "_comment": "Codex 0.180.0 on macOS with a ChatGPT login, in a private tmux server, 120 x 40; the working directory was replaced with /fixture and trailing blank rows were dropped. The composer between gray rules (a pane no client is attached to) after /model > More reasoning… > Ultra: idle, with the draft hello draft, busy (a turn running sleep 30), busyDraft (a draft typed meanwhile), held (the draft queued with Tab: Queued follow-up inputs) and after the turn; max: the same pane on GPT-5.6 Luna at Max.",
+  "version": "codex-cli 0.180.0",
+  "idle": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m/fixture\u001b[0m\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra ultra for this conversation\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Local  \u001b[1m⌃x b\u001b[0;2m cycle\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[38;2;186;130;255m»\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3 Astra ultra\u001b[39m · \u001b[38;2;171;223;167m/fixture\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+    "pane": {
+      "cursorX": 2,
+      "cursorY": 36,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "draft": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m/fixture\u001b[0m\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra ultra for this conversation\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Local  \u001b[1m⌃x b\u001b[0;2m cycle\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[38;2;186;130;255m»\u001b[0m hello draft\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3 Astra ultra\u001b[39m · \u001b[38;2;171;223;167m/fixture\u001b[39m\n                                                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+    "pane": {
+      "cursorX": 13,
+      "cursorY": 36,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "busy": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m/fixture\u001b[0m\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra ultra for this conversation\n\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[39m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mRun the shell command \u001b[38;2;166;227;161msleep 30\u001b[38;2;238;238;238m once, then reply with only: ok\u001b[39m\n\u001b[38;2;238;238;238m\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mI’ll run \u001b[38;2;166;227;161msleep 30\u001b[39m once and wait for it to finish.\n\n\u001b[2m    ▸ Running sleep 30\n\u001b[0m\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\u001b[1m\u001b[38;2;202;202;202m•\u001b[0m \u001b[2mWorking\u001b[0m \u001b[2m(9s • \u001b[0;1mesc\u001b[0;2m to interrupt) · 1 background terminal running · /ps to view · /stop to close\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[38;2;186;130;255m»\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3 Astra ultra\u001b[39m · \u001b[38;2;171;223;167m/fixture\u001b[39m · \u001b[38;2;249;226;175mRun sleep 30 command\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+    "pane": {
+      "cursorX": 2,
+      "cursorY": 36,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "busyDraft": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m/fixture\u001b[0m\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra ultra for this conversation\n\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[39m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mRun the shell command \u001b[38;2;166;227;161msleep 30\u001b[38;2;238;238;238m once, then reply with only: ok\u001b[39m\n\u001b[38;2;238;238;238m\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mI’ll run \u001b[38;2;166;227;161msleep 30\u001b[39m once and wait for it to finish.\n\n\u001b[2m    ▸ Running sleep 30\n\u001b[0m\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\u001b[1m\u001b[38;2;128;128;128m•\u001b[0m \u001b[2mWorking\u001b[0m \u001b[2m(13s • \u001b[0;1mesc\u001b[0;2m to interrupt) · 1 background terminal running · /ps to view · /stop to close\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[38;2;186;130;255m»\u001b[0m AP_PROBE_SECOND\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3 Astra ultra\u001b[39m · \u001b[38;2;171;223;167m/fixture\u001b[39m · \u001b[38;2;249;226;175mRun sleep 30 command\u001b[39m\n  \u001b[1mtab\u001b[0m to queue message\n",
+    "pane": {
+      "cursorX": 17,
+      "cursorY": 36,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "held": {
+    "raw": "\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mI’ll run \u001b[38;2;166;227;161msleep 30\u001b[39m once and wait for it to finish.\n\u001b[2m    ▸ Ran sleep 30\n\u001b[0m\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_SECOND\n\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mok\n\n\u001b[2m  Worked for 36s • 08:43\n\u001b[0m\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra high for this session only\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra xhigh for this session only\n\n\u001b[2m• \u001b[0mModel changed to gpt-5.6-luna max for this session only\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra ultra for this session only\n\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[39m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mRun the shell command \u001b[38;2;166;227;161msleep 30\u001b[38;2;238;238;238m once, then reply with only: ok\u001b[39m\n\u001b[38;2;238;238;238m\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mI’ll run \u001b[38;2;166;227;161msleep 30\u001b[39m once and wait for it to finish.\n\n\u001b[2m    ▸ Running sleep 30\n\u001b[0m\n\u001b[1m\u001b[38;2;167;167;167m•\u001b[0m \u001b[2mWorking\u001b[0m \u001b[2m(9s • \u001b[0;1mesc\u001b[0;2m to interrupt) · 1 background terminal running · /ps to view · /stop to close\u001b[0m\n\n\u001b[2m• \u001b[0mQueued follow-up inputs\n\u001b[2m  ↳ \u001b[3mAP_PROBE_SECOND\u001b[0m\n    \u001b[1m⇧←\u001b[0;2m edit last queued message\u001b[0m\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[38;2;186;130;255m»\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3 Astra ultra\u001b[39m · \u001b[38;2;171;223;167m/fixture\u001b[39m · \u001b[38;2;249;226;175mRun sleep 30 command\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+    "pane": {
+      "cursorX": 2,
+      "cursorY": 36,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "after": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m/fixture\u001b[0m\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra ultra for this conversation\n\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[39m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mRun the shell command \u001b[38;2;166;227;161msleep 30\u001b[38;2;238;238;238m once, then reply with only: ok\u001b[39m\n\u001b[38;2;238;238;238m\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mI’ll run \u001b[38;2;166;227;161msleep 30\u001b[39m once and wait for it to finish.\n\u001b[2m    ▸ Ran sleep 30\n\u001b[0m\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_SECOND\n\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mok\n\n\u001b[2m  Worked for 36s • 08:43\n\u001b[0m\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[38;2;186;130;255m»\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-6.3 Astra ultra\u001b[39m · \u001b[38;2;171;223;167m/fixture\u001b[39m · \u001b[38;2;249;226;175mRun sleep 30 command\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+    "pane": {
+      "cursorX": 2,
+      "cursorY": 36,
+      "width": 120,
+      "height": 40
+    }
+  },
+  "max": {
+    "raw": "\n  \u001b[38;2;99;168;248m>_ \u001b[1m\u001b[39mOpenAI Codex\u001b[0;2m (v0.180.0)\u001b[0m\n     \u001b[2m/fixture\u001b[0m\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra ultra for this conversation\n\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m\u001b[39m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mRun the shell command \u001b[38;2;166;227;161msleep 30\u001b[38;2;238;238;238m once, then reply with only: ok\u001b[39m\n\u001b[38;2;238;238;238m\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mI’ll run \u001b[38;2;166;227;161msleep 30\u001b[39m once and wait for it to finish.\n\u001b[2m    ▸ Ran sleep 30\n\u001b[0m\n\u001b[38;2;238;238;238m\u001b[48;2;68;68;68m\n\u001b[1;2m› \u001b[0m\u001b[38;2;238;238;238m\u001b[48;2;68;68;68mAP_PROBE_SECOND\n\n\u001b[39m\u001b[49m\n\u001b[2m• \u001b[0mok\n\n\u001b[2m  Worked for 36s • 08:43\n\u001b[0m\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra high for this session only\n\n\u001b[2m• \u001b[0mModel changed to gpt-6.3-astra xhigh for this session only\n\n\u001b[2m• \u001b[0mModel changed to gpt-5.6-luna max for this session only\n\n\n\n\n\n\n\n\n\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[1m\u001b[38;2;255;178;66m›\u001b[0m \u001b[2mAsk Codex to do anything\u001b[0m\n\u001b[38;2;128;128;128m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\u001b[39m  \u001b[38;2;246;226;183mGPT-5.6 Luna max\u001b[39m · \u001b[38;2;171;223;167m/fixture\u001b[39m · \u001b[38;2;249;226;175mRun sleep 30 command\u001b[39m\n  \u001b[1m←\u001b[0m for agents · \u001b[1m?\u001b[0m for shortcuts                                                               ⚠ \u001b[38;2;196;167;103m1 warning\u001b[39m · \u001b[1mf2\u001b[0m to view\n",
+    "pane": {
+      "cursorX": 2,
+      "cursorY": 36,
+      "width": 120,
+      "height": 40
+    }
+  }
+}

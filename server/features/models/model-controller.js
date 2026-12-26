@@ -23,9 +23,30 @@ export class ModelController {
     this.timeout = timeout;
     this.known = new Map();
     this.pending = new Set();
+    this.lists = new Map();
+  }
+  /**
+   * A list the CLI shows a part of (`menu.window`, Codex) with the rows seen before
+   * under the same title, in the list's order. Any other menu is returned as it is.
+   */
+  whole(id, menu) {
+    if (!menu?.window) {
+      this.lists.delete(id);
+      return menu;
+    }
+    let list = this.lists.get(id);
+    const differs = (option) => {
+      const seen = list.rows.get(option.id);
+      return seen && !sameOption(seen, option);
+    };
+    if (list?.title !== menu.title || menu.options.some(differs))
+      this.lists.set(id, (list = { title: menu.title, rows: new Map() }));
+    for (const option of menu.options) list.rows.set(option.id, option);
+    const options = [...list.rows.values()].sort((a, b) => position(a) - position(b));
+    return { ...menu, options };
   }
   state(id, tool, raw) {
-    const menu = parseModelPicker(tool, raw);
+    const menu = this.whole(id, parseModelPicker(tool, raw));
     const live = menu?.currentModel || (!menu ? currentModel(tool, raw) : null);
     if (live) this.known.set(id, live);
     if (menu || unsupportedModelPicker(tool, raw)) this.pending.add(id);
@@ -97,7 +118,12 @@ export class ModelController {
         ? await this.wait(tx, (menu, screen) => !!menu || modelPromptReady(tool, screen))
         : await tx.screen();
       const menu = parseModelPicker(tool, raw);
-      if (menu) return this.state(id, tool, await this.expand(tx, raw));
+      if (menu)
+        return this.state(
+          id,
+          tool,
+          await this.reveal(id, tx, await this.expand(tx, raw)),
+        );
       if (!modelPromptReady(tool, raw))
         throw problem(serverMessages.models.checkActionOrDraft, 409);
       this.state(id, tool, raw);
@@ -108,7 +134,11 @@ export class ModelController {
         if (step.keys) await tx.keys(step.keys);
       }
       const shown = await this.wait(tx, (menu) => !!menu);
-      const result = this.state(id, tool, await this.expand(tx, shown));
+      const result = this.state(
+        id,
+        tool,
+        await this.reveal(id, tx, await this.expand(tx, shown)),
+      );
       if (!result.picker) result.notice = serverMessages.models.nativePickerNotRecognized;
       return result;
     });
@@ -138,6 +168,42 @@ export class ModelController {
     await tx.keys(Array(steps).fill("Up"));
     return this.wait(tx, (next) => sameOption(selectedOption(next), origin));
   }
+  /**
+   * Walks a list the CLI shows a part of to both ends, so the chat lists every row,
+   * and back to the row that was selected. A step the screen does not confirm stops
+   * with the screen as it is.
+   */
+  async reveal(id, tx, raw) {
+    const tool = tx.session.tool;
+    let menu = parseModelPicker(tool, raw);
+    const origin = selectedOption(menu);
+    if (!menu?.window || !origin) return raw;
+    const { title } = menu;
+    let screen = raw;
+    /** Moves the selection to the row at `target`; false when the screen does not show it there. */
+    const move = async (target) => {
+      const steps = target - position(selectedOption(menu));
+      if (!steps) return true;
+      const reached = (next) =>
+        next?.title === title && position(selectedOption(next) || {}) === target;
+      await tx.keys(Array(Math.abs(steps)).fill(steps > 0 ? "Down" : "Up"));
+      screen = await this.wait(tx, reached);
+      const next = parseModelPicker(tool, screen);
+      if (!reached(next)) return false;
+      this.whole(id, (menu = next));
+      return true;
+    };
+    this.whole(id, menu);
+    for (const [edge, step] of [
+      ["below", 1],
+      ["above", -1],
+    ])
+      for (let rounds = 0; menu.window?.[edge] && rounds < 20; rounds++)
+        if (!(await move(position(menu.options.at(step > 0 ? -1 : 0)) + step)))
+          return screen;
+    await move(position(origin));
+    return screen;
+  }
   select(id, { token, optionId } = {}) {
     return this.sessions.control(id, async (tx) => {
       this.assertModelChangeAllowed(tx.session);
@@ -146,7 +212,7 @@ export class ModelController {
       let menu = parseModelPicker(tool, raw);
       if (!menu || typeof token !== "string" || menu.signature !== token)
         throw problem(serverMessages.models.pickerChangedReopen, 409);
-      const option = menu.options.find((x) => x.id === optionId);
+      const option = this.whole(id, menu).options.find((x) => x.id === optionId);
       if (!option || menu.selected === null)
         throw problem(serverMessages.models.invalidSelection);
       this.state(id, tool, raw);
@@ -198,16 +264,14 @@ export class ModelController {
       if (!menu || menu.signature !== token)
         throw problem(serverMessages.models.pickerChangedCheckTerminal, 409);
       await tx.keys(["Escape"]);
-      return this.state(
-        id,
-        tx.session.tool,
-        await this.wait(
-          tx,
-          (next, screen) =>
-            next?.signature !== menu.signature &&
-            (!!next || modelPromptReady(tx.session.tool, screen)),
-        ),
+      const shown = await this.wait(
+        tx,
+        (next, screen) =>
+          next?.signature !== menu.signature &&
+          (!!next || modelPromptReady(tx.session.tool, screen)),
       );
+      // Esc in a reasoning list leads back to the model list.
+      return this.state(id, tx.session.tool, await this.reveal(id, tx, shown));
     });
   }
   search(id, { token, query } = {}) {
@@ -245,5 +309,6 @@ export class ModelController {
   remove(id) {
     this.known.delete(id);
     this.pending.delete(id);
+    this.lists.delete(id);
   }
 }

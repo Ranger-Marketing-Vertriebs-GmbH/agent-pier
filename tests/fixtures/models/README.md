@@ -26,18 +26,8 @@ a custom provider parse to the same results, and they equal Codex 0.172.0's scre
 captured the same way. With a custom provider 0.173.0 lists the OpenAI catalog in
 `/model` rather than only the configured model. Codex 0.175.0's `/model` screen, opened
 on 2026-12-09 in a disposable `CODEX_HOME` with a custom provider and a model catalog of
-its own, parses the same way; its composer between gray rules and with a background fill is kept in
-`tests/fixtures/tui-input/codex-0175-bordered.json` and `codex-0175-filled.json`.
-
-`codex-0173-effort.ansi`, `-effort-more.ansi` (the "More reasoning…" row focused),
-`-effort-max.ansi` (Max is the current level), `-advanced.ansi`, `-advanced-max.ansi`
-and `-advanced-ultra.ansi` (Ultra focused, "enter apply") are Codex 0.173.0 screens
-(120 × 40) from a disposable `CODEX_HOME`, a custom loopback provider and a private
-tmux socket; the header path was replaced with `/fixture` (`/private/fixture` where Codex printed the
-resolved macOS path). Selecting "More reasoning…"
-opens Codex's "Advanced Reasoning" list (Max, Ultra), a picker of its own. Ultra applies
-to the conversation only and turns the composer prompt into a purple `»`
-(`tests/fixtures/tui-input/codex-0173-ultra.json`).
+its own, parses the same way; its composer between gray rules is kept in
+`tests/fixtures/tui-input/codex-0175-bordered.json`.
 
 `codex-0180-*.ansi` are Codex 0.180.0 screens (120 × 40) on `gpt-6.3-astra`, taken on
 2026-12-25 the same way (disposable `HOME` and `CODEX_HOME`, a custom provider at an
@@ -51,9 +41,24 @@ bold `›`) and Max (`-composer-max.ansi`, an orange `›` and a dimmed footer, 
 frame of the two seconds in which Codex slides the old name out of the footer and
 shows "M A X" there; until then the footer names no model). 0.180.0 writes the model
 names with spaces ("GPT-6.3 Astra") where 0.177.3 and the app-server's `model/list`
-write hyphens. The Advanced Reasoning list read the same on 0.180.0 as on 0.173.0; it
-and the Ultra prompt were not captured again, and the older captures above stand for
-them.
+write hyphens.
+
+The following are Codex 0.180.0 screens (120 × 40) with a ChatGPT login, taken on
+2026-12-26 from a private tmux socket; the working directory was replaced with
+`/fixture`. `codex-0180-models-top.ansi`, `-models-end.ansi` (the ninth row focused)
+and `-models-end-current.ansi` (GPT-5.6 Luna current, as the list opens then): the
+login's `/model` list has nine models, of which Codex shows eight, with a `↓` or `↑`
+row where it hides some; its row numbers count the whole list. `-effort-luna.ansi`
+and `-advanced-luna.ansi`: the levels of GPT-5.6 Luna, a model without Persistent and
+Ultra ("Max consumes usage limits faster"). `-effort-max.ansi` (Max is the current
+level: "More reasoning… (current)"), `-advanced.ansi`, `-advanced-max.ansi` and
+`-advanced-ultra.ansi` (Ultra focused, "enter apply"): selecting "More reasoning…"
+opens Codex's "Advanced Reasoning" list (Max, Ultra), a picker of its own.
+`-advanced-session.ansi`: that list in a session started with
+`-c model_reasoning_effort="max"`, over a filled background; its footer offers the
+session alone ("enter session · esc back"). Ultra applies to the conversation only and
+turns the composer prompt into a purple `»`
+(`tests/fixtures/tui-input/codex-0180-ultra.json`, `codex-0180-filled.json`).
 `tests/fixtures/tui-input/codex-0180-max.json` and `codex-0180-persistent.json` hold the
 composer of a Codex started with `model_reasoning_effort="max"` or `"persistent"`, empty
 and with a draft.

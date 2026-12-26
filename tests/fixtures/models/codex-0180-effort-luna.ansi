@@ -1,0 +1,40 @@
+
+  [38;2;99;168;248m>_ [1m[39mOpenAI Codex[0;2m (v0.180.0)[0m
+     [2m/fixture[0m
+
+[2m• [0mModel changed to gpt-6.3-astra ultra for this conversation
+
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m[39m› [0m[38;2;238;238;238m[48;2;68;68;68mRun the shell command [38;2;166;227;161msleep 30[38;2;238;238;238m once, then reply with only: ok[39m
+[38;2;238;238;238m
+[39m[49m
+[2m• [0mI’ll run [38;2;166;227;161msleep 30[39m once and wait for it to finish.
+[2m    ▸ Ran sleep 30
+[0m
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m› [0m[38;2;238;238;238m[48;2;68;68;68mAP_PROBE_SECOND
+
+[39m[49m
+[2m• [0mok
+
+[2m  Worked for 36s • 08:43
+[0m
+[2m• [0mModel changed to gpt-6.3-astra high for this session only
+
+[2m• [0mModel changed to gpt-6.3-astra xhigh for this session only
+
+
+
+
+
+
+  [1mSelect Reasoning Level for GPT-5.6 Luna[0m
+
+
+  1. Low               [2mFast responses with lighter reasoning[0m
+[1;7m› 2. Medium (default)  [0;7mBalances speed and reasoning depth for everyday tasks[1m
+[0m  3. High              [2mGreater reasoning depth for complex problems[0m
+  4. Extra high        [2mExtra high reasoning depth for complex problems[0m
+  5. More reasoning…   [2mMax consumes usage limits faster[0m
+
+  [1menter[0;2m default · [0;1ms[0;2m session · [0;1mesc[0;2m back

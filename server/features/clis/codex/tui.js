@@ -79,13 +79,11 @@ const heldHeader =
 /** `{ lines, original }`: the last screen rows, plain and styled. */
 export function activity({ lines: rows, original: screen }) {
   const original = plainComposer(screen);
-  const lines = rows.map((line, i) =>
-    original[i] !== screen[i]
-      ? clean(original[i])
-      : styledPrompt.test(original[i] || "")
-        ? `›${line.slice(1)}`
-        : line,
-  );
+  // The colored prompt reads as › in a filled composer too (0.180.0 at Ultra).
+  const lines = rows.map((line, i) => {
+    const row = original[i] === screen[i] ? line : clean(original[i]);
+    return styledPrompt.test(original[i] || "") ? `›${row.slice(1)}` : row;
+  });
   const prompt = nativePromptRow(lines, { near: 10 });
   if (prompt < 0) return { state: "unknown" };
   let index = prompt - 1;
@@ -150,14 +148,23 @@ function parsePicker(raw) {
   // The native dialog footer must be the last content on screen. A model menu
   // quoted in an assistant response still has the real composer below it.
   if (!pickerFooter(lines, start)) return null;
-  const { options, selected, current } = numberedOptions(lines, start, kind);
-  return pickerMenu(raw, {
+  const { options, selected, current, numbers } = numberedOptions(lines, start, kind);
+  // Codex shows eight rows of a longer list (nine models with a ChatGPT login in
+  // 0.180.0), with an ↑ or ↓ row where it hides some. Its row numbers count the whole
+  // list, so there they are the options' ids and `window` says where rows are hidden.
+  const marked = (glyph) => lines.slice(start + 1).some((line) => line.text === glyph);
+  const window = { above: marked("↑"), below: marked("↓") };
+  const scrolls = window.above || window.below;
+  const id = (index) => String(numbers[index] - 1);
+  const menu = pickerMenu(raw, {
     title: lines[start].text.trim(),
     kind,
-    options,
-    selected,
+    options: scrolls ? options.map((option, i) => ({ ...option, id: id(i) })) : options,
+    selected: scrolls && selected !== null ? id(Number(selected)) : selected,
     current,
   });
+  if (menu && scrolls) menu.window = window;
+  return menu;
 }
 
 function promptReady(screen) {
@@ -237,7 +244,8 @@ export const modelPicker = {
   // Codex coalesces rapid keystrokes as a paste burst, including a following Enter.
   openKeys: [{ type: "/model" }, { pauseMs: 250 }, { keys: ["Enter"] }],
   parse: parsePicker,
-  current: (raw) => currentCodexModel(plain(screenOf(raw))),
+  // A picker's own rows are no composer: "› 1. Low" above "enter default · …".
+  current: (raw) => (parsePicker(raw) ? null : currentCodexModel(plain(screenOf(raw)))),
   promptReady,
   unsupported: () => false,
   resolveDisplayed,

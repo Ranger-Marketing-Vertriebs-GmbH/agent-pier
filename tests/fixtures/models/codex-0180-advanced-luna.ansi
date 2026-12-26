@@ -1,0 +1,40 @@
+
+  [38;2;99;168;248m>_ [1m[39mOpenAI Codex[0;2m (v0.180.0)[0m
+     [2m/fixture[0m
+
+[2m• [0mModel changed to gpt-6.3-astra ultra for this conversation
+
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m[39m› [0m[38;2;238;238;238m[48;2;68;68;68mRun the shell command [38;2;166;227;161msleep 30[38;2;238;238;238m once, then reply with only: ok[39m
+[38;2;238;238;238m
+[39m[49m
+[2m• [0mI’ll run [38;2;166;227;161msleep 30[39m once and wait for it to finish.
+[2m    ▸ Ran sleep 30
+[0m
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m› [0m[38;2;238;238;238m[48;2;68;68;68mAP_PROBE_SECOND
+
+[39m[49m
+[2m• [0mok
+
+[2m  Worked for 36s • 08:43
+[0m
+[2m• [0mModel changed to gpt-6.3-astra high for this session only
+
+[2m• [0mModel changed to gpt-6.3-astra xhigh for this session only
+
+
+
+
+
+
+
+
+
+  [1mAdvanced Reasoning[0m
+  [38;5;6m⚠ Consumes usage limits faster[39m
+
+
+[1;7m› 1. Max  [0;7mFor difficult problems when quality matters more than speed · higher usage[1m
+[0m
+  [1menter[0;2m default · [0;1ms[0;2m session · [0;1mesc[0;2m back

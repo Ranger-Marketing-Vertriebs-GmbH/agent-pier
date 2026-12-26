@@ -9,11 +9,12 @@ import {
   modelPromptReady,
 } from "../../server/features/models/model-parser.js";
 
-// Codex 0.173 draws its prompt as a purple » once Ultra is chosen for the
-// conversation (/model › More reasoning… › Ultra); the transcript keeps ›.
-const { idle, draft } = JSON.parse(
+// Codex draws its prompt as a purple » once Ultra is chosen for the conversation
+// (/model › More reasoning… › Ultra); the transcript keeps ›. Screens of Codex
+// 0.180.0 with a ChatGPT login.
+const { idle, draft, busy, busyDraft, held, after, max } = JSON.parse(
   fs.readFileSync(
-    new URL("../fixtures/tui-input/codex-0173-ultra.json", import.meta.url),
+    new URL("../fixtures/tui-input/codex-0180-ultra.json", import.meta.url),
   ),
 );
 
@@ -28,10 +29,39 @@ test("the Codex Ultra prompt reads like the normal composer", () => {
     text: "hello draft",
   });
   assert.equal(nativePromptState("codex", idle).state, "empty");
-  assert.equal(currentModel("codex", idle.raw), "GPT-6.2-Sol ultra");
+  assert.equal(currentModel("codex", idle.raw), "GPT-6.3 Astra ultra");
+  // With a draft the row below the footer holds only the warning notice at its right.
+  assert.match(draft.raw, /\n {40,}⚠ /);
+  assert.equal(currentModel("codex", draft.raw), "GPT-6.3 Astra ultra");
   assert.equal(modelPromptReady("codex", idle.raw), true);
   assert.equal(modelPromptReady("codex", draft.raw), false);
   assert.equal(parseSessionActivity("codex", idle.raw).state, "idle");
+  assert.equal(parseSessionActivity("codex", draft.raw).state, "idle");
+});
+
+test("a turn at Ultra reads as working, with a draft and with a held message", () => {
+  for (const [name, frame, composer] of [
+    ["busy", busy, { state: "empty", text: "" }],
+    ["busyDraft", busyDraft, { state: "text", text: "AP_PROBE_SECOND" }],
+    ["held", held, { state: "empty", text: "" }],
+  ]) {
+    assert.match(frame.raw, /»/, name);
+    assert.equal(parseSessionActivity("codex", frame.raw).state, "working", name);
+    assert.deepEqual(inspectChatComposer("codex", frame.raw, frame.pane), composer, name);
+    // The footer names the conversation after the directory.
+    assert.equal(currentModel("codex", frame.raw), "GPT-6.3 Astra ultra", name);
+  }
+  assert.match(held.raw, /Queued follow-up inputs\n.*↳ .*AP_PROBE_SECOND/);
+  assert.equal(parseSessionActivity("codex", after.raw).state, "idle");
+  assert.deepEqual(inspectChatComposer("codex", after.raw, after.pane), {
+    state: "empty",
+    text: "",
+  });
+  // Max on a model without Ultra: an orange ›.
+  assert.match(max.raw, /\x1b\[38;2;255;178;66m›/);
+  assert.equal(currentModel("codex", max.raw), "GPT-5.6 Luna max");
+  assert.equal(inspectChatComposer("codex", max.raw, max.pane).state, "empty");
+  assert.equal(parseSessionActivity("codex", max.raw).state, "idle");
 });
 
 test("a » that is not Codex's styled prompt stays unread", () => {

@@ -659,8 +659,10 @@ take the two rules around the live prompt for the composer's blank padding rows,
 both read like the plain composer; a rule elsewhere on the screen stays a row.
 `tests/fixtures/tui-input/codex-0175-bordered.json` holds Codex 0.175.0's idle, busy,
 queued and after-turn frames of the bound native probe of 2026-12-09 and a two-line
-draft, `codex-0175-filled.json` the filled composer empty, with a draft and over two
-rows (`tests/unit/codex-composer-frame.test.js`). The bound native probe
+draft, `codex-0180-filled.json` the filled composer of Codex 0.180.0 with a ChatGPT
+login on 2026-12-26 (a pane with `window-style bg=#1e1e1e`): idle, with a draft, over
+two rows, during a turn and with a held message, in truecolor and in 256 colors
+(`tests/unit/codex-composer-frame.test.js`). The bound native probe
 (`--native --tool codex --local-mock --http --bound`) passed again with Codex 0.177.3
 on 2026-12-12 and with Codex 0.180.0 on 2026-12-25, as did its `--queue-spike
 --narrow-queue`, `--clear-only`, `--hook-trust`, `--prompt-spike` and `--keyboard-only`
@@ -672,9 +674,22 @@ reads as working, not idle (`tests/fixtures/tui-input/codex-0180-queued.json`, b
 queued frames of 0.180.0 from the probe's `--queue-spike` form on 2026-12-26). The
 terminal reading decides alone where Codex sends no report of its own (a pipeline
 session, which starts without the request wrapper) and ends a reported turn once the
-screen has stood still for 15 seconds. Codex colors the prompt by reasoning level: a purple `»` for Ultra and an
-orange `›` for Max (`tests/fixtures/tui-input/codex-0173-ultra.json`,
-`codex-0180-max.json`); the readers take both for the bold `›`.
+screen has stood still for 15 seconds. With a ChatGPT login 0.180.0 runs a shell command
+in a background terminal, so a message sent with Enter during the turn was delivered at
+once and that list did not show; Tab holds a message until the turn ends, under the
+heading "Queued follow-up inputs" with a key hint row below it
+(`codex-0180-ultra.json`, `codex-0180-filled.json`, frame `held`).
+Codex colors the prompt by reasoning level: a purple `»` for Ultra and an
+orange `›` for Max, between rules and in the filled composer
+(`tests/fixtures/tui-input/codex-0180-ultra.json`, `codex-0180-filled.json`,
+`codex-0180-max.json`, Codex 0.180.0); the readers take both for the bold `›`. A
+filled composer at Ultra read as "activity unknown" until 2026-12-26: the activity
+reader took the colored prompt for `›` only where no fill had been dropped.
+The row below the footer holds the key hints and, at its right, notices such as
+"⚠ 1 warning · f2 to view" (every session AgentPier starts has one, for its `-c`
+overrides) or "∞ Persistent"; with a draft the notices are all it holds, and after the
+first turn the footer names the conversation after the directory. The model is read
+from the footer in each of these forms.
 Codex uses a dim placeholder and bold `›`; Claude uses a `❯` composer between
 horizontal rules and an inverse-video cursor; OpenCode uses a left `┃` border,
 model footer, and bottom border. These are observations of these installed
