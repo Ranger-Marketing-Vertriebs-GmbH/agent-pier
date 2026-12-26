@@ -2,6 +2,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { download } from "../../server/features/operations/releases.js";
+import { DOWNLOAD_IDLE_TIMEOUT } from "../../server/features/operations/release-download.js";
 
 // download() accepts HTTPS only; the fake server speaks plain HTTP on loopback.
 const loopback = (port) => (url, init) =>
@@ -28,9 +29,59 @@ async function fakeServer(t, handler) {
 const payload = Buffer.from(Array.from({ length: 64 * 1024 }, (_, i) => i % 251));
 const quick = { idleTimeout: 150, retryDelay: () => 10 };
 
+/**
+ * A fake server for transfers that stall: a response `handler` leaves open sends no
+ * further bytes. Returns `run(path)`, which downloads from it with the idle timeout
+ * under the test's control: it passes exactly once the client has received every
+ * byte the server sent before it stalled. With a real short timeout, a first answer
+ * slower than that timeout was aborted before any byte arrived, and the retry
+ * started again from zero instead of resuming.
+ */
+async function stallingServer(t, handler) {
+  const stalls = [];
+  const fetchImpl = await fakeServer(t, (req, res) => {
+    let sent = 0;
+    const write = res.write.bind(res);
+    res.write = (chunk, ...rest) => ((sent += chunk.length), write(chunk, ...rest));
+    handler(req, res);
+    if (!res.writableEnded) stalls.push(sent);
+  });
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  let received = 0;
+  const counting = async (url, init) => {
+    received = 0;
+    const response = await fetchImpl(url, init);
+    const body = response.body.pipeThrough(
+      new TransformStream({
+        transform(chunk, controller) {
+          received += chunk.length;
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+    return new Response(body, { status: response.status, headers: response.headers });
+  };
+  return async (path) => {
+    let settled = false;
+    const pending = download(`https://fixture.invalid${path}`, counting, 1 << 20, {
+      sleep: async () => {},
+    }).finally(() => (settled = true));
+    pending.catch(() => {});
+    while (!settled) {
+      await new Promise((resolve) => setImmediate(resolve));
+      if (stalls.length && received === stalls[0]) {
+        stalls.shift();
+        mock.timers.tick(DOWNLOAD_IDLE_TIMEOUT);
+      }
+    }
+    return pending;
+  };
+}
+
 test("a stalled transfer resumes from the received byte with a range request", async (t) => {
   const requests = [];
-  const fetchImpl = await fakeServer(t, (req, res) => {
+  const run = await stallingServer(t, (req, res) => {
     requests.push(req.headers.range || null);
     if (requests.length === 1) {
       res.writeHead(200, { "content-length": payload.length, etag: '"v1"' });
@@ -45,20 +96,20 @@ test("a stalled transfer resumes from the received byte with a range request", a
     });
     res.end(payload.subarray(start));
   });
-  const bytes = await download("https://fixture.invalid/a", fetchImpl, 1 << 20, quick);
+  const bytes = await run("/a");
   assert.deepEqual(bytes, payload);
   assert.deepEqual(requests, [null, "bytes=20000-"]);
 });
 
 test("a server ignoring the range restarts the transfer from the beginning", async (t) => {
   const ranges = [];
-  const fetchImpl = await fakeServer(t, (req, res) => {
+  const run = await stallingServer(t, (req, res) => {
     ranges.push(req.headers.range || null);
     res.writeHead(200, { "content-length": payload.length, etag: '"v1"' });
     if (ranges.length === 1) return res.write(payload.subarray(0, 1000));
     res.end(payload);
   });
-  const bytes = await download("https://fixture.invalid/b", fetchImpl, 1 << 20, quick);
+  const bytes = await run("/b");
   assert.deepEqual(bytes, payload);
   assert.deepEqual(ranges, [null, "bytes=1000-"]);
 });
@@ -70,7 +121,7 @@ for (const [name, headers, resumed] of [
 ]) {
   test(`a stalled transfer with ${name} ${resumed ? "resumes" : "restarts"}`, async (t) => {
     const requests = [];
-    const fetchImpl = await fakeServer(t, (req, res) => {
+    const run = await stallingServer(t, (req, res) => {
       requests.push([req.headers.range || null, req.headers["if-range"] || null]);
       if (requests.length === 1) {
         res.writeHead(200, { "content-length": payload.length, ...headers });
@@ -85,7 +136,7 @@ for (const [name, headers, resumed] of [
       res.writeHead(200, headers);
       res.end(payload);
     });
-    const bytes = await download("https://fixture.invalid/v", fetchImpl, 1 << 20, quick);
+    const bytes = await run("/v");
     assert.deepEqual(bytes, payload);
     assert.deepEqual(
       requests[1],
@@ -96,7 +147,7 @@ for (const [name, headers, resumed] of [
 
 test("a 206 that does not continue the received bytes restarts from zero", async (t) => {
   const ranges = [];
-  const fetchImpl = await fakeServer(t, (req, res) => {
+  const run = await stallingServer(t, (req, res) => {
     ranges.push(req.headers.range || null);
     if (ranges.length === 1) {
       res.writeHead(200, { "content-length": payload.length, etag: '"v1"' });
@@ -111,14 +162,14 @@ test("a 206 that does not continue the received bytes restarts from zero", async
     res.writeHead(200, { etag: '"v1"' });
     res.end(payload);
   });
-  const bytes = await download("https://fixture.invalid/m", fetchImpl, 1 << 20, quick);
+  const bytes = await run("/m");
   assert.deepEqual(bytes, payload);
   assert.deepEqual(ranges, [null, "bytes=5000-", null]);
 });
 
 test("a 416 on resume naming the received length completes the download", async (t) => {
   const statuses = [];
-  const fetchImpl = await fakeServer(t, (req, res) => {
+  const run = await stallingServer(t, (req, res) => {
     if (!req.headers.range) {
       statuses.push(200);
       res.writeHead(200, { etag: '"v1"' });
@@ -129,14 +180,14 @@ test("a 416 on resume naming the received length completes the download", async 
     res.writeHead(416, { "content-range": `bytes */${payload.length}` });
     res.end();
   });
-  const bytes = await download("https://fixture.invalid/r", fetchImpl, 1 << 20, quick);
+  const bytes = await run("/r");
   assert.deepEqual(bytes, payload);
   assert.deepEqual(statuses, [200, 416]);
 });
 
 test("a 416 for another length restarts from zero", async (t) => {
   const ranges = [];
-  const fetchImpl = await fakeServer(t, (req, res) => {
+  const run = await stallingServer(t, (req, res) => {
     ranges.push(req.headers.range || null);
     if (ranges.length === 1) {
       res.writeHead(200, { etag: '"v1"' });
@@ -148,7 +199,7 @@ test("a 416 for another length restarts from zero", async (t) => {
     }
     res.end(payload);
   });
-  const bytes = await download("https://fixture.invalid/s", fetchImpl, 1 << 20, quick);
+  const bytes = await run("/s");
   assert.deepEqual(bytes, payload);
   assert.deepEqual(ranges, [null, "bytes=100-", null]);
 });
