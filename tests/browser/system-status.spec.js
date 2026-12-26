@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { startPageLoaded } from "../helpers/start-page.js";
 import { setTabHidden } from "../helpers/visibility.js";
 import { cleanupSummary, details, summary } from "../helpers/system-status-fixture.js";
 
@@ -18,13 +19,6 @@ async function routeStatus(page, options) {
     route.fulfill({ json: cleanupSummary() }),
   );
   return calls;
-}
-
-// The workspace state arrives after the first paint and can add the notifications
-// notice above the tiles, which moves them down. A click on a tile waits for it, or
-// it lands where the tile was.
-async function startPageLoaded(page) {
-  await expect(page.locator(".start-sessions")).not.toHaveAttribute("aria-busy");
 }
 
 for (const [name, viewport] of [
@@ -290,6 +284,40 @@ for (const [name, viewport] of [
     await page.screenshot({ path: testInfo.outputPath(`details-open-${name}.png`) });
   });
 }
+
+// The tile shows skeletons until the first figures arrive and replaces them then. A
+// press that began on a skeleton and ended after the swap produced no click (its
+// target was gone), so the details never opened: storage-cleanup.spec.js and
+// start-page-long-lists.spec.js, which click the tile right after the page loaded,
+// timed out on it in WebKit. The press belongs to the tile itself.
+test("a press that spans the arrival of the figures opens the details", async ({
+  page,
+}) => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route("**/api/system-status", async (route) => {
+    await held;
+    await route.fulfill({ json: summary() });
+  });
+  await page.route("**/api/system-status/details", (route) =>
+    route.fulfill({ json: details() }),
+  );
+  await page.route("**/api/system-status/cleanup/summary", (route) =>
+    route.fulfill({ json: cleanupSummary() }),
+  );
+  await page.goto("/");
+  // The workspace state is in (it moves the tiles); the figures are held back.
+  await expect(page.locator(".start-sessions")).not.toHaveAttribute("aria-busy");
+  const tile = page.getByRole("button", { name: /System status/ });
+  await expect(tile).toHaveAttribute("aria-busy", "true");
+  const box = await tile.locator(".start-figures").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  release();
+  await expect(tile).not.toHaveAttribute("aria-busy");
+  await page.mouse.up();
+  await expect(page.getByRole("dialog", { name: "System status" })).toBeVisible();
+});
 
 async function openDialog(page) {
   await routeStatus(page);

@@ -1,4 +1,5 @@
 import { test, expect } from "../helpers/browser-test.js";
+import { startPageLoaded } from "../helpers/start-page.js";
 import { cleanupSummary, details, summary } from "../helpers/system-status-fixture.js";
 import { systemStatusCopy as en } from "../../web/lib/i18n/en/system-status.js";
 import { systemStatusCopy as de } from "../../web/lib/i18n/de/system-status.js";
@@ -111,6 +112,7 @@ async function routeAll(page, { summaryState = "ready" } = {}) {
 }
 async function openDetails(page) {
   await page.goto("/");
+  await startPageLoaded(page);
   await page.getByRole("button", { name: /System status|Systemstatus/ }).click();
   const dialog = page.getByRole("dialog", { name: /System status|Systemstatus/ });
   await dialog.getByRole("tab", { name: /Storage|Speicher/ }).click();

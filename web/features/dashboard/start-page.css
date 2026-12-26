@@ -372,6 +372,12 @@ a.start-row:hover {
 .start-system:hover {
   border-color: var(--accent-line);
 }
+/* The tile is one button and a press belongs to it, not to a figure inside: the
+   skeletons are replaced when the first figures arrive, and a press that began on a
+   replaced node ends without a click. */
+.start-system > * {
+  pointer-events: none;
+}
 .start-figures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
