@@ -303,6 +303,10 @@ function proxy(args, input = "") {
       (error, stdout, stderr) =>
         resolve({ code: error ? error.code : 0, stdout, stderr }),
     );
+    // A helper that refuses its arguments ends without reading its input and may be
+    // gone before this write on a busy host: the EPIPE is not the test's failure, the
+    // exit code and what the relay received tell the outcome.
+    child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
 }
