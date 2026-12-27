@@ -80,6 +80,8 @@ function nativeItem(item) {
   if (type === "extension" && item.kind === "image_gen.generation") result.result = "";
   if (type === "agentMessage")
     result.text = (item.content || []).map((part) => part.text || "").join("\n");
+  if (type === "userMessage" && Array.isArray(item.content))
+    result.content = item.content.map(nativeInput);
   if (type === "commandExecution" && Array.isArray(item.command)) {
     result.command = item.command.join(" ");
     result.argv = item.command;
@@ -92,4 +94,25 @@ function nativeItem(item) {
   if (typeof result.status === "string")
     result.status = result.status[0].toLowerCase() + result.status.slice(1);
   return result;
+}
+
+// A user message's blocks in the rollout (Codex 0.180.0) name the image `image_url` and a
+// placeholder's range `byte_range`; the app-server's userMessage says `url` and `byteRange`.
+// Without the translation a message with pasted images carries no image evidence, and the
+// chat cannot tell that it is the message it sent.
+function nativeInput(block) {
+  if (block?.type === "image" && typeof block.image_url === "string") {
+    const { image_url: url, ...rest } = block;
+    return { ...rest, url };
+  }
+  if (block?.type === "text" && Array.isArray(block.text_elements))
+    return {
+      ...block,
+      text_elements: block.text_elements.map((element) => {
+        if (!element?.byte_range) return element;
+        const { byte_range: byteRange, ...rest } = element;
+        return { ...rest, byteRange };
+      }),
+    };
+  return block;
 }

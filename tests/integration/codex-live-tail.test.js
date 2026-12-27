@@ -241,6 +241,41 @@ test("resumed answers in the rollout extend a stale paginated API and retain can
   assert.deepEqual(result.next, { cursor: "10" });
 });
 
+// The rollout records a core item: `image_url` and `byte_range` (Codex 0.180.0), where the
+// app-server's userMessage says `url` and `byteRange`.
+test("a rollout message with pasted images keeps its image evidence", async (t) => {
+  const x = await fixture(t);
+  await x.write([
+    event("indexed", "task_started"),
+    item("indexed", "old", "before reload"),
+    event("indexed", "turn_aborted"),
+    event("resumed", "task_started"),
+    event("resumed", "item_completed", {
+      item: {
+        type: "UserMessage",
+        id: "user",
+        content: [
+          { type: "image", image_url: "data:image/png;base64,AQID" },
+          { type: "image", image_url: "data:image/png;base64,BAUG" },
+          {
+            type: "text",
+            text: "[Image #1] [Image #2] look at these",
+            text_elements: [
+              { byte_range: { start: 0, end: 10 }, placeholder: "[Image #1]" },
+              { byte_range: { start: 11, end: 21 }, placeholder: "[Image #2]" },
+            ],
+          },
+        ],
+      },
+    }),
+  ]);
+  const result = await readHistoryPage(x.history, x.session, "thread");
+  const sent = result.messages.find((message) => message.id === "user");
+  assert.equal(sent.imageInput.text, "look at these");
+  assert.equal(sent.imageInput.hashes.length, 2);
+  assert.doesNotMatch(JSON.stringify(result), /base64/);
+});
+
 test("tail reads stop at the indexed turn and ignore incomplete final JSON", async (t) => {
   const x = await fixture(t);
   await x.write([
