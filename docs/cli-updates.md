@@ -85,12 +85,18 @@ OpenCode 2 migrates an OpenCode 1 database (`opencode.db`) in place on its first
 
 The copy lies beside the data folder and is named after it with the date (`-2`, `-3`, … for further copies of the same day):
 
-| Account        | Copy                                                                        |
-| -------------- | --------------------------------------------------------------------------- |
-| Built-in local | `~/.local/share/opencode.opencode1-<YYYY-MM-DD>` (or below `XDG_DATA_HOME`) |
-| Managed        | `<data>/profiles/<account>/data/opencode.opencode1-<YYYY-MM-DD>`            |
+| Account        | Copy                                                             |
+| -------------- | ---------------------------------------------------------------- |
+| Built-in local | `~/.local/share/opencode.opencode1-<YYYY-MM-DD>`                 |
+| Managed        | `<data>/profiles/<account>/data/opencode.opencode1-<YYYY-MM-DD>` |
 
-It holds history and sign-in data, with owner-only file modes. The database is copied through SQLite's backup, so it needs no `-wal` or `-shm` file. The copy is refused, and OpenCode 2 is not started, while another process (an OpenCode 1 session, or one you started yourself) has the database open, and when the copy cannot be written, for example on a full disk (problem code `OPENCODE_DATA_COPY_FAILED`). Stop the OpenCode 1 sessions of the account and try again. A reload of a running OpenCode 1 session copies after that session's process has ended.
+An `XDG_DATA_HOME` set for the AgentPier service changes neither path: launches do not inherit it.
+
+It holds history and sign-in data, with owner-only file modes. The database is copied through SQLite's backup, so it needs no `-wal` or `-shm` file. The copy is refused, and OpenCode 2 is not started, while another process (an OpenCode 1 session, or one you started yourself) has the database open, and when the copy cannot be written: no space, missing file permissions, a damaged database (problem code `OPENCODE_DATA_COPY_FAILED`). The message names the kind of failure; the details, with paths, are in the server log. Stop the OpenCode 1 sessions of the account and try again.
+
+Background reads (the sign-in status check, history of a stopped session, plugin listings) do not repeat a failed copy of an unchanged database and wait at most a few seconds for a copy under way; a session start, a reload, a sign-in, a plugin change or **Update CLI** tries again. The last failure is shown with the account, in the same place as the copies; it is kept in memory only.
+
+A reload checks first, while the old session still runs, whether the copy could be made (no other running session of the account, a writable folder, enough free space), and copies after that session's process has ended.
 
 AgentPier never deletes a copy by itself; deleting the account removes its profile folder with the copies in it. Delete a copy under **CLIs & extensions › Accounts**, on the OpenCode account, in **OpenCode 1 data copies** (copies of a generated provider profile are listed with the account it came from, else with the local profile). Host backups do not hold the copies.
 

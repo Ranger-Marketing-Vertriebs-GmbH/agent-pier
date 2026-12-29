@@ -7,6 +7,7 @@ import ListRow from "../../../components/ListRow.jsx";
 import api from "../../../lib/api.js";
 import { formatBytes } from "../../../lib/format-bytes.js";
 import { locale } from "../../../lib/i18n/index.js";
+import { serverText } from "../../../lib/server-messages.js";
 import { openCodeCopiesCopy as copy } from "../../../lib/i18n/messages/accounts.js";
 import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import useLiveTopic from "../../../lib/live/useLiveTopic.js";
@@ -16,15 +17,17 @@ import { exactTime } from "../../artifacts/artifact-presentation.js";
 export const openCodeCopiesTopicId = (accountId) => `account.opencodeCopies:${accountId}`;
 
 /**
- * The copies of OpenCode 1 data listed with an OpenCode account, each deletable. An
- * account without one shows nothing, except where the search points (`always`).
+ * The copies of OpenCode 1 data listed with an OpenCode account, each deletable, and
+ * why the last copy failed. An account with neither shows nothing, except where the
+ * search points (`always`).
  */
 export default function OpenCodeDataCopies({ account, always = false }) {
   const id = useId();
   const { data, error, written } = useLiveTopic(openCodeCopiesTopicId(account.id));
   const [asked, setAsked] = useState(null);
   const copies = data?.copies ?? [];
-  if (!copies.length && !(always && (data || error))) return null;
+  const failure = data?.problem;
+  if (!copies.length && !failure && !(always && (data || error))) return null;
   const date = (entry) => exactTime(entry.createdAt, locale);
   const owner = (entry) => entry.account ?? account.name;
   return (
@@ -46,6 +49,16 @@ export default function OpenCodeDataCopies({ account, always = false }) {
         </ListCard>
       ) : (
         data && <p className="accounts-note">{copy.empty}</p>
+      )}
+      {failure && (
+        <ErrorMessage
+          error={[
+            failure.account,
+            serverText(failure.message, failure.messageKey, failure.messageArgs),
+          ]
+            .filter(Boolean)
+            .join(": ")}
+        />
       )}
       {error && !data && <ErrorMessage error={copy.loadFailed} />}
       {asked && (

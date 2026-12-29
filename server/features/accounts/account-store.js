@@ -381,13 +381,14 @@ export class AccountStore {
     return env;
   }
   /** Before `command` touches the data of `env` (driver `prepareData`); may refuse. */
-  async prepareData(id, command, env) {
+  async prepareData(id, command, env, options) {
     const account = this.find(id);
     if (!isCodingCli(account.tool)) return;
     await cliDriver(account.tool).prepareData?.(env, command, {
       home: this.home,
       versions: this.versions,
       boundary: account.kind === "managed" ? this.profile(id) : undefined,
+      ...options,
     });
   }
   /**
@@ -531,7 +532,7 @@ export class AccountStore {
       ? [...cliDefinition(account.tool).loginArgs]
       : [...launchModes(account.tool)[launchMode]];
     const env = this.environment(id, { ownSshAgent });
-    if (!dataLater) await this.prepareData(id, command, env);
+    if (!dataLater) await this.prepareData(id, command, env, { explicit: true });
     let launch = {
       command,
       args,

@@ -1,4 +1,5 @@
 import { serverMessages } from "../../../lib/i18n/de.js";
+import { storedFolder } from "./data-copy.js";
 import { problem } from "../../../lib/storage.js";
 import { providerId } from "../../chat/history-files.js";
 import { observeOpenCode } from "../../chat/opencode-observability.js";
@@ -88,9 +89,18 @@ export async function readReloadContext(history, session, id) {
     const { modelId } = content.observability.context;
     return { observability: { context: { modelId: launchModel(session, modelId) } } };
   } catch (error) {
-    // `inUse`: the session being reloaded still runs OpenCode 1 on its data, which is
-    // copied once it ended (session-reload-lifecycle.js).
-    if (error.status !== 404 && !error.inUse) throw error;
+    if (error.status === 404) return {};
+    // The session being reloaded still runs OpenCode 1 on its data, which is copied
+    // once it ended (session-reload-lifecycle.js): its database answers meanwhile.
+    if (!error.inUse && !error.pending) throw error;
+    let folder;
+    try {
+      folder = storedFolder(history.environment(session), history.home, id);
+    } catch {
+      throw error;
+    }
+    if (folder !== undefined && folder !== session.cwd)
+      throw problem(serverMessages.chat.historyProjectMismatch, 409);
     return {};
   }
 }

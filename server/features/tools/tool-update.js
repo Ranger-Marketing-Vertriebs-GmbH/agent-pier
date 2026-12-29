@@ -94,7 +94,7 @@ export async function updateTool({
     });
   } else {
     // An update runs the installed CLI on the owner's own data, without an account.
-    await dataGuards[tool]?.(nativeEnv, plan.binary, { home, versions });
+    await dataGuards[tool]?.(nativeEnv, plan.binary, { home, versions, explicit: true });
     await run(plan.binary, updateCommands[tool], nativeEnv, work, signal, timeout);
     version = stripVTControlCharacters(
       await run(plan.binary, ["--version"], nativeEnv, work, signal, 15000),

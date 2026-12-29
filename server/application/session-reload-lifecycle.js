@@ -3,7 +3,7 @@ import {
   accountSwitchTargets,
   prepareAccountTransfer,
 } from "./session-account-transfer.js";
-import { isCodingCli } from "../features/clis/catalog.js";
+import { cliDefinition, isCodingCli } from "../features/clis/catalog.js";
 import { cliDriver } from "../features/clis/drivers.js";
 import { resolveReloadModel } from "./session-reload-model.js";
 import { resumeLaunch, validateReloadLaunch } from "./session-reload-launch.js";
@@ -15,12 +15,29 @@ import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
 import { sessionHolder } from "../features/providers/model-access.js";
 
 export function createReloadLifecycle(services) {
+  async function checkData(session, accountId, list = () => services.sessions.list()) {
+    if (!cliDefinition(session.tool)?.capabilities.dataCopies) return;
+    const { accounts } = services;
+    const tool = services.tools().find((t) => t.id === session.tool && t.installed);
+    if (!tool) return;
+    const others = (await list()).some(
+      (other) =>
+        other.id !== session.id &&
+        other.accountId === accountId &&
+        other.status === "running",
+    );
+    await accounts.prepareData(accountId, tool.path, accounts.environment(accountId), {
+      check: { others, running: session.status === "running" },
+    });
+  }
   async function prepareReload(session, nativeId, targetAccountId) {
     const { accounts, history, tools, models } = services;
     if (session.agentpierTools?.enabled || session.agentpierTools?.regranted)
       services.sessionMcp?.validate(
         services.sessionMcp.following(session.id, session.agentpierTools.selection),
       );
+    // Before anything is stopped: whether the CLI's data could be taken over.
+    await checkData(session, targetAccountId || session.accountId);
     const content = await history.readReloadContext(session, nativeId);
     const switching = targetAccountId && targetAccountId !== session.accountId;
     if (
@@ -164,7 +181,9 @@ export function createReloadLifecycle(services) {
           const account = accounts.get(plan.account.id);
           if (account.tool !== session.tool)
             throw problem(serverMessages.common.profileChanged, 409);
-          await accounts.prepareData(account.id, plan.launch.command, plan.launch.env);
+          await accounts.prepareData(account.id, plan.launch.command, plan.launch.env, {
+            explicit: true,
+          });
           if (plan.transfer) await plan.transfer.commit();
           let launch = services.cliMcp
             ? await services.cliMcp.prepare({
@@ -285,6 +304,7 @@ export function createReloadLifecycle(services) {
               plan.nativeId,
             );
           }
+          await checkData(current, plan.account.id, listCurrent);
           if (current.status !== "running") return;
           bindings.processCache?.clear();
           const bound = await bindings.resolve(current);

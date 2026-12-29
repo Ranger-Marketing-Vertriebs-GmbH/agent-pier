@@ -1013,3 +1013,17 @@ test("choosing a mod page navigates to its mod-page route", () => {
   chooseModEntry(entry, { close() {}, navigate: (route) => routes.push(route) });
   assert.deepEqual(routes, [{ view: "mod-page", modId: "notes", page: "board" }]);
 });
+
+test("the OpenCode 1 data copies are the owner's, found by quick open", () => {
+  const owners = buildSearchIndex({ agents: [], connections: null, agentsEnabled: true });
+  for (const query of ["OpenCode-1-Datenkopien", "OpenCode 1 data copies"]) {
+    const [found] = flat(searchEntries(owners, query));
+    assert.equal(found.id, "page:opencode-data-copies", query);
+    assert.equal(pathOf(found), "/coding/clis?tab=accounts&item=local-opencode");
+  }
+  const users = buildUserSearchIndex({ agents: [{ id: "lumi", name: "Lumi" }] });
+  assert.equal(
+    users.some((item) => item.id === "page:opencode-data-copies"),
+    false,
+  );
+});
