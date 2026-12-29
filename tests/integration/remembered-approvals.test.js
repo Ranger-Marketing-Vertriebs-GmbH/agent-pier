@@ -367,6 +367,17 @@ test("Codex and OpenCode shell requests use the same defaults and rules", async 
       decision: "allow-project",
     },
   );
+  // OpenCode 1 called its shell tool `bash`: an approval stored then still counts.
+  approvals.rules = approvals.rules.map((rule) => ({ ...rule, tool: "bash" }));
+  const once = () => ({ ...opencode, options: opencode.options.slice(0, 1) });
+  assert.deepEqual(await approvals.prepare(once(), session), {
+    choice: "once",
+    decision: "allow-project",
+  });
+  await approvals.remember(opencode, "project", session);
+  assert.equal(approvals.rules.length, 1);
+  const other = { ...once(), subject: { tool: "edit", command: "rm -rf dist" } };
+  assert.equal(await approvals.prepare(other, session), null);
   // The same program under another CLI is not covered.
   const claude = {
     ...opencode,

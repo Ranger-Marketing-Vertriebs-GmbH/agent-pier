@@ -27,16 +27,12 @@ export function selectModel(launch, modelId) {
 }
 
 /**
- * Runs the agent's commands in `shell` (agent-shell.js); with `ask` every tool call
- * asks. That rule comes first: the last one that matches decides.
+ * Runs the agent's commands in `shell` (agent-shell.js). No permission rule goes with
+ * it: the inline configuration is read last, so a rule here would override the user's
+ * `deny` and the limits of OpenCode's own agents.
  */
-export function setToolPolicy(launch, { shell, ask }) {
+export function selectShell(launch, shell) {
   const config = { ...inlineConfig(launch.env), shell };
-  if (ask)
-    config.permissions = [
-      { action: "*", resource: "*", effect: "ask" },
-      ...(config.permissions ?? []),
-    ];
   launch.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
 }
 

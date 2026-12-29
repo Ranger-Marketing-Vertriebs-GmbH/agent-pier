@@ -173,7 +173,6 @@ test("a session launched with AgentPier's inline configuration runs its model", 
     accountId: account.id,
     cwd: f.project,
     agentbus: false,
-    launchMode: "auto",
     nativeModelId: `${OTHER_MODEL.providerID}/${OTHER_MODEL.id}`,
   });
   const target = `${app.sessions.target(session.id)}:0.0`;
@@ -280,8 +279,8 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   assert.equal(ends.length, 1);
 });
 
-/** An app whose OpenCode sessions run the scripted model with AgentPier's own rules. */
-async function relayApp(t, opencode) {
+/** An app whose OpenCode sessions run the scripted model; `userConfig` is the account's. */
+async function relayApp(t, opencode, userConfig) {
   const f = await applicationFixture(t);
   const app = f.application;
   const command = app.accounts.command.bind(app.accounts);
@@ -294,6 +293,12 @@ async function relayApp(t, opencode) {
     Object.assign(launch.env, { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT });
     launch.env.OPENCODE_DISABLE_AUTOUPDATE = "true";
     launch.env.OPENCODE_DISABLE_MODELS_FETCH = "true";
+    if (userConfig) {
+      assert.ok(launch.env.XDG_CONFIG_HOME.startsWith(f.dataDir));
+      const folder = path.join(launch.env.XDG_CONFIG_HOME, "opencode");
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "opencode.json"), JSON.stringify(userConfig));
+    }
     return launch;
   };
   const account = app.accounts.create({ name: "one", tool: "opencode" });
@@ -357,10 +362,12 @@ async function relayApp(t, opencode) {
     },
   };
 }
+const ASK = { action: "*", resource: "*", effect: "ask" };
 const forTool = (tool) => (request) => request.subject?.tool === tool;
 
 test("a permission and a question are answered in the chat", async (t) => {
-  const opencode = await realOpenCode(t);
+  // AgentPier writes no rule of its own; OpenCode allows most tools without one.
+  const opencode = await realOpenCode(t, { config: { permissions: [ASK] } });
   if (!opencode) return;
   const f = await relayApp(t, opencode);
   const s = await f.start("default");
@@ -441,8 +448,57 @@ test("a permission and a question are answered in the chat", async (t) => {
   await s.idle();
 });
 
-test("in Auto mode no request reaches the chat", async (t) => {
+test("the user's own rules decide in the default mode", async (t) => {
   const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await relayApp(t, opencode, {
+    permissions: [
+      { action: "shell", resource: "rm *", effect: "deny" },
+      { action: "shell", resource: "touch *", effect: "ask" },
+    ],
+  });
+  const s = await f.start("default");
+  const file = (name) => path.join(f.project, name);
+  const run = (command) => s.call("shell", { command, description: "c" });
+  const results = () =>
+    opencode.provider.requests.filter(({ role }) => role === "tool").map((r) => r.text);
+  const result = (count) =>
+    until(
+      () => results().length === count && results().at(-1),
+      async () => `result ${count}; the pane shows:\n${await s.screen()}`,
+    );
+
+  // Allowed by OpenCode itself, and run in AgentPier's shell: its configuration is on.
+  await run("printenv OPENCODE_SERVER_PASSWORD >/dev/null || echo hidden > kept.txt");
+  await result(1);
+  await s.idle();
+  assert.equal(fs.readFileSync(file("kept.txt"), "utf8"), "hidden\n");
+
+  await run("rm kept.txt");
+  const refused = await result(2);
+  assert.match(refused, /denied|permission|prevents|rule/i);
+  await s.idle();
+  assert.ok(fs.existsSync(file("kept.txt")));
+  assert.deepEqual(f.events, []);
+
+  // A question needs no approval first.
+  const options = [{ label: "A", description: "a" }];
+  const questions = [{ question: "Pick one", header: "Pick", options }];
+  await s.call("question", { questions });
+  const question = await s.asked(() => true);
+  assert.equal(question.kind, "question");
+  await s.answer(question, { answers: { q0: ["A"] } });
+  await result(3);
+  await s.idle();
+
+  await run("touch asked.txt");
+  await s.answer(await s.asked(forTool("shell")), { choice: "once" });
+  await result(4);
+  assert.ok(fs.existsSync(file("asked.txt")));
+});
+
+test("in Auto mode no request waits for an answer", async (t) => {
+  const opencode = await realOpenCode(t, { config: { permissions: [ASK] } });
   if (!opencode) return;
   const f = await relayApp(t, opencode);
   const s = await f.start("auto");
@@ -455,7 +511,6 @@ test("in Auto mode no request reaches the chat", async (t) => {
   );
   await s.idle();
   assert.equal(fs.readFileSync(path.join(f.project, "auto.txt"), "utf8"), "ok\n");
-  // Outside the project OpenCode would ask on its own.
   await s.call("read", { path: "/etc/hosts" });
   await until(
     () => results().length === 2,
@@ -463,5 +518,15 @@ test("in Auto mode no request reaches the chat", async (t) => {
   );
   await s.idle();
   assert.match(results()[1], /localhost/);
-  assert.deepEqual(f.events, []);
+  // The server asks; the terminal UI approves, which ends the card as answered there.
+  await until(
+    async () => !(await s.list()).length,
+    () => "the requests' end",
+  );
+  const opened = new Map();
+  for (const { action, resourceId, details } of f.events)
+    if (action === "request.created") opened.set(resourceId, null);
+    else opened.set(resourceId, details.cause);
+  assert.ok(opened.size);
+  assert.deepEqual(new Set(opened.values()), new Set(["native"]));
 });

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { prepareRequests } from "../../server/features/requests/request-launch.js";
 
 // What an OpenCode launch adds to the inline configuration: the shell that hides the
-// launch's secrets from the agent, and the rule that has every tool call ask.
+// launch's secrets from the agent, and no permission rule.
 const SECRETS = {
   OPENCODE_SERVER_PASSWORD: "server",
   AGENTPIER_REQUEST_FILE: "/private/request",
@@ -16,7 +16,6 @@ const SECRETS = {
   AGENTPIER_NATIVE_BINDING_TOKEN: "binding",
   AGENTPIER_AGENTBUS_CAPABILITY_FILE: "/private/capability",
 };
-const ASK = { action: "*", resource: "*", effect: "ask" };
 
 function setup(t) {
   const root = fs.realpathSync(
@@ -113,24 +112,18 @@ test("the shell the user configured for OpenCode is kept", async (t) => {
   assert.match(path.basename(inline.shell), /^(zsh|bash|sh)$/);
 });
 
-test("without --auto every tool call asks, before the configuration's own rules", async (t) => {
+test("no launch mode writes a permission rule", async (t) => {
   const f = setup(t);
-  const rule = { action: "agentpier_x", resource: "*", effect: "allow" };
-  const env = {
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({ model: "a/b", permissions: [rule] }),
-  };
-  const asking = await f.prepare({ env });
-  // The last rule that matches decides.
-  assert.deepEqual(asking.inline.permissions, [ASK, rule]);
-  assert.equal(asking.inline.model, "a/b");
-  const auto = await f.prepare({ id: "s2", args: ["--auto"], env });
-  assert.deepEqual(auto.inline.permissions, [rule]);
-  assert.equal(
-    (await f.prepare({ id: "s3", args: ["--auto"] })).inline.permissions,
-    undefined,
-  );
-  const file = JSON.parse(
-    fs.readFileSync(auto.launch.env.AGENTPIER_REQUEST_FILE, "utf8"),
-  );
-  assert.deepEqual(file.args, ["--auto"]);
+  const permissions = [{ action: "shell", resource: "rm *", effect: "deny" }];
+  const env = { OPENCODE_CONFIG_CONTENT: JSON.stringify({ model: "a/b", permissions }) };
+  for (const [index, args] of [[], ["--auto"]].entries()) {
+    const own = await f.prepare({ id: `own${index}`, args, env });
+    assert.deepEqual(own.inline, { model: "a/b", permissions, shell: own.inline.shell });
+    const file = JSON.parse(
+      fs.readFileSync(own.launch.env.AGENTPIER_REQUEST_FILE, "utf8"),
+    );
+    assert.deepEqual(file.args, args);
+    const { inline } = await f.prepare({ id: `none${index}`, args });
+    assert.deepEqual(Object.keys(inline), ["shell"]);
+  }
 });
