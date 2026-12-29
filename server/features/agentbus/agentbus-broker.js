@@ -34,8 +34,9 @@ import {
   nudgeText,
   toolReplies,
 } from "./agentbus-tool-text.js";
-// CLIs whose wake waits in the CLI's own queue until the running turn ended.
-const queuedWake = (tool) => tool === "codex" || hostRegistered(tool);
+// CLIs whose queued wake stands for the whole unread batch. An OpenCode session gets one
+// per message: its turn may end without a read, and the next message must wake it again.
+const batchWake = (tool) => tool === "codex";
 
 class PublicError extends Error {
   constructor(code, message, peers) {
@@ -209,7 +210,7 @@ export class AgentBusBroker {
     if (previous && samePeer(previous.target, target)) return;
     const controller = new AbortController();
     const notice = { target, controller };
-    if (queuedWake(target.runtime)) {
+    if (batchWake(target.runtime)) {
       previous?.controller.abort();
       this.queuedNotices.set(noticeId, notice);
     }
@@ -239,7 +240,7 @@ export class AgentBusBroker {
     const count = this.bus.queue(ctx.h).summary(target.key).count;
     if (!count) return false;
     const text = nudgeText(count, from.name, message.id);
-    if (queuedWake(target.runtime)) {
+    if (batchWake(target.runtime) || hostRegistered(target.runtime)) {
       const session = await interrupted(
         this.bus.sessions.get(target.agentpierSessionId),
         signal,

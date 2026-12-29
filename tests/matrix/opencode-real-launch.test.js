@@ -774,7 +774,7 @@ test("an OpenCode session that starts with an unread message hears of it once", 
   const hint = sent[1];
   assert.equal(hint.ok, true, "OpenCode takes the prompt");
   assert.equal(hint.params.resume, false);
-  assert.equal(hint.params.id, sent[0].params.id);
+  assert.notEqual(hint.params.id, sent[0].params.id);
   const notices = async () =>
     (await b.client.get(`/api/session/${b.id}/message`)).data.filter(
       ({ type, text }) => type === "user" && text === hint.params.text,
@@ -789,34 +789,49 @@ test("an OpenCode session that starts with an unread message hears of it once", 
   assert.equal(await notices(), 0);
   assert.deepEqual((await b.client.get("/api/session/active")).data, {});
 
-  const mark = requests.length;
-  await b.client.post(`/api/session/${b.id}/prompt`, { text: "go on" });
-  const seen = await until(
-    () =>
-      requests
-        .slice(mark)
-        .find(({ messages }) => messages.some(({ text }) => text === hint.params.text)),
-    async () => `the notice in a turn; the pane shows:\n${await b.screen()}`,
-  );
-  assert.ok(seen);
+  // The wake of that message comes while the notice waits: the session runs a turn.
+  const peer = { agentpierSessionId: b.session.id, nativeSessionId: b.id };
+  const wake = { sessionID: b.id, id: sent[0].params.id, text: sent[0].params.text };
+  let mark = requests.length;
+  const turn = (text) =>
+    until(
+      () =>
+        requests
+          .slice(mark)
+          .find(({ messages }) => messages.some((message) => message.text === text)),
+      async () => `a turn about "${text}"; the pane shows:\n${await b.screen()}`,
+    );
+  assert.equal(await broker.openCode.send(peer, wake), true);
+  await turn(wake.text);
+  await turn(hint.params.text);
   await b.idle();
   assert.equal(await waiting(), 0);
   assert.equal(await notices(), 1);
 
-  // The wake of the same message, late: the same id, and no second notice or turn.
+  // Its turn read nothing; a later message of the batch wakes the session again.
+  mark = requests.length;
+  const count = sent.length;
+  await a.call("agentpier_agentbus_peer_send", { to: key, text: "And another" });
+  await until(
+    () => sent.length > count,
+    () => "the second wake",
+  );
+  await turn(sent.at(-1).params.text);
+  await a.idle();
+  await b.idle();
+
+  // Notice and wake sent again after they were delivered: nothing is said twice.
   const asked = requests.length;
-  const { params } = sent[0];
-  const peer = { agentpierSessionId: b.session.id, nativeSessionId: b.id };
-  const wake = { sessionID: params.sessionID, id: params.id, text: params.text };
-  const again = await broker.openCode.send(peer, wake);
-  assert.equal(again, true);
+  await broker.openCode.serverUp(b.session.id);
+  assert.equal(await broker.openCode.send(peer, wake), true);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   await b.idle();
   assert.equal(requests.length, asked, "no turn for a notice OpenCode already had");
   assert.equal(await waiting(), 0);
   const { data: messages } = await b.client.get(`/api/session/${b.id}/message`);
+  // The notice, the wake and the later wake.
   assert.equal(
     messages.filter(({ type, text }) => type === "user" && /agentbus/i.test(text)).length,
-    1,
+    3,
   );
 });

@@ -6,11 +6,12 @@ import { toolReplies } from "./agentbus-tool-text.js";
 // Ends after the launch's own limit for the call (requests/opencode-events.js).
 const TIMEOUT_MS = 10000;
 /**
- * The id of the prompt announcing message `id`: OpenCode takes one with a known id
- * once, so a notice that is sent again never shows twice.
+ * The id of the `kind` of prompt ("wake" or "hint") about message `id`: OpenCode takes
+ * one with a known id once, so one that is sent again never shows twice. The kinds never
+ * share an id: a wake with the id of a hint that still waits would start no turn.
  */
-const promptId = (id) =>
-  `msg_${createHash("sha256").update(id).digest("hex").slice(0, 26)}`;
+const promptId = (kind, id) =>
+  `msg_${createHash("sha256").update(`${kind}:${id}`).digest("hex").slice(0, 26)}`;
 
 const failure = (code) => Object.assign(Error("AgentBus notice failed."), { code });
 
@@ -40,7 +41,7 @@ export class AgentBusOpenCodePrompts {
   }
   /** Starts a turn about `message`, now or after the running one. */
   wake(peer, message, text) {
-    return this.send(peer, { id: promptId(message.id), text });
+    return this.send(peer, { id: promptId("wake", message.id), text });
   }
   /** Follows `serverUp` in the background; a failure leaves one line without contents. */
   serverAnswered(sessionId) {
@@ -53,8 +54,8 @@ export class AgentBusOpenCodePrompts {
   /**
    * The OpenCode server of a session answers (a launch, a reload, a reconnect): the
    * session joins the bus, and with unread messages its next turn carries their notice;
-   * no turn starts for it. The notice has the id of the oldest message's wake, so one
-   * OpenCode already took is not repeated.
+   * no turn starts for it. Its id follows the oldest unread message, so a further
+   * reconnect does not repeat it.
    */
   async serverUp(sessionId) {
     const { access, bus, hostRegistration } = this.broker;
@@ -77,7 +78,7 @@ export class AgentBusOpenCodePrompts {
     const unread = bus.queue(h).rows({ recipient: peer.key, status: "pending" });
     if (!unread.length) return;
     const taken = await this.send(peer, {
-      id: promptId(unread.at(-1).id),
+      id: promptId("hint", unread.at(-1).id),
       text: toolReplies.unread(unread.length),
       resume: false,
     });
