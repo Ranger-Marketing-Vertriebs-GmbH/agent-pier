@@ -275,7 +275,14 @@ export function createSessionLifecycle(services) {
       launch = await services.cliMcp.prepare({ account, launch });
     if (!login) sharedProfiles?.prepare(account, launch);
     const pinnedId = login ? null : pinnedSessionId(account.tool, id);
-    if (pinnedId && !trusted.transformLaunch)
+    // A launch AgentPier prepares itself; a pipeline or task-profile launch brings its
+    // own arguments, but an interactive one may still need the CLI's wrapper.
+    const wrapped =
+      !trusted.transformLaunch ||
+      (!trusted.pipeline?.headless &&
+        isCodingCli(account.tool) &&
+        cliDriver(account.tool).requests.wrapsEveryLaunch);
+    if (pinnedId && wrapped)
       launch.args.push(...cliDefinition(account.tool).sessionIdArgs(pinnedId));
     const attachments =
       login || account.tool === "shell" || trusted.pipeline?.headless
@@ -385,15 +392,18 @@ export function createSessionLifecycle(services) {
         launch: toolLaunch,
         purpose: login ? "login" : undefined,
       });
-      const composed = trusted.transformLaunch
+      const transformed = trusted.transformLaunch
         ? await trusted.transformLaunch({ id, account, cwd, launch: prepared })
-        : await requests.prepare({
+        : prepared;
+      const composed = wrapped
+        ? await requests.prepare({
             id,
             account,
             cwd,
-            launch: prepared,
+            launch: transformed,
             purpose: login ? "login" : undefined,
-          });
+          })
+        : transformed;
       // Last in the chain: every grant has been declared by now, and the launch
       // the session manager stores must not carry them. A rejection here still
       // unwinds through the adapter cleanup below.
@@ -476,8 +486,8 @@ export function createSessionLifecycle(services) {
       } catch {}
       throw error;
     }
-    // A pipeline launch names its session itself, by AgentPier's own id or not at all.
-    if (pinnedId && (!trusted.transformLaunch || pinnedId === id))
+    // Any other launch names its session itself, by AgentPier's own id or not at all.
+    if (pinnedId && (wrapped || pinnedId === id))
       chat.initialize(session, pinnedId, "automatic");
     return session;
   }

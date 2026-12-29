@@ -24,6 +24,16 @@ export function writeServerState(file, { url, password, pid }) {
   });
 }
 
+/** Removes the state of the launch with `password`; a later launch's file stays. */
+export function removeServerState(file, password) {
+  try {
+    if (JSON.parse(fs.readFileSync(file, "utf8")).password === password)
+      fs.rmSync(file, { force: true });
+  } catch {
+    // None there, or not one this launch wrote.
+  }
+}
+
 function alive(pid) {
   try {
     process.kill(pid, 0);

@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 
 export const shellToolName = "bash";
 export const startupDialogs = {};
+/** Without the wrapper OpenCode would start its per-user background service. */
+export const wrapsEveryLaunch = true;
 
 /**
  * Starts OpenCode through opencode-launch.js, which runs the session's private server

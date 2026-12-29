@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { applicationFixture } from "../helpers/application.js";
-import { realOpenCode } from "../helpers/opencode-real.js";
+import { OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
 import {
   serverState,
   sessionServerFile,
@@ -139,4 +139,64 @@ test("two accounts run their own OpenCode server; reload resumes; a kill leaves 
     () => `the servers to end:\n${servers().join("\n")}`,
   );
   assert.equal(serverState(sessionServerFile(f.dataDir, first.id)), null);
+});
+
+test("a session launched with AgentPier's inline configuration runs its model", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await applicationFixture(t);
+  const app = f.application;
+  const command = app.accounts.command.bind(app.accounts);
+  app.accounts.command = async (id, _binaries, login, mode, options) => {
+    const launch = await command(id, { opencode: opencode.bin }, login, mode, {
+      ...options,
+      cliVersion: "2.7.0",
+    });
+    const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
+    const { provider } = JSON.parse(OPENCODE_CONFIG_CONTENT);
+    // Only the scripted provider is added: the model is the one AgentPier wrote.
+    const own = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT);
+    Object.assign(launch.env, {
+      PATH,
+      BROWSER,
+      SPIKE_KEY,
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...own, provider }),
+      OPENCODE_DISABLE_AUTOUPDATE: "true",
+      OPENCODE_DISABLE_MODELS_FETCH: "true",
+    });
+    assert.equal(launch.env.HOME, f.home);
+    assert.ok(launch.env.XDG_DATA_HOME.startsWith(f.dataDir));
+    return launch;
+  };
+  const account = app.accounts.create({ name: "one", tool: "opencode" });
+  const session = await app.launch({
+    accountId: account.id,
+    cwd: f.project,
+    agentbus: false,
+    nativeModelId: `${OTHER_MODEL.providerID}/${OTHER_MODEL.id}`,
+  });
+  const target = `${app.sessions.target(session.id)}:0.0`;
+  const screen = async () =>
+    stripVTControlCharacters(
+      await app.sessions.tmux(["capture-pane", "-p", "-t", target]),
+    );
+  await until(
+    async () => /ctrl\+p|commands/i.test(await screen()),
+    async () => `the terminal UI; the pane shows:\n${await screen()}`,
+  );
+  const { id } = await app.bindings.resolve(session);
+  const client = openCodeClient(serverState(sessionServerFile(f.dataDir, session.id)));
+  await app.sessions.tmux(["send-keys", "-t", target, "-l", "hello"]);
+  await until(
+    async () => (await screen()).includes("hello"),
+    async () => `the typed prompt; the pane shows:\n${await screen()}`,
+  );
+  await app.sessions.tmux(["send-keys", "-t", target, "Enter"]);
+  await until(
+    async () => /SPIKE-OK/.test(await screen()),
+    async () => `the answer; the pane shows:\n${await screen()}`,
+  );
+  const { model } = (await client.get(`/api/session/${id}`)).data;
+  assert.deepEqual({ providerID: model?.providerID, id: model?.id }, OTHER_MODEL);
+  assert.ok(opencode.provider.requests.some((asked) => asked.model === OTHER_MODEL.id));
 });

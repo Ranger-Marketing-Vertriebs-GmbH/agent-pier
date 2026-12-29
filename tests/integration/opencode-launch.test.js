@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   serverState,
   serverStateFile,
+  writeServerState,
 } from "../../server/features/clis/opencode/server-state.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
@@ -49,9 +50,10 @@ const readJson = (file) => {
   }
 };
 
-// Stands in for `opencode`: `serve` answers as the fake server (or never, `silent`),
-// anything else is the terminal UI, which stays until the file `quit` appears. Both
-// record their process, arguments and environment.
+// Stands in for `opencode`: `serve` answers as the fake server (or never, `silent`;
+// or finds its port taken as often as `busy` says) and prints `log`, anything else is
+// the terminal UI, which stays until the file `quit` appears and ignores signals when
+// `stubborn`. Both record their process, arguments and environment.
 const cliSource = `#!${process.execPath}
 import fs from "node:fs";
 import path from "node:path";
@@ -67,7 +69,15 @@ fs.writeFileSync(at(serving ? "serve.tmp" : "tui.tmp"), JSON.stringify({
 }));
 if (serving) {
   process.on("SIGTERM", () => { fs.writeFileSync(at("serve.term"), ""); process.exit(0); });
-  process.stderr.write("private server log\\n");
+  fs.appendFileSync(at("attempts"), args.at(-1) + " " + process.env.${PASSWORD} + "\\n");
+  const attempts = fs.readFileSync(at("attempts"), "utf8").trim().split("\\n").length;
+  if (attempts <= Number(fs.readFileSync(at("busy"), "utf8"))) {
+    console.error("Error: Failed to start server. Is port " + args.at(-1) + " in use?");
+    process.exit(1);
+  }
+  process.stderr.write(
+    fs.readFileSync(at("log"), "utf8").replaceAll("PASSWORD", process.env.${PASSWORD}),
+  );
   if (!fs.existsSync(at("silent"))) {
     const { fakeOpenCodeServer } = await import(${JSON.stringify(fixture)});
     await fakeOpenCodeServer({
@@ -78,19 +88,34 @@ if (serving) {
   fs.renameSync(at("serve.tmp"), at("serve.json"));
   setInterval(() => {}, 1000);
 } else {
-  process.on("SIGTERM", () => { process.stderr.write("TUI closed\\n"); process.exit(0); });
+  if (fs.existsSync(at("stubborn")))
+    for (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, () => {});
+  else
+    process.on("SIGTERM", () => { process.stderr.write("TUI closed\\n"); process.exit(0); });
   fs.renameSync(at("tui.tmp"), at("tui.json"));
   setInterval(() => { if (fs.existsSync(at("quit"))) process.exit(0); }, 10);
 }
 `;
 
-function setup(t, { args = ["--session", "ses_pinned"], silent = false } = {}) {
+function setup(
+  t,
+  {
+    args = ["--session", "ses_pinned"],
+    silent = false,
+    stubborn = false,
+    busy = 0,
+    log = "private server log\n",
+  } = {},
+) {
   const dir = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-opencode-launch-")),
   );
   const command = path.join(dir, "opencode.mjs");
   fs.writeFileSync(command, cliSource, { mode: 0o700 });
   if (silent) fs.writeFileSync(path.join(dir, "silent"), "");
+  if (stubborn) fs.writeFileSync(path.join(dir, "stubborn"), "");
+  fs.writeFileSync(path.join(dir, "busy"), String(busy));
+  fs.writeFileSync(path.join(dir, "log"), log);
   const file = path.join(dir, "s1.launch.json");
   fs.writeFileSync(file, JSON.stringify({ token: "fixture", command, args, cwd: dir }));
   const recorded = (name) => readJson(path.join(dir, `${name}.json`));
@@ -114,6 +139,13 @@ function setup(t, { args = ["--session", "ses_pinned"], silent = false } = {}) {
     recorded,
     state: serverStateFile(file),
     has: (name) => fs.existsSync(path.join(dir, name)),
+    /** `[port, password]` of every server started. */
+    attempts: () =>
+      fs
+        .readFileSync(path.join(dir, "attempts"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => line.split(" ")),
     quit: () => fs.writeFileSync(path.join(dir, "quit"), ""),
     start() {
       const child = spawn(process.execPath, [wrapper, file], {
@@ -184,13 +216,19 @@ test("a server that stops first ends the terminal UI", caseTimeout, async (t) =>
 });
 
 test("a server that never answers ends the launch with 127", caseTimeout, async (t) => {
-  const f = setup(t, { silent: true });
+  const log = ["with PASSWORD", ...Array.from({ length: 25 }, (_, i) => `line ${i}`)];
+  log.push("\u001b[31mpassword PASSWORD\u001b[0m");
+  const f = setup(t, { silent: true, log: `${log.join("\n")}\n` });
   const written = t.mock.method(process.stderr, "write", () => true);
   const code = await runOpenCodeLaunch(f.file, { env: f.env, waitMs: 1500 });
   const output = written.mock.calls.map((call) => call.arguments[0]).join("");
   written.mock.restore();
   assert.equal(code, 127);
-  assert.equal(output, "The OpenCode server did not start.\n");
+  // The last 20 lines of the server's output, without its password.
+  const tail = [...log.slice(7, -1), "password [password]"];
+  assert.equal(tail.length, 20);
+  assert.equal(output, `${tail.join("\n")}\nThe OpenCode server did not start.\n`);
+  assert.equal(f.attempts().length, 1, "only a taken port is tried again");
   assert.equal(f.recorded("tui"), null, "no terminal UI without a server");
   assert.equal(fs.existsSync(f.state), false);
   assert.equal(alive(f.recorded("serve").pid), false);
@@ -208,6 +246,73 @@ test(
     assert.equal(run.output, "The OpenCode server did not start.\n");
   },
 );
+
+test("a taken port is tried again with a new password", caseTimeout, async (t) => {
+  const f = setup(t, { busy: 2 });
+  const run = f.start();
+  await until(() => f.recorded("tui"), "the terminal UI");
+  const attempts = f.attempts();
+  assert.equal(attempts.length, 3);
+  assert.equal(new Set(attempts.map(([, password]) => password)).size, 3);
+  const state = serverState(f.state);
+  assert.deepEqual([new URL(state.url).port, state.password], attempts[2]);
+  f.quit();
+  const [code] = await run.closed;
+  assert.equal(code, 0);
+  assert.equal(run.output, "");
+});
+
+test("three taken ports end the launch", caseTimeout, async (t) => {
+  const f = setup(t, { busy: 9 });
+  const run = f.start();
+  const [code] = await run.closed;
+  assert.equal(code, 127);
+  assert.equal(f.attempts().length, 3);
+  assert.match(run.output, /^Error: .* in use\?\nThe OpenCode server did not start\.\n$/);
+});
+
+test("a refused session is named and left to the terminal UI", caseTimeout, async (t) => {
+  const f = setup(t, { args: ["--session", "bad"] });
+  const run = f.start();
+  await until(() => f.recorded("tui"), "the terminal UI");
+  f.quit();
+  const [code] = await run.closed;
+  assert.equal(code, 0);
+  assert.equal(
+    run.output,
+    "OpenCode did not create the session (400 InvalidRequestError).\n",
+  );
+});
+
+test(
+  "a wrapper that ends late keeps the state of the next launch",
+  caseTimeout,
+  async (t) => {
+    const f = setup(t);
+    const run = f.start();
+    await until(() => f.recorded("tui"), "the terminal UI");
+    const next = { url: "http://127.0.0.1:1", password: "next", pid: process.pid };
+    writeServerState(f.state, next);
+    f.quit();
+    await run.closed;
+    assert.deepEqual(serverState(f.state), next);
+  },
+);
+
+for (const signal of ["SIGTERM", "SIGHUP"])
+  test(`a terminal UI that ignores ${signal} is killed`, caseTimeout, async (t) => {
+    const f = setup(t, { stubborn: true });
+    const run = f.start();
+    const tui = await until(() => f.recorded("tui"), "the terminal UI");
+    const { pid } = f.recorded("serve");
+    run.child.kill(signal);
+    // The server does not wait for the terminal UI.
+    await until(() => !alive(pid), "the server's end");
+    const [code] = await run.closed;
+    assert.notEqual(code, 0);
+    assert.equal(alive(tui.pid), false);
+    assert.equal(fs.existsSync(f.state), false);
+  });
 
 test("a wrong token starts nothing", async (t) => {
   const f = setup(t);
@@ -302,3 +407,69 @@ test(
     await until(() => !alive(bound.pid), "the server's end");
   },
 );
+
+for (const launchMode of [undefined, "auto"])
+  test(
+    `a task profile launches behind the private server (${launchMode ?? "its own mode"})`,
+    caseTimeout,
+    async (t) => {
+      const f = await applicationFixture(t);
+      const app = f.application;
+      const cli = setup(t);
+      const command = app.accounts.command.bind(app.accounts);
+      app.accounts.command = (id, _binaries, login, mode, options) =>
+        command(id, { opencode: path.join(cli.dir, "opencode.mjs") }, login, mode, {
+          ...options,
+          cliVersion: "2.7.0",
+        });
+      let created;
+      const create = app.sessions.create.bind(app.sessions);
+      app.sessions.create = (options) => create((created = options));
+      const account = app.accounts.create({ name: "one", tool: "opencode" });
+      const { profiles } = await (await f.request("/api/pipeline-profiles")).json();
+      const seed = profiles.find((profile) => profile.seedKey === "implementer");
+      const stored = await f.request("/api/pipeline-profiles", {
+        method: "POST",
+        body: {
+          ...seed,
+          name: "Profile",
+          config: {
+            ...seed.config,
+            accountId: account.id,
+            cliTool: "opencode",
+            permissions: { mode: "auto" },
+            models: { default: "openai/gpt", available: ["openai/gpt"] },
+          },
+        },
+      });
+      assert.equal(stored.status, 201, await stored.clone().text());
+      const { profile } = await stored.json();
+      const launched = await f.request(`/api/pipeline-profiles/${profile.id}/launch`, {
+        method: "POST",
+        body: { cwd: f.project, agentbus: false, params: {}, launchMode },
+      });
+      assert.equal(launched.status, 201, await launched.clone().text());
+      const { session } = await launched.json();
+      const pinned = cliDriver("opencode").binding.pinnedId(session.id);
+
+      const record = app.requests.file(session.id);
+      assert.equal(created.command, process.execPath);
+      assert.deepEqual(created.args, [wrapper, record]);
+      const { command: binary, args } = readJson(record);
+      assert.equal(binary, path.join(cli.dir, "opencode.mjs"));
+      assert.equal(args[args.indexOf("--session") + 1], pinned);
+      assert.equal(args.filter((arg) => arg === "--session").length, 1);
+      assert.equal(args.filter((arg) => arg === "--auto").length, 1);
+      assert.equal(args.at(-2), "--prompt");
+      assert.ok(args.at(-1).length > 0);
+
+      assert.equal(readJson(app.chat.file(session.id)).providerSessionId, pinned);
+      const tui = await until(() => cli.recorded("tui"), "the terminal UI");
+      assert.equal(tui.args[0], "--server");
+      assert.deepEqual(tui.args.slice(2), args);
+      const bound = await app.bindings.resolve(session, { forInput: true });
+      assert.equal(bound.id, pinned);
+      await app.sessions.stop(session.id);
+      await until(() => !alive(bound.pid), "the server's end");
+    },
+  );

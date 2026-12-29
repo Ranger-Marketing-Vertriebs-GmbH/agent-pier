@@ -155,7 +155,9 @@ const modelArgument = (launch, modelId) => {
  *   launch that replaces `{ ...launch, args, env }` (Codex's wrapper).
  * requests: { launchRecord?(env): extra fields of the launch file (Claude Code's hook
  *   version, dispatcher and trust file); launchEnvironment?(broker): variables the
- *   launch names before that file is written (Claude Code's hook dispatcher) }.
+ *   launch names before that file is written (Claude Code's hook dispatcher),
+ *   wrapsEveryLaunch: a task-profile launch goes through prepareRequests too and pins
+ *   its session id, as the CLI must not run without its wrapper (OpenCode) }.
  * shellToolName: the tool whose requests carry a shell command line.
  * startupDialogs: { [presentation]: answer(broker, entry, choice) } for the startup
  *   dialogs AgentPier answers in the terminal itself.
@@ -266,6 +268,7 @@ export function cliDriver(id) {
       requests: {
         launchRecord: requests[id].launchRecord,
         launchEnvironment: requests[id].launchEnvironment,
+        wrapsEveryLaunch: requests[id].wrapsEveryLaunch === true,
       },
       startupDialogs: { ...requests[id].startupDialogs },
       history: {
