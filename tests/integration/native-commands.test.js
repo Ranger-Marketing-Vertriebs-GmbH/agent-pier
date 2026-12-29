@@ -6,13 +6,15 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { RequestBroker } from "../../server/features/requests/request-broker.js";
 import { NativeRequestChannel } from "../../server/features/requests/native-channel.js";
-import { openCodeCommands } from "../../server/features/requests/opencode-plugin.js";
+import { followOpenCode } from "../../server/features/requests/opencode-events.js";
+import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
+import { fakeOpenCodeServer } from "../helpers/opencode-server-fixture.js";
 import { send } from "../../server/features/requests/wire.js";
 import { NativeCommands } from "../../server/features/requests/native-commands.js";
 import { openCodeTaskDriver } from "../../server/features/chat/opencode-task-driver.js";
 import { TaskControl } from "../../server/features/chat/task-control.js";
 
-// Server-originated commands on the native request channel (OpenCode now, Codex next).
+// Server-originated commands on the native request channel (OpenCode and Codex).
 async function fixture(t, ids = ["fixture"]) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-commands-"));
   const sessions = new Map(
@@ -314,28 +316,28 @@ test("a command refused with a thrown object says why, not [object Object]", asy
   }
 });
 
-test("the OpenCode driver stops a child session through the plugin", async (t) => {
+test("the OpenCode driver stops a child session through the launch", async (t) => {
   const { broker, open, sessions } = await fixture(t);
   const channel = await open();
-  const aborted = [];
-  const api = {
-    route: { current: { name: "session", params: { sessionID: "ses_parent" } } },
-    client: {
-      session: {
-        get: async ({ sessionID }) => ({
-          data: {
-            id: sessionID,
-            parentID: sessionID === "ses_child" ? "ses_parent" : "",
-          },
-        }),
-        abort: async (input) => {
-          aborted.push(input);
-          return { data: true };
-        },
-      },
-    },
-  };
-  channel.onCommand = openCodeCommands(api);
+  const server = await fakeOpenCodeServer();
+  const client = openCodeClient(server);
+  await client.post("/api/session", { id: "ses_parent" });
+  await client.post("/api/session", { id: "ses_child", parentID: "ses_parent" });
+  await client.post("/api/session", { id: "ses_foreign" });
+  for (const id of ["ses_child", "ses_foreign"]) server.sessions.get(id).running = true;
+  let follows;
+  const following = new Promise((resolve) => (follows = resolve));
+  const stop = followOpenCode({
+    client,
+    channel,
+    sessionId: "ses_parent",
+    onActivity: follows,
+  });
+  t.after(async () => {
+    stop();
+    await server.close();
+  });
+  await following;
   const subagents = [
     { id: "ses_child", name: "general", status: "running" },
     { id: "ses_foreign", name: "general", status: "running" },
@@ -356,10 +358,15 @@ test("the OpenCode driver stops a child session through the plugin", async (t) =
     [true, true],
   );
   assert.deepEqual(await control.stop("fixture", "ses_child"), { stopped: true });
-  assert.deepEqual(aborted, [{ sessionID: "ses_child" }]);
+  const running = (id) => server.sessions.get(id).running;
+  assert.equal(running("ses_child"), false);
   await assert.rejects(control.stop("fixture", "ses_foreign"), {
     code: "TASK_STOP_REFUSED",
     reason: "not a child",
   });
-  assert.deepEqual(aborted, [{ sessionID: "ses_child" }]);
+  assert.equal(running("ses_foreign"), true);
+  // It ended by itself before the stop reached OpenCode.
+  await assert.rejects(control.stop("fixture", "ses_child"), {
+    code: "TASK_STOP_NOT_RUNNING",
+  });
 });

@@ -4,33 +4,9 @@ import { questionsView, questionAnswers } from "./native-questions.js";
 import { optionLabel } from "./option-labels.js";
 import { requestCopy as copy } from "../../lib/i18n/de/requests.js";
 export const id = "agentpier-requests";
-// An OpenCode session id as a command may name it; anything else never reaches the SDK.
-const OPENCODE_SESSION = /^ses_[A-Za-z0-9]{1,96}$/;
 /** The session the TUI shows, or null. */
 const currentSession = (api) =>
   api.route?.current?.name === "session" ? api.route.current.params?.sessionID : null;
-/** Whether the SDK client can read and abort sessions, which session.abort needs. */
-export const openCodeCommandsSupported = (api) =>
-  typeof api?.client?.session?.get === "function" &&
-  typeof api.client.session.abort === "function";
-/**
- * The commands AgentPier may send this TUI (native-commands.js), a closed set:
- * `session.abort` stops one subagent, and only a child session of the session the
- * TUI shows now; anything else is refused before OpenCode is asked.
- */
-export function openCodeCommands(api) {
-  return async (name, params) => {
-    if (name !== "session.abort") throw Error("unknown command");
-    const sessionID = params?.sessionId;
-    const parent = currentSession(api);
-    if (!OPENCODE_SESSION.test(sessionID ?? "") || !parent || sessionID === parent)
-      throw Error("not a child");
-    const found = await api.client.session.get({ sessionID }, { throwOnError: true });
-    if (found?.data?.parentID !== parent) throw Error("not a child");
-    const result = await api.client.session.abort({ sessionID }, { throwOnError: true });
-    if (result?.error || result?.data === false) throw Error("not aborted");
-  };
-}
 export function observeOpenCode(api, channel) {
   const seen = new Map();
   const current = () => currentSession(api);
@@ -117,8 +93,7 @@ export async function tui(api) {
     !api.client?.question?.reply
   )
     return;
-  const channel = new NativeRequestChannel({ commands: openCodeCommandsSupported(api) });
-  channel.onCommand = openCodeCommands(api);
+  const channel = new NativeRequestChannel();
   const observer = observeOpenCode(api, channel);
   const update = () => {
     try {

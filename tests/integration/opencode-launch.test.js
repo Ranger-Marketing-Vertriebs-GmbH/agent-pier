@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   serverState,
   serverStateFile,
+  sessionServerFile,
   writeServerState,
 } from "../../server/features/clis/opencode/server-state.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
@@ -80,10 +81,17 @@ if (serving) {
   );
   if (!fs.existsSync(at("silent"))) {
     const { fakeOpenCodeServer } = await import(${JSON.stringify(fixture)});
-    await fakeOpenCodeServer({
+    const server = await fakeOpenCodeServer({
       port: Number(args[args.indexOf("--port") + 1]),
       password: process.env.${PASSWORD},
     });
+    // Sends each line [type, data] appended to the file "events".
+    let sent = 0;
+    setInterval(() => {
+      if (!server.openStreams() || !fs.existsSync(at("events"))) return;
+      const lines = fs.readFileSync(at("events"), "utf8").split("\\n").slice(0, -1);
+      for (; sent < lines.length; sent++) server.emit(...JSON.parse(lines[sent]));
+    }, 10);
   }
   fs.renameSync(at("serve.tmp"), at("serve.json"));
   setInterval(() => {}, 1000);
@@ -117,7 +125,10 @@ function setup(
   fs.writeFileSync(path.join(dir, "busy"), String(busy));
   fs.writeFileSync(path.join(dir, "log"), log);
   const file = path.join(dir, "s1.launch.json");
-  fs.writeFileSync(file, JSON.stringify({ token: "fixture", command, args, cwd: dir }));
+  // Nobody listens there: a launch does not wait for AgentPier.
+  const socketPath = path.join(dir, "none.sock");
+  const launch = { token: "fixture", command, args, cwd: dir, socketPath };
+  fs.writeFileSync(file, JSON.stringify(launch));
   const recorded = (name) => readJson(path.join(dir, `${name}.json`));
   t.after(() => {
     for (const name of ["serve", "tui"]) {
@@ -147,6 +158,9 @@ function setup(
         .split("\n")
         .map((line) => line.split(" ")),
     quit: () => fs.writeFileSync(path.join(dir, "quit"), ""),
+    /** Has the running server send one event. */
+    emit: (type, data) =>
+      fs.appendFileSync(path.join(dir, "events"), `${JSON.stringify([type, data])}\n`),
     start() {
       const child = spawn(process.execPath, [wrapper, file], {
         env,
@@ -405,6 +419,64 @@ test(
     assert.ok(input.recoveryGeneration);
     await app.sessions.stop(session.id);
     await until(() => !alive(bound.pid), "the server's end");
+  },
+);
+
+test(
+  "a launch reports its session and follows the one the user opens",
+  caseTimeout,
+  async (t) => {
+    const f = await applicationFixture(t);
+    const app = f.application;
+    const cli = setup(t);
+    const command = app.accounts.command.bind(app.accounts);
+    app.accounts.command = (id, _binaries, login, mode, options) =>
+      command(id, { opencode: path.join(cli.dir, "opencode.mjs") }, login, mode, {
+        ...options,
+        cliVersion: "2.7.0",
+      });
+    const account = app.accounts.create({ name: "one", tool: "opencode" });
+    const session = await app.launch({
+      accountId: account.id,
+      cwd: f.project,
+      agentbus: false,
+    });
+    const activity = () => app.bindings.activity(session);
+    const pinned = cliDriver("opencode").binding.pinnedId(session.id);
+    await until(() => activity()?.state === "idle", "the first report");
+    await until(() => app.requests.commands.connected(session.id), "the channel");
+
+    const text = { sessionID: pinned, assistantMessageID: "msg_1", ordinal: 0 };
+    cli.emit("session.execution.started", { sessionID: pinned });
+    cli.emit("session.text.started", text);
+    cli.emit("session.text.delta", { ...text, delta: "Live" });
+    const replies = () => app.chatStreams.replies.runs(session.id);
+    await until(() => replies()["msg_1:0"]?.text === "Live", "the live reply");
+    assert.deepEqual([activity().state, activity().event], ["working", "turn/started"]);
+    cli.emit("session.execution.succeeded", { sessionID: pinned });
+    await until(() => activity().state === "idle", "the turn's end");
+    assert.equal(activity().event, "turn/completed");
+    await until(() => !replies()["msg_1:0"], "the reply's end");
+
+    const state = serverState(sessionServerFile(f.dataDir, session.id));
+    await openCodeClient(state).post("/api/session", { id: "ses_second" });
+    assert.equal((await app.bindings.resolve(session)).id, pinned);
+    cli.emit("session.viewed", { sessionID: "ses_second", idle: 1 });
+    let bound;
+    for (const end = Date.now() + settleMs; Date.now() < end;) {
+      bound = await app.bindings.resolve(session, { forInput: true });
+      if (bound.id !== pinned) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(bound.id, "ses_second");
+    assert.equal(bound.pid, state.pid);
+    cli.emit("session.execution.started", { sessionID: "ses_second" });
+    await until(() => activity().state === "working", "the second session's turn");
+    await app.sessions.stop(session.id);
+    await until(() => !alive(state.pid), "the server's end");
+    // A resume continues what the user saw last.
+    const stopped = await app.sessions.get(session.id);
+    assert.equal((await app.bindings.resolve(stopped)).id, "ses_second");
   },
 );
 

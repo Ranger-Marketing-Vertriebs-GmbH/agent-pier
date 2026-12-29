@@ -186,6 +186,14 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   );
   const { id } = await app.bindings.resolve(session);
   const client = openCodeClient(serverState(sessionServerFile(f.dataDir, session.id)));
+  // What the launch tells AgentPier: live reply text and the reported activity.
+  const reported = [];
+  const push = app.requests.onNative;
+  app.requests.onNative = (sessionId, message) => {
+    const { state } = app.bindings.activity(session) ?? {};
+    reported.push(message.type === "activity" ? { ...message, state } : message);
+    return push(sessionId, message);
+  };
   await app.sessions.tmux(["send-keys", "-t", target, "-l", "hello"]);
   await until(
     async () => (await screen()).includes("hello"),
@@ -199,4 +207,40 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   const { model } = (await client.get(`/api/session/${id}`)).data;
   assert.deepEqual({ providerID: model?.providerID, id: model?.id }, OTHER_MODEL);
   assert.ok(opencode.provider.requests.some((asked) => asked.model === OTHER_MODEL.id));
+
+  await until(
+    () => reported.some(({ event }) => event === "turn/completed"),
+    () => `the turn's end; reported:\n${JSON.stringify(reported)}`,
+  );
+  const reply = reported.find(({ type }) => type === "stream");
+  assert.match(reply.runId, /^msg_\w+:0$/);
+  assert.equal(reply.text, "SPIKE-OK");
+  assert.ok(reported.some(({ type, runId }) => type === "stream-end" && runId));
+  assert.ok(reported.some(({ event }) => event === "turn/started"));
+  assert.equal(app.bindings.activity(session).state, "idle");
+
+  // A new conversation in the terminal UI takes the binding along with its prompt.
+  const submit = async (text, shown) => {
+    await app.sessions.tmux(["send-keys", "-t", target, "-l", text]);
+    await until(
+      async () => shown.test(await screen()),
+      async () => `${shown}; the pane shows:\n${await screen()}`,
+    );
+    await app.sessions.tmux(["send-keys", "-t", target, "Enter"]);
+  };
+  await submit("/new", /\/new/);
+  await until(
+    async () => /Ask anything/.test(await screen()),
+    async () => `the new session; the pane shows:\n${await screen()}`,
+  );
+  await submit("second conversation", /second conversation/);
+  const second = await until(
+    async () => {
+      const bound = await app.bindings.resolve(session);
+      return bound.id !== id && bound.id;
+    },
+    () => "the binding to follow",
+  );
+  const { data: messages } = await client.get(`/api/session/${second}/message`);
+  assert.ok(JSON.stringify(messages).includes("second conversation"));
 });
