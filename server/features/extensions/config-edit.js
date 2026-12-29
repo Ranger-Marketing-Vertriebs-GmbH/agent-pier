@@ -4,6 +4,7 @@ import { createScanner, findNodeAtLocation } from "jsonc-parser";
 import { stringify as stringifyToml } from "smol-toml";
 import { parseForESLint } from "toml-eslint-parser";
 import { cliDefinition } from "../clis/catalog.js";
+import { isOldServer, serversKey, withMcpEntry } from "./mcp-section.js";
 import {
   configParses,
   jsonTree,
@@ -139,31 +140,78 @@ function insertMember(text, object, name, value) {
   return splice(text, [[lastEnd, lastEnd, `, ${member}`]]);
 }
 
-/** `known` is the tree of `text` when a read already parsed it. */
-function editJson(text, key, name, entry, tool, known) {
-  if (!text.trim())
-    return entry === undefined
-      ? text
-      : `${JSON.stringify({ [key]: { [name]: entry } }, null, 2)}\n`;
-  let root = known;
-  if (!root) {
-    configParses.edits++;
-    root = jsonTree(text, tool);
+const parsed = (text, tool) => {
+  configParses.edits++;
+  return jsonTree(text, tool);
+};
+
+/**
+ * Sets (or with `entry` undefined removes) member `name` of the object at `path`,
+ * creating the objects of `path` that are missing. `known` is the tree of `text` when a
+ * read already parsed it.
+ */
+function editMember(text, path, name, entry, tool, known) {
+  if (!text.trim()) {
+    if (entry === undefined) return text;
+    const document = path.reduceRight((value, key) => ({ [key]: value }), {
+      [name]: entry,
+    });
+    return `${JSON.stringify(document, null, 2)}\n`;
   }
+  const root = known ?? parsed(text, tool);
   if (root?.type !== "object") throw layout();
-  const container = findNodeAtLocation(root, [key]);
-  if (container && container.type !== "object") throw layout();
-  const member = container?.children.find((item) => item.children[0].value === name);
-  if (entry === undefined) return member ? removeMember(text, container, member) : text;
-  if (member) {
-    const value = member.children[1];
-    const content = ownLine(text, member)
-      ? pretty(entry, indentOf(text, member.offset))
-      : JSON.stringify(entry);
-    return splice(text, [[value.offset, value.offset + value.length, content]]);
+  let container = root;
+  for (const [index, key] of path.entries()) {
+    const next = findNodeAtLocation(container, [key]);
+    if (!next) {
+      if (entry === undefined) return text;
+      const value = path
+        .slice(index + 1)
+        .reduceRight((inner, part) => ({ [part]: inner }), { [name]: entry });
+      return insertMember(text, container, key, value);
+    }
+    if (next.type !== "object") throw layout();
+    container = next;
   }
-  if (container) return insertMember(text, container, name, entry);
-  return insertMember(text, root, key, { [name]: entry });
+  const member = container.children.find((item) => item.children[0].value === name);
+  if (entry === undefined) return member ? removeMember(text, container, member) : text;
+  if (!member) return insertMember(text, container, name, entry);
+  const value = member.children[1];
+  const content = ownLine(text, member)
+    ? pretty(entry, indentOf(text, member.offset))
+    : JSON.stringify(entry);
+  return splice(text, [[value.offset, value.offset + value.length, content]]);
+}
+
+function editJson(config, tool, key, name, entry) {
+  const nested = serversKey(tool, key);
+  const known = treeOf(config);
+  if (!nested) return editMember(config.text, [key], name, entry, tool, known);
+  const section = config.data[key];
+  // A server of the old format named `servers` occupies the new map's place.
+  if (entry !== undefined && section && isOldServer(section, nested)) throw layout();
+  let text = config.text;
+  if (section && isOldServer(section, name))
+    text = editMember(text, [key], name, undefined, tool, known);
+  const edited = editMember(
+    text,
+    [key, nested],
+    name,
+    entry,
+    tool,
+    text === config.text ? known : undefined,
+  );
+  return entry === undefined && edited !== text
+    ? withoutEmptyMap(edited, key, nested, tool)
+    : edited;
+}
+
+/** `text` without the server map a removal left empty; one with a comment stays. */
+function withoutEmptyMap(text, key, nested, tool) {
+  const map = findNodeAtLocation(parsed(text, tool), [key, nested]);
+  const blankMap =
+    map && /^\{\s*\}$/.test(text.slice(map.offset, map.offset + map.length));
+  return blankMap ? editMember(text, [key], nested, undefined, tool) : text;
 }
 
 // ---- TOML: only the entry's own tables and key/values change.
@@ -249,19 +297,25 @@ export function editConfigResult(config, tool, key, name, entry) {
     after =
       cliDefinition(tool).configFormat === "toml"
         ? editToml(config.text, key, name, entry)
-        : editJson(config.text, key, name, entry, tool, treeOf(config));
+        : editJson(config, tool, key, name, entry);
     actual = parseNative(after, tool);
   } catch (error) {
     if (error?.code === CLI_CONFIG_LAYOUT) throw error;
     throw layout();
   }
-  const expected = { ...config.data, [key]: { ...(config.data[key] || {}) } };
-  if (entry === undefined) delete expected[key][name];
-  else expected[key][name] = entry;
+  const nested = serversKey(tool, key);
+  // Whether an empty server map stayed or went is not a change.
+  const comparable = (data) => {
+    const map = nested && data[key]?.[nested];
+    if (!map || Object.keys(map).length) return data;
+    const { [nested]: _empty, ...section } = data[key];
+    return { ...data, [key]: section };
+  };
+  const expected = comparable(withMcpEntry(tool, config.data, key, name, entry));
   // TOML has no empty implicit table: removing its last entry removes `key` too.
-  if (actual.data[key] === undefined && !Object.keys(expected[key]).length)
+  if (actual.data[key] === undefined && !Object.keys(expected[key] ?? {}).length)
     delete expected[key];
-  if (!sameValue(actual.data, expected)) throw layout();
+  if (!sameValue(comparable(actual.data), expected)) throw layout();
   return { text: after, ...actual };
 }
 

@@ -1,4 +1,5 @@
 import { profileLocation, readShared } from "../cli-profiles/configuration.js";
+import { mcpEntries } from "../extensions/mcp-section.js";
 
 /**
  * The MCP entry names `clis` hold in their native profiles: the canonical profile
@@ -7,15 +8,16 @@ import { profileLocation, readShared } from "../cli-profiles/configuration.js";
  */
 export function nativeEntryNames(extensions, clis) {
   const names = new Set();
-  const add = (entries) => {
-    for (const name of Object.keys(entries || {})) names.add(name.toLowerCase());
+  const add = (cli, data, key) => {
+    for (const name of Object.keys(mcpEntries(cli, data, key)))
+      names.add(name.toLowerCase());
   };
   for (const cli of clis) {
     let key = null;
     try {
       const locations = extensions.locations(`local-${cli}`);
       key = locations.key;
-      for (const config of extensions.configs(locations)) add(config.data[key]);
+      for (const config of extensions.configs(locations)) add(cli, config.data, key);
     } catch {
       continue;
     }
@@ -23,7 +25,7 @@ export function nativeEntryNames(extensions, clis) {
     for (const account of accounts.list())
       if (account.tool === cli && account.kind === "managed")
         try {
-          add(readShared(profileLocation(accounts, account.id))[key]);
+          add(cli, readShared(profileLocation(accounts, account.id)), key);
         } catch {
           // An unreadable managed profile only cannot add its names.
         }

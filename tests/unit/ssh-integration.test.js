@@ -73,7 +73,10 @@ for (const tool of ["codex", "claude", "opencode"]) {
       assert.match(launch.args.join(" "), /mcp_servers.agentpier_ssh=/);
     if (tool === "claude") assert.ok(launch.args.includes("--plugin-dir"));
     if (tool === "opencode")
-      assert.ok(JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.agentpier_ssh.enabled);
+      assert.ok(
+        JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.servers.agentpier_ssh
+          .disabled === false,
+      );
     const second = await integration.prepare(input);
     assert.notEqual(second.sshTools.generation, launch.sshTools.generation);
     assert.throws(() => authorizeSsh(dataDir, capability));

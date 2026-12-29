@@ -678,3 +678,24 @@ test("a stopped follower ends its runs and reports nothing more", async (t) => {
   await until(() => f.server.openStreams() === 0, "the stream's end");
   assert.equal(f.updates.length, 1);
 });
+
+test("session.model switches the followed session's model", async (t) => {
+  const f = await follow(t);
+  const { onCommand } = f.channel;
+  f.server.requests.length = 0;
+  for (const params of [undefined, {}, { providerID: "a" }, { providerID: "a", id: 1 }])
+    await assert.rejects(onCommand("session.model", params), {
+      message: "invalid model",
+    });
+  assert.deepEqual(f.server.requests, []);
+  // Only the followed session, whatever the command names.
+  await onCommand("session.model", { sessionID: OTHER, providerID: "a", id: "b/c" });
+  assert.deepEqual(
+    f.server.requests.map(({ method, path, body }) => [method, path, body]),
+    [["POST", `/api/session/${OWN}/model`, { model: { providerID: "a", id: "b/c" } }]],
+  );
+  assert.deepEqual(f.server.sessions.get(OWN).info.model, {
+    providerID: "a",
+    id: "b/c",
+  });
+});

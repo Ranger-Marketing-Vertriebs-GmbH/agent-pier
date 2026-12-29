@@ -187,12 +187,16 @@ test("every driver provides the tui functions", () => {
   const openKeys = {
     codex: [{ type: "/model" }, { pauseMs: 250 }, { keys: ["Enter"] }],
     claude: [{ keys: ["M-p"] }],
-    opencode: [{ keys: ["C-x", "m"] }],
   };
   for (const id of CODING_CLI_IDS) {
     const { tui } = cliDriver(id);
     for (const method of ["activity", "composer", "limitWarning"])
       assert.equal(typeof tui[method], "function", `${id}.tui.${method}`);
+    // OpenCode's models come from its server: no screen picker.
+    if (id === "opencode") {
+      assert.deepEqual(tui.modelPicker, {});
+      continue;
+    }
     for (const method of ["parse", "current", "promptReady", "unsupported"])
       assert.equal(
         typeof tui.modelPicker[method],

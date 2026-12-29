@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { applicationFixture } from "../helpers/application.js";
-import { OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
+import { MODEL, OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 
 async function until(check, what, timeout = 40000) {
@@ -228,6 +228,36 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   assert.ok(reported.some(({ type, runId }) => type === "stream-end" && runId));
   assert.ok(reported.some(({ event }) => event === "turn/started"));
   assert.equal(app.bindings.activity(session).state, "idle");
+
+  // The chat's model control lists the server's models and switches the running one.
+  assert.equal(
+    (await app.models.read(session.id)).currentModel,
+    `${OTHER_MODEL.providerID}/${OTHER_MODEL.id}`,
+  );
+  const { picker } = await app.models.open(session.id);
+  const wanted = `${MODEL.providerID}/${MODEL.id}`;
+  assert.ok(picker.options.some(({ id }) => id === wanted));
+  const switched = await app.models.select(session.id, {
+    token: picker.token,
+    optionId: wanted,
+  });
+  assert.equal(switched.currentModel, wanted);
+  const after = (await client.get(`/api/session/${id}`)).data.model;
+  assert.deepEqual({ providerID: after.providerID, id: after.id }, MODEL);
+  const asked = opencode.provider.requests.length;
+  await client.post(`/api/session/${id}/prompt`, { text: "again" });
+  await until(
+    () => opencode.provider.requests.slice(asked).some((r) => r.text === "again"),
+    () => "the prompt after the switch",
+  );
+  assert.equal(
+    opencode.provider.requests.slice(asked).find((r) => r.text === "again").model,
+    MODEL.id,
+  );
+  await until(
+    () => app.bindings.activity(session).state === "idle",
+    () => "the turn after the switch",
+  );
 
   // A new conversation in the terminal UI takes the binding along with its prompt.
   const submit = async (text, shown) => {
@@ -571,6 +601,8 @@ test("a connection's key reaches the model and not the agent's shell", async (t)
     () => `the command's result; the model was asked ${requests.length} times`,
   );
   assert.ok(requests.every((r) => r.authorization === "Bearer connection-key"));
+  // The provider and the model are those AgentPier wrote in OpenCode 2's format.
+  assert.ok(requests.every((r) => r.model === "spike-model"));
   assert.equal(fs.readFileSync(path.join(f.project, "keys.txt"), "utf8"), "other\n");
 });
 

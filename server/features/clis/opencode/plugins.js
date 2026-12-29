@@ -41,6 +41,14 @@ export const selection = (action, input) => ({
 
 export const actionArgs = (_action, { source }) => ["plugin", source, "--global"];
 
+// OpenCode 2 reads `plugins`, and the `plugin` of an OpenCode 1 file.
+const pluginKeys = ["plugins", "plugin"];
+/** The package of a plugin entry: `spec`, `[spec, options]` or `{ package }`. */
+function specOf(item) {
+  const spec = Array.isArray(item) ? item[0] : (item?.package ?? item);
+  return typeof spec === "string" ? spec : null;
+}
+
 /** Plugins named in the config files and the plugin folders. */
 export function configured(ctx) {
   const files = configFiles
@@ -48,13 +56,8 @@ export function configured(ctx) {
     .filter(Boolean);
   const entries = new Map();
   for (const file of files)
-    for (const item of file.data.plugin || []) {
-      const spec =
-        typeof item === "string"
-          ? item
-          : Array.isArray(item) && typeof item[0] === "string"
-            ? item[0]
-            : null;
+    for (const item of pluginKeys.flatMap((key) => file.data[key] || [])) {
+      const spec = specOf(item);
       if (!spec) throw problem(serverMessages.plugins.unsupportedEntryFormat, 409);
       const npm = npmPattern.test(spec);
       if (!entries.has(spec))
@@ -115,26 +118,20 @@ export function removeFromConfig(ctx, id, recheck) {
     )
   )
     throw problem(serverMessages.plugins.multipleVersionsConfigured, 409);
+  const holds = (file, key) => (file.data[key] || []).some((item) => specOf(item) === id);
   const edits = files
-    .filter((file) =>
-      (file.data.plugin || []).some(
-        (item) => (Array.isArray(item) ? item[0] : item) === id,
-      ),
-    )
+    .filter((file) => pluginKeys.some((key) => holds(file, key)))
     .map((file) => {
       let next = file.text;
-      for (let index = file.data.plugin.length - 1; index >= 0; index--)
-        if (
-          (Array.isArray(file.data.plugin[index])
-            ? file.data.plugin[index][0]
-            : file.data.plugin[index]) === id
-        )
-          next = applyEdits(
-            next,
-            modify(next, ["plugin", index], undefined, {
-              formattingOptions: { insertSpaces: true, tabSize: 2 },
-            }),
-          );
+      for (const key of pluginKeys)
+        for (let index = (file.data[key]?.length ?? 0) - 1; index >= 0; index--)
+          if (specOf(file.data[key][index]) === id)
+            next = applyEdits(
+              next,
+              modify(next, [key, index], undefined, {
+                formattingOptions: { insertSpaces: true, tabSize: 2 },
+              }),
+            );
       return { ...file, next };
     });
   // Validate every document before writing, and preserve unrelated JSONC text.

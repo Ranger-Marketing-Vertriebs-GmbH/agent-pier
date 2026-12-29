@@ -43,7 +43,7 @@ test("MCP readiness follows initialized transport, exposes tools and rejects rot
   };
   writePrivate(path.join(dataDir, "sessions", "session.json"), session);
   await management.grants.set(session, ["host"]);
-  const [command, ...args] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp
+  const [command, ...args] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.servers
     .agentpier_ssh.command;
   assert.deepEqual(args.slice(1, 6), [
     "--data-dir",

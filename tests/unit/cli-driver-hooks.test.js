@@ -98,7 +98,7 @@ test("every driver member of every CLI is frozen all the way down", () => {
     const driver = cliDriver(id);
     assertFrozenDeep(driver, id);
     assert.equal(driver.definition, cliDefinition(id));
-    for (const step of driver.tui.modelPicker.openKeys)
+    for (const step of driver.tui.modelPicker.openKeys ?? [])
       if (step.keys) assert.ok(Object.isFrozen(step.keys), `${id} openKeys keys`);
   }
 });
@@ -134,7 +134,9 @@ test("shared documents per CLI", () => {
     ["config.json", "opencode.json", "opencode.jsonc", "tui.json", "tui.jsonc"].map(
       (name) => ({
         file: path.join(root, name),
-        keys: name.startsWith("tui.") ? ["plugin"] : ["mcp", "plugin", "agent"],
+        keys: name.startsWith("tui.")
+          ? ["plugin"]
+          : ["mcp", "plugin", "plugins", "agent", "agents"],
       }),
     ),
   );
@@ -195,7 +197,7 @@ test("mcp codec member shape", () => {
       tool_timeout_sec: { field: "toolTimeoutSec", scale: 1 },
     },
     claude: { timeout: { field: "toolTimeoutSec", scale: 1000 } },
-    opencode: { timeout: { field: "toolTimeoutSec", scale: 1000 } },
+    opencode: { timeout: { field: "toolTimeoutSec", scale: 1000, member: "execution" } },
   };
   for (const id of CODING_CLI_IDS) {
     const { mcp } = cliDriver(id);
@@ -437,7 +439,7 @@ test("OpenCode takes the model of a launch from its inline configuration", () =>
   cliDriver("opencode").selectModel(launch, "openai/gpt");
   assert.deepEqual(launch.args, ["--auto"]);
   assert.deepEqual(JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT), {
-    model: "openai/gpt",
+    model: { providerID: "openai", model: "gpt" },
     mcp: {},
   });
   for (const id of ["codex", "claude"]) {

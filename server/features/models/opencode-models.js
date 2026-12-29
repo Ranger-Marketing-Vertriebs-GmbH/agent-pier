@@ -1,0 +1,148 @@
+// The model control of an OpenCode session. Its models come from the session's own
+// server, and a choice is the `session.model` command of the launch
+// (requests/opencode-events.js): nothing is read from the terminal.
+import { createHash, randomUUID } from "node:crypto";
+import { serverMessages } from "../../lib/i18n/de.js";
+import { problem } from "../../lib/storage.js";
+import { openCodeClient } from "../clis/opencode/server-client.js";
+
+const READ_TIMEOUT_MS = 5000;
+const MAX_QUERY = 80;
+
+const label = (model) => `${model.providerID}/${model.id}`;
+const changed = () => problem(serverMessages.models.pickerChangedReopen, 409);
+
+/**
+ * `bindings.resolve(session)` names the OpenCode session, `serverState(id)` where its
+ * server answers, `commands` is NativeCommands.
+ */
+export class OpenCodeModels {
+  constructor({ bindings, serverState, commands }) {
+    Object.assign(this, { bindings, serverState, commands });
+    // Per AgentPier session: the open picker, and the model shown last.
+    this.pickers = new Map();
+    this.known = new Map();
+  }
+  /** The server of a running session and its OpenCode session id, or null. */
+  async server(session) {
+    if (session.status !== "running") return null;
+    const state = this.serverState(session.id);
+    const id = state && (await this.bindings.resolve(session))?.id;
+    if (!id) return null;
+    const client = openCodeClient(state);
+    const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+    const folder = `location%5Bdirectory%5D=${encodeURIComponent(session.cwd)}`;
+    return {
+      /** The session's model; without a choice of its own, the default one. */
+      async current() {
+        const { data } = await client.get(`/api/session/${id}`, { signal });
+        if (data?.model) return label(data.model);
+        const fallback = await client.get(`/api/model/default?${folder}`, { signal });
+        return fallback.data ? label(fallback.data) : null;
+      },
+      async models() {
+        const { data } = await client.get(`/api/model?${folder}`, { signal });
+        return data
+          .filter((model) => model.enabled !== false)
+          .map(({ providerID, id: modelId, name }) => ({
+            providerID,
+            id: modelId,
+            name,
+          }));
+      },
+    };
+  }
+  /** The state the model control shows, the model read now where the server answers. */
+  async state(session) {
+    const id = session.id;
+    let live = null;
+    try {
+      live = await (await this.server(session))?.current();
+    } catch {
+      // Gone or not answering yet: the model shown last stays.
+    }
+    if (live) this.known.set(id, live);
+    if (session.status !== "running") this.pickers.delete(id);
+    const currentModel = live || this.known.get(id) || null;
+    const picker = this.pickers.get(id);
+    return {
+      currentModel,
+      currentSource: live ? "cli" : currentModel ? "confirmed" : null,
+      picker: picker ? this.menu(picker, currentModel) : null,
+      pending: Boolean(picker),
+      notice: null,
+    };
+  }
+  menu({ token, models, query }, currentModel) {
+    const wanted = query.toLowerCase();
+    const options = models
+      .filter((model) => `${label(model)} ${model.name}`.toLowerCase().includes(wanted))
+      .map((model) => ({
+        id: label(model),
+        label: model.name || model.id,
+        description: label(model),
+        current: label(model) === currentModel,
+      }));
+    return {
+      token,
+      // The control shows its own title.
+      title: "",
+      kind: "model",
+      options,
+      selected: options.find((option) => option.current)?.id ?? null,
+      searchable: true,
+    };
+  }
+  show(session, models, query = "") {
+    const token = createHash("sha256").update(randomUUID()).digest("hex").slice(0, 32);
+    this.pickers.set(session.id, { token, models, query });
+    return this.state(session);
+  }
+  async open(session) {
+    let models;
+    try {
+      models = await (await this.server(session))?.models();
+    } catch {
+      models = null;
+    }
+    if (!models) throw problem(serverMessages.models.modelServerUnavailable, 409);
+    return this.show(session, models);
+  }
+  picker(session, token) {
+    const picker = this.pickers.get(session.id);
+    if (!picker || picker.token !== token) throw changed();
+    return picker;
+  }
+  search(session, { token, query } = {}) {
+    const { models } = this.picker(session, token);
+    if (typeof query !== "string" || query.length > MAX_QUERY || /\p{Cc}/u.test(query))
+      throw problem(serverMessages.models.invalidSearch);
+    return this.show(session, models, query);
+  }
+  async select(session, { token, optionId } = {}) {
+    const { models } = this.picker(session, token);
+    const model = models.find((item) => label(item) === optionId);
+    if (!model) throw problem(serverMessages.models.invalidSelection);
+    let result;
+    try {
+      result = await this.commands.send(session.id, {
+        name: "session.model",
+        params: { providerID: model.providerID, id: model.id },
+      });
+    } catch {
+      result = null;
+    }
+    if (!result?.ok) throw problem(serverMessages.models.modelSwitchFailed, 409);
+    this.pickers.delete(session.id);
+    return this.state(session);
+  }
+  cancel(session, { token } = {}) {
+    this.picker(session, token);
+    this.pickers.delete(session.id);
+    return this.state(session);
+  }
+  remove(id) {
+    this.pickers.delete(id);
+    this.known.delete(id);
+  }
+}

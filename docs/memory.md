@@ -129,11 +129,11 @@ Limits:
 
 ## Native launch integration
 
-| CLI         | Session-only configuration                                                                                                                                          |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | Append a `-c mcp_servers.agentpier_memory=...` override with the absolute Node executable and MCP entrypoint. Existing arguments and hooks remain intact.           |
-| Claude Code | Append `--plugin-dir` for a private generated plugin with `.claude-plugin/plugin.json` and `.mcp.json`. It requires no marketplace/global installation.             |
-| OpenCode    | Merge a local `agentpier_memory` entry into `OPENCODE_CONFIG_CONTENT.mcp`, preserving existing MCP entries, plugins, provider/model configuration and other fields. |
+| CLI         | Session-only configuration                                                                                                                                                  |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex       | Append a `-c mcp_servers.agentpier_memory=...` override with the absolute Node executable and MCP entrypoint. Existing arguments and hooks remain intact.                   |
+| Claude Code | Append `--plugin-dir` for a private generated plugin with `.claude-plugin/plugin.json` and `.mcp.json`. It requires no marketplace/global installation.                     |
+| OpenCode    | Merge a local `agentpier_memory` entry into `OPENCODE_CONFIG_CONTENT.mcp.servers`, preserving existing MCP entries, plugins, provider/model configuration and other fields. |
 
 Malformed temporary OpenCode configuration or an already used reserved memory key is rejected. AgentPier does not weaken native trust, organization policy or tool permissions to force MCP availability. Native permissions can still require user approval before a tool is called.
 

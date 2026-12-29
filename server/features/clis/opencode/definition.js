@@ -34,6 +34,8 @@ const definition = {
     notes: false,
   }),
   configFormat: "jsonc",
+  // OpenCode 2 keeps the MCP servers in `mcp.servers` (mcp-section.js).
+  mcpServersKey: "servers",
   // The file a binding from Connections › MCP servers writes: the built-in local
   // profile, i.e. the owner's own home configuration that every account shares.
   mcpHomeConfig: "~/.config/opencode/opencode.json",
@@ -65,7 +67,11 @@ const definition = {
         value: JSON.stringify(
           {
             $schema: "https://opencode.ai/config.json",
-            mcp: { agentpier: { type: "remote", url: endpoint, enabled: true } },
+            mcp: {
+              servers: {
+                agentpier: { type: "remote", url: endpoint, disabled: false },
+              },
+            },
           },
           null,
           2,
@@ -73,11 +79,7 @@ const definition = {
         kind: "config",
       },
       { id: "login", value: "opencode mcp auth agentpier", kind: "command" },
-      {
-        id: "check",
-        value: "opencode mcp list\nopencode mcp debug agentpier",
-        kind: "command",
-      },
+      { id: "check", value: "opencode mcp list", kind: "command" },
       { id: "remove", value: "opencode mcp logout agentpier", kind: "command" },
     ],
     removeNote: "opencodeRemove",

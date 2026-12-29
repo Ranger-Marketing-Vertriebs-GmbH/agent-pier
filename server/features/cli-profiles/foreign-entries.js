@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { nestedServers } from "../extensions/mcp-section.js";
 
 // The MCP keys of the shared CLI documents (Claude Code, Codex, OpenCode).
 const mcpKeys = ["mcpServers", "mcp_servers", "mcp"];
@@ -55,10 +56,8 @@ export function foreignDataDir(entry, ownDataDir) {
  */
 export function withoutForeignEntries(values, ownDataDir, canonical = null) {
   let result = values;
-  for (const key of mcpKeys) {
-    const entries = values[key];
-    if (!entries || typeof entries !== "object" || Array.isArray(entries)) continue;
-    const fallback = canonical?.[key] || {};
+  /** `entries` without the foreign ones, or `entries` itself when it holds none. */
+  const clean = (entries, fallback) => {
     let changed = false;
     const kept = {};
     for (const [name, entry] of Object.entries(entries)) {
@@ -68,7 +67,24 @@ export function withoutForeignEntries(values, ownDataDir, canonical = null) {
         if (Object.hasOwn(fallback, name)) kept[name] = fallback[name];
       }
     }
-    if (changed) result = { ...result, [key]: kept };
+    return changed ? kept : entries;
+  };
+  for (const key of mcpKeys) {
+    const section = values[key];
+    if (!section || typeof section !== "object" || Array.isArray(section)) continue;
+    const fallback = canonical?.[key] || {};
+    const nested = key === "mcp" ? nestedServers(section, "servers") : {};
+    if (!Object.keys(nested).length) {
+      const kept = clean(section, fallback);
+      if (kept !== section) result = { ...result, [key]: kept };
+      continue;
+    }
+    // OpenCode 2 nests its servers in `mcp.servers`; the rest are entries themselves.
+    const { servers, ...others } = section;
+    const kept = clean(others, fallback);
+    const keptServers = clean(servers, fallback.servers || {});
+    if (kept !== others || keptServers !== servers)
+      result = { ...result, [key]: { ...kept, servers: keptServers } };
   }
   return result;
 }

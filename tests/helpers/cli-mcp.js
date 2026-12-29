@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { parse as parseJsonc } from "jsonc-parser";
+import { mcpEntries } from "../../server/features/extensions/mcp-section.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { ExtensionsStore } from "../../server/features/extensions/extension-store.js";
 import { SharedCliProfiles } from "../../server/features/cli-profiles/shared-profiles.js";
@@ -83,11 +84,12 @@ export function cliMcpFixture(t, { configs } = {}) {
       const text = fs.readFileSync(file(cli), "utf8");
       const data = cli === "codex" ? parseToml(text) : parseJsonc(text);
       // smol-toml yields null-prototype objects, which strict deep equality tells apart.
-      return JSON.parse(JSON.stringify(data[keys[cli]] ?? {}));
+      return JSON.parse(JSON.stringify(mcpEntries(cli, data, keys[cli])));
     },
     /** Replaces the CLI's file: `entries` under its MCP key, plus `rest`. */
     write(cli, entries, rest = {}) {
-      const data = { ...rest, [keys[cli]]: entries };
+      const section = cli === "opencode" ? { servers: entries } : entries;
+      const data = { ...rest, [keys[cli]]: section };
       raw(cli, cli === "codex" ? stringifyToml(data) : JSON.stringify(data, null, 2));
     },
   };

@@ -53,18 +53,22 @@ claude mcp remove --scope user agentpier
 
 See the [official Claude Code MCP documentation](https://code.claude.com/docs/en/mcp). The HTTP and user-scope syntax was checked against the existing Claude Code 2.1.263 binary and official documentation on 2026-09-07.
 
-## OpenCode 1.x
+<a id="opencode-1x"></a>
 
-Merge the following entry into `mcp` in your existing `opencode.json`, replacing `COPIED_MCP_URL` with the address from **AgentPier as MCP**. Keep your other configuration entries.
+## OpenCode 2
+
+Merge the following entry into `mcp.servers` in your existing `opencode.json`, replacing `COPIED_MCP_URL` with the address from **AgentPier as MCP**. Keep your other configuration entries.
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "agentpier": {
-      "type": "remote",
-      "url": "COPIED_MCP_URL",
-      "enabled": true
+    "servers": {
+      "agentpier": {
+        "type": "remote",
+        "url": "COPIED_MCP_URL",
+        "disabled": false
+      }
     }
   }
 }
@@ -73,10 +77,9 @@ Merge the following entry into `mcp` in your existing `opencode.json`, replacing
 ```sh
 opencode mcp auth agentpier
 opencode mcp list
-opencode mcp debug agentpier
 ```
 
-To remove credentials, run `opencode mcp logout agentpier`, then remove `mcp.agentpier` from the configuration. See the [official OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/). Command availability was checked against the existing OpenCode 1.18.29 binary on 2026-09-07. This uses the 1.x configuration format, not the separate v2 documentation schema.
+To remove credentials, run `opencode mcp logout agentpier`, then remove `mcp.servers.agentpier` from the configuration. See the [official OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/). The commands and the configuration format were checked against OpenCode 2.7.0. OpenCode 2 also still reads the OpenCode 1 form (`mcp.<name>`, `enabled`).
 
 ## Review and revoke access
 
@@ -534,7 +537,7 @@ that needs it.
 can be given to agents and to the coding CLIs Claude Code, Codex and OpenCode (**Coding
 CLIs** on the wizard's **Connect** step). A server bound to a CLI is written into that CLI's own
 configuration (`~/.claude.json` `mcpServers`, `~/.codex/config.toml` `mcp_servers`,
-`~/.config/opencode/opencode.json(c)` `mcp`), so it also works when the CLI is started
+`~/.config/opencode/opencode.json(c)` `mcp.servers`), so it also works when the CLI is started
 in a terminal, and the shared CLI profile carries it to every AgentPier account of that
 CLI. These files belong to the CLI's built-in local profile, which is the owner's own home
 configuration, not a copy AgentPier keeps for one account. AgentPier writes at every save and before every session start; running sessions
@@ -677,8 +680,8 @@ command is such a runner.
   `startup_timeout_sec` and `tool_timeout_sec` in `[mcp_servers.<name>]`. Claude Code
   and OpenCode have no per-server startup timeout (Claude Code only the global
   `MCP_TIMEOUT`), so the startup timeout is Codex-only; the tool timeout goes to their
-  per-server `timeout` in milliseconds. OpenCode applies that one value to connecting
-  and every request, so it waits as long to connect. Agents (OpenClaw) do not receive
+  per-server `timeout` in milliseconds, which OpenCode names `timeout.execution`
+  (tool calls only; its connect and catalog timeouts keep their defaults). Agents (OpenClaw) do not receive
   the timeouts.
 - **Literal values.** AgentPier stores what the owner enters literally. Creating or
   updating a server with a reference in a header or environment value, the URL, the

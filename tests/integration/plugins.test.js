@@ -457,3 +457,24 @@ test("OpenCode capability detection reads successful help emitted on stderr", as
   assert.equal(result.capabilities.install, true);
   assert.equal(result.reason, null);
 });
+
+test("OpenCode 2 `plugins` entries are listed and removed beside the `plugin` ones", async (t) => {
+  const { store, home } = setup(t);
+  const dir = path.join(home, ".config/opencode");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "opencode.jsonc");
+  fs.writeFileSync(
+    file,
+    '{// keep\n "plugins":[{"package":"demo@1.0.0","options":{"a":1}},"other"],\n "plugin":["demo@1.0.0","old"]}\n',
+  );
+  const list = await store.list("local-opencode");
+  assert.deepEqual(list.installed.map((item) => item.id).sort(), [
+    "demo@1.0.0",
+    "old",
+    "other",
+  ]);
+  await store.mutate("local-opencode", { action: "remove", pluginId: "demo@1.0.0" });
+  const after = fs.readFileSync(file, "utf8");
+  assert.match(after, /\/\/ keep/);
+  assert.deepEqual(parse(after), { plugins: ["other"], plugin: ["old"] });
+});

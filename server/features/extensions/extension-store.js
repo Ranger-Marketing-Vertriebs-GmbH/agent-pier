@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { problem, readJSON, writePrivate } from "../../lib/storage.js";
 import { readSkillPackTracked, skillMetadata } from "./skill-packages.js";
 import { record, publicMcp, safePath, readConfig } from "./mcp-config.js";
+import { mcpEntries, serversKey } from "./mcp-section.js";
 import { skillDigest } from "./skill-digest.js";
 import { writeSkillFiles } from "./skill-files.js";
 import { SkillPreviews } from "./skill-previews.js";
@@ -74,7 +75,12 @@ export class ExtensionsStore {
     const files = locations.files.filter((file) => fs.existsSync(file));
     return (files.length ? files : [locations.files.at(-1)]).map((file) => {
       const config = readConfig(file, locations.boundary, locations.account.tool);
-      if (config.data[locations.key] !== undefined && !record(config.data[locations.key]))
+      const section = config.data[locations.key];
+      const nested = serversKey(locations.account.tool, locations.key);
+      if (
+        section !== undefined &&
+        (!record(section) || (section[nested] !== undefined && !record(section[nested])))
+      )
         throw problem(serverMessages.extensions.invalidMcpObject, 409);
       return config;
     });
@@ -87,7 +93,9 @@ export class ExtensionsStore {
     const configs = this.configs(locations);
     const servers = new Map();
     for (const config of configs)
-      for (const [name, entry] of Object.entries(config.data[locations.key] || {}))
+      for (const [name, entry] of Object.entries(
+        mcpEntries(locations.account.tool, config.data, locations.key),
+      ))
         if (record(entry)) servers.set(name, publicMcp(name, entry, config.file));
     const records = this.installed();
     const skills = [];

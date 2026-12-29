@@ -52,16 +52,19 @@ export const publicTimeouts = (definition) =>
 
 /**
  * The native keys of a definition's timeouts (docs/cli-mcp-qualification.md). Codex has
- * both in seconds. Claude Code and OpenCode have one per-server `timeout` in
- * milliseconds that bounds each tool call (OpenCode: every request, connecting
- * included); it carries the tool timeout. Neither has a per-server startup timeout.
+ * both in seconds. Claude Code has one per-server `timeout` in milliseconds that bounds
+ * each tool call, OpenCode `timeout.execution`; it carries the tool timeout. OpenCode's
+ * startup and catalog timeouts and Claude Code's startup timeout are not managed.
  */
 export function nativeTimeouts(cli, definition) {
   return Object.fromEntries(
-    Object.entries(cliDriver(cli).mcp.timeouts).flatMap(([key, { field, scale }]) => {
-      const value = definition[field] ?? null;
-      return value !== null ? [[key, value * scale]] : [];
-    }),
+    Object.entries(cliDriver(cli).mcp.timeouts).flatMap(
+      ([key, { field, scale, member }]) => {
+        const value = definition[field] ?? null;
+        if (value === null) return [];
+        return [[key, member ? { [member]: value * scale } : value * scale]];
+      },
+    ),
   );
 }
 
@@ -74,9 +77,15 @@ export const nativeTimeoutKeys = (cli) => Object.keys(cliDriver(cli).mcp.timeout
  */
 export function timeoutsFromNative(cli, entry) {
   const values = { startupTimeoutSec: null, toolTimeoutSec: null };
-  for (const [key, { field, scale }] of Object.entries(cliDriver(cli).mcp.timeouts)) {
-    if (entry[key] === undefined) continue;
-    const value = typeof entry[key] === "number" ? entry[key] / scale : NaN;
+  for (const [key, { field, scale, member }] of Object.entries(
+    cliDriver(cli).mcp.timeouts,
+  )) {
+    let native = entry[key];
+    if (native === undefined) continue;
+    // Another member (OpenCode's `startup` or `catalog`) is a setting AgentPier lacks.
+    if (member && native && typeof native === "object")
+      native = Object.keys(native).join() === member ? native[member] : null;
+    const value = typeof native === "number" ? native / scale : NaN;
     if (!within(field, value)) return { key };
     values[field] = value;
   }

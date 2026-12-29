@@ -313,18 +313,23 @@ for (const [source, toolName, toolInput, expectResult] of codexRows)
     },
   );
 
+// AgentPier writes OpenCode 2's configuration, which OpenCode 1 cannot read.
+const skipOpenCode =
+  skipFor("opencode") ||
+  (/^\D*1\./.test(CLIS.opencode.version) ? "OpenCode 2 is not installed" : false);
+
 for (const source of ["messages", "responses"])
   test(
     `OpenCode round-trips a tool call on the ${source} SDK route`,
-    { skip: skipFor("opencode"), timeout: 120_000 },
+    { skip: skipOpenCode, timeout: 120_000 },
     async (t) => {
       const ws = workspace(t);
       const up = await smokeUpstream(t, source, {
         toolName: "read",
-        toolInput: { filePath: path.join(ws.cwd, "smoke.txt") },
+        toolInput: { path: path.join(ws.cwd, "smoke.txt") },
       });
       const started = Date.now();
-      const launch = prepare("opencode", up, source, ws, ["run"]);
+      const launch = prepare("opencode", up, source, ws, ["run", "--standalone"]);
       assert.deepEqual(launch.provider.route, { mode: "sdk", source });
       const result = await runDirect(launch, ws.cwd, ["Read smoke.txt and answer."]);
       verify(t, "opencode", source, up, result, started);

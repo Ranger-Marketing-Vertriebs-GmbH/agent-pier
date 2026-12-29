@@ -151,17 +151,20 @@ for (const key of ["endpoint-secret", null])
         }),
       });
       const config = JSON.parse(result.env.OPENCODE_CONFIG_CONTENT);
-      const provider = config.provider["agentpier-endpoint"];
-      assert.equal(config.model, "agentpier-endpoint/qwen3-coder:30b");
-      assert.equal(provider.npm, "@ai-sdk/openai-compatible");
-      assert.equal(provider.options.baseURL, "https://llm.example/v1");
+      const provider = config.providers["agentpier-endpoint"];
+      assert.deepEqual(config.model, {
+        providerID: "agentpier-endpoint",
+        model: "qwen3-coder:30b",
+      });
+      assert.equal(provider.package, "aisdk:@ai-sdk/openai-compatible");
+      assert.equal(provider.settings.baseURL, "https://llm.example/v1");
       // With a custom header the key travels only there, as in the test and in Codex.
       assert.equal(
-        provider.options.apiKey,
+        provider.settings.apiKey,
         key && !header ? "{env:AGENTPIER_ENDPOINT_API_KEY}" : undefined,
       );
       assert.deepEqual(
-        provider.options.headers,
+        provider.headers,
         key && header ? { "api-key": "{env:AGENTPIER_ENDPOINT_API_KEY}" } : undefined,
       );
       assert.deepEqual(provider.models["qwen3-coder:30b"].limit, {
@@ -266,18 +269,18 @@ for (const [protocols, npm, keyOption, sdkHeader] of [
           endpoint: endpointBlock({ protocols, authHeader: header }),
         });
         const config = JSON.parse(result.env.OPENCODE_CONFIG_CONTENT);
-        const { options, ...provider } = config.provider["agentpier-endpoint"];
+        const { settings, headers, ...provider } = config.providers["agentpier-endpoint"];
         const reference = "{env:AGENTPIER_ENDPOINT_API_KEY}";
-        assert.equal(provider.npm, npm);
-        assert.equal(options.baseURL, "https://llm.example/v1");
+        assert.equal(provider.package, `aisdk:${npm}`);
+        assert.equal(settings.baseURL, "https://llm.example/v1");
         // The official SDKs do not start without a key option (fact R4c): a fixed
         // non-secret placeholder stands in when the real key is not sent that way.
         const placeholder = sdkHeader ? "agentpier-endpoint" : undefined;
-        assert.equal(options[keyOption], key && !header ? reference : placeholder);
+        assert.equal(settings[keyOption], key && !header ? reference : placeholder);
         for (const other of ["apiKey", "authToken"])
-          if (other !== keyOption) assert.equal(options[other], undefined);
+          if (other !== keyOption) assert.equal(settings[other], undefined);
         assert.deepEqual(
-          options.headers,
+          headers,
           key && header
             ? { [header]: reference, ...(sdkHeader ? { [sdkHeader]: "" } : {}) }
             : undefined,

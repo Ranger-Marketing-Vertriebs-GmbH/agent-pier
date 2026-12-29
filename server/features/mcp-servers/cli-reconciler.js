@@ -1,6 +1,7 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { editConfigResult } from "../extensions/config-edit.js";
+import { mcpEntries } from "../extensions/mcp-section.js";
 import { rememberTree } from "../extensions/config-parse.js";
 import {
   CLI_CONFIG_CHANGED,
@@ -81,7 +82,9 @@ export class CliMcpReconciler {
     const entries = new Map();
     const duplicates = new Set();
     for (const config of configs)
-      for (const [name, entry] of Object.entries(config.data[locations.key] || {})) {
+      for (const [name, entry] of Object.entries(
+        mcpEntries(cli, config.data, locations.key),
+      )) {
         if (entries.has(name)) duplicates.add(name);
         entries.set(name, { entry, config, hash: entryHash(entry) });
       }

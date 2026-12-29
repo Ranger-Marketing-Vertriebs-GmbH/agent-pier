@@ -1,6 +1,8 @@
 // How a session launch hands OpenCode an extra MCP server or start hint: entries in the
 // inline configuration OPENCODE_CONFIG_CONTENT, merged with what it already holds.
+import { mcpEntries } from "../../extensions/mcp-section.js";
 import { grantOpenCode } from "./attachments.js";
+import { modelRef } from "./config-format.js";
 
 /** The variable naming one more CA file OpenCode (Bun) trusts for HTTPS. */
 export const extraCaVariable = "NODE_EXTRA_CA_CERTS";
@@ -10,19 +12,24 @@ export const ownCaVariables = ["NODE_EXTRA_CA_CERTS"];
 const isRecord = (value) => value && typeof value === "object" && !Array.isArray(value);
 
 /**
- * The launch's inline OpenCode configuration; throws when it, or its `mcp` member, is
- * not an object. Callers check it before they change anything, with their own error.
+ * The launch's inline OpenCode configuration; throws when it, its `mcp` member or that
+ * member's `servers` is not an object. Callers check it before they change anything,
+ * with their own error.
  */
 export function inlineConfig(env) {
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT || "{}");
-  if (!isRecord(config) || (config.mcp !== undefined && !isRecord(config.mcp)))
+  const objects = [config?.mcp, config?.mcp?.servers];
+  if (
+    !isRecord(config) ||
+    objects.some((value) => value !== undefined && !isRecord(value))
+  )
     throw Error("Invalid OpenCode configuration");
   return config;
 }
 
 /** The launch's model: OpenCode's terminal UI takes none as an argument. */
 export function selectModel(launch, modelId) {
-  const config = { ...inlineConfig(launch.env), model: modelId };
+  const config = { ...inlineConfig(launch.env), model: modelRef(modelId) };
   launch.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
 }
 
@@ -44,23 +51,26 @@ export function addMcpServer(
   const config = inlineConfig(launch.env);
   config.mcp = {
     ...config.mcp,
-    [name]: {
-      ...(url
-        ? // No OAuth discovery: a refused bearer is a failure, not a sign-in.
-          {
-            type: "remote",
-            url,
-            headers: { Authorization: `Bearer ${bearer}` },
-            oauth: false,
-          }
-        : {
-            type: "local",
-            command: [command, ...args],
-            ...(env ? { environment: env } : {}),
-          }),
-      enabled: true,
-      // OpenCode passes the server's request timeout to every tool call.
-      ...(toolTimeoutSec ? { timeout: toolTimeoutSec * 1000 } : {}),
+    servers: {
+      ...config.mcp?.servers,
+      [name]: {
+        ...(url
+          ? // No OAuth discovery: a refused bearer is a failure, not a sign-in.
+            {
+              type: "remote",
+              url,
+              headers: { Authorization: `Bearer ${bearer}` },
+              oauth: false,
+            }
+          : {
+              type: "local",
+              command: [command, ...args],
+              ...(env ? { environment: env } : {}),
+            }),
+        disabled: false,
+        // OpenCode bounds each tool call with the server's execution timeout.
+        ...(toolTimeoutSec ? { timeout: { execution: toolTimeoutSec * 1000 } } : {}),
+      },
     },
   };
   launch.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
@@ -115,7 +125,7 @@ export function addSessionHooks(launch, { pluginUrl, invalid }) {
 
 /** Names of the MCP servers the inline configuration holds; throws when it is invalid. */
 export function inlineMcpNames(env) {
-  return Object.keys(inlineConfig(env).mcp || {});
+  return Object.keys(mcpEntries("opencode", inlineConfig(env), "mcp"));
 }
 
 /**

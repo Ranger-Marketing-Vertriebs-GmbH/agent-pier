@@ -20,6 +20,7 @@ import path from "node:path";
 import test, { after, before } from "node:test";
 import { parse as parseToml } from "smol-toml";
 import { parse as parseJsonc } from "jsonc-parser";
+import { mcpEntries } from "../../server/features/extensions/mcp-section.js";
 import { wireMcpVault } from "../../server/application/mcp-vault-wiring.js";
 import { hostRuntimeProxy } from "../../server/application/runtime-proxy-wiring.js";
 import {
@@ -249,7 +250,7 @@ function cliEntry(cli, name) {
   const text = fs.readFileSync(w.f.file(cli), "utf8");
   const data = cli === "codex" ? parseToml(text) : parseJsonc(text);
   const key = { claude: "mcpServers", codex: "mcp_servers", opencode: "mcp" }[cli];
-  const entry = data[key]?.[name];
+  const entry = mcpEntries(cli, data, key)[name];
   if (!entry) return null;
   const headers = cli === "codex" ? entry.http_headers : entry.headers;
   return { url: entry.url, authorization: headers?.Authorization, entry };

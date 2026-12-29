@@ -58,7 +58,7 @@ for (const signal of ["SIGTERM", "SIGKILL"]) {
       identity: [session.id, session.accountId, session.tool, session.createdAt],
       accessIds: [hostId],
     });
-    const [command, ...args] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp
+    const [command, ...args] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.servers
       .agentpier_ssh.command;
     async function connect() {
       const child = spawn(command, args, {

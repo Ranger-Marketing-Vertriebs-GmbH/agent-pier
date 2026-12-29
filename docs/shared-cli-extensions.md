@@ -4,11 +4,11 @@ AgentPier accounts select credentials. Accounts for the same coding CLI share MC
 
 ## Native configuration
 
-| CLI         | Shared native files and directories                                                                                                                                                       |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | `~/.codex/config.toml`: `mcp_servers`, `plugins`, `marketplaces`, `skills`, `agents`; `~/.codex/{skills,agents,commands,plugins,.tmp/marketplaces}`                                       |
-| Claude Code | `~/.claude.json`: `mcpServers`; `~/.claude/settings.json`: `enabledPlugins`, `extraKnownMarketplaces`; `~/.claude/{skills,agents,commands,plugins}`                                       |
-| OpenCode    | `~/.config/opencode/{config.json,opencode.json,opencode.jsonc}`: `mcp`, `plugin`, `agent`; `tui.json`/`tui.jsonc`: `plugin`; `~/.config/opencode/{skills,agents,commands,plugins,plugin}` |
+| CLI         | Shared native files and directories                                                                                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Codex       | `~/.codex/config.toml`: `mcp_servers`, `plugins`, `marketplaces`, `skills`, `agents`; `~/.codex/{skills,agents,commands,plugins,.tmp/marketplaces}`                                                          |
+| Claude Code | `~/.claude.json`: `mcpServers`; `~/.claude/settings.json`: `enabledPlugins`, `extraKnownMarketplaces`; `~/.claude/{skills,agents,commands,plugins}`                                                          |
+| OpenCode    | `~/.config/opencode/{config.json,opencode.json,opencode.jsonc}`: `mcp`, `plugins`/`plugin`, `agents`/`agent`; `tui.json`/`tui.jsonc`: `plugin`; `~/.config/opencode/{skills,agents,commands,plugins,plugin}` |
 
 The server user's native profile is authoritative. Managed accounts keep their separate credential, provider and history locations. At work-session launch AgentPier copies only the listed fields into each account's mixed configuration files and links the asset directories. OAuth/account metadata, main model, provider keys and permission settings are preserved. Existing project configuration continues to follow native CLI precedence. Existing shared user skills under `~/.agents/skills` remain discoverable; new Codex installations use `~/.codex/skills`.
 

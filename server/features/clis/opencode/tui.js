@@ -1,14 +1,6 @@
-// How AgentPier reads the OpenCode terminal: activity, composer and model picker.
+// How AgentPier reads the OpenCode terminal: activity, composer and prompt box.
 // Pure screen parsing; the shared callers dispatch here.
-import {
-  clean,
-  pickerMenu,
-  pickerTitle,
-  plain,
-  promptBlocking,
-  styledLines,
-  unknownComposer,
-} from "../tui-screen.js";
+import { clean, unknownComposer } from "../tui-screen.js";
 
 /** `{ lines, last, tail }`: the last screen rows, their last row and last eight. */
 export function activity({ lines, last, tail }) {
@@ -62,117 +54,6 @@ export function composer({ lines, row, line, plain: text, pane }) {
     return { state: "empty", text: "" };
   return unknownComposer();
 }
-
-function parsePicker(raw) {
-  const lines = styledLines(raw);
-  const found = pickerTitle(lines, (title) =>
-    /\bSelect (?:model|variant)\s+esc\b/i.test(title),
-  );
-  if (!found) return null;
-  const { start, kind } = found;
-  const title = lines[start].text.match(/\bSelect (?:model|variant)(?=\s+esc\b)/i)[0];
-  const options = [];
-  let selected = null,
-    current = null,
-    searchQuery = "",
-    emptyResults = false;
-  const left = lines[start].text.indexOf(title) - 2;
-  const right = lines[start].text.lastIndexOf("esc") + 3;
-  const titleOffset = lines[start].text.indexOf(title);
-  const background = lines[start].cells[titleOffset]?.bg;
-  const crop = (line) => line?.cells.slice(Math.max(0, left), right) || [];
-  const search = crop(lines[start + 2])
-    .map((c) => c.ch)
-    .join("")
-    .trim();
-  if (kind === "model") searchQuery = search === "Search" ? "" : search;
-  let category = "";
-  for (let i = start + 4; i < lines.length; i++) {
-    const content = crop(lines[i]);
-    const text = content
-      .map((c) => c.ch)
-      .join("")
-      .trim();
-    if (
-      background !== null &&
-      lines[i].cells[Math.max(0, titleOffset - 4)]?.bg !== background
-    )
-      break;
-    if (/^No results(?: found)?$/i.test(text)) {
-      emptyResults = true;
-      break;
-    }
-    if (
-      /^(?:Connect provider|View all providers|Popular providers|Favorite\s+ctrl)/i.test(
-        text,
-      )
-    )
-      break;
-    if (!text) continue;
-    const bold = content.filter((c) => c.bold && c.ch.trim());
-    const highlighted = bold.some((c) => c.bg !== background);
-    if (bold.length && !highlighted) {
-      category = /^(?:Recent|Favorites|Recommended)$/.test(text) ? "" : text;
-      continue;
-    }
-    const marker = text.startsWith("●");
-    const cleaned = text.replace(/^●\s*/, "");
-    const [label, ...description] = cleaned.split(/\s{2,}/);
-    if (!label || label === "Search") continue;
-    const id = String(options.length);
-    options.push({
-      id,
-      label,
-      description: [category, ...description].filter(Boolean).join(" · "),
-      current: marker,
-    });
-    if (highlighted) selected = id;
-    if (marker && kind === "model") current = label;
-  }
-  return pickerMenu(raw, {
-    title,
-    kind,
-    options,
-    selected,
-    current,
-    searchQuery,
-    emptyResults,
-    searchable: kind === "model",
-    screenSignature: true,
-  });
-}
-
-function promptReady(raw) {
-  const text = plain(raw);
-  if (promptBlocking.test(text)) return false;
-  return (
-    /┃.+·/.test(text) &&
-    /(?:ctrl\+p\s+commands|(?:^|\n)\s*esc\s+(?:again to )?interrupt\b)/.test(
-      text.trimEnd(),
-    ) &&
-    !/\S[^\n]*\S[ \t]{2,}esc(?:\s|$)/m.test(text)
-  );
-}
-
-// A transcript line such as "Thought · 141ms" has the prompt footer's "Agent · model"
-// shape too; the footer is the last such line, and a duration is never a model.
-const duration = /^\d+(?:\.\d+)?\s*(?:ms|s|m|h)$/;
-// A wide terminal shows the sidebar on the same rows: a run of spaces ends the footer's
-// text, so the sidebar's folder or branch is never read as part of the model.
-function currentModel(raw) {
-  const found = [...plain(raw).matchAll(/┃\s+[^·\n]+·\s+([^\n┃]+)/g)]
-    .map((match) => match[1].trim().split(/\s{2,}/)[0])
-    .filter((value) => value && !duration.test(value));
-  return found.at(-1) || null;
-}
-
-export const modelPicker = {
-  openKeys: [{ keys: ["C-x", "m"] }],
-  parse: parsePicker,
-  current: currentModel,
-  promptReady,
-  unsupported: () => false,
-};
 
 /** OpenCode shows no limit warnings AgentPier relays. */
 export const limitWarning = () => [];

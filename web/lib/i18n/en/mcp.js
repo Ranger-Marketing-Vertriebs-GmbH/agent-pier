@@ -26,7 +26,7 @@ export const mcpCopy = {
     "After adding, open Claude Code and run /mcp. Select AgentPier and start browser sign-in.",
   opencodeHint:
     "Add this entry under mcp in your existing opencode.json; keep your other settings. This configuration uses the OpenCode 1.x format.",
-  opencodeRemove: "Then remove the mcp.agentpier entry from opencode.json.",
+  opencodeRemove: "Then remove the mcp.servers.agentpier entry from opencode.json.",
   revokeHint:
     "Removing the connection in the CLI does not automatically revoke server access. Also revoke access below.",
   docs: "Official guide",

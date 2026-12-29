@@ -54,7 +54,8 @@ export function descriptor(tool, launch) {
     return JSON.parse(fs.readFileSync(path.join(plugin, ".mcp.json"), "utf8")).mcpServers
       .agentpier_memory;
   }
-  const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.agentpier_memory;
+  const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.servers
+    .agentpier_memory;
   return { command: config.command[0], args: config.command.slice(1) };
 }
 export function client(t, config, options = {}) {

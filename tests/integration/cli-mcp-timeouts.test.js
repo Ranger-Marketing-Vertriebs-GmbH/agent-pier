@@ -47,7 +47,7 @@ test("a Codex entry with timeouts is adopted with its values and stays as writte
   for (const cli of clis)
     assert.deepEqual(f.reconciler.reconcile(cli).statuses[server.id], written, cli);
   assert.equal(f.entries("claude").rea.timeout, 450000);
-  assert.equal(f.entries("opencode").rea.timeout, 450000);
+  assert.equal(f.entries("opencode").rea.timeout.execution, 450000);
   assert.equal(f.entries("claude").rea.startup_timeout_sec, undefined);
 });
 

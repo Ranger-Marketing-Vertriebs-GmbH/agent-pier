@@ -141,7 +141,7 @@ test("Codex and OpenCode get it without the row's values on the command line", (
     tools: ["craft-anything"],
   });
   const inline = JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT);
-  assert.deepEqual(Object.keys(inline.mcp), ["craft-anything"]);
+  assert.deepEqual(Object.keys(inline.mcp.servers), ["craft-anything"]);
   assert.deepEqual(opencode.toolAccess, ["craft-anything"]);
 });
 

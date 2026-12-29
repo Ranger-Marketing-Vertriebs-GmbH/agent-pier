@@ -42,7 +42,11 @@ test("OpenCode merges each MCP server into OPENCODE_CONFIG_CONTENT", () => {
     kept.env.OPENCODE_CONFIG_CONTENT,
     JSON.stringify({
       plugin: ["x"],
-      mcp: { agentpier_one: sessionShapes.opencode.config.mcp.agentpier_one },
+      mcp: {
+        servers: {
+          agentpier_one: sessionShapes.opencode.config.mcp.servers.agentpier_one,
+        },
+      },
     }),
   );
 });
@@ -118,10 +122,8 @@ test("a session server's tool timeout reaches each CLI's native field", (t) => {
   ]);
   const opencode = { args: [], env: {} };
   cliDriver("opencode").addMcpServer(opencode, { ...server, toolTimeoutSec: 150 });
-  assert.equal(
-    JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT).mcp.agentpier_slow.timeout,
-    150000,
-  );
+  const slow = JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT).mcp.servers;
+  assert.deepEqual(slow.agentpier_slow.timeout, { execution: 150000 });
   const claude = { args: [], env: {} };
   cliDriver("claude").addMcpServer(
     claude,
@@ -149,14 +151,14 @@ test("a server with a URL reaches each CLI over HTTP, the bearer never in argv",
   assert.equal(JSON.stringify(codex.args).includes(bearer), false);
   const opencode = { args: [], env: {} };
   cliDriver("opencode").addMcpServer(opencode, server);
-  assert.deepEqual(JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT).mcp, {
+  assert.deepEqual(JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT).mcp.servers, {
     agentpier_session: {
       type: "remote",
       url,
       headers: { Authorization: `Bearer ${bearer}` },
       oauth: false,
-      enabled: true,
-      timeout: 150000,
+      disabled: false,
+      timeout: { execution: 150000 },
     },
   });
   assert.deepEqual(opencode.args, []);

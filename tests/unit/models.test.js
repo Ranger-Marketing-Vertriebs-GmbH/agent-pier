@@ -272,15 +272,6 @@ test("Codex 0.160 composer with a shortcut hint below the model line is ready", 
     assert.equal(modelPromptReady("codex", draft), false);
   }
 });
-test("OpenCode parses ANSI highlighted model and omits provider-auth choices", async () => {
-  const menu = parseModelPicker("opencode", await fixture("opencode-model.ansi"));
-  assert.equal(menu.searchable, true);
-  assert.equal(menu.options.length, 6);
-  assert.equal(menu.options.find((x) => x.current).label, "Big Pickle");
-  assert.equal(menu.selected, "5");
-  assert.equal(menu.currentModel, "Big Pickle");
-  assert.ok(menu.options.every((x) => !x.label.includes("OpenAI")));
-});
 test("Codex model readiness refuses drafts and disabled input but allows a running task", () => {
   assert.equal(
     modelPromptReady(
@@ -324,63 +315,8 @@ test("Claude live header takes precedence over old receipts after shortcut switc
     "Opus 5",
   );
   assert.equal(
-    currentModel("opencode", "┃ Build · Big Pickle OpenCode Zen"),
-    "Big Pickle OpenCode Zen",
-  );
-  // A thought's duration in the transcript is not the model (AGENTPIER-426).
-  assert.equal(
-    currentModel("opencode", "  ┃  Thought · 141ms\n\n  ┃ Build · gpt-6.2-sol Azure\n"),
-    "gpt-6.2-sol Azure",
-  );
-  assert.equal(currentModel("opencode", "  ┃  Thought · 1.2s\n"), null);
-  // The sidebar's text on the same row is not part of the model.
-  assert.equal(
-    currentModel(
-      "opencode",
-      "  ┃  Build · qwen4:35b-a3b Ollama (local)                 shipping-threshold\n",
-    ),
-    "qwen4:35b-a3b Ollama (local)",
-  );
-  assert.equal(
     currentModel("codex", "Switched to Plan mode\nSwitched to branch main"),
     null,
-  );
-});
-test("OpenCode provider headers never become options or selected model", () => {
-  const raw =
-    "\x1b[48;5;233m    Select model                    esc\n\n    Search\n\n    \x1b[1mAnthropic\x1b[22m\n    Claude Sonnet\n    \x1b[1mOpenAI\x1b[22m\n  \x1b[48;5;216m● \x1b[1mGPT 5\x1b[22m\x1b[48;5;233m\n    \x1b[1mOpenRouter\x1b[22m\n    GPT 5\n\n    Connect provider ctrl+a\n\x1b[0m";
-  const menu = parseModelPicker("opencode", raw);
-  assert.deepEqual(
-    menu.options.map((x) => x.label),
-    ["Claude Sonnet", "GPT 5", "GPT 5"],
-  );
-  assert.equal(menu.selected, "1");
-  assert.match(menu.options[1].description, /OpenAI/);
-  assert.match(menu.options[2].description, /OpenRouter/);
-});
-test("OpenCode empty results remain searchable and keep underlying prompt blocked", () => {
-  const raw =
-    "┃ Build · Big Pickle OpenCode Zen\n\x1b[48;5;233m    Select model                    esc\n\n    no-match\n\n    No results found\n\n    Connect provider ctrl+a\x1b[0m\nctrl+p commands";
-  const menu = parseModelPicker("opencode", raw);
-  assert.ok(menu);
-  assert.equal(menu.searchable, true);
-  assert.deepEqual(menu.options, []);
-  assert.equal(menu.selected, null);
-  assert.equal(menu.searchQuery, "no-match");
-  assert.equal(modelPromptReady("opencode", raw), false);
-  assert.equal(
-    modelPromptReady(
-      "opencode",
-      "┃ Build · Big Pickle OpenCode Zen\n    Connect a provider        esc\nctrl+p commands",
-    ),
-    false,
-  );
-  assert.equal(
-    modelPromptReady(
-      "opencode",
-      "┃ Build · Big Pickle OpenCode Zen\nNative text  Connect a provider        esc  underlying text\nctrl+p commands",
-    ),
-    false,
   );
 });
 function fakeManager(tool, screen) {
@@ -512,16 +448,11 @@ test("selection is acknowledged by native state and never confirms an unexpected
   assert.match(result.notice, /Terminal/);
 });
 test("opening uses draft-preserving native shortcuts, and never sends unknown inline model commands", async () => {
-  for (const [tool, expected] of [
-    ["claude", ["M-p"]],
-    ["opencode", ["C-x", "m"]],
-  ]) {
+  for (const [tool, expected] of [["claude", ["M-p"]]]) {
     const menu = await menuFixture(tool);
     const { sessions, state, calls } = fakeManager(
       tool,
-      tool === "claude"
-        ? "Claude Code\n❯ draft\n? for shortcuts"
-        : "┃ Build · Big Pickle OpenCode Zen\nctrl+p commands",
+      tool === "claude" ? "Claude Code\n❯ draft\n? for shortcuts" : "",
     );
     state.onKeys = () => {
       state.screen = menu;
@@ -567,22 +498,6 @@ test("input guard rejects native model menus even after a server restart", async
   assert.doesNotThrow(() =>
     model.guardInput("two", { tool: "claude" }, "Claude Code\n❯ draft\n? for shortcuts"),
   );
-});
-
-test("OpenCode search clears the whole native input even if its old text is clipped", async () => {
-  const { sessions, state, calls } = fakeManager(
-    "opencode",
-    await fixture("opencode-model.ansi"),
-  );
-  // The screen only exposes the visible tail of an arbitrarily long old query.
-  state.screen = state.screen.replace("Search", "clipped-tail");
-  const model = new ModelController({ sessions, timeout: 100 });
-  const initial = await model.read("one");
-  await model.search("one", { token: initial.picker.token, query: "Pickle" });
-  assert.deepEqual(calls, [
-    ["C-e", "C-u"],
-    ["text", "Pickle"],
-  ]);
 });
 
 test("a quoted model menu above the native composer cannot be mistaken for an active picker", async () => {
@@ -673,12 +588,6 @@ for (const [tool, busy, shortcut, confirmation] of [
     "Claude Code\n✻ Working… (12s · esc to interrupt)\n────────────\n❯ existing draft\n────────────\nbypass permissions on (shift+tab to cycle)",
     ["M-p"],
     "s",
-  ],
-  [
-    "opencode",
-    "┃ Build · Big Pickle OpenCode Zen\n┃ existing draft\n╹━━━━━━━━━━━━━━━━\nesc interrupt",
-    ["C-x", "m"],
-    "Enter",
   ],
 ])
   test(`${tool} can switch model during a running task using its draft-preserving shortcut`, async () => {

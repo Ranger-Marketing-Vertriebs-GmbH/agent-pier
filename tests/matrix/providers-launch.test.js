@@ -86,16 +86,14 @@ for (const tool of ["codex", "claude", "opencode"]) {
             "utf8",
           ),
         );
+        assert.deepEqual(config.model, {
+          providerID: id,
+          model: id === "openrouter" ? "anthropic/claude-sonnet-4.6" : "glm-5.3",
+        });
+        assert.equal(config.providers[id].package, undefined);
+        assert.equal(config.providers[id].settings.baseURL, undefined);
         assert.equal(
-          config.model,
-          id === "openrouter"
-            ? "openrouter/anthropic/claude-sonnet-4.6"
-            : `${id}/glm-5.3`,
-        );
-        assert.equal(config.provider[id].npm, undefined);
-        assert.equal(config.provider[id].options.baseURL, undefined);
-        assert.equal(
-          config.provider[id].options.apiKey,
+          config.providers[id].settings.apiKey,
           id === "openrouter" ? "{env:OPENROUTER_API_KEY}" : "{env:ZHIPU_API_KEY}",
         );
         assert.equal(JSON.stringify(config).includes("fixture-key-only"), false);
@@ -149,12 +147,12 @@ test("OpenCode relaunch preserves extensions while pinning provider settings abo
     { root: first.env.HOME, catalog },
   );
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).mcp, config.mcp);
+  assert.deepEqual(JSON.parse(next.env.OPENCODE_CONFIG_CONTENT).model, {
+    providerID: "openrouter",
+    model: "anthropic/claude-sonnet-4.6",
+  });
   assert.equal(
-    JSON.parse(next.env.OPENCODE_CONFIG_CONTENT).model,
-    "openrouter/anthropic/claude-sonnet-4.6",
-  );
-  assert.equal(
-    JSON.parse(next.env.OPENCODE_CONFIG_CONTENT).provider.openrouter.options.apiKey,
+    JSON.parse(next.env.OPENCODE_CONFIG_CONTENT).providers.openrouter.settings.apiKey,
     "{env:OPENROUTER_API_KEY}",
   );
 });

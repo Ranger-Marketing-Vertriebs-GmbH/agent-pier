@@ -26,7 +26,7 @@ for the session's account and project folder:
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code | Custom commands (`commands/`) and skills (`skills/`) of the profile and of the project's `.claude/` folder, and the commands and skills of plugins enabled in the profile's or project's settings, as `/<plugin>:<name>`. Skills with `user-invocable: false` are left out. |
 | Codex       | Custom prompts in `prompts/` of the profile, as `/prompts:<name>`. Codex skills are mentioned with `$`, not slash commands.                                                                                                                                                 |
-| OpenCode    | Markdown commands in `command/` or `commands/` of the profile's config folder and of the project's `.opencode/` folder, and the `command` entries of `opencode.json(c)`.                                                                                                    |
+| OpenCode    | Markdown commands in `command/` or `commands/` of the profile's config folder and of the project's `.opencode/` folder, and the `commands` or `command` entries of `opencode.json(c)`.                                                                                      |
 
 Only the name, the description and the argument hint from a document's frontmatter
 leave the server; a command's body, file paths and other settings never do. Symbolic

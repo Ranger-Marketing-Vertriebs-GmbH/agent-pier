@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  mcpEntries,
+  mergeMcpSections,
+} from "../../server/features/extensions/mcp-section.js";
+import { mergeShared } from "../../server/features/cli-profiles/configuration.js";
+import { withoutForeignEntries } from "../../server/features/cli-profiles/foreign-entries.js";
+import { centralFromNative } from "../../server/features/mcp-servers/cli-native.js";
+
+const local = (command) => ({ type: "local", command: [command] });
+
+// As OpenCode 2.7.0 reads a file that holds both formats: `mcp.servers` wins by name.
+test("servers of both formats, the OpenCode 2 one winning", () => {
+  const data = {
+    mcp: {
+      docs: local("old"),
+      mine: local("mine"),
+      timeout: { execution: 5 },
+      servers: { docs: local("new") },
+    },
+  };
+  assert.deepEqual(mcpEntries("opencode", data, "mcp"), {
+    docs: local("new"),
+    mine: local("mine"),
+  });
+  // A server of the old format may carry either reserved name.
+  const reserved = { mcp: { servers: local("a"), timeout: local("b") } };
+  assert.deepEqual(Object.keys(mcpEntries("opencode", reserved, "mcp")), [
+    "servers",
+    "timeout",
+  ]);
+  assert.deepEqual(mcpEntries("claude", { mcpServers: { a: 1 } }, "mcpServers"), {
+    a: 1,
+  });
+});
+
+test("merging shared sections keeps the primary's server in either format", () => {
+  const primary = { docs: local("primary"), servers: { a: local("a") } };
+  const fallback = {
+    other: local("other"),
+    servers: { docs: local("stale"), b: local("b") },
+  };
+  const merged = mergeMcpSections(primary, fallback);
+  assert.deepEqual(mcpEntries("opencode", { mcp: merged }, "mcp"), {
+    other: local("other"),
+    docs: local("primary"),
+    a: local("a"),
+    b: local("b"),
+  });
+  assert.deepEqual(mergeShared({ mcp: primary }, { mcp: fallback }).mcp, merged);
+});
+
+test("another instance's entry leaves `mcp.servers` alone otherwise", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-section-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const foreign = path.join(root, "foreign");
+  fs.mkdirSync(path.join(foreign, "mcp-servers"), { recursive: true });
+  fs.writeFileSync(path.join(foreign, "accounts.json"), "[]");
+  fs.writeFileSync(path.join(foreign, "mcp-servers/servers.sqlite"), "");
+  const values = {
+    mcp: {
+      old: local(path.join(foreign, "a")),
+      servers: { theirs: local(path.join(foreign, "b")), ours: local("/bin/x") },
+    },
+  };
+  assert.deepEqual(withoutForeignEntries(values, path.join(root, "own")).mcp, {
+    servers: { ours: local("/bin/x") },
+  });
+});
+
+test("adoption reads both formats and refuses a disabled or other timeout entry", () => {
+  const remote = { type: "remote", url: "https://mcp.example.test/mcp" };
+  const read = (extra) => centralFromNative("opencode", { ...remote, ...extra });
+  for (const extra of [
+    { enabled: true, timeout: 5000 },
+    { timeout: { execution: 5000 } },
+  ])
+    assert.equal(read(extra).definition.toolTimeoutSec, 5);
+  assert.deepEqual(read({ disabled: true }).keys, ["disabled"]);
+  assert.deepEqual(read({ enabled: false }).keys, ["enabled"]);
+  assert.deepEqual(read({ timeout: { startup: 5000 } }).keys, ["timeout"]);
+});

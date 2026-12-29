@@ -301,6 +301,16 @@ export function followOpenCode({
       );
       if (data?.interrupted !== true) throw Error("session not running");
     },
+    /** Switches the followed session's model, from its next model call on. */
+    async "session.model"({ providerID, id }) {
+      if (![providerID, id].every((value) => typeof value === "string" && value))
+        throw Error("invalid model");
+      await client.post(
+        `/api/session/${current}/model`,
+        { model: { providerID, id } },
+        { signal, timeoutMs: COMMAND_TIMEOUT_MS },
+      );
+    },
   };
   channel.onCommand = async (name, params) => {
     if (!Object.hasOwn(commands, name)) throw Error("unknown command");

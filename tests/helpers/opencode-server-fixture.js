@@ -4,6 +4,7 @@
 // server-sent events `{ id, created, type, location, data }` on `/api/event`.
 // Messages are served newest first, as 2.7.0 does without `?order=asc`, 50 a page or
 // `?limit=` (200 at most), with a cursor on every page that has a message.
+// `models` and `defaultModel` fill `/api/model` and `/api/model/default`.
 // `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
 // running }` for a test to fill; `requests` records every call. A pathname in
 // `stalled` is never answered, one in `failing` with 500. `port` and `password` are
@@ -59,6 +60,7 @@ export async function fakeOpenCodeServer({
   const streams = new Set();
   const stalled = new Set();
   const failing = new Set();
+  const models = [];
   let url;
 
   const frame = (type, data) =>
@@ -115,6 +117,8 @@ export async function fakeOpenCodeServer({
     const empty = [204];
     if (method === "GET" && path === "/api/info")
       return [200, { version: "2.7.0", pid: process.pid, urls: [url], paths: {} }];
+    if (method === "GET" && path === "/api/model") return data(models);
+    if (method === "GET" && path === "/api/model/default") return data(models[0] ?? null);
     if (path === "/api/session") {
       if (method === "POST" && body.id && !body.id.startsWith("ses"))
         return [400, { _tag: "InvalidRequestError", message: "Expected a session id" }];
@@ -252,6 +256,7 @@ export async function fakeOpenCodeServer({
     url,
     password,
     sessions,
+    models,
     requests,
     stalled,
     failing,

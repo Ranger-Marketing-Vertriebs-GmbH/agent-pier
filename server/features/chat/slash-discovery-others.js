@@ -59,13 +59,14 @@ async function addOpenCodeFolder(scan, folder, { scope, links }) {
   await addConfigCommands(scan, folder, scope);
 }
 
-/** The `command` entries of opencode.json(c) in `folder`. */
+/** The `commands` entries (OpenCode 1: `command`) of opencode.json(c) in `folder`. */
 async function addConfigCommands(scan, folder, scope) {
   for (const name of ["opencode.json", "opencode.jsonc"]) {
     const config = await readJsonc(path.join(folder, name), scan);
-    const commands = config?.command;
-    if (!commands || typeof commands !== "object" || Array.isArray(commands)) continue;
-    for (const [command, value] of Object.entries(commands))
+    const sections = [config?.commands, config?.command].filter(
+      (value) => value && typeof value === "object" && !Array.isArray(value),
+    );
+    for (const [command, value] of sections.flatMap(Object.entries))
       scan.add({
         name: command,
         description: field(value, "description"),
