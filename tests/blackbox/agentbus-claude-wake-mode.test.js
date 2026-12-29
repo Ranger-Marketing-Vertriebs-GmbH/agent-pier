@@ -4,21 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
 import { EventEmitter } from "node:events";
-import { busFixture } from "../helpers/agentbus-broker.js";
-import {
-  registerPeer,
-  register,
-} from "../../server/features/agentbus/agentbus-runtime.js";
+import { busFixture, hostRegister } from "../helpers/agentbus-broker.js";
 
 // Claude Code holds a cross-session message whose attested permission class
 // (from-mode) differs from its own, so an idle bypass session is never woken by a
 // sender that AgentPier misreports as "prompting".
-function hostRegister(f, session, nativeSessionId) {
-  const ctx = f.bus.broker.access.record(session.id);
-  const peer = registerPeer(ctx, nativeSessionId, { pid: session.native.pid });
-  register(ctx.h, { ...peer, brokerGeneration: ctx.record.generation });
-  return peer;
-}
 
 async function claudeWake(t, senderTool, senderSession) {
   const f = await busFixture(t);
@@ -61,7 +51,6 @@ async function claudeWake(t, senderTool, senderSession) {
   );
   assert.match(
     await f.bus.broker.call(credential, "peer_send", {
-      __agentpierSession: "native-sender",
       to: target.key,
       text: "Reply for an idle Claude session",
     }),

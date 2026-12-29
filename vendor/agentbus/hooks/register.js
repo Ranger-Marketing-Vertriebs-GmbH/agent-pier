@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { claudeSessionsDir, socketPath } from '../core/paths.js';
+import { claudeSessionsDir } from '../core/paths.js';
 import { pidStart, ancestors as defaultAncestors, commOf as defaultCommOf } from '../core/proc.js';
 import { sessionIdOf } from './common.js';
 
@@ -58,15 +58,6 @@ export function buildPeer(runtime, data, deps = {}) {
     pid = reg.pid;
     name = reg.name ? sanitizeName(reg.name) : derivedName(cwd, sessionId);
     nudge = { kind: 'cc-socks', socketPath: reg.messagingSocketPath, keyPath: reg.keyPath, pid };
-  } else if (runtime === 'opencode') {
-    // Das Plugin läuft im opencode-Prozess selbst — keine Ahnen-Suche nötig.
-    pid = process.pid;
-    // Jede opencode-Session-ID beginnt mit "ses_" — ungekürzt wären die ersten
-    // 4 Zeichen für jede Session in einem Verzeichnis identisch, resolvePeer
-    // würfe AMBIGUOUS. Nur hier, nicht bei Claude/Codex, wird das Präfix vor
-    // der Kürzung entfernt.
-    name = derivedName(cwd, sessionId);
-    nudge = { kind: 'oc-sock', socketPath: socketPath(pid, deps.env), sessionId };
   } else {
     pid = findRuntimePid('codex', deps);
     name = derivedName(cwd, sessionId);

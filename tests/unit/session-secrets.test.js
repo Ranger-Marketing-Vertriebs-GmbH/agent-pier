@@ -6,7 +6,10 @@ import path from "node:path";
 import { SecretStore } from "../../server/features/secrets/secret-store.js";
 import { SessionSecrets } from "../../server/features/secrets/session-secrets.js";
 import { createSshProjectBinding } from "../../server/features/ssh/ssh-project-scope.js";
-import { SECRETS_FILE_ENV } from "../../server/features/secrets/secrets-hint.js";
+import {
+  SECRETS_FILE_ENV,
+  secretsReminder,
+} from "../../server/features/secrets/secrets-hint.js";
 import { SSH_HINT_ENV } from "../../server/features/ssh/ssh-hook.js";
 
 const owner = { kind: "owner" };
@@ -131,7 +134,7 @@ test("a sandboxed CLI without SSH tools gets the start hook for the secrets hint
   assert.ok(!empty.sandboxGrants.some((g) => g.path === process.execPath));
   assert.equal(empty.env[SECRETS_FILE_ENV], f.sessionSecrets.file("no-secrets"));
   const secret = f.store.create({ name: "TOKEN", value: "v" }, owner);
-  for (const tool of ["claude", "codex", "opencode"]) {
+  for (const tool of ["claude", "codex"]) {
     const id = `hint-${tool}`;
     const launch = await f.prepare({
       id,
@@ -150,13 +153,7 @@ test("a sandboxed CLI without SSH tools gets the start hook for the secrets hint
       );
       assert.match(hooks.hooks.SessionStart[0].hooks[0].command, /ssh-hook\.js/);
       assert.ok(fs.existsSync(path.join(plugin, ".claude-plugin", "plugin.json")));
-    } else if (tool === "codex")
-      assert.ok(launch.args.some((arg) => arg.startsWith("hooks.SessionStart=")));
-    else
-      assert.match(
-        JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).plugin[0],
-        /ssh-opencode\.js$/,
-      );
+    } else assert.ok(launch.args.some((arg) => arg.startsWith("hooks.SessionStart=")));
   }
   const ssh = await f.prepare({ id: "with-ssh", secretIds: [secret.id] });
   assert.equal(ssh.env[SSH_HINT_ENV], undefined);
@@ -169,6 +166,44 @@ test("a sandboxed CLI without SSH tools gets the start hook for the secrets hint
   });
   assert.equal(shell.env[SSH_HINT_ENV], undefined);
   assert.deepEqual(shell.args, []);
+});
+
+test("OpenCode reads the secrets hint from a file that follows the secrets", async (t) => {
+  const f = fixture(t);
+  const account = { id: "a", tool: "opencode" };
+  // With the SSH tools or without: the hint is never part of the SSH server's text.
+  for (const sshTools of [
+    undefined,
+    { enabled: true, project: { projectId: "EMPTY" } },
+  ]) {
+    const launch = await f.prepare({
+      account,
+      launch: { command: "/bin/sh", args: [], env: {}, sshTools },
+    });
+    const file = f.sessionSecrets.file("session-one");
+    const hint = path.join(path.dirname(file), "hint.md");
+    assert.deepEqual(JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT), {
+      instructions: [hint],
+    });
+    assert.equal(launch.env[SSH_HINT_ENV], undefined);
+    assert.deepEqual(launch.sandboxGrants, [
+      { access: "read", path: path.dirname(file) },
+    ]);
+    // OpenCode follows only a file that exists when it starts.
+    assert.equal(fs.readFileSync(hint, "utf8"), "");
+    assert.equal(fs.statSync(hint).mode & 0o777, 0o600);
+  }
+  const launched = await f.prepare({ account, launch: f.launchIn("EMPTY") });
+  const file = f.sessionSecrets.file("session-one");
+  const hint = path.join(path.dirname(file), "hint.md");
+  f.launched(launched);
+  const late = f.store.create({ name: "LATE", projectId: "EMPTY", value: "late" }, owner);
+  await f.sessionSecrets.syncAll();
+  assert.equal(fs.readFileSync(hint, "utf8"), secretsReminder(file));
+  f.store.remove(late.id, owner);
+  await f.sessionSecrets.syncAll();
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.readFileSync(hint, "utf8"), "");
 });
 
 test("a session without an SSH project binding resolves its project from the folder", async (t) => {

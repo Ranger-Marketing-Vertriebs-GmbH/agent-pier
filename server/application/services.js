@@ -314,11 +314,11 @@ export async function createServices(config) {
   githubMcp.keepCurrent();
   const plugins = new PluginStore({ accounts, home: config.home, sharedProfiles });
   agentbus = new AgentBus({
+    ...config,
     bindings,
+    commands: tasks.nativeCommands,
     accounts,
     sessions,
-    dataDir: config.dataDir,
-    home: config.home,
     classifyFolder: (cwd) => memory.classifyFolder(cwd),
   });
   await agentbus.ready;

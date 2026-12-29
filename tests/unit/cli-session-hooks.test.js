@@ -119,24 +119,24 @@ async function agentBusLaunch(ctx, tool, launch = {}) {
 // prettier-ignore
 const AGENTBUS = {
   "codex": {
-    args: ["--existing","-c","mcp_servers.agentpier_agentbus={\"command\"=\"<node>\",\"args\"=[\"<repo>/server/features/agentbus/agentbus-mcp.js\"],\"env\"={\"AGENTPIER_AGENTBUS_NODE\"=\"<node>\",\"AGENTPIER_AGENTBUS_SOCKET\"=\"<socket>\",\"AGENTPIER_AGENTBUS_CAPABILITY_FILE\"=\"<root>/data/agentbus/sessions/bus-codex/capability.json\"}}","-c","hooks.SessionStart=[{\"hooks\"=[{\"type\"=\"command\",\"command\"=\"\\\"${AGENTPIER_HOOK_NODE:?}\\\" \\\"${AGENTPIER_AGENTBUS_HOOK:?}\\\" 'SessionStart'\",\"timeout\"=10}]}]","-c","hooks.UserPromptSubmit=[{\"hooks\"=[{\"type\"=\"command\",\"command\"=\"\\\"${AGENTPIER_HOOK_NODE:?}\\\" \\\"${AGENTPIER_AGENTBUS_HOOK:?}\\\" 'UserPromptSubmit'\",\"timeout\"=10}]}]","-c","hooks.SessionEnd=[{\"hooks\"=[{\"type\"=\"command\",\"command\"=\"\\\"${AGENTPIER_HOOK_NODE:?}\\\" \\\"${AGENTPIER_AGENTBUS_HOOK:?}\\\" 'SessionEnd'\",\"timeout\"=3}]}]"],
-    env: {"KEEP":"1","AGENTPIER_AGENTBUS_NODE":"<node>","AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-codex/capability.json","AGENTPIER_HOOK_NODE":"<node>","AGENTPIER_AGENTBUS_HOOK":"<repo>/server/features/agentbus/agentbus-hook.js"},
+    args: ["--existing","-c","mcp_servers.agentpier_agentbus={\"command\"=\"<node>\",\"args\"=[\"<repo>/server/features/agentbus/agentbus-mcp.js\"],\"env\"={\"AGENTPIER_AGENTBUS_SOCKET\"=\"<socket>\",\"AGENTPIER_AGENTBUS_CAPABILITY_FILE\"=\"<root>/data/agentbus/sessions/bus-codex/capability.json\"}}","-c","hooks.SessionStart=[{\"hooks\"=[{\"type\"=\"command\",\"command\"=\"\\\"${AGENTPIER_HOOK_NODE:?}\\\" \\\"${AGENTPIER_AGENTBUS_HOOK:?}\\\" 'SessionStart'\",\"timeout\"=10}]}]","-c","hooks.UserPromptSubmit=[{\"hooks\"=[{\"type\"=\"command\",\"command\"=\"\\\"${AGENTPIER_HOOK_NODE:?}\\\" \\\"${AGENTPIER_AGENTBUS_HOOK:?}\\\" 'UserPromptSubmit'\",\"timeout\"=10}]}]","-c","hooks.SessionEnd=[{\"hooks\"=[{\"type\"=\"command\",\"command\"=\"\\\"${AGENTPIER_HOOK_NODE:?}\\\" \\\"${AGENTPIER_AGENTBUS_HOOK:?}\\\" 'SessionEnd'\",\"timeout\"=3}]}]"],
+    env: {"KEEP":"1","AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-codex/capability.json","AGENTPIER_HOOK_NODE":"<node>","AGENTPIER_AGENTBUS_HOOK":"<repo>/server/features/agentbus/agentbus-hook.js"},
     agentbus: {"enabled":true,"projectId":true,"version":"<version>"},
     files: {},
   },
   "claude": {
     args: ["--existing","--plugin-dir","<project>/adapters/bus-claude"],
-    env: {"KEEP":"1","AGENTPIER_AGENTBUS_NODE":"<node>","AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-claude/capability.json"},
+    env: {"KEEP":"1","AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-claude/capability.json"},
     agentbus: {"enabled":true,"projectId":true,"version":"<version>"},
     files: {
       ".claude-plugin/plugin.json": {"name":"agentpier-agentbus","version":"1.0.0","description":"AgentBus for this AgentPier session","license":"MIT"},
-      ".mcp.json": {"mcpServers":{"agentpier_agentbus":{"command":"<node>","args":["<repo>/server/features/agentbus/agentbus-mcp.js"],"env":{"AGENTPIER_AGENTBUS_NODE":"<node>","AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-claude/capability.json"}}}},
+      ".mcp.json": {"mcpServers":{"agentpier_agentbus":{"command":"<node>","args":["<repo>/server/features/agentbus/agentbus-mcp.js"],"env":{"AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-claude/capability.json"}}}},
       "hooks/hooks.json": {"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"'<node>' '<repo>/server/features/agentbus/agentbus-hook.js' 'SessionStart'","timeout":10}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"'<node>' '<repo>/server/features/agentbus/agentbus-hook.js' 'UserPromptSubmit'","timeout":10}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"'<node>' '<repo>/server/features/agentbus/agentbus-hook.js' 'SessionEnd'","timeout":3}]}]}},
     },
   },
   "opencode": {
     args: ["--existing"],
-    env: {"KEEP":"1","AGENTPIER_AGENTBUS_NODE":"<node>","AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-opencode/capability.json","OPENCODE_CONFIG_CONTENT":"{\"plugin\":[\"file://<repo>/server/features/agentbus/agentbus-opencode.js\"]}"},
+    env: {"KEEP":"1","AGENTPIER_AGENTBUS_SOCKET":"<socket>","AGENTPIER_AGENTBUS_CAPABILITY_FILE":"<root>/data/agentbus/sessions/bus-opencode/capability.json","OPENCODE_CONFIG_CONTENT":"{\"mcp\":{\"servers\":{\"agentpier_agentbus\":{\"type\":\"local\",\"command\":[\"<node>\",\"<repo>/server/features/agentbus/agentbus-mcp.js\"],\"environment\":{\"AGENTPIER_AGENTBUS_SOCKET\":\"<socket>\",\"AGENTPIER_AGENTBUS_CAPABILITY_FILE\":\"<root>/data/agentbus/sessions/bus-opencode/capability.json\"},\"disabled\":false,\"codemode\":false}}}}"},
     agentbus: {"enabled":true,"projectId":true,"version":"<version>"},
     files: {},
   },
@@ -150,19 +150,18 @@ test("AgentBus adds each CLI's session hooks, MCP server and plugin files", asyn
 
 test("AgentBus keeps its OpenCode error and skips login launches", async (t) => {
   const ctx = await agentBusFixture(t);
-  for (const content of ["[]", "{", '{"plugin":"x"}'])
+  for (const content of ["[]", "{", '{"mcp":[]}'])
     await assert.rejects(
       agentBusLaunch(ctx, "opencode", { env: { OPENCODE_CONFIG_CONTENT: content } }),
       { status: 409, message: serverMessages.common.invalidTemporaryOpenCodeConfig },
     );
-  // AgentBus appends its plugin without dropping duplicates or checking entries.
+  // The rest of the configuration stays as it is.
   const merged = await agentBusLaunch(ctx, "opencode", {
-    env: { OPENCODE_CONFIG_CONTENT: '{"plugin":["a",1],"mcp":{}}' },
+    env: { OPENCODE_CONFIG_CONTENT: '{"plugins":["a"],"mcp":{"servers":{"own":{}}}}' },
   });
-  assert.deepEqual(JSON.parse(merged.env.OPENCODE_CONFIG_CONTENT), {
-    plugin: ["a", 1, "file://<repo>/server/features/agentbus/agentbus-opencode.js"],
-    mcp: {},
-  });
+  const { plugins, mcp } = JSON.parse(merged.env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual(plugins, ["a"]);
+  assert.deepEqual(Object.keys(mcp.servers), ["own", "agentpier_agentbus"]);
   const login = await ctx.bus.prepare({
     id: "login",
     account: { id: "x", tool: "claude" },
@@ -435,8 +434,8 @@ const SECRETS = {
   },
   "opencode": {
     args: [],
-    env: {"KEEP":"1","AGENTPIER_SECRETS_FILE":"<data>/secrets/sessions/s-opencode/secrets.env","AGENTPIER_SSH_HINT":"0","OPENCODE_CONFIG_CONTENT":"{\"plugin\":[\"file://<repo>/server/features/ssh/ssh-opencode.js\"]}"},
-    sandboxGrants: [{"access":"read","path":"<data>/secrets/sessions/s-opencode"},{"access":"read","path":"<node>"},{"access":"read","path":"<repo>/server/features/ssh/ssh-hook.js"}],
+    env: {"KEEP":"1","AGENTPIER_SECRETS_FILE":"<data>/secrets/sessions/s-opencode/secrets.env","OPENCODE_CONFIG_CONTENT":"{\"instructions\":[\"<data>/secrets/sessions/s-opencode/hint.md\"]}"},
+    sandboxGrants: [{"access":"read","path":"<data>/secrets/sessions/s-opencode"}],
     files: {},
   },
   "shell": {

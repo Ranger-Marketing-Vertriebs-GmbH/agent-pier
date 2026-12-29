@@ -29,11 +29,13 @@ export class NativeCommands {
    * `onChange(sessionId)` hears that a session's command channel came up or went
    * down. `onTasks(sessionId, push)` hears the tasks the commands socket reports it
    * can stop (a `tasks` push, codex-tasks.js), and `onTasks(sessionId, null)` once that
-   * socket closed.
+   * socket closed. `onServer(sessionId)` hears that the session's OpenCode server
+   * answers and takes commands.
    */
-  constructor({ onChange = () => {}, onTasks = () => {} } = {}) {
+  constructor({ onChange = () => {}, onTasks = () => {}, onServer = () => {} } = {}) {
     this.onChange = onChange;
     this.onTasks = onTasks;
+    this.onServer = onServer;
     // The commands socket of each session.
     this.sockets = new Map();
     // What each of them reported about its OpenCode server.
@@ -87,8 +89,13 @@ export class NativeCommands {
   /** A `server` push counts only from the session's commands socket. */
   server(socket, { url, password, pid }) {
     const id = socket.owner?.id;
-    if (id && this.sockets.get(id) === socket)
-      this.servers.set(id, { url, password, pid });
+    if (!id || this.sockets.get(id) !== socket) return;
+    this.servers.set(id, { url, password, pid });
+    try {
+      this.onServer(id);
+    } catch {
+      /* Advisory: whoever needs the session asks for its state. */
+    }
   }
   /** `{ url, password, pid }` of the session's running OpenCode server, or null. */
   serverState(sessionId) {

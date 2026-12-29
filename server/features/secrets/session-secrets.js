@@ -2,14 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { fileURLToPath } from "node:url";
-import { privateDirectory, problem, writePrivate } from "../../lib/storage.js";
+import {
+  privateDirectory,
+  problem,
+  writePrivate,
+  writePrivateText,
+} from "../../lib/storage.js";
 import { SyncQueue } from "../../lib/sync-queue.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { prepareSshDiscovery } from "../ssh/ssh-discovery.js";
 import { SSH_HINT_ENV } from "../ssh/ssh-hook.js";
 import { createSshProjectBinding } from "../ssh/ssh-project-scope.js";
 import { writeSecretFile } from "./secret-format.js";
-import { SECRETS_FILE_ENV } from "./secrets-hint.js";
+import { SECRETS_FILE_ENV, secretsHint } from "./secrets-hint.js";
 import { codingCliIds } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
 
@@ -40,6 +45,19 @@ export class SessionSecrets {
   }
   file(id) {
     return path.join(this.folder(id), "secrets.env");
+  }
+  hintFile(id) {
+    return path.join(this.folder(id), "hint.md");
+  }
+  /**
+   * Writes the hint a CLI without start hooks (OpenCode) reads as an instruction: it
+   * names the secrets file while there is one and is empty otherwise. The CLI follows
+   * the file, so it exists from the launch on.
+   */
+  writeHint(id) {
+    const file = this.hintFile(id);
+    writePrivateText(file, secretsHint(this.file(id)).trimStart());
+    return file;
   }
   /** The assigned ids of a launch body; throws 400 on a bad list, 409 on an unknown id. */
   validate(ids = []) {
@@ -100,13 +118,18 @@ export class SessionSecrets {
     const args = [...(launch.args || [])];
     const grants = [{ access: "read", path: folder }];
     delete env[SSH_HINT_ENV];
+    const driver = account.tool === "shell" ? null : cliDriver(account.tool);
+    if (driver?.addInstructions)
+      driver.addInstructions({ args, env }, this.writeHint(id), {
+        invalid: () => problem(serverMessages.common.invalidTemporaryOpenCodeConfig, 409),
+      });
     // A session without the SSH tools has no start hook yet: while it has secrets,
     // the same discovery hook is registered and names only the secrets file
     // (ssh-hook.js). Prepare runs again on a reload, so a later secret gets it then.
-    if (entries.length && account.tool !== "shell" && launch.sshTools?.enabled !== true) {
+    else if (entries.length && driver && launch.sshTools?.enabled !== true) {
       env[SSH_HINT_ENV] = "0";
       // A CLI whose start hooks live in a plugin (Claude Code) gets one of its own.
-      const addPluginFolder = cliDriver(account.tool).addPluginFolder;
+      const { addPluginFolder } = driver;
       const plugin = addPluginFolder
         ? addPluginFolder(
             { args, env },
@@ -152,7 +175,7 @@ export class SessionSecrets {
     if (!this.eligible(session)) return "unchanged";
     // Only `prepare` creates the folder: a discarded (stopped) session stays gone,
     // also when the discard lands while this write runs.
-    return writeSecretFile(
+    const result = await writeSecretFile(
       this.file(session.id),
       this.entries({
         projectId: session.secrets.projectId,
@@ -160,6 +183,9 @@ export class SessionSecrets {
       }),
       { create: false },
     );
+    if (result !== "unchanged" && fs.existsSync(this.hintFile(session.id)))
+      this.writeHint(session.id);
+    return result;
   }
   /** `syncAll` after the queued syncs; calls while it waits share one pass. */
   refresh() {

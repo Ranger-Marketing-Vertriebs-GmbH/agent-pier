@@ -17,8 +17,7 @@ test("all three native MCP adapters share scope, preserve configuration and surv
     assert.equal(prepared.memory.projectId, projectId);
     if (tool === "opencode") {
       const config = JSON.parse(prepared.env.OPENCODE_CONFIG_CONTENT);
-      assert.equal(config.plugin[0], "file:///existing-plugin");
-      assert.equal(config.plugin.length, 2);
+      assert.deepEqual(config.plugin, ["file:///existing-plugin"]);
       assert.equal(config.model, "native/model");
       assert.ok(config.mcp.existing);
     }

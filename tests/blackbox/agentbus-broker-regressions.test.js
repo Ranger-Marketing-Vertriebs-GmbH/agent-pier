@@ -1,23 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { busFixture, requestBus } from "../helpers/agentbus-broker.js";
-import {
-  registerPeer,
-  register,
-} from "../../server/features/agentbus/agentbus-runtime.js";
+import { busFixture, hostRegister, requestBus } from "../helpers/agentbus-broker.js";
 
-function hostRegister(f, session, native, name) {
-  const ctx = f.bus.broker.access.record(session.id);
-  const peer = registerPeer(ctx, native, { pid: session.native.pid });
-  if (name) peer.name = name;
-  register(ctx.h, { ...peer, brokerGeneration: ctx.record.generation });
-  return peer;
-}
-function send(session, to, text = "Durable message", extra = {}) {
+function send(session, to, text = "Durable message", extra = {}, native) {
   return requestBus(session.launch.env, "tools/call", {
     name: "peer_send",
-    arguments: { __agentpierSession: "sender-native", to, text, ...extra },
+    arguments: { to, text, ...extra },
+    ...(native ? { _meta: { "ai.opencode/sessionID": native } } : {}),
   });
 }
 
@@ -27,7 +16,7 @@ test(
   async (t) => {
     const f = await busFixture(t);
     const sender = await f.prepare("durable-sender");
-    const target = await f.prepare("durable-target");
+    const target = await f.prepare("durable-target", "claude");
     // This test covers wake mechanics with bursts beyond the per-peer send budget.
     f.bus.broker.sendBudget = {
       senderPerMinute: 100,
@@ -99,10 +88,10 @@ test("tool validation returns distinct safe errors and bounded scoped peer hints
     [peer.key, "", {}, "EMPTY_TEXT"],
     [peer.key, "x".repeat(16385), {}, "TEXT_TOO_LARGE"],
     [peer.key, "ok", { replyTo: "../private-marker" }, "INVALID_REPLY_TO"],
-    [peer.key, "ok", { __agentpierSession: "absent" }, "NOT_REGISTERED"],
+    [peer.key, "ok", {}, "NOT_REGISTERED", "sender-subagent"],
   ];
-  for (const [to, text, extra, code] of cases) {
-    const response = await send(sender, to, text, extra);
+  for (const [to, text, extra, code, native] of cases) {
+    const response = await send(sender, to, text, extra, native);
     assert.equal(response.result.isError, true);
     const error = JSON.parse(response.result.content[0].text);
     assert.equal(error.code, code);
@@ -132,63 +121,9 @@ test("tool validation returns distinct safe errors and bounded scoped peer hints
   assert.doesNotMatch(JSON.stringify(error), /secret-internal-marker/);
 });
 
-test("summary reads only the authorized native peer queue without registration or session listing", async (t) => {
-  const f = await busFixture(t);
-  const session = await f.prepare("summary-reader");
-  const peer = hostRegister(f, session, "reader-native");
-  const other = hostRegister(f, session, "other-native");
-  const ctx = f.bus.broker.access.record(session.id);
-  const queue = f.bus.queue(ctx.h);
-  const summary = (nativeSessionId) =>
-    requestBus(session.launch.env, "agentbus/summary", { nativeSessionId });
-  queue.enqueue({
-    id: "queued",
-    ts: Date.now(),
-    from: { name: "source" },
-    to: other.key,
-    text: "private-body",
-  });
-  t.mock.method(f.sessions, "list", () => {
-    throw Error("No all-session scans");
-  });
-  t.mock.method(f.bus.broker, "register", () => {
-    throw Error("No registration");
-  });
-  assert.deepEqual((await summary("reader-native")).result, { context: null });
-  const before = queue.summary(other.key);
-  t.mock.method(queue, "claim", () => {
-    throw Error("Summary must not claim messages");
-  });
-  t.mock.method(queue, "ack", () => {
-    throw Error("Summary must not acknowledge messages");
-  });
-  assert.match((await summary("other-native")).result.context, /1.*inbox_read/);
-  assert.deepEqual(queue.summary(other.key), before);
-  assert.equal(queue.summary(peer.key).count, 0);
-  assert.equal((await summary("missing")).error.code, -32004);
-  register(ctx.h, { ...other, brokerGeneration: "obsolete-generation" });
-  assert.equal((await summary("other-native")).error.code, -32004);
-  assert.deepEqual(queue.summary(other.key), before);
-  const credential = JSON.parse(
-    fs.readFileSync(session.launch.env.AGENTPIER_AGENTBUS_CAPABILITY_FILE),
-  );
-  f.bus.broker.revoke(session.id);
-  assert.equal(
-    (
-      await requestBus(
-        session.launch.env,
-        "agentbus/summary",
-        { nativeSessionId: "reader-native" },
-        credential,
-      )
-    ).error.code,
-    -32000,
-  );
-});
-
 test("close aborts a deferred binding proof without a late wake", async (t) => {
   const f = await busFixture(t);
-  const sender = await f.prepare("close-sender");
+  const sender = await f.prepare("close-sender", "claude");
   const target = await f.prepare("close-target", "codex");
   hostRegister(f, sender, "sender-native");
   const peer = hostRegister(f, target, "target-native");
@@ -236,24 +171,6 @@ test("close aborts a deferred binding proof without a late wake", async (t) => {
   }
 });
 
-test("summary without registration opens no queue and creates no native registration", async (t) => {
-  const f = await busFixture(t);
-  const session = await f.prepare("summary-unregistered");
-  t.mock.method(f.bus, "queue", () => {
-    throw Error("Must not open or write a queue");
-  });
-  t.mock.method(f.bus.broker, "register", () => {
-    throw Error("Must not register");
-  });
-  t.mock.method(f.sessions, "list", () => {
-    throw Error("Must not scan other sessions");
-  });
-  const response = await requestBus(session.launch.env, "agentbus/summary", {
-    nativeSessionId: "unregistered-native",
-  });
-  assert.equal(response.error.code, -32004);
-});
-
 test("invalid inbox references are actionable and leave unread messages untouched", async (t) => {
   const f = await busFixture(t);
   const session = await f.prepare("invalid-inbox-reference");
@@ -270,7 +187,7 @@ test("invalid inbox references are actionable and leave unread messages untouche
   for (const messageId of [null, 42, {}, "", "../private-marker", "x".repeat(241)]) {
     const response = await requestBus(session.launch.env, "tools/call", {
       name: "inbox_read",
-      arguments: { __agentpierSession: "reader-native", messageId },
+      arguments: { messageId },
     });
     assert.equal(response.result.isError, true);
     const error = JSON.parse(response.result.content[0].text);

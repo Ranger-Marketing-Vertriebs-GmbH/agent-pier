@@ -7,17 +7,14 @@ import { busFixture, requestBus } from "../helpers/agentbus-broker.js";
 async function registered(f, id, tool = "opencode", cwd = f.cwd) {
   const result = await f.prepare(id, tool, cwd);
   assert.ok(result.launch.env.AGENTPIER_AGENTBUS_CAPABILITY_FILE);
-  const response = await requestBus(result.launch.env, "agentbus/register", {
-    nativeSessionId: `native-${id}`,
-    pid: result.native.pid,
-  });
-  assert.equal(response.error, undefined, JSON.stringify(response));
+  f.natives.set(id, `native-${id}`);
   return result;
 }
 const call = (session, name, args = {}) =>
   requestBus(session.launch.env, "tools/call", {
     name,
-    arguments: { ...args, __agentpierSession: `native-${session.id}` },
+    arguments: args,
+    _meta: { "ai.opencode/sessionID": `native-${session.id}` },
   });
 const text = (response) => {
   assert.equal(response.error, undefined);
@@ -33,14 +30,19 @@ test("broker owns project messages, explicit reads, and scoped OpenCode notices"
   assert.equal(a.launch.env.AGENTBUS_SOCKET_DIR, undefined);
   const listing = text(await call(a, "peers_list"));
   const key = listing.match(/\(key ([^)]+)\)/)[1];
-  const notice = requestBus(b.launch.env, "agentbus/wait");
   assert.match(
     text(await call(a, "peer_send", { to: key, text: "Synthetic message" })),
     /^Sent to /,
   );
-  const notification = await notice;
-  assert.equal(notification.result.notifications[0].nativeSessionId, "native-receiver");
-  assert.doesNotMatch(JSON.stringify(notification), /Synthetic message/);
+  await f.bus.broker.drainWakes();
+  assert.equal(f.prompts.length, 1);
+  const [{ params, ...wake }] = f.prompts;
+  assert.deepEqual(wake, { id: "receiver", name: "session.prompt" });
+  assert.equal(params.sessionID, "native-receiver");
+  assert.equal(params.delivery, "queue");
+  assert.match(params.id, /^msg_[a-f0-9]{26}$/);
+  assert.match(params.text, /^agentbus: 1 new message\(s\) from /);
+  assert.doesNotMatch(JSON.stringify(params), /Synthetic message/);
   assert.match(text(await call(b, "inbox_read")), /Synthetic message/);
   assert.match(text(await call(b, "inbox_read")), /^No new messages/);
   const other = path.join(f.root, "other");
@@ -55,10 +57,11 @@ test("broker owns project messages, explicit reads, and scoped OpenCode notices"
 
 test("forged credentials and foreign process registration fail closed", async (t) => {
   const f = await busFixture(t);
-  const a = await f.prepare("one"),
-    b = await f.prepare("two");
+  const a = await f.prepare("one", "claude"),
+    b = await f.prepare("two", "claude");
   assert.ok(a.launch.env.AGENTPIER_AGENTBUS_CAPABILITY_FILE);
-  const response = await requestBus(a.launch.env, "agentbus/register", {
+  const response = await requestBus(a.launch.env, "agentbus/hook", {
+    event: "SessionStart",
     nativeSessionId: "fake",
     pid: b.native.pid,
   });
@@ -101,30 +104,20 @@ test("broker restart preserves credentials, registrations and unread messages", 
   await f.bus.ready;
   assert.equal(f.bus.broker.transport.socketPath, socket);
   assert.match(text(await call(b, "inbox_read")), /Before restart/);
-  const hint = await requestBus(b.launch.env, "agentbus/hook", {
-    event: "UserPromptSubmit",
-    nativeSessionId: "native-restart-b",
-    pid: b.native.pid,
-  });
-  assert.equal(hint.error, undefined);
-  assert.equal(hint.result.context, null);
+  assert.match(text(await call(b, "inbox_read")), /^No new messages/);
 });
 
-test("revocation releases waiters, rejects old credentials and retains history", async (t) => {
+test("revocation rejects old credentials and retains history", async (t) => {
   const f = await busFixture(t),
     a = await registered(f, "revoke-a"),
     b = await registered(f, "revoke-b");
   const key = text(await call(a, "peers_list")).match(/\(key ([^)]+)\)/)[1];
   text(await call(a, "peer_send", { to: key, text: "Keep history" }));
-  await requestBus(b.launch.env, "agentbus/wait");
   const credential = JSON.parse(
     fs.readFileSync(b.launch.env.AGENTPIER_AGENTBUS_CAPABILITY_FILE),
   );
-  const wait = requestBus(b.launch.env, "agentbus/wait", {}, credential);
-  await new Promise((resolve) => setTimeout(resolve, 20));
   f.bus.revoke(b.id);
   f.rows.get(b.id).status = "stopped";
-  assert.ok((await wait).error);
   assert.ok((await requestBus(b.launch.env, "tools/list", {}, credential)).error);
   assert.doesNotMatch(text(await call(a, "peers_list")), /revoke-b/);
   assert.equal(
@@ -155,7 +148,6 @@ test("inbox batching does not acknowledge messages beyond the response budget", 
         params: {
           name: "peer_send",
           arguments: {
-            __agentpierSession: "native-batch-a",
             to: key,
             text: `message-${i}:` + "x".repeat(15000),
           },
@@ -189,23 +181,26 @@ test("replacement rotates capability and stale async registration cannot restore
   });
   assert.ok((await requestBus(launch.env, "tools/list", {}, old)).error);
   assert.equal((await requestBus(launch.env, "tools/list")).error, undefined);
+  row.agentbus = launch.agentbus;
+  const { h } = f.bus.broker.access.record(a.id);
   let unblock, entered;
   const ready = new Promise((resolve) => (entered = resolve)),
     gate = new Promise((resolve) => (unblock = resolve));
-  const tmux = f.sessions.tmux;
-  f.sessions.tmux = async (args) => {
+  const get = f.sessions.get;
+  // The last lookup before the peer is written.
+  f.sessions.get = async (id) => {
     entered();
     await gate;
-    return tmux(args);
+    return get(id);
   };
-  const registration = requestBus(launch.env, "agentbus/register", {
-    nativeSessionId: "native-rotate",
-    pid: a.native.pid,
-  });
+  const registration = f.bus.broker.hostRegistration.refresh([row]);
   await ready;
   f.bus.revoke(a.id);
   unblock();
-  assert.ok((await registration).error);
+  await registration;
+  const { trustedPeers } =
+    await import("../../server/features/agentbus/agentbus-runtime.js");
+  assert.deepEqual(trustedPeers(h), []);
 });
 
 test("cancelled reads and concurrent unregister do not acknowledge unread messages", async (t) => {
@@ -231,12 +226,7 @@ test("cancelled reads and concurrent unregister do not acknowledge unread messag
     return original(id);
   };
   const controller = new AbortController();
-  const read = f.bus.broker.call(
-    credential,
-    "inbox_read",
-    { __agentpierSession: "native-race-b" },
-    controller.signal,
-  );
+  const read = f.bus.broker.call(credential, "inbox_read", {}, controller.signal);
   await ready;
   controller.abort();
   unblock();
@@ -244,25 +234,14 @@ test("cancelled reads and concurrent unregister do not acknowledge unread messag
   calls = 0;
   ready = new Promise((resolve) => (entered = resolve));
   gate = new Promise((resolve) => (unblock = resolve));
-  const stale = f.bus.broker.call(credential, "inbox_read", {
-    __agentpierSession: "native-race-b",
-  });
+  const stale = f.bus.broker.call(credential, "inbox_read");
   await ready;
   const { unregister } =
     await import("../../server/features/agentbus/agentbus-runtime.js");
   unregister(f.bus.broker.access.record(b.id).h, key);
   unblock();
-  await assert.rejects(stale, /not registered/);
+  await assert.rejects(stale, /no connection to this session/);
   f.sessions.get = original;
-  assert.equal(
-    (
-      await requestBus(b.launch.env, "agentbus/register", {
-        nativeSessionId: "native-race-b",
-        pid: b.native.pid,
-      })
-    ).error,
-    undefined,
-  );
   assert.match(text(await call(b, "inbox_read")), /Still unread/);
 });
 
@@ -307,15 +286,13 @@ test("every model-facing AgentBus text is English", async (t) => {
   const listing = text(await call(a, "peers_list"));
   assert.match(listing, /^1 peer\(s\) reachable:/);
   const key = listing.match(/\(key ([^)]+)\)/)[1];
-  const notice = requestBus(b.launch.env, "agentbus/wait");
   assert.match(text(await call(a, "peer_send", { to: key, text: "Hello" })), /^Sent to /);
-  const { notifications } = (await notice).result;
-  assert.match(notifications[0].text, /^agentbus: 1 new message\(s\) from /);
-  assert.doesNotMatch(notifications[0].text, german);
-  const summary = await requestBus(b.launch.env, "agentbus/summary", {
-    nativeSessionId: "native-english-b",
-  });
-  assert.equal(summary.result.context, "AgentBus: 1 unread message(s). Call inbox_read.");
+  await f.bus.broker.drainWakes();
+  await f.bus.broker.openCode.serverUp(b.id);
+  const [wake, hint] = f.prompts.map(({ params }) => params.text);
+  assert.match(wake, /^agentbus: 1 new message\(s\) from /);
+  assert.doesNotMatch(wake, german);
+  assert.equal(hint, "AgentBus: 1 unread message(s). Call inbox_read.");
   const read = text(await call(b, "inbox_read"));
   assert.match(read, /^1 new message\(s\)\. Sender details/);
   assert.doesNotMatch(read.split("\n")[0], german);

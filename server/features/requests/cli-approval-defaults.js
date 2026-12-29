@@ -12,7 +12,11 @@ import {
   startPlace,
 } from "./approval-place.js";
 import { touchesSecret } from "./secret-names.js";
-import { agentBusReadTools, claudeAgentBusTool } from "../agentbus/agentbus-names.js";
+import {
+  agentBusReadTools,
+  claudeAgentBusTool,
+  openCodeAgentBusTool,
+} from "../agentbus/agentbus-names.js";
 
 export { touchesSecret };
 
@@ -43,6 +47,10 @@ export const DEFAULT_ALLOWED = Object.freeze({
   // names Claude Code gives them, in a session that runs with AgentBus. `peer_send`
   // asks. See defaultClaudeTool for what such a name says about its origin.
   claudeAgentBusTools: Object.freeze(agentBusReadTools.map(claudeAgentBusTool)),
+  // The same tools under OpenCode's names. No rule in the launch's inline configuration
+  // allows them: OpenCode reads it last, so it would override the user's own `deny`.
+  // Answered here, only a request the user's rules raise is allowed (defaultOpenCodeTool).
+  openCodeAgentBusTools: Object.freeze(agentBusReadTools.map(openCodeAgentBusTool)),
   // Read-only git subcommands with the options of git-read-options.js, in the
   // project only. `git branch` only lists (no names, no -d/-m/-c); `git fetch`
   // names a remote, never a path or URL.
@@ -71,9 +79,8 @@ export const DEFAULT_ALLOWED = Object.freeze({
 
 /**
  * Whether a Claude Code tool other than the shell is on the default list. Names
- * are compared whole; no prefix or suffix of a name counts. Only Claude Code has
- * such tools (the caller checks the CLI): Codex approves MCP tools in its own
- * terminal, and OpenCode's names for them are not on the list.
+ * are compared whole; no prefix or suffix of a name counts. The caller checks the CLI:
+ * Codex approves MCP tools in its own terminal, OpenCode has defaultOpenCodeTool.
  *
  * An AgentBus name counts only when the session was started with AgentBus
  * (`agentBus`). Claude Code builds `mcp__plugin_<plugin>_<server>__<tool>` from the
@@ -91,6 +98,16 @@ export function defaultClaudeTool(tool, { agentBus = false } = {}) {
     DEFAULT_ALLOWED.claudeTools.includes(tool) ||
     (agentBus === true && DEFAULT_ALLOWED.claudeAgentBusTools.includes(tool))
   );
+}
+
+/**
+ * Whether an OpenCode tool other than the shell is on the default list, in a session
+ * started with AgentBus. OpenCode builds `<server>_<tool>`; AgentPier's own server
+ * replaces one of that name from the user's configuration, but the name is no proof of
+ * origin either: a server `agentpier` with a tool `agentbus_peers_list` has it too.
+ */
+export function defaultOpenCodeTool(tool, { agentBus = false } = {}) {
+  return agentBus === true && DEFAULT_ALLOWED.openCodeAgentBusTools.includes(tool);
 }
 
 // The git subcommands that run nothing a repository configures.

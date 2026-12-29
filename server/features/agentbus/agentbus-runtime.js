@@ -1,5 +1,4 @@
 import path from "node:path";
-import { createHash } from "node:crypto";
 import * as runtime from "../../../vendor/agentbus/agentpier/runtime.js";
 import * as peers from "../../../vendor/agentbus/core/peers.js";
 import { nudge } from "../../../vendor/agentbus/core/nudge.js";
@@ -15,8 +14,9 @@ export const registerPeer = (ctx, nativeSessionId, options) =>
   runtime.registerPeer({ ...ctx, peerHome: peerHome(ctx.h) }, nativeSessionId, options);
 export const register = (home, peer) => peers.register(peerHome(home), peer);
 export const unregister = (home, key) => peers.unregister(peerHome(home), key);
-// How each runtime is woken, from the peer the broker registered and the launch the
-// server kept. Null means no wake channel right now; a throw means none at all.
+// How Codex and Claude Code are woken, from the peer the broker registered and the
+// launch the server kept (OpenCode: agentbus-opencode-prompts.js). Null means no wake channel
+// right now; a throw means none at all.
 const wakeTargets = {
   codex: (current, launch) => ({
     kind: "codex-queue",
@@ -36,17 +36,6 @@ const wakeTargets = {
       pid: entry.pid,
     };
   },
-  opencode(current, launch, deps, home) {
-    if (!current.socketPath) return null;
-    // The pathname is derived from this project and process, never from peer input.
-    const hash = createHash("sha256").update(home).digest("hex").slice(0, 12);
-    const socketRoot = `/tmp/ap-bus-${process.getuid?.() || 0}-${hash}`;
-    return {
-      kind: "oc-sock",
-      socketPath: path.join(socketRoot, `${current.pid}.sock`),
-      sessionId: current.nativeSessionId,
-    };
-  },
 };
 
 /**
@@ -63,7 +52,7 @@ export async function trustedNudge(home, launch, peer, text, from, deps = {}) {
   if (!current || current.agentpierSessionId !== launch?.id) return false;
   let wake;
   try {
-    wake = wakeTargets[current.runtime]?.(current, launch, deps, home);
+    wake = wakeTargets[current.runtime]?.(current, launch, deps);
   } catch {
     return false;
   }

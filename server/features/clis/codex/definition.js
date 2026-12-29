@@ -56,7 +56,7 @@ const definition = {
     keychainCredentials: false,
     transcriptIndex: true,
     npmPlugins: false,
-    pluginBridge: false,
+    hostRegistration: false,
     clearResetsBinding: true,
     typedCommandArguments: false,
   },

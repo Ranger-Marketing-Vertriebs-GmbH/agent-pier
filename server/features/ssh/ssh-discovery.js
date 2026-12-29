@@ -5,7 +5,6 @@ import { cliDriver } from "../clis/drivers.js";
 import { failure } from "../memory/memory-validation.js";
 
 const script = fileURLToPath(new URL("./ssh-hook.js", import.meta.url));
-const pluginUrl = new URL("./ssh-opencode.js", import.meta.url).href;
 
 // Called with the launch's private args/env copies and the existing Claude plugin folder.
 export function prepareSshDiscovery({ tool, folder, args, env }) {
@@ -15,8 +14,6 @@ export function prepareSshDiscovery({ tool, folder, args, env }) {
     Object.assign(failure(serverMessages.ssh.discoveryFailed, 409), {
       code: "SSH_DISCOVERY_CONFIG",
     });
-  cliDriver(tool).addReminder(
-    { args, env },
-    { name: "SSH", script, pluginUrl, folder, invalid },
-  );
+  // OpenCode has no start hook: its model reads the MCP server's own instructions.
+  cliDriver(tool).addReminder?.({ args, env }, { name: "SSH", script, folder, invalid });
 }

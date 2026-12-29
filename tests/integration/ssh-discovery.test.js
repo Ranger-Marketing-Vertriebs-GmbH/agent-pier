@@ -82,28 +82,13 @@ test("Claude discovery extends the ssh plugin without replacing existing hooks",
   checkReminder(run(config.hooks.SessionStart[1].hooks[0].command));
 });
 
-test("OpenCode preserves config and adds a static reminder with its native MCP name", async (t) => {
-  const original = {
-    plugin: ["file:///agentbus.js"],
-    provider: { local: {} },
-    mcp: { other: { enabled: true } },
-  };
-  const env = { OPENCODE_CONFIG_CONTENT: JSON.stringify(original) };
-  await prepare({ tool: "opencode", folder: directory(t), args: [], env });
-  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
-  assert.deepEqual(config.provider, original.provider);
-  assert.deepEqual(config.mcp, original.mcp);
-  assert.equal(config.plugin[0], original.plugin[0]);
-  assert.equal(config.plugin.length, 2);
-  const plugin = await import(config.plugin[1]);
-  const hooks = await plugin.default();
-  const output = { system: ["existing context"] };
-  await hooks["experimental.chat.system.transform"]({}, output);
-  assert.equal(output.system[0], "existing context");
-  assert.match(output.system[1], /agentpier_ssh_ssh_list_keys/);
-  assert.ok(output.system[1].length < 2000);
-  await hooks["experimental.chat.system.transform"]({}, output);
-  assert.equal(output.system.length, 2);
+test("OpenCode has no start hook and its configuration stays unchanged", async (t) => {
+  const launch = { args: [], env: { OPENCODE_CONFIG_CONTENT: '{"provider":{}}' } };
+  await prepare({ tool: "opencode", folder: directory(t), ...launch });
+  assert.deepEqual(launch, {
+    args: [],
+    env: { OPENCODE_CONFIG_CONTENT: '{"provider":{}}' },
+  });
 });
 
 test("hook rejects malformed and oversized payloads without reflecting input", () => {
@@ -141,15 +126,6 @@ test("discovery creates first native hooks and rejects incompatible config", asy
     prepare({ tool: "codex", folder, args: ["-c", "hooks.SessionStart=false"], env: {} }),
     { status: 409, code: "SSH_DISCOVERY_CONFIG" },
   );
-  await assert.rejects(
-    prepare({
-      tool: "opencode",
-      folder,
-      args: [],
-      env: { OPENCODE_CONFIG_CONTENT: '{"plugin":"file:///existing.js"}' },
-    }),
-    { status: 409, code: "SSH_DISCOVERY_CONFIG" },
-  );
 });
 
 for (const tool of ["codex", "claude", "opencode"]) {
@@ -165,7 +141,7 @@ for (const tool of ["codex", "claude", "opencode"]) {
     fs.mkdirSync(user);
     const env =
       tool === "opencode"
-        ? { OPENCODE_CONFIG_CONTENT: JSON.stringify({ plugin: ["file:///user.js"] }) }
+        ? { OPENCODE_CONFIG_CONTENT: JSON.stringify({ plugins: ["file:///user.js"] }) }
         : {};
     const initial = {
       command: process.execPath,
@@ -235,14 +211,9 @@ for (const tool of ["codex", "claude", "opencode"]) {
           1,
         );
     } else {
-      const plugins = JSON.parse(result.env.OPENCODE_CONFIG_CONTENT).plugin;
-      assert.equal(plugins.length, 4);
-      assert.equal(plugins[0], "file:///user.js");
-      for (const name of ["agentbus", "memory", "ssh"])
-        assert.equal(
-          plugins.filter((plugin) => plugin.endsWith(`${name}-opencode.js`)).length,
-          1,
-        );
+      const { plugins, mcp } = JSON.parse(result.env.OPENCODE_CONFIG_CONTENT);
+      assert.deepEqual(plugins, ["file:///user.js"]);
+      assert.deepEqual(Object.keys(mcp.servers), ["agentpier_agentbus", "agentpier_ssh"]);
     }
   });
 }

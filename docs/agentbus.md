@@ -7,8 +7,8 @@ the `agentpier_agentbus` MCP server by URL through the
 session's capability as bearer (without the door, a stdio relay the CLI spawns does the
 same). They receive only that socket's address or the door's URL and a session capability
 file, plus, with the door, a copy of the capability's token for the MCP server: in Codex's
-launch variable `AGENTPIER_AGENTBUS_TOKEN` and in Claude Code's private plugin `.mcp.json`
-(OpenCode's plugin reads it from the capability file); see
+launch variable `AGENTPIER_AGENTBUS_TOKEN`, in Claude Code's private plugin `.mcp.json`
+and in OpenCode's inline configuration (`OPENCODE_CONFIG_CONTENT`); see
 [session tools door](mcp.md#session-tools-door). They do not receive the shared queue
 directory or run `ps`. This boundary applies
 to ordinary interactive and pipeline sessions independently of optional sandboxing.
@@ -59,15 +59,31 @@ peers, as running but not joined yet, so an agent can tell the user to send that
 session a prompt instead of concluding that it does not exist. `inbox_read` starts
 no lookup.
 
-OpenCode uses an outgoing, authenticated long poll for notices; it exposes no
-inbound AgentBus socket. The plugin registers root conversations and attaches the
-exact native conversation ID to MCP calls. Notices target that conversation only;
-deleted conversations and child sessions are not redirected to another session.
-Long polls keep reconnecting with bounded backoff until the conversation is deleted
-or the plugin is disposed. Prompt context uses an authenticated, read-only summary;
-only missing registration triggers process verification again. The host supplies
-its Node executable for MCP launches, independently of OpenCode's compiled runtime. Notices never contain message bodies
-and never read or acknowledge the inbox automatically.
+OpenCode has no hooks, so AgentPier registers its sessions itself, from the
+conversation and server process that the session's launch reports
+(`server/features/requests/opencode-launch.js`): when the server comes up, when the
+session itself or a peer uses an AgentBus tool, and when the overview is read. A peer is
+the conversation the terminal shows. After the user opens another one, the session is
+that conversation's peer; unread messages stay with the earlier one until it is opened
+again. OpenCode names the calling conversation in each MCP call
+(`_meta["ai.opencode/sessionID"]`), and a call from a subagent is refused.
+
+An OpenCode session is woken by a prompt that AgentPier hands to its launch over the
+native request channel (`session.prompt`, `agentbus-opencode-prompts.js`) and the launch
+to the session's own server. The prompt is queued: it never interrupts a running turn and
+has a turn of its own after it. The launch refuses it once the terminal shows another
+conversation. As with Codex, one prompt announces a whole unread batch. When the server
+comes up with messages still unread (a reload, a restart of AgentPier), a notice joins
+the session's next turn without starting one, and never repeats a wake that OpenCode
+already took. Without a connection to the launch the session is not reachable:
+`peers_list` names it after the reachable peers, `peer_send` answers `UNKNOWN_PEER` and
+the overview says that the connection to its OpenCode server is missing.
+
+A headless OpenCode pipeline turn has no such launch. It can list peers, send and read,
+but no peer can reach it.
+
+Notices never contain message bodies and never read or acknowledge the inbox
+automatically.
 
 ## Tool approvals
 
@@ -78,7 +94,12 @@ itself, recorded as `allow-default`; `peer_send` shows its approval card. The
 names come from `server/features/agentbus/agentbus-names.js`, which the plugin
 registration and the default list share; see
 [Remembered and default approvals](inbox.md#remembered-and-default-approvals).
-Codex approves MCP tools in its own terminal. OpenCode sessions are unchanged.
+In an OpenCode session started with AgentBus the same holds for the two tools under
+OpenCode's names (`agentpier_agentbus_peers_list`, `agentpier_agentbus_inbox_read`):
+OpenCode asks only where the user's own rules say so. AgentPier writes no rule for them
+into the launch, because OpenCode reads the launch's configuration last and such a rule
+would override a `deny` of the user's.
+Codex approves MCP tools in its own terminal.
 
 ## Durable delivery
 
@@ -129,8 +150,7 @@ and both views read again every 60 s while visible as a safety net
 ([Live channel](architecture.md#live-channel)). Existing queue databases and valid legacy inbox files remain
 compatible. Opening a project imports valid `inbox/<peer>/pending` and `done`
 records into SQLite; invalid records remain in place for diagnostics. Legacy
-Node/Bun interoperability tests remain as migration coverage, but the current
-OpenCode adapter does not open SQLite.
+Node/Bun interoperability tests remain as migration coverage; no CLI opens SQLite.
 
 ## Send budget
 
@@ -153,8 +173,8 @@ until the oldest send leaves the minute window, so a fan-out can wait and
 continue. Pair and chain refusals tell the agent not to retry but to tell the
 user or wait for their instruction; a chain refusal allows a new thread without
 `replyTo` only if the user asked for further coordination. Sender limits apply
-per peer key: an OpenCode peer key belongs to one native conversation, so
-several conversations in one OpenCode process each have their own budget.
+per peer key: an OpenCode peer key belongs to one native conversation, so each
+conversation opened in an OpenCode session has its own budget.
 AgentPier logs each refusal with the limit and both peer keys, never the message
 text. The limits are not configurable in the UI. Wake hints ask every runtime to
 reply only when needed.

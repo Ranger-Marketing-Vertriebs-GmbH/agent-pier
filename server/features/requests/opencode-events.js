@@ -311,6 +311,20 @@ export function followOpenCode({
         { signal, timeoutMs: COMMAND_TIMEOUT_MS },
       );
     },
+    /**
+     * Gives the conversation `sessionID` a prompt, never another one the user opened
+     * since. `delivery`, `id` (one OpenCode takes once) and `resume` are the server's
+     * own terms; without `resume` an idle session starts.
+     */
+    async "session.prompt"({ sessionID, id, text, delivery, resume }) {
+      if (typeof text !== "string" || !text) throw Error("invalid prompt");
+      if (sessionID !== current) throw Error("another conversation is open");
+      await client.post(
+        `/api/session/${current}/prompt`,
+        { id, text, delivery, resume },
+        { signal, timeoutMs: COMMAND_TIMEOUT_MS },
+      );
+    },
   };
   channel.onCommand = async (name, params) => {
     if (!Object.hasOwn(commands, name)) throw Error("unknown command");

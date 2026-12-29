@@ -699,3 +699,28 @@ test("session.model switches the followed session's model", async (t) => {
     id: "b/c",
   });
 });
+
+test("session.prompt reaches only the conversation it names", async (t) => {
+  const f = await follow(t);
+  const { onCommand } = f.channel;
+  const prompt = { id: "msg_notice", text: "New message", delivery: "queue" };
+  f.server.requests.length = 0;
+  for (const params of [undefined, { sessionID: OWN }, { sessionID: OWN, text: 1 }])
+    await assert.rejects(onCommand("session.prompt", params), {
+      message: "invalid prompt",
+    });
+  for (const sessionID of [OTHER, CHILD, undefined])
+    await assert.rejects(onCommand("session.prompt", { ...prompt, sessionID }), {
+      message: "another conversation is open",
+    });
+  assert.deepEqual(f.server.requests, []);
+  await onCommand("session.prompt", { ...prompt, sessionID: OWN });
+  await onCommand("session.prompt", { ...prompt, sessionID: OWN, resume: false });
+  assert.deepEqual(
+    f.server.requests.map(({ method, path, body }) => [method, path, body]),
+    [
+      ["POST", `/api/session/${OWN}/prompt`, prompt],
+      ["POST", `/api/session/${OWN}/prompt`, { ...prompt, resume: false }],
+    ],
+  );
+});

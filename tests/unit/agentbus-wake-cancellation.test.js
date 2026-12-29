@@ -30,7 +30,7 @@ async function bounded(promise) {
     clearTimeout(timer);
   }
 }
-for (const kind of ["cc-socks", "oc-sock"]) {
+for (const kind of ["cc-socks"]) {
   for (const connected of [false, true]) {
     test(`${kind} abort destroys ${connected ? "connected" : "pending"} socket and prevents late writes`, async (t) => {
       const socket = pendingSocket(t);

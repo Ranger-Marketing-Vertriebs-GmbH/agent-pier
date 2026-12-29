@@ -351,12 +351,13 @@ async function relayApp(t, opencode, userConfig) {
     ...f,
     app,
     events,
-    async start(launchMode) {
+    async start(launchMode, { agentbus = false, ...options } = {}) {
       const session = await app.launch({
         accountId: account.id,
         cwd: f.project,
-        agentbus: false,
+        agentbus,
         launchMode,
+        ...options,
       });
       const target = `${app.sessions.target(session.id)}:0.0`;
       const screen = async () =>
@@ -630,4 +631,97 @@ test("in Auto mode no request reaches the chat", async (t) => {
   // The server asked for both; the terminal UI approved them at once.
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.deepEqual(f.events, []);
+});
+
+test("OpenCode sessions list, write to and wake each other over AgentBus", async (t) => {
+  // Everything asks: AgentPier answers for the AgentBus tools that only read.
+  const opencode = await realOpenCode(t, { config: { permissions: [ASK] } });
+  if (!opencode) return;
+  const f = await relayApp(t, opencode);
+  const a = await f.start("default", { agentbus: true, agentpierTools: true });
+  const b = await f.start("default", { agentbus: true, agentpierTools: true });
+  const { requests } = opencode.provider;
+  const result = async (session, tool, input = {}) => {
+    const mark = requests.length;
+    await session.call(`agentpier_agentbus_${tool}`, input);
+    if (tool === "peer_send")
+      await session.answer(await session.asked(forTool(`agentpier_agentbus_${tool}`)), {
+        choice: "once",
+      });
+    const answered = await until(
+      () => requests.slice(mark).find(({ role }) => role === "tool"),
+      async () => `the result of ${tool}; the pane shows:\n${await session.screen()}`,
+    );
+    await session.idle();
+    return answered;
+  };
+
+  const listed = await result(a, "peers_list");
+  assert.match(listed.text, /^1 peer\(s\) reachable:/);
+  const [, key] = listed.text.match(/\(key ([^)]+)\)/);
+  assert.ok(key.endsWith(`--${b.id}`));
+  // Every tool by its own name, and what the servers say about themselves.
+  for (const name of [
+    "agentpier_agentbus_inbox_read",
+    "agentpier_memory_memory_search",
+    "agentpier_ssh_ssh_list_hosts",
+    "agentpier_session_projects_list",
+  ])
+    assert.ok(listed.tools.includes(name), name);
+  const [{ text: system }] = listed.messages;
+  assert.match(system, /AgentBus connects this session/);
+  assert.match(system, /Shared project memory/);
+  assert.match(system, /agentpier_ssh_ssh_list_keys/);
+
+  const mark = requests.length;
+  const sent = await result(a, "peer_send", { to: key, text: "Hello from the first" });
+  assert.match(sent.text, /^Sent to /);
+  // The idle session starts a turn of its own about the message.
+  const woken = await until(
+    () => requests.slice(mark).find(({ text }) => /^agentbus: 1 new message/.test(text)),
+    async () => `the wake; the pane shows:\n${await b.screen()}`,
+  );
+  assert.equal(woken.role, "user");
+  await b.idle();
+  const { data: messages } = await b.client.get(`/api/session/${b.id}/message`);
+  assert.ok(messages.some(({ type, text }) => type === "user" && text === woken.text));
+  const read = await result(b, "inbox_read");
+  assert.match(read.text, /Hello from the first/);
+  assert.equal(
+    f.events.filter(({ details }) => details.decision === "allow-default").length,
+    2,
+  );
+
+  // A subagent is not the conversation its peers know.
+  const before = requests.length;
+  await a.call("subagent", {
+    agent: "general",
+    description: "sub task",
+    prompt: "TOOL:agentpier_agentbus_inbox_read {}",
+  });
+  await a.answer(await a.asked(forTool("subagent")), { choice: "once" });
+  const refused = await until(
+    () => requests.slice(before).find(({ text }) => text.includes("NOT_REGISTERED")),
+    async () => `the refusal; the pane shows:\n${await a.screen()}`,
+  );
+  assert.match(refused.text, /not to a subagent/);
+  await a.idle();
+
+  // A message during a turn waits for its end and then has a turn of its own.
+  await b.client.post(`/api/session/${b.id}/prompt`, { text: "SLOW work" });
+  await until(
+    () => requests.some(({ text }) => text === "SLOW work"),
+    () => "the running turn",
+  );
+  const running = requests.length;
+  await result(a, "peer_send", { to: key, text: "While you work" });
+  const queued = await until(
+    () =>
+      requests.slice(running).find(({ text }) => /^agentbus: 1 new message/.test(text)),
+    async () => `the queued wake; the pane shows:\n${await b.screen()}`,
+  );
+  const answers = queued.messages.map(({ role, text }) => [role, text]);
+  assert.deepEqual(answers.at(-2), ["assistant", "SPIKE-OK"], "the turn was not cut off");
+  assert.deepEqual(answers.at(-3), ["user", "SLOW work"]);
+  await b.idle();
 });

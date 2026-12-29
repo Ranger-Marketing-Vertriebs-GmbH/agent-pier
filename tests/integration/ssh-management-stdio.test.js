@@ -115,6 +115,15 @@ test(
       session = await f.session("stdio");
     const mcp = transport(t, f.dataDir, session.credentialFile);
     try {
+      const instructions = async (name) =>
+        (await mcp.request("initialize", { clientInfo: { name, version: "1" } })).result
+          .instructions;
+      // OpenCode has no start hook, so its server says what the others' hook says.
+      const plain = await instructions("claude-code");
+      const openCode = await instructions("opencode");
+      assert.doesNotMatch(plain, /Project SSH tools are available/);
+      assert.ok(openCode.startsWith(`${plain} Project SSH tools are available`));
+      assert.match(openCode, /hosts with agentpier_ssh_ssh_list_hosts/);
       const names = await mcp.initialize();
       for (const name of [
         "ssh_generate_key",

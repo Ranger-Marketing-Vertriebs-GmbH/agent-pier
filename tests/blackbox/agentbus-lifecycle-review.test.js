@@ -63,26 +63,18 @@ test("legacy AgentBus sessions require reload and cannot discover broker peers",
   const oldCtx = f.bus.broker.access.record(old.id);
   registerPeer(oldCtx, "legacy-native", { pid: old.native.pid });
   f.rows.get(old.id).agentbus.version = "agentpier-1";
-  assert.equal(
-    (
-      await requestBus(fresh.launch.env, "agentbus/register", {
-        nativeSessionId: "fresh-native",
-        pid: fresh.native.pid,
-      })
-    ).error,
-    undefined,
-  );
+  f.natives.set(fresh.id, "fresh-native");
   const overview = await f.bus.list();
   const legacy = overview.projects[0].sessions.find((row) => row.id === old.id);
   assert.equal(legacy.registered, false);
   assert.equal(legacy.reasonCode, "AGENTBUS_RELOAD_REQUIRED");
   const oldPeers = await toolsFor(oldCtx)
     .find((tool) => tool.name === "peers_list")
-    .run({ __agentpierSession: "legacy-native" });
+    .run({});
   assert.doesNotMatch(oldPeers, /fresh/);
   const newPeers = await requestBus(fresh.launch.env, "tools/call", {
     name: "peers_list",
-    arguments: { __agentpierSession: "fresh-native" },
+    arguments: {},
   });
   assert.doesNotMatch(newPeers.result.content[0].text, /legacy-native/);
   assert.ok((await requestBus(old.launch.env, "tools/list")).error);
@@ -146,6 +138,6 @@ test("the overview names its notice and pending registrations with stable keys",
   const byId = (id) => rows.find((row) => row.id === id);
   assert.equal(byId(codex.id).registered, false);
   assert.equal(byId(codex.id).reasonKey, "agentbus.codexRegistrationPending");
-  assert.equal(byId(opencode.id).reasonKey, "agentbus.nativeRegistrationPending");
+  assert.equal(byId(opencode.id).reasonKey, "agentbus.serverConnectionPending");
   assert.ok(byId(codex.id).reason);
 });

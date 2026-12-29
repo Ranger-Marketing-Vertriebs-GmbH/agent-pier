@@ -1,11 +1,12 @@
 import { AgentBusBroker } from "./agentbus-broker.js";
+import { hostRegistered } from "./agentbus-host-registration.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { shellQuote as quote } from "../../lib/launch-serialization.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { problem } from "../../lib/storage.js";
 import {
   trustedIdentities,
@@ -28,8 +29,9 @@ const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 // Why a running session has not joined the bus yet: German text for logs and older
 // clients, and a stable key the browser translates.
 function registrationPending(tool) {
-  const key =
-    isCodingCli(tool) && cliDefinition(tool).capabilities.hookTrust
+  const key = hostRegistered(tool)
+    ? "serverConnectionPending"
+    : isCodingCli(tool) && cliDefinition(tool).capabilities.hookTrust
       ? "codexRegistrationPending"
       : "nativeRegistrationPending";
   return { reason: serverMessages.agentbus[key], reasonKey: `agentbus.${key}` };
@@ -42,6 +44,7 @@ export class AgentBus {
     accounts,
     sessions,
     bindings,
+    commands,
     classifyFolder,
   }) {
     this.dataDir = fs.realpathSync(dataDir);
@@ -52,9 +55,14 @@ export class AgentBus {
     this.accounts = accounts;
     this.sessions = sessions;
     this.bindings = bindings;
+    // Reaches the launch of an OpenCode session (requests/native-commands.js).
+    this.commands = commands;
     this.root = path.join(this.dataDir, "agentbus");
     this.queues = new Map();
     this.broker = new AgentBusBroker(this);
+    // An OpenCode session joins once its server answers; a peer lookup retries.
+    if (commands)
+      commands.onServer = (id) => void this.broker.openCode.serverUp(id).catch(() => {});
     this.ready = this.broker.ready;
   }
 
@@ -127,7 +135,6 @@ export class AgentBus {
     const mcp = path.join(adapters, "agentbus-mcp.js");
     const hook = path.join(adapters, "agentbus-hook.js");
     const bridgeEnv = {
-      AGENTPIER_AGENTBUS_NODE: process.execPath,
       AGENTPIER_AGENTBUS_SOCKET: this.broker.transport.socketPath,
       AGENTPIER_AGENTBUS_CAPABILITY_FILE: path.join(
         this.root,
@@ -137,10 +144,8 @@ export class AgentBus {
       ),
     };
     const driver = cliDriver(selected.tool);
-    // Through the session tools door when it can be reached (the OpenCode plugin builds
-    // its entry from this URL and the capability file), else the stdio relay.
+    // Through the session tools door when it can be reached, else the stdio relay.
     const url = this.door?.reach("agentbus", driver, env);
-    if (url) bridgeEnv.AGENTPIER_AGENTBUS_URL = url;
     Object.assign(env, bridgeEnv);
     if (!driver.addSessionHooks) throw problem(serverMessages.common.unknownCliTool);
     const plugin = path.join(home, "adapters", id);
@@ -176,7 +181,6 @@ export class AgentBus {
             license: "MIT",
           },
           write: writeJsonAtomic,
-          pluginUrl: pathToFileURL(path.join(adapters, "agentbus-opencode.js")).href,
           invalid: () =>
             problem(serverMessages.common.invalidTemporaryOpenCodeConfig, 409),
           quote,
@@ -213,6 +217,7 @@ export class AgentBus {
   async list() {
     const projects = new Map();
     const sessions = await this.sessions.list();
+    await this.broker.hostRegistration.refresh(sessions);
     for (const session of sessions) {
       if (
         !session.agentbus?.enabled ||
@@ -258,6 +263,7 @@ export class AgentBus {
         !reloadRequired &&
         session.status === "running" &&
         Boolean(generation) &&
+        this.broker.hostRegistration.reachable(session) &&
         peers.some((peer) => peer.alive && peer.brokerGeneration === generation);
       project.sessions.push({
         id: session.id,

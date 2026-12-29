@@ -38,24 +38,32 @@ export function englishTool({ name, description, inputSchema }) {
 }
 
 /**
- * `waiting` names running sessions of the project that have not joined the bus, so
- * an agent can tell "not there" from "there, but not reachable yet".
+ * `waiting` names running sessions of the project that have not joined the bus and
+ * `unreachable` those AgentPier has no connection to right now, so an agent can tell
+ * "not there" from "there, but not reachable yet".
  */
-export function formatPeers(peers, waiting = []) {
+export function formatPeers(peers, waiting = [], unreachable = []) {
   const reachable = peers.length
     ? [
         `${peers.length} peer(s) reachable:`,
         ...peers.map((p) => `- ${p.runtime}:${p.name}  cwd=${p.cwd}  (key ${p.key})`),
       ]
     : ["No other AgentBus peers are reachable."];
-  if (!waiting.length) return reachable.join("\n");
-  return [
-    ...reachable,
-    "",
-    `${waiting.length} other session(s) in this project are running but have not joined AgentBus yet and cannot receive messages:`,
-    ...waiting.map((name) => `- ${name}`),
-    "A session joins with its next prompt. If you need one of them, tell the user to send it a prompt, then call peers_list again.",
-  ].join("\n");
+  if (waiting.length)
+    reachable.push(
+      "",
+      `${waiting.length} other session(s) in this project are running but have not joined AgentBus yet and cannot receive messages:`,
+      ...waiting.map((name) => `- ${name}`),
+      "A session joins with its next prompt. If you need one of them, tell the user to send it a prompt, then call peers_list again.",
+    );
+  if (unreachable.length)
+    reachable.push(
+      "",
+      `${unreachable.length} other session(s) in this project are running but not reachable right now and cannot receive messages:`,
+      ...unreachable.map((name) => `- ${name}`),
+      "They are still starting, or AgentPier has no connection to them. If you need one of them, call peers_list again in a few seconds.",
+    );
+  return reachable.join("\n");
 }
 
 const escapeFrame = (s) =>

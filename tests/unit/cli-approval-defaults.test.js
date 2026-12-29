@@ -9,6 +9,7 @@ import {
   DEFAULT_ALLOWED,
   defaultSegments,
   defaultClaudeTool,
+  defaultOpenCodeTool,
   printScript,
   substitution,
 } from "../../server/features/requests/cli-approval-defaults.js";
@@ -149,6 +150,31 @@ test("the AgentBus tools that only read are default-allowed for Claude with Agen
     assert.equal(defaultClaudeTool(name, withBus), false, String(name));
   assert.equal(defaultClaudeTool("EnterWorktree"), true);
   assert.equal(defaultClaudeTool("ExitWorktree", withBus), true);
+});
+
+test("the AgentBus tools that only read are default-allowed for OpenCode with AgentBus", () => {
+  // `<server>_<tool>`, as a real OpenCode asks about them.
+  const names = ["agentpier_agentbus_peers_list", "agentpier_agentbus_inbox_read"];
+  assert.deepEqual(DEFAULT_ALLOWED.openCodeAgentBusTools, names);
+  assert.equal(Object.isFrozen(DEFAULT_ALLOWED.openCodeAgentBusTools), true);
+  const withBus = { agentBus: true };
+  for (const name of names) {
+    assert.equal(defaultOpenCodeTool(name, withBus), true, name);
+    assert.equal(defaultOpenCodeTool(name), false, name);
+    assert.equal(defaultOpenCodeTool(name, { agentBus: "yes" }), false, name);
+  }
+  for (const name of [
+    "agentpier_agentbus_peer_send",
+    "agentpier_agentbus_inbox_read ",
+    "agentpier_agentbus_*",
+    "other_inbox_read",
+    "inbox_read",
+    "EnterWorktree",
+    "",
+    undefined,
+    [names[0]],
+  ])
+    assert.equal(defaultOpenCodeTool(name, withBus), false, String(name));
 });
 
 test("the default list names AgentBus as its Claude plugin registers it", async () => {

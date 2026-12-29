@@ -140,15 +140,17 @@ const modelArgument = (launch, modelId) => {
  * inlineMcpNames(env): the MCP server names the launch environment already holds
  *   inline (OpenCode's OPENCODE_CONFIG_CONTENT, throws when invalid; others `[]`).
  * addSessionHooks(launch, { name, script, events, server, pluginFolder, manifest, write,
- *   pluginUrl, invalid, quote }): adds a session integration's hooks
+ *   invalid, quote }): adds a session integration's hooks
  *   (`events: { [event]: timeoutSeconds }`, each running `script` with the event) and its
  *   MCP `server`: Codex `-c hooks.<event>=` overrides with the managed hook `name`, a
- *   Claude Code plugin from `pluginFolder()`, or the OpenCode `pluginUrl` (no server).
+ *   Claude Code plugin from `pluginFolder()`, or for OpenCode the server alone.
  * addPluginFolder?(launch, { folder, manifest, write }): makes `folder` a plugin of the
  *   launch and returns it (Claude Code), so addReminder has a plugin to write into.
- * addReminder(launch, { name, script, pluginUrl, folder, invalid }): adds a start hook
- *   (Codex hook `name` running `script`, a SessionStart hook in the Claude plugin
- *   `folder`, or the OpenCode `pluginUrl`).
+ * addReminder?(launch, { name, script, folder, invalid }): adds a start hook (Codex hook
+ *   `name` running `script`, or a SessionStart hook in the Claude plugin `folder`);
+ *   absent for a CLI without hooks, whose model reads the MCP servers' instructions.
+ * addInstructions?(launch, file, { invalid }): gives the model the text of `file`, which
+ *   the CLI follows (OpenCode, instead of a start hook).
  * prepareRequests({ broker, id, file, folder, args, env, grants }, launch): starts the
  *   CLI's approval relay in the launch's own request `folder` (it holds the launch
  *   `file`), changing `args`, `env` and `grants` in place; may return the
@@ -158,6 +160,8 @@ const modelArgument = (launch, modelId) => {
  *   launch names before that file is written (Claude Code's hook dispatcher),
  *   wrapsEveryLaunch: a task-profile launch goes through prepareRequests too and pins
  *   its session id, as the CLI must not run without its wrapper (OpenCode) }.
+ * defaultAllowed?(tool, { agentBus }): whether AgentPier allows a request for `tool`
+ *   itself (requests/cli-approval-defaults.js);
  * shellToolName: the tool whose requests carry a shell command line;
  *   formerShellToolName?: its name in approvals remembered before (OpenCode).
  * startupDialogs: { [presentation]: answer(broker, entry, choice) } for the startup
@@ -260,12 +264,14 @@ export function cliDriver(id) {
       addSessionHooks: sessions[id].addSessionHooks,
       addPluginFolder: sessions[id].addPluginFolder,
       addReminder: sessions[id].addReminder,
+      addInstructions: sessions[id].addInstructions,
       runtimeInterpreter: sessions[id].runtimeInterpreter,
       inlineMcpNames: sessions[id].inlineMcpNames,
       grantDirectory: sessions[id].grantDirectory,
       sandboxLaunch: sandboxes[id]?.sandboxLaunch,
       loginStore: loginStores[id] ? { ...loginStores[id] } : null,
       prepareRequests: requests[id].prepareRequests,
+      defaultAllowed: requests[id].defaultAllowed,
       shellToolName: requests[id].shellToolName,
       formerShellToolName: requests[id].formerShellToolName,
       requests: {

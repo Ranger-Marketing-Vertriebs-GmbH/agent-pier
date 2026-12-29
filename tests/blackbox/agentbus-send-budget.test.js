@@ -7,11 +7,7 @@ const refusalHint = /do not retry; tell the user or wait for their instruction/i
 
 async function registered(f, id) {
   const result = await f.prepare(id);
-  const response = await requestBus(result.launch.env, "agentbus/register", {
-    nativeSessionId: `native-${id}`,
-    pid: result.native.pid,
-  });
-  assert.equal(response.error, undefined, JSON.stringify(response));
+  f.natives.set(id, `native-${id}`);
   return result;
 }
 
@@ -67,7 +63,7 @@ async function budgetFixture(t, ids = ["alpha", "beta"]) {
 const call = (session, name, args = {}) =>
   requestBus(session.launch.env, "tools/call", {
     name,
-    arguments: { ...args, __agentpierSession: `native-${session.id}` },
+    arguments: args,
   });
 
 test("a scripted reply loop stops at the reply depth limit for both peers", async (t) => {

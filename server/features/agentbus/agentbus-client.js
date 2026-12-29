@@ -41,7 +41,7 @@ export function agentbusClient(env = process.env) {
         reject(Error("AgentBus request too large."));
         return;
       }
-      const timeout = message.method === "agentbus/wait" ? 25000 : 10000;
+      const timeout = 10000;
       const request = http.request(
         {
           socketPath,
@@ -92,7 +92,5 @@ export function agentbusClient(env = process.env) {
       request.once("error", () => reject(Error("AgentBus unavailable.")));
       request.end(body);
     });
-  // The same bearer for the session tools door (agentbus-opencode.js).
-  relay.authorization = authorization;
   return relay;
 }

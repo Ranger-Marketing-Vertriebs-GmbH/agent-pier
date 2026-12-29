@@ -16,9 +16,12 @@ const temporary = (t) => {
 const manifest = (name) => ({ name, version: "1.0.0", description: "Test plugin." });
 
 test("every coding CLI driver adds MCP servers and reminders to a launch", () => {
-  for (const id of CODING_CLI_IDS)
-    for (const method of ["addMcpServer", "addReminder"])
-      assert.equal(typeof cliDriver(id)[method], "function", `${id}.${method}`);
+  for (const id of CODING_CLI_IDS) {
+    const driver = cliDriver(id);
+    assert.equal(typeof driver.addMcpServer, "function", id);
+    // A start hook, or instruction files for a CLI without hooks.
+    assert.equal(typeof (driver.addReminder ?? driver.addInstructions), "function", id);
+  }
 });
 
 test("Codex takes each MCP server as one -c mcp_servers.<name> override", () => {
@@ -85,7 +88,6 @@ test("addReminder wires one start hook per CLI", (t) => {
   const reminder = (folder) => ({
     name: "MEMORY",
     script: "/opt/agentpier/memory-hook.js",
-    pluginUrl: "file:///opt/agentpier/memory-opencode.js",
     folder,
     invalid: () => new Error("invalid"),
   });
@@ -97,18 +99,37 @@ test("addReminder wires one start hook per CLI", (t) => {
   ]);
   assert.equal(codex.env.AGENTPIER_MEMORY_HOOK, "/opt/agentpier/memory-hook.js");
 
-  const opencode = { args: [], env: {} };
-  cliDriver("opencode").addReminder(opencode, reminder());
-  cliDriver("opencode").addReminder(opencode, reminder());
-  assert.deepEqual(JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT), {
-    plugin: ["file:///opt/agentpier/memory-opencode.js"],
-  });
+  // OpenCode has no hooks; its model reads the MCP servers' own instructions.
+  assert.equal(cliDriver("opencode").addReminder, undefined);
 
   const claude = { args: [], env: {} };
   cliDriver("claude").addReminder(claude, reminder(root));
   const hooks = JSON.parse(fs.readFileSync(path.join(root, "hooks/hooks.json"), "utf8"));
   assert.equal(hooks.hooks.SessionStart.length, 1);
   assert.deepEqual(claude.args, []);
+});
+
+test("addInstructions gives OpenCode one more instruction file, once", () => {
+  const invalid = () => new Error("invalid");
+  const { addInstructions } = cliDriver("opencode");
+  const launch = {
+    args: [],
+    env: { OPENCODE_CONFIG_CONTENT: '{"instructions":["own.md"],"shell":"/bin/sh"}' },
+  };
+  addInstructions(launch, "/data/hint.md", { invalid });
+  addInstructions(launch, "/data/hint.md", { invalid });
+  assert.deepEqual(JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT), {
+    instructions: ["own.md", "/data/hint.md"],
+    shell: "/bin/sh",
+  });
+  for (const content of ["{", "[]", '{"instructions":"x"}'])
+    assert.throws(
+      () =>
+        addInstructions({ env: { OPENCODE_CONFIG_CONTENT: content } }, "/x", { invalid }),
+      /^Error: invalid$/,
+    );
+  for (const id of ["codex", "claude"])
+    assert.equal(cliDriver(id).addInstructions, undefined);
 });
 
 test("a session server's tool timeout reaches each CLI's native field", (t) => {
@@ -158,6 +179,7 @@ test("a server with a URL reaches each CLI over HTTP, the bearer never in argv",
       headers: { Authorization: `Bearer ${bearer}` },
       oauth: false,
       disabled: false,
+      codemode: false,
       timeout: { execution: 150000 },
     },
   });

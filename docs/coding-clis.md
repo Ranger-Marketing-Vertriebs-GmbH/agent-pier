@@ -13,28 +13,28 @@ coding CLIs. They stay outside the catalog; tables that also cover them, such as
 
 ## Layout
 
-| File                      | Runs in       | Holds                                                                                                                                             |
-| ------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `catalog.js`              | browser, Node | Ids in list order, `cliDefinition`, `cliName`, `isCodingCli`                                                                                      |
-| `<id>/definition.js`      | browser, Node | The definition record (pure data, frozen)                                                                                                         |
-| `drivers.js`              | Node          | `cliDriver(id)`: assembles and freezes each driver                                                                                                |
-| `<id>/profile.js`         | Node          | `profileEnv`, `configRoot`, `dataRoot`, `parseAuthStatus`, `credentials`                                                                          |
-| `<id>/session-config.js`  | Node          | `addMcpServer`, `addSessionHooks`, `addReminder`, `grantDirectory`, `inlineMcpNames`; Claude Code also `addPluginFolder` and `runtimeInterpreter` |
-| `<id>/mcp.js`             | Node          | The `mcp` members (native MCP entry, timeouts)                                                                                                    |
-| `<id>/binding.js`         | Node          | The `binding` members (native session binding)                                                                                                    |
-| `<id>/requests.js`        | Node          | `prepareRequests`, `shellToolName`, `startupDialogs`, `launchRecord`                                                                              |
-| `<id>/history.js`         | Node          | The `history` members                                                                                                                             |
-| `<id>/tui.js`             | Node          | The `tui` members; shared screen helpers live in `tui-screen.js`                                                                                  |
-| `<id>/pipeline.js`        | Node          | The `pipeline` members                                                                                                                            |
-| `<id>/plugins.js`         | Node          | The `plugins` members                                                                                                                             |
-| `<id>/profile-files.js`   | Node          | The `profileFiles` members                                                                                                                        |
-| `<id>/provider.js`        | Node          | The `provider` members (provider environment and launch)                                                                                          |
-| `<id>/transfer.js`        | Node          | The `transfer` members (Codex and Claude Code only)                                                                                               |
-| `<id>/sandbox.js`         | Node          | `sandboxLaunch`; `linked-folders.js` beside the CLI folders holds the helper all three share                                                      |
-| `claude/login-store.js`   | Node          | The `loginStore` members; `claude/keychain-shim.sh` is the `security` stand-in it installs                                                        |
-| `codex/history-client.js` | Node          | Codex's read-only app-server client for its history                                                                                               |
-| `codex/turn-items.js`     | Node          | Reads a Codex turn's items in small pages                                                                                                         |
-| `opencode/attachments.js` | Node          | OpenCode's attachment `references` entry (`grantDirectory`)                                                                                       |
+| File                      | Runs in       | Holds                                                                                                                                                                           |
+| ------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `catalog.js`              | browser, Node | Ids in list order, `cliDefinition`, `cliName`, `isCodingCli`                                                                                                                    |
+| `<id>/definition.js`      | browser, Node | The definition record (pure data, frozen)                                                                                                                                       |
+| `drivers.js`              | Node          | `cliDriver(id)`: assembles and freezes each driver                                                                                                                              |
+| `<id>/profile.js`         | Node          | `profileEnv`, `configRoot`, `dataRoot`, `parseAuthStatus`, `credentials`                                                                                                        |
+| `<id>/session-config.js`  | Node          | `addMcpServer`, `addSessionHooks`, `addReminder` (OpenCode: `addInstructions`), `grantDirectory`, `inlineMcpNames`; Claude Code also `addPluginFolder` and `runtimeInterpreter` |
+| `<id>/mcp.js`             | Node          | The `mcp` members (native MCP entry, timeouts)                                                                                                                                  |
+| `<id>/binding.js`         | Node          | The `binding` members (native session binding)                                                                                                                                  |
+| `<id>/requests.js`        | Node          | `prepareRequests`, `shellToolName`, `startupDialogs`, `launchRecord`                                                                                                            |
+| `<id>/history.js`         | Node          | The `history` members                                                                                                                                                           |
+| `<id>/tui.js`             | Node          | The `tui` members; shared screen helpers live in `tui-screen.js`                                                                                                                |
+| `<id>/pipeline.js`        | Node          | The `pipeline` members                                                                                                                                                          |
+| `<id>/plugins.js`         | Node          | The `plugins` members                                                                                                                                                           |
+| `<id>/profile-files.js`   | Node          | The `profileFiles` members                                                                                                                                                      |
+| `<id>/provider.js`        | Node          | The `provider` members (provider environment and launch)                                                                                                                        |
+| `<id>/transfer.js`        | Node          | The `transfer` members (Codex and Claude Code only)                                                                                                                             |
+| `<id>/sandbox.js`         | Node          | `sandboxLaunch`; `linked-folders.js` beside the CLI folders holds the helper all three share                                                                                    |
+| `claude/login-store.js`   | Node          | The `loginStore` members; `claude/keychain-shim.sh` is the `security` stand-in it installs                                                                                      |
+| `codex/history-client.js` | Node          | Codex's read-only app-server client for its history                                                                                                                             |
+| `codex/turn-items.js`     | Node          | Reads a Codex turn's items in small pages                                                                                                                                       |
+| `opencode/attachments.js` | Node          | OpenCode's attachment `references` entry (`grantDirectory`)                                                                                                                     |
 
 `catalog.js` imports only the definitions, and neither imports Node modules or anything
 outside `clis/`: the web app bundles them (`web/features/**` imports
@@ -78,40 +78,40 @@ home, or the owning service (for example the `ProviderHistory` instance for `his
 
 Capabilities (every one is read; a new CLI states each of them):
 
-| Capability              | The CLI ...                                                                                          | Codex | Claude | OpenCode |
-| ----------------------- | ---------------------------------------------------------------------------------------------------- | ----- | ------ | -------- |
-| `accountTransfer`       | can move a session to another account (`transfer` driver member)                                     | yes   | yes    | no       |
-| `transcriptCleanup`     | has transcripts the storage cleanup may delete (`history.transcriptFiles`)                           | yes   | yes    | no       |
-| `storageCleanup`        | takes part in the storage cleanup                                                                    | yes   | yes    | no       |
-| `transcriptIndex`       | keeps its own thread databases, which the transcript cleanup leaves alone                            | yes   | no     | no       |
-| `mcpOAuth`              | has per-account MCP OAuth that AgentPier reads and starts                                            | yes   | no     | no       |
-| `mcpSse`                | accepts an SSE MCP server                                                                            | no    | yes    | yes      |
-| `mcpStdioCwd`           | starts a stdio MCP server in its `cwd`                                                               | yes   | no     | yes      |
-| `imagePaste`            | shows pasted image paths as chips (chip-paste path; `tui.images`)                                    | no    | yes    | no       |
-| `requestHandoff`        | holds a request in a hook that can be released to its own terminal dialog                            | no    | yes    | no       |
-| `hookTrust`             | makes the user review new hooks before they run, so binding and registration can wait                | yes   | no     | no       |
-| `pluginBridge`          | runs AgentPier's bridge in process as a CLI plugin instead of hook subprocesses                      | no    | no     | yes      |
-| `keychainCredentials`   | may leave keychain entries behind when its account is deleted                                        | no    | yes    | no       |
-| `endpointSdkRouting`    | reaches a custom endpoint through its own SDK providers, so routes name a protocol                   | no    | no     | yes      |
-| `endpointToolSearch`    | can defer MCP tool schemas on a custom endpoint that declares tool search                            | yes   | yes    | no       |
-| `npmPlugins`            | can install plugins as npm packages when no catalog is available                                     | no    | no     | yes      |
-| `clearResetsBinding`    | starts a new native thread on `/clear`, which the web app waits to confirm                           | yes   | no     | no       |
-| `typedCommandArguments` | runs a command only when typed; the chat types a discovered command, pastes its multi-line arguments | no    | yes    | no       |
+| Capability              | The CLI ...                                                                                                          | Codex | Claude | OpenCode |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | ----- | ------ | -------- |
+| `accountTransfer`       | can move a session to another account (`transfer` driver member)                                                     | yes   | yes    | no       |
+| `transcriptCleanup`     | has transcripts the storage cleanup may delete (`history.transcriptFiles`)                                           | yes   | yes    | no       |
+| `storageCleanup`        | takes part in the storage cleanup                                                                                    | yes   | yes    | no       |
+| `transcriptIndex`       | keeps its own thread databases, which the transcript cleanup leaves alone                                            | yes   | no     | no       |
+| `mcpOAuth`              | has per-account MCP OAuth that AgentPier reads and starts                                                            | yes   | no     | no       |
+| `mcpSse`                | accepts an SSE MCP server                                                                                            | no    | yes    | yes      |
+| `mcpStdioCwd`           | starts a stdio MCP server in its `cwd`                                                                               | yes   | no     | yes      |
+| `imagePaste`            | shows pasted image paths as chips (chip-paste path; `tui.images`)                                                    | no    | yes    | no       |
+| `requestHandoff`        | holds a request in a hook that can be released to its own terminal dialog                                            | no    | yes    | no       |
+| `hookTrust`             | makes the user review new hooks before they run, so binding and registration can wait                                | yes   | no     | no       |
+| `hostRegistration`      | has no hooks: AgentPier registers its sessions on AgentBus itself, and MCP servers' instructions replace start hints | no    | no     | yes      |
+| `keychainCredentials`   | may leave keychain entries behind when its account is deleted                                                        | no    | yes    | no       |
+| `endpointSdkRouting`    | reaches a custom endpoint through its own SDK providers, so routes name a protocol                                   | no    | no     | yes      |
+| `endpointToolSearch`    | can defer MCP tool schemas on a custom endpoint that declares tool search                                            | yes   | yes    | no       |
+| `npmPlugins`            | can install plugins as npm packages when no catalog is available                                                     | no    | no     | yes      |
+| `clearResetsBinding`    | starts a new native thread on `/clear`, which the web app waits to confirm                                           | yes   | no     | no       |
+| `typedCommandArguments` | runs a command only when typed; the chat types a discovered command, pastes its multi-line arguments                 | no    | yes    | no       |
 
 Several capabilities are **bound to one CLI**: setting the flag does not give a new CLI
 a generic behaviour, it runs the owning CLI's code or shows its copy. The pins in
 `tests/unit/cli-catalog.test.js` fix the owner of each one and must keep failing for a
 new CLI until the implementation takes a CLI argument.
 
-| Capability           | Bound to    | What runs when it is set                                                                                                                                                                                                | A new CLI first needs                                                                                                                                       |
-| -------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mcpOAuth`           | Codex       | `mcp-servers/cli-bindings.js` calls `oauthStatus.codex()` (`codex mcp list`); the web login drives `codex mcp login` (`codex-mcp-logins.js`)                                                                            | Its own MCP OAuth status and login commands behind a driver member, and copy without `oauthConnectedCodex` and `codexResultText`                            |
-| `hookTrust`          | Codex       | Chat and AgentBus wait for the hook review that `requests/codex-hook-trust.js` (startup menu) and `requests/codex-hook-browser.js` (hooks browser) read from Codex's screen; `request-broker.js` names `codexHookTrust` | Its own `tui.blockingScreen` and `startupDialogs` entry, a broker check by capability, and neutral copy (`codexRegistrationPending`, `codexBindingPending`) |
-| `endpointSdkRouting` | OpenCode    | `providers/endpoint-routing.js` and the web `endpoint-routes.js` pick sources in OpenCode's order (`OPENCODE_ORDER`) and OpenCode's `ROUTE_CHOICES`                                                                     | Its own source order and route choices, passed per CLI                                                                                                      |
-| `requestHandoff`     | Claude Code | `requests/request-broker.js` releases a held request through Claude Code's hook protocol                                                                                                                                | A hook that holds the request and hands it back to its terminal dialog in the same protocol                                                                 |
-| `pluginBridge`       | OpenCode    | AgentBus registers peers through the in-process plugin that OpenCode loads (`addSessionHooks` with `pluginUrl`)                                                                                                         | A plugin of its own that loads AgentPier's bridge and reports the native session id                                                                         |
-| `transcriptIndex`    | Codex       | The transcript cleanup reports `databasesKept`, and the dashboard shows Codex's note (`codexNote`)                                                                                                                      | Neutral copy; the cleanup logic itself is generic                                                                                                           |
-| `clearResetsBinding` | Codex       | `web/features/chat/chat-reset.js` waits after `/clear` until the native session id changes, as Codex starts a new thread                                                                                                | A binding that publishes the new native session id after `/clear`                                                                                           |
+| Capability           | Bound to    | What runs when it is set                                                                                                                                                                                                                                       | A new CLI first needs                                                                                                                                       |
+| -------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcpOAuth`           | Codex       | `mcp-servers/cli-bindings.js` calls `oauthStatus.codex()` (`codex mcp list`); the web login drives `codex mcp login` (`codex-mcp-logins.js`)                                                                                                                   | Its own MCP OAuth status and login commands behind a driver member, and copy without `oauthConnectedCodex` and `codexResultText`                            |
+| `hookTrust`          | Codex       | Chat and AgentBus wait for the hook review that `requests/codex-hook-trust.js` (startup menu) and `requests/codex-hook-browser.js` (hooks browser) read from Codex's screen; `request-broker.js` names `codexHookTrust`                                        | Its own `tui.blockingScreen` and `startupDialogs` entry, a broker check by capability, and neutral copy (`codexRegistrationPending`, `codexBindingPending`) |
+| `endpointSdkRouting` | OpenCode    | `providers/endpoint-routing.js` and the web `endpoint-routes.js` pick sources in OpenCode's order (`OPENCODE_ORDER`) and OpenCode's `ROUTE_CHOICES`                                                                                                            | Its own source order and route choices, passed per CLI                                                                                                      |
+| `requestHandoff`     | Claude Code | `requests/request-broker.js` releases a held request through Claude Code's hook protocol                                                                                                                                                                       | A hook that holds the request and hands it back to its terminal dialog in the same protocol                                                                 |
+| `hostRegistration`   | OpenCode    | AgentPier registers the session on AgentBus from the native binding (`agentbus-host-registration.js`) and wakes it with a `session.prompt` command to its launch (`agentbus-opencode-prompts.js`); `ssh-mcp.js` adds the start hook's text to its instructions | A binding that names the running process, and a wrapper that takes `session.prompt` over the native channel                                                 |
+| `transcriptIndex`    | Codex       | The transcript cleanup reports `databasesKept`, and the dashboard shows Codex's note (`codexNote`)                                                                                                                                                             | Neutral copy; the cleanup logic itself is generic                                                                                                           |
+| `clearResetsBinding` | Codex       | `web/features/chat/chat-reset.js` waits after `/clear` until the native session id changes, as Codex starts a new thread                                                                                                                                       | A binding that publishes the new native session id after `/clear`                                                                                           |
 
 The other capabilities select behaviour through driver members (`transfer`, `history`,
 `plugins`, `tui.images`) or only add copy, and suit any CLI that provides those members.
@@ -159,10 +159,6 @@ from `launchModes` (`server/features/accounts/account-store.js`).
   profile (`linkedFolderTargets` in `clis/linked-folders.js`). A CLI whose account
   sets `XDG_*_HOME` (OpenCode) needs nothing for that: the nono adapter keeps those
   variables from nono and hands them to the CLI (`nono/nono-environment.js`).
-- A plugin module a CLI loads into its own runtime (OpenCode's `*-opencode.js`) imports
-  relative files and `node:` builtins only, never a package and never `drivers.js`:
-  OpenCode's Bun cannot resolve a package inside a sandbox
-  ([sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)).
 - `provider`: how the CLI runs against a provider connection. `environment(env, {
 directory, key, description, adapterRoute, adapterToken })` returns the launch
   environment; `launch(result, ctx)` (Claude Code) or `endpointLaunch` and `catalogLaunch`
@@ -206,19 +202,21 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
   The session, memory and SSH launches reject their reserved names with it.
 - `addSessionHooks(launch, options)`: adds a session integration (AgentBus). `options`
   holds `name`, `script`, `events`, `server`, `pluginFolder`, `manifest`, `write`,
-  `pluginUrl`, `invalid` and `quote`. It adds one hook per event of `events`
+  `invalid` and `quote`. It adds one hook per event of `events`
   (`{ [event]: timeoutSeconds }`) running `script` with the event name, plus its MCP
   `server`. Codex adds the server and one `-c hooks.<event>=` override per
   event under the managed hook `name`; Claude Code writes `hooks/hooks.json` into the
-  plugin from `pluginFolder()` and adds the server with `manifest`; OpenCode appends
-  `pluginUrl` to `OPENCODE_CONFIG_CONTENT.plugin` (its plugin bridges hooks and tools)
-  and throws `invalid()` for a malformed configuration.
+  plugin from `pluginFolder()` and adds the server with `manifest`; OpenCode has no
+  hooks and gets the server alone, and throws `invalid()` for a malformed configuration.
 - `addPluginFolder?(launch, { folder, manifest, write })`: makes `folder` a plugin of the
   launch and returns it (Claude Code), so `addReminder` has a plugin to write into; the
   session secrets hint uses it.
-- `addReminder(launch, { name, script, pluginUrl, folder, invalid })`: adds a start hook (a
-  Codex hook `name` running `script`, a SessionStart hook in the Claude plugin `folder`,
-  or the OpenCode `pluginUrl`).
+- `addReminder?(launch, { name, script, folder, invalid })`: adds a start hook (a Codex
+  hook `name` running `script`, or a SessionStart hook in the Claude plugin `folder`).
+  Absent for OpenCode, whose model reads the MCP servers' own instructions.
+- `addInstructions?(launch, file, { invalid })`: gives the model the text of `file` as an
+  instruction (OpenCode's `instructions`). OpenCode follows changes of a file that exists
+  when it starts; the session secrets hint uses it.
 - `prepareRequests({ broker, id, file, args, env, grants }, launch)`: starts the
   approval relay, changing `args`, `env` and `grants` in place; may return a replacement
   launch (Codex's wrapper).
@@ -231,6 +229,8 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
   Codex uses `--add-dir` and pins its sandbox unless the mode is `yolo` (on reload only
   when the launch lacks it). OpenCode alone calls `profile()` to locate the profile
   and writes an account-wide `references` entry there. It changes nothing on reload.
+- `defaultAllowed?(tool, { agentBus })`: whether AgentPier allows a request for `tool`
+  itself (`requests/cli-approval-defaults.js`).
 - `shellToolName`: the tool whose requests carry a shell command line.
 - `requests`: `launchRecord?(env)` adds fields to the launch file (Claude Code's hook
   version and trust file). `capabilities.requestHandoff`: an uncertain request can be
@@ -242,12 +242,12 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
 
 - `idOptional`: a hook may record a launch before the CLI names its session (OpenCode).
 - `addHooks(launch, options)`: `options` holds `id`, `directory`, `script`,
-  `cliVersion`, `isCliVersion`, `pluginUrl`, `ensureDir`, `write`, `quote` and `fail`. It
+  `cliVersion`, `isCliVersion`, `ensureDir`, `write`, `quote` and `fail`. It
   adds the hooks that run `script --record`. Codex merges them into existing
   `-c hooks.SessionStart=`/`hooks.UserPromptSubmit=` overrides; Claude
   Code adds `--session-id` (unless the launch resumes or names one) and the identity,
-  activity and (when its version was read) live reply plugins below `directory`; OpenCode writes a
-  TUI config with the `pluginUrl` plugin. `fail(key)` builds the session problem `key`.
+  activity and (when its version was read) live reply plugins below `directory`; OpenCode adds none
+  and returns the session id its arguments name (`providerSessionId`). `fail(key)` builds the session problem `key`.
 - `resolve?(binding, session, { forInput, receipt, resolveProcess })`: the thread of the
   running process, or `null` to use the hook receipt (Codex, through its app-server
   history).
@@ -428,7 +428,7 @@ arm (no special handling) is right for any other CLI.
 | Codex process resolver        | `sessions/native-session-process.js` (3)                                                                                                                    | Guards `resolveCodexProcess`, the Codex app-server identity check                                                                                  |
 | Guards in CLI-named modules   | `requests/claude-folder-trust.js` (2), `requests/claude-runtime.js` (2), `requests/claude-startup-prompts.js` (1), `requests/codex-hook-trust.js` (1)       | Defensive id checks inside modules that serve one CLI                                                                                              |
 | Claude hook protocol          | `requests/request-broker.js` (3), `claude-mod/claude-mod-owner.js` (1), `web/features/requests/NativeRequest.jsx` (1)                                       | Hook-script handover, the `AskUserQuestion` tool, the `claude-display` push and Claude's approval presentation are Claude Code wire-protocol facts |
-| AgentBus wake quirks          | `agentbus/agentbus-broker.js` (4)                                                                                                                           | Codex notice dedupe and binding check, Claude permission-class hold; a new CLI cannot reach them until AgentBus supports it (`unknownCliTool`)     |
+| AgentBus wake quirks          | `agentbus/agentbus-broker.js` (2)                                                                                                                           | Codex notice dedupe and binding check, Claude permission-class hold; a new CLI cannot reach them until AgentBus supports it (`unknownCliTool`)     |
 | Claude provider version retry | `accounts/account-store.js` (1)                                                                                                                             | Retry policy of Claude's custom-model version check; no retry is right for the others                                                              |
 | Per-CLI copy                  | `web/features/chat/NativeDeliveryBadge.jsx` (1), `web/features/extensions/ExtensionWorkspace.jsx` (1), `web/features/providers/ProviderModelPicker.jsx` (1) | Hints about one CLI's own behaviour (Codex queue after a tool call, Codex shared skills, Anthropic's provider notice)                              |
 | Codex catalog field           | `web/features/providers/ProviderModelDetails.jsx` (1)                                                                                                       | `codexContextTokens` is a field of Codex's model catalog                                                                                           |
@@ -437,7 +437,6 @@ arm (no special handling) is right for any other CLI.
 | Model-picker resize           | `models/model-controller.js` (1)                                                                                                                            | Claude Code's picker is resized before it opens                                                                                                    |
 | Claude subagent watch folder  | `chat/chat-source-watch.js` (1)                                                                                                                             | Also watches Claude Code's subagent transcript folder                                                                                              |
 | Claude 1M context             | `chat/context-window.js` (1)                                                                                                                                | Assumes Claude's context window per model family when no limit is reported                                                                         |
-| Claude built-in tools         | `requests/request-approvals.js` (1)                                                                                                                         | Claude Code's built-in tools that never need an approval                                                                                           |
 | Pipeline `claudeDefault`      | `pipelines/native-profile.js` (1)                                                                                                                           | Computes the `claudeDefault` argument of `pipeline.command` for an interactive Claude Code turn in the default mode                                |
 
 Paths without a leading folder are below `server/features/`.

@@ -6,6 +6,7 @@ export const agentbus = Object.freeze({
     "Noch nicht registriert. Falls Codex Hooks zur Prüfung meldet, /hooks öffnen und die AgentBus-Hooks prüfen.",
   nativeRegistrationPending:
     "Die native AgentBus-Erweiterung hat sich noch nicht registriert.",
+  serverConnectionPending: "Noch keine Verbindung zum OpenCode-Server dieser Session.",
   overviewNotice:
     "Nur aktivierte AgentPier-Sessions im selben Projekt tauschen Nachrichten aus. Diese Übersicht liest keine Nachrichten und markiert nichts als gelesen. Codex kann eine native Prüfung neuer Hooks verlangen.",
   invalidHistoryPage: "Ungültige AgentBus-Verlaufsseite.",
