@@ -66,14 +66,47 @@ Verified:
 - Gone: `OPENCODE_TUI_CONFIG`, `OPENCODE_DB`, `--model` on the interactive command,
   `mcp debug`. The database has new tables (`session_v2`, `session_message`, …).
 
-Not verified yet, to be settled by the first plan steps before code depends on them:
+Verified by a second round of probes (same setup, scripted tool calls):
 
-- Permission and question (form) round trips, subagent (child session) events, revert,
-  attachments (`files` in a prompt), model switch over the API.
-- MCP servers from the config and their tools reaching the model.
+- Permissions: a `permissions` rule with effect `ask` raises `permission.asked`;
+  `GET /api/session/{id}/permission` lists the request (action, resources, the tool
+  call it belongs to); `POST …/permission/{requestID}/reply` with
+  `{ decision: "once" | "always" | "reject", message? }` answers it. Without a rule
+  the server allows tools in the project folder without asking.
+- Questions: the `question` tool raises `form.created`; `GET …/form` lists fields
+  (`key`, `title`, `description`, `options`, `custom`); `POST …/form/{formID}/reply`
+  with `{ answer: { <key>: value } }` answers it and the model receives the answer.
+- Subagents: the `subagent` tool creates a child session (`session.created` with
+  `parentID`); every session event names its `sessionID`. `POST …/interrupt` stops a
+  running session (outcome `interrupted`). `GET /api/session/active` names the running
+  ones.
+- Prompts: `delivery: "queue"` waits for the running turn, the default `steer` is
+  delivered before the next model call. `files: [{ uri: "file://…" }]` attaches a file.
+- Model: `POST …/model` with `{ model: { providerID, id } }` switches from the next
+  call (`session.model.selected`).
+- History: messages carry `type` (`user`, `assistant`, `idle`, `synthetic`,
+  `model-switched`); an assistant message holds `content` parts (`text`, `tool` with
+  `state.status|input|content`), `model`, `tokens`, `finish`. `?limit=` and cursors page.
+- Revert: `POST …/revert/stage` with `{ messageID }` and `DELETE …/revert` answer.
+- MCP: servers under `mcp.servers` in the config connect; their tools reach the model
+  through OpenCode's `execute` tool ("Code Mode", `tools.<server>.<tool>(input)`), and
+  a direct call by the old name `<server>_<tool>` is repaired and runs. Each call asks
+  for permission under the action `<server>_<tool>`.
+- Config: the file format changed (`providers` with `settings`, `mcp.servers` with
+  `disabled`, `plugins`, `permissions`, `model` as `{ providerID, model }`). OpenCode 2
+  reads an OpenCode 1 file and translates it in memory; it did not rewrite the file.
+- One-shot commands: with `--standalone`, `auth list`, `mcp list`, `plugin list`,
+  `models`, `session list` and `run --format json` started no background service and
+  left no `service.json`. Without the flag, `auth list` started the service.
+  `run --format json` still prints `step_start`, `text` and `step_finish` lines.
+  `mcp list --standalone` printed "No MCP servers configured" although the config file
+  named two (the plain command listed them): MCP status is read from a running server.
+
+Still open, settled inside the task that needs it:
+
 - Whether a migrated OpenCode 1 session shows its full history and can be continued.
-- `auth login`, `auth list`, `mcp list`, `plugin list` output and the credential store.
-- The nono sandbox, Linux, and whether `--standalone` exposes its server URL.
+- The credential store and `auth login` (needs a real provider login by the owner).
+- The nono sandbox and Linux.
 
 Rule when a probe fails (builder's call): a goal with no stable route may use an
 `/api/experimental` route, named in `docs/cli-updates.md`; screen parsing is the
@@ -115,11 +148,12 @@ the builder's call.
 - Port: free loopback port picked at launch. Password: random per launch, passed as
   `OPENCODE_SERVER_PASSWORD`, stored with the session's private launch state (mode
   600), never logged or sent to the browser.
-- The server starts first; the pane's command waits for it to answer and then runs
-  the terminal UI. When the terminal UI ends, the server ends. How the two share the
-  tmux session (wrapper command or second window) is left to the builder; if
-  `--standalone` turns out to expose its URL and password reliably, it may replace
-  the separate `serve`.
+- The pane runs a launch wrapper, as Codex sessions do today
+  (`server/features/requests/codex-launch.js`): it starts the server in its own process
+  group, waits for it to answer, follows its events, and then runs the terminal UI.
+  When the terminal UI ends, the server ends. The wrapper reports to AgentPier over
+  the existing native request channel (`NativeRequestChannel`): activity, live reply,
+  permission and question requests, stoppable tasks, and it takes commands.
 - Native session id: AgentPier chooses it at launch and passes `--session <id>`
   (`sessionIdArgs` in the definition). The binding no longer waits for a plugin
   receipt. Resume passes the stored id.
@@ -142,10 +176,15 @@ where the callers live), all on one small authenticated client:
 | `opencode-reply-stream.js` inside the TUI | `session.text.*` and tool events from `/api/event` |
 | `opencode-history-page.js` SQLite reader, `opencode export` | `GET /api/session/{id}/message` with cursors |
 | `agentpier-requests` TUI plugin: permissions, questions, abort | permission and form routes, `interrupt` |
-| typing the prompt into the terminal | `POST /api/session/{id}/prompt` (terminal typing stays possible for the user) |
+| typing the prompt into the terminal | stays (the chat's shared delivery path); `session.inbox.*` events confirm that OpenCode took it. AgentBus wakes a session with `POST …/prompt`, `delivery: "queue"` |
 | `--model` at launch, model picker screen parsing | `model` in the inline config, `POST /api/session/{id}/model` |
 | `opencode-revert.js` | revert routes |
 | `tui.js` screen parsing | removed where the API answers; kept only for what only the screen knows |
+
+History of a session that is not running has no server to ask: it comes from
+`opencode --standalone session export <id>`, as `opencode export` does today.
+AgentPier writes the OpenCode 2 config format; files in the OpenCode 1 format that an
+account already has keep working because OpenCode 2 reads them.
 
 The event stream is volatile by contract: after a reconnect the client reads the
 session and its messages again instead of trusting the stream.
