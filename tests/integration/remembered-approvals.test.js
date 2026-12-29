@@ -117,10 +117,24 @@ test("only Claude sessions get the AgentBus default", async (t) => {
     choice: "once",
     decision: "allow-default",
   });
+  const openCodeName = "agentpier_agentbus_inbox_read";
+  assert.deepEqual(await approvals.prepare(request("opencode", openCodeName), session), {
+    choice: "once",
+    decision: "allow-default",
+  });
+  assert.equal(
+    await approvals.prepare(request("opencode", openCodeName), {
+      ...session,
+      agentbus: {},
+    }),
+    null,
+  );
   for (const [source, name] of [
     ["opencode", claudeName],
-    ["opencode", "agentpier_agentbus_inbox_read"],
+    ["opencode", "agentpier_agentbus_peer_send"],
     ["codex", claudeName],
+    ["codex", openCodeName],
+    ["claude", openCodeName],
   ])
     assert.equal(await approvals.prepare(request(source, name), session), null, name);
 });

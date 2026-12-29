@@ -3,15 +3,17 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { LocalRpcBroker } from "../../lib/local-rpc-broker.js";
 import { AgentBusAccess } from "./agentbus-access.js";
-import { AgentBusNotices } from "./agentbus-notices.js";
-import { AgentBusHostRegistration } from "./agentbus-host-registration.js";
+import {
+  AgentBusHostRegistration,
+  hostRegistered,
+} from "./agentbus-host-registration.js";
+import { AgentBusOpenCodePrompts } from "./agentbus-opencode-prompts.js";
 import {
   SEND_BUDGET,
   refusalLogLine,
   sendBudgetRefusal,
 } from "./agentbus-send-budget.js";
 import { resolveAgentBusProcess } from "./agentbus-process.js";
-import { cliDefinition, isCodingCli } from "../clis/catalog.js";
 import { permissionClass } from "./agentbus-permission-class.js";
 import {
   registerPeer,
@@ -32,9 +34,8 @@ import {
   nudgeText,
   toolReplies,
 } from "./agentbus-tool-text.js";
-// The CLI talks to the broker through its native plugin instead of hooks.
-const pluginBridge = (id) =>
-  isCodingCli(id) && cliDefinition(id).capabilities.pluginBridge;
+// CLIs whose wake waits in the CLI's own queue until the running turn ended.
+const queuedWake = (tool) => tool === "codex" || hostRegistered(tool);
 
 class PublicError extends Error {
   constructor(code, message, peers) {
@@ -107,15 +108,15 @@ export class AgentBusBroker {
   constructor(bus) {
     this.bus = bus;
     this.access = new AgentBusAccess(bus);
-    this.notices = new AgentBusNotices();
     this.hostRegistration = new AgentBusHostRegistration(this);
+    this.openCode = new AgentBusOpenCodePrompts(this);
     this.wakes = new Map();
     // Injectable for tests; send budgets use the stored message timestamps.
     this.now = Date.now;
     this.sendBudget = SEND_BUDGET;
     this.log = (line) => console.warn(line);
     // Keep successful queued hints until their unread batch is fully drained.
-    this.codexNotices = new Map();
+    this.queuedNotices = new Map();
     this.transport = new LocalRpcBroker({
       root: bus.root,
       name: "agentbus",
@@ -136,31 +137,33 @@ export class AgentBusBroker {
     return trustedPeers(ctx.h).filter((peer) => {
       try {
         const target = this.access.record(peer.agentpierSessionId);
+        const row = sessions.find(({ id }) => id === peer.agentpierSessionId);
         return (
           peer.alive &&
           target.h === ctx.h &&
           peer.brokerGeneration === target.record.generation &&
-          this.access.matches(
-            sessions.find((row) => row.id === peer.agentpierSessionId),
-            target,
-          )
+          this.access.matches(row, target) &&
+          (row.id === ctx.launch.id || this.hostRegistration.reachable(row))
         );
       } catch {
         return false;
       }
     });
   }
+  /** The caller's own peer; `native` is the conversation the call names, if it does. */
   self(ctx, peers, native) {
-    if (pluginBridge(ctx.launch.tool)) nativeId(native);
-    const hits = peers.filter(
-      (peer) =>
-        peer.agentpierSessionId === ctx.launch.id &&
-        (!pluginBridge(ctx.launch.tool) || peer.nativeSessionId === native),
-    );
+    const hits = peers.filter((peer) => peer.agentpierSessionId === ctx.launch.id);
     if (hits.length !== 1)
       throw new PublicError(
         "NOT_REGISTERED",
-        "The native session is not registered. Review the session hooks or reload the session before trying again.",
+        hostRegistered(ctx.launch.tool)
+          ? "AgentPier has no connection to this session yet. Try again in a few seconds; if that does not help, ask the user to reload the session."
+          : "The native session is not registered. Review the session hooks or reload the session before trying again.",
+      );
+    if (native !== undefined && hits[0].nativeSessionId !== native)
+      throw new PublicError(
+        "NOT_REGISTERED",
+        "AgentBus belongs to the conversation open in this session's terminal, not to a subagent or another conversation. Leave this call to that conversation.",
       );
     return hits[0];
   }
@@ -199,14 +202,13 @@ export class AgentBusBroker {
   scheduleWake(ctx, target, from, message) {
     if (this.closed || this.wakes.size >= 32) return;
     const noticeId = target.agentpierSessionId;
-    const previous = this.codexNotices.get(noticeId);
-    if (target.runtime === "codex" && previous && samePeer(previous.target, target))
-      return;
+    const previous = this.queuedNotices.get(noticeId);
+    if (previous && samePeer(previous.target, target)) return;
     const controller = new AbortController();
     const notice = { target, controller };
-    if (target.runtime === "codex") {
+    if (queuedWake(target.runtime)) {
       previous?.controller.abort();
-      this.codexNotices.set(noticeId, notice);
+      this.queuedNotices.set(noticeId, notice);
     }
     let delivered = false;
     const timer = setTimeout(() => controller.abort(), 20000);
@@ -219,8 +221,8 @@ export class AgentBusBroker {
       .finally(() => {
         clearTimeout(timer);
         this.wakes.delete(task);
-        if (!delivered && this.codexNotices.get(noticeId) === notice)
-          this.codexNotices.delete(noticeId);
+        if (!delivered && this.queuedNotices.get(noticeId) === notice)
+          this.queuedNotices.delete(noticeId);
       });
     this.wakes.set(task, controller);
   }
@@ -234,9 +236,7 @@ export class AgentBusBroker {
     const count = this.bus.queue(ctx.h).summary(target.key).count;
     if (!count) return false;
     const text = nudgeText(count, from.name, message.id);
-    if (pluginBridge(target.runtime))
-      return this.notices.push(record, target.nativeSessionId, text);
-    if (target.runtime === "codex") {
+    if (queuedWake(target.runtime)) {
       const session = await interrupted(
         this.bus.sessions.get(target.agentpierSessionId),
         signal,
@@ -267,6 +267,8 @@ export class AgentBusBroker {
     if (!trustedPeers(ctx.h).some((peer) => peer.alive && samePeer(peer, target)))
       return false;
     if (!this.bus.queue(ctx.h).summary(target.key).count) return false;
+    if (hostRegistered(target.runtime))
+      return interrupted(this.openCode.wake(target, message, text), signal);
     // What the wake runs or reads comes from the server's own copy of the launch.
     const { launch } = this.access.record(target.agentpierSessionId);
     return trustedNudge(ctx.h, launch, target, text, from.name, {
@@ -283,7 +285,7 @@ export class AgentBusBroker {
         }),
     });
   }
-  async call(credential, name, args = {}, signal) {
+  async call(credential, name, args = {}, signal, native) {
     const allowed = {
       peers_list: [],
       peer_send: ["to", "text", "replyTo"],
@@ -294,16 +296,13 @@ export class AgentBusBroker {
         "UNKNOWN_TOOL",
         "Use peers_list, peer_send or inbox_read. Check tools/list for their schemas.",
       );
-    fields(args, [...allowed, "__agentpierSession"]);
+    fields(args, allowed);
     const before = await this.authorize(credential);
     const sessions = await this.bus.sessions.list();
     // Reading the inbox needs no other peer; listing and sending look for them.
-    if (name !== "inbox_read")
-      await this.hostRegistration.run(
-        before,
-        sessions,
-        await this.peers(before, sessions),
-      );
+    const others = name !== "inbox_read";
+    const known = await this.peers(before, sessions);
+    await this.hostRegistration.run(before, sessions, known, { others });
     const candidates = await this.peers(before, sessions);
     const ctx = await this.authorize(credential);
     if (ctx.record.generation !== before.record.generation)
@@ -312,11 +311,12 @@ export class AgentBusBroker {
     const peers = trustedPeers(ctx.h).filter(
       (peer) => peer.alive && candidates.some((candidate) => samePeer(peer, candidate)),
     );
-    const self = this.self(ctx, peers, args.__agentpierSession);
+    const self = this.self(ctx, peers, native);
     if (name === "peers_list")
       return formatPeers(
         peers.filter((peer) => peer.key !== self.key),
         this.hostRegistration.waiting(ctx, sessions, peers),
+        this.hostRegistration.unreachable(ctx, sessions, peers),
       );
     const queue = this.bus.queue(ctx.h);
     if (name === "peer_send") {
@@ -413,9 +413,9 @@ export class AgentBusBroker {
     if (queue.ack(owner, claim.claimIds) !== claim.claimIds.length)
       throw Error("AgentBus acknowledgement failed.");
     if (!queue.summary(self.key).count) {
-      const notice = this.codexNotices.get(self.agentpierSessionId);
+      const notice = this.queuedNotices.get(self.agentpierSessionId);
       notice?.controller.abort();
-      this.codexNotices.delete(self.agentpierSessionId);
+      this.queuedNotices.delete(self.agentpierSessionId);
     }
     return result;
   }
@@ -472,6 +472,7 @@ export class AgentBusBroker {
                     params.name,
                     params.arguments,
                     signal,
+                    this.hostRegistration.caller(ctx, params),
                   ),
                 },
               ],
@@ -496,30 +497,6 @@ export class AgentBusBroker {
             });
           }
         }
-        case "agentbus/summary": {
-          fields(params, ["nativeSessionId"]);
-          nativeId(params.nativeSessionId);
-          const peers = trustedPeers(ctx.h).filter(
-            (peer) =>
-              peer.alive &&
-              peer.brokerGeneration === ctx.record.generation &&
-              peer.agentpierSessionId === ctx.launch.id &&
-              peer.nativeSessionId === params.nativeSessionId,
-          );
-          const own = this.self(ctx, peers, params.nativeSessionId);
-          const count = this.bus.queue(ctx.h).summary(own.key).count;
-          return reply({
-            context: count ? toolReplies.unread(count) : null,
-          });
-        }
-        case "agentbus/register":
-          if (!pluginBridge(ctx.launch.tool)) throw Error();
-          await this.register(credential, params);
-          return reply({});
-        case "agentbus/unregister":
-          fields(params, ["nativeSessionId"]);
-          await this.remove(credential, params);
-          return reply({});
         case "agentbus/hook": {
           if (!["SessionStart", "UserPromptSubmit", "SessionEnd"].includes(params.event))
             throw Error();
@@ -541,14 +518,6 @@ export class AgentBusBroker {
                 .join("\n") || null,
           });
         }
-        case "agentbus/wait": {
-          fields(params, []);
-          if (!pluginBridge(ctx.launch.tool)) throw Error();
-          const notifications = await this.notices.wait(ctx, signal);
-          const current = await this.authorize(credential);
-          if (ctx.record.generation !== current.record.generation) throw Error();
-          return reply({ notifications });
-        }
         default:
           return {
             jsonrpc: "2.0",
@@ -561,10 +530,7 @@ export class AgentBusBroker {
         jsonrpc: "2.0",
         id: request.id ?? null,
         error: {
-          code:
-            error instanceof PublicError && error.public.code === "NOT_REGISTERED"
-              ? -32004
-              : -32000,
+          code: -32000,
           message:
             error instanceof PublicError
               ? agentText(error.public.message)
@@ -574,8 +540,8 @@ export class AgentBusBroker {
     }
   }
   revoke(id) {
-    this.codexNotices.get(id)?.controller.abort();
-    this.codexNotices.delete(id);
+    this.queuedNotices.get(id)?.controller.abort();
+    this.queuedNotices.delete(id);
     try {
       const ctx = this.access.record(id);
       for (const peer of trustedPeers(ctx.h))
@@ -584,13 +550,11 @@ export class AgentBusBroker {
       /* A launch may have failed before registration. */
     }
     this.access.revoke(id);
-    this.notices.revoke(id);
   }
   async close() {
     this.closed = true;
     for (const controller of this.wakes.values()) controller.abort();
-    this.codexNotices.clear();
-    this.notices.close();
+    this.queuedNotices.clear();
     await this.transport.close();
     await this.drainWakes();
   }

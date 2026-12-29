@@ -51,9 +51,9 @@ export function sshReminder(
 }
 
 /** The start hint of this session: SSH discovery, or only the secrets hint. */
-export function startReminder(prefix = "") {
+export function startReminder() {
   if (process.env[SSH_HINT_ENV] === "0") return secretsHint().trimStart();
-  return sshReminder(prefix);
+  return sshReminder();
 }
 
 function emitReminder() {

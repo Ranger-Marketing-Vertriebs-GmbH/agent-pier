@@ -77,13 +77,9 @@ test("hook claim resolves to the host-authorized runtime and pins its start", as
   assert.ok(result.pidStart.length > 5);
 });
 
-test("OpenCode requires the native runtime itself, not its plugin child", async (t) => {
-  const f = await fixture(t, 1, "opencode");
-  assert.equal(
-    (await resolveAgentBusProcess({ ...f, claimedPid: f.ids[0] })).pid,
-    f.ids[0],
-  );
-  await assert.rejects(resolveAgentBusProcess(f));
+test("the runtime itself is no hook claim", async (t) => {
+  const f = await fixture(t);
+  await assert.rejects(resolveAgentBusProcess({ ...f, claimedPid: f.ids[0] }));
 });
 
 test("foreign, malformed, vanished, and missing claims fail closed", async (t) => {

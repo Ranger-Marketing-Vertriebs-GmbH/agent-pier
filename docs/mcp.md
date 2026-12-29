@@ -255,6 +255,7 @@ Every CLI sends the server instructions and each tool's name, description and in
 schema to the model. Claude Code defers MCP schemas (it lists the names and loads a
 schema through its tool search), and so does Codex when the model supports it; Codex then
 announces each server by the first ~200 characters of its instructions only. OpenCode
+(whose Code Mode AgentPier switches off for its own servers with `codemode: false`)
 sends everything up front, as do Claude Code and Codex on a custom endpoint unless
 [tool search](providers.md#custom-endpoints) is declared for it. To keep that cost low:
 

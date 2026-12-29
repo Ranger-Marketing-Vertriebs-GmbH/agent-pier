@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { writeAgentShell } from "./agent-shell.js";
 import { selectShell } from "./session-config.js";
 
+export { defaultOpenCodeTool as defaultAllowed } from "../../requests/cli-approval-defaults.js";
 export const shellToolName = "shell";
 /** Approvals remembered with OpenCode 1 still name it. */
 export const formerShellToolName = "bash";

@@ -5,7 +5,9 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { once } from "node:events";
 import { readJSON, writePrivate } from "../../lib/storage.js";
+import { cliDefinition, isCodingCli } from "../clis/catalog.js";
 import { SshTools, sshInstructions, sshTools } from "./ssh-tools.js";
+import { sshReminder } from "./ssh-hook.js";
 import { publicSshError } from "./ssh-errors.js";
 
 function agentSshError(error) {
@@ -38,6 +40,15 @@ try {
   process.stderr.write("SSH transport capability unavailable.\n");
   process.exit(1);
 }
+/**
+ * OpenCode has no start hook, so its model gets the hook's text (ssh-hook.js) here, with
+ * the tool names OpenCode gives this server. The secrets file has a hint of its own
+ * (session-secrets.js).
+ */
+const instructionsFor = (client) =>
+  isCodingCli(client) && cliDefinition(client).capabilities.hostRegistration
+    ? `${sshInstructions} ${sshReminder("agentpier_ssh_", { secretsFile: "" })}`
+    : sshInstructions;
 const readyFile = path.join(path.dirname(args[5]), "ready.json");
 // No store and no grants: the server answers every request (ssh-tools.js).
 const tools = new SshTools({ dataDir, socket, capability });
@@ -163,7 +174,7 @@ async function handle(line) {
           : "2025-11-25",
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "agentpier-ssh", version: "1.0.0" },
-        instructions: sshInstructions,
+        instructions: instructionsFor(request.params?.clientInfo?.name),
       };
     } else if (method === "ping") result = {};
     else if (method === "tools/list" && initialized) result = { tools: sshTools };

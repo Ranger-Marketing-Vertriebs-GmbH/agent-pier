@@ -5,8 +5,8 @@ import { cliDriver } from "../clis/drivers.js";
 
 /**
  * `{ pid, pidStart }` of the CLI that runs in the session's tmux pane above the
- * process `claimedPid` (a hook of that CLI, or the CLI itself for a plugin that runs
- * inside it). The same reading that authenticates an AgentBus registration: the
+ * process `claimedPid` (a hook of that CLI). The same reading that authenticates an
+ * AgentBus registration: the
  * claimed process must descend from the session's own pane, exactly one process
  * between them may be the CLI the account launches, and both are read twice. Throws
  * when any of that does not hold.

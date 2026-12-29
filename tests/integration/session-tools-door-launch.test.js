@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { SessionToolsDoor } from "../../server/features/session-tools-door/session-tools-door.js";
 import { busFixture } from "../helpers/agentbus-broker.js";
 import { fixture as memoryFixture, launch as memoryLaunch } from "../helpers/memory.js";
@@ -109,30 +108,10 @@ test("AgentBus: each CLI reaches the bus through the door; revocation is refused
       fs.readFileSync(launch.env.AGENTPIER_AGENTBUS_CAPABILITY_FILE, "utf8"),
     );
     const bearer = `${capability.sessionId}.${capability.token}`;
-    let target;
-    if (tool === "opencode") {
-      // The plugin's config hook builds the entry from the URL and capability file.
-      assert.equal(launch.env.AGENTPIER_AGENTBUS_URL, door.url("agentbus"));
-      const plugin = await import(
-        pathToFileURL(path.resolve("server/features/agentbus/agentbus-opencode.js")).href
-      );
-      const hooks = await plugin.default({ client: {} }, launch.env);
-      const config = {};
-      await hooks.config(config);
-      await hooks.dispose();
-      const entry = config.mcp.agentpier_agentbus;
-      assert.equal(entry.type, "remote");
-      assert.equal(entry.oauth, false);
-      target = {
-        url: entry.url,
-        bearer: entry.headers.Authorization.slice(7),
-        caFile: launch.env.NODE_EXTRA_CA_CERTS,
-      };
-    } else {
-      target = await doorEntry(tool, launch, "agentpier_agentbus");
-      if (tool === "codex")
-        assert.equal(target.entry.bearer_token_env_var, "AGENTPIER_AGENTBUS_TOKEN");
-    }
+    const target = await doorEntry(tool, launch, "agentpier_agentbus");
+    if (tool === "codex")
+      assert.equal(target.entry.bearer_token_env_var, "AGENTPIER_AGENTBUS_TOKEN");
+    if (tool === "opencode") assert.equal(target.entry.oauth, false);
     assert.equal(target.url, door.url("agentbus"));
     // The bearer agentbus-mcp.js sends.
     assert.equal(target.bearer, bearer);
@@ -151,20 +130,13 @@ test("AgentBus: each CLI reaches the bus through the door; revocation is refused
   }
 });
 
-test("AgentBus: without the door the stdio relay and its plugin entry stay", async (t) => {
+test("AgentBus: without the door the stdio relay stays", async (t) => {
   const f = await busFixture(t);
   const { launch } = await f.prepare("bus-relay", "opencode");
   assert.equal(launch.openPorts, undefined);
-  assert.equal(launch.env.AGENTPIER_AGENTBUS_URL, undefined);
-  const plugin = await import(
-    pathToFileURL(path.resolve("server/features/agentbus/agentbus-opencode.js")).href
-  );
-  const hooks = await plugin.default({ client: {} }, launch.env);
-  const config = {};
-  await hooks.config(config);
-  await hooks.dispose();
-  assert.equal(config.mcp.agentpier_agentbus.type, "local");
-  assert.match(config.mcp.agentpier_agentbus.command[1], /agentbus-mcp\.js$/);
+  const { entry } = await doorEntry("opencode", launch, "agentpier_agentbus");
+  assert.equal(entry.type, "local");
+  assert.match(entry.command[1], /agentbus-mcp\.js$/);
 });
 
 test("memory: a launch whose CLI already trusts another CA file keeps the stdio relay", async (t) => {
@@ -242,7 +214,6 @@ test("AgentBus: a launch whose CLI already trusts another CA file keeps the stdi
       [variable]: corporate,
     });
     assert.equal(launch.env[variable], corporate);
-    assert.equal(launch.env.AGENTPIER_AGENTBUS_URL, undefined);
     assert.equal(launch.openPorts, undefined);
     assert.ok(!launch.sandboxGrants.some((grant) => grant.path === door.certFile));
   }

@@ -132,10 +132,16 @@ test("the OpenCode server a channel reports is known until the channel ends", as
     socket.on("data", (chunk) => sent.push(String(chunk)));
   assert.equal(broker.commands.serverState("fixture"), null);
   const state = serverOf(4001);
+  const heard = [];
+  broker.commands.onServer = (id) => {
+    heard.push([id, broker.commands.connected(id)]);
+    throw Error("advisory");
+  };
   channel.server(state);
   await until(() => broker.commands.serverState("fixture"));
   assert.deepEqual(broker.commands.serverState("fixture"), state);
   assert.equal(broker.commands.serverState("other"), null);
+  assert.deepEqual(heard, [["fixture", true]]);
   // Nobody else hears of it, and it is in no file.
   assert.deepEqual(pushes, []);
   assert.ok(!sent.join("").includes(state.password));

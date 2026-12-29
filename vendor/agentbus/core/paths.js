@@ -20,13 +20,3 @@ export const peerKey = (runtime, sessionId) => {
 // dann nicht, welche Session gerade fragt; das Plugin hinterlegt sie hier.
 export const activeDir = (h) => path.join(h, 'active');
 export const activeFile = (h, pid) => path.join(activeDir(h), String(pid));
-
-// Socket-Verzeichnis bewusst unter /tmp statt unter home(): macOS begrenzt
-// Unix-Pfade auf rund 104 Zeichen, und os.tmpdir() ist hier ein langer
-// /var/folders/…-Pfad. Claude Code hält /tmp/cc-socks/ aus demselben Grund.
-export function socketDir(env = process.env) {
-  if (env.AGENTBUS_SOCKET_DIR) return env.AGENTBUS_SOCKET_DIR;
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
-  return `/tmp/agentbus-${uid}`;
-}
-export const socketPath = (pid, env = process.env) => path.join(socketDir(env), `${pid}.sock`);

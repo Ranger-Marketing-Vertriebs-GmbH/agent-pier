@@ -48,7 +48,7 @@ The file contains:
 
 Choose secrets only when you launch a session. A login session refuses the choice, and launches from a task profile have no picker. After launch, the file follows changes to project secrets and values at once and is removed when the session stops or is removed. A project rebind after `git init` moves the project secrets along ([SSH accesses](ssh-access.md#git-initialization-in-a-session-folder)).
 
-Claude Code and Codex receive a startup hint through a SessionStart hook, OpenCode through a plugin. It names the file and the command `set -a; . '<path>'; set +a`. Shell sessions get only the environment variable. The hint is shown only when the file has secrets at session start; a session without its own SSH tools gets the hook only then. A project secret added to a session that had none appears in the hint after [Reload & resume](session-reload.md); the file itself is updated immediately.
+Claude Code and Codex receive a startup hint through a SessionStart hook. It names the file and the command `set -a; . '<path>'; set +a`. Shell sessions get only the environment variable. The hint is shown only when the file has secrets at session start; a session without its own SSH tools gets the hook only then. A project secret added to a session that had none appears in the hint after [Reload & resume](session-reload.md); the file itself is updated immediately. OpenCode reads the hint from an instruction file next to the secrets file (`hint.md`) instead, which AgentPier keeps in step: it is empty while there are no secrets, and a change reaches the model with its next prompt.
 
 ## Trust model
 

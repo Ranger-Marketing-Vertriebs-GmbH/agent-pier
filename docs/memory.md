@@ -2,7 +2,7 @@
 
 AgentPier provides durable project knowledge to new Codex, Claude Code and OpenCode work sessions through a local MCP server. It operates independently of AgentBus. Shell and login sessions receive no memory integration. Existing running terminals are not reconfigured.
 
-Agents call `memory_search` with a targeted query when prior project decisions or knowledge would help the current task. A short discovery reminder is supplied through Codex/Claude `SessionStart` hooks and OpenCode's system-context plugin, including resumed contexts. It loads no entries, writes no facts, and ingests no transcripts. Existing hooks/plugins and native trust requirements remain intact. MCP initialization instructions also explain discovery when hooks are not enabled. A tool's presence or a reminder does not prove that a model used it.
+Agents call `memory_search` with a targeted query when prior project decisions or knowledge would help the current task. A short discovery reminder is supplied through Codex/Claude `SessionStart` hooks, including resumed contexts; OpenCode has no hooks, and its model reads the same advice in the MCP server's instructions. It loads no entries, writes no facts, and ingests no transcripts. Existing hooks/plugins and native trust requirements remain intact. MCP initialization instructions also explain discovery when hooks are not enabled. A tool's presence or a reminder does not prove that a model used it.
 
 ## Project identity
 

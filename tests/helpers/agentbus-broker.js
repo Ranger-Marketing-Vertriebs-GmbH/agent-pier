@@ -6,6 +6,20 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { AgentBus } from "../../server/features/agentbus/agent-bus.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import {
+  register,
+  registerPeer,
+} from "../../server/features/agentbus/agentbus-runtime.js";
+
+/** Registers `session` as the conversation `native`, as its hook or the host would. */
+export function hostRegister(f, session, native, name) {
+  f.natives.set(session.id, native);
+  const ctx = f.bus.broker.access.record(session.id);
+  const peer = registerPeer(ctx, native, { pid: session.native.pid });
+  if (name) peer.name = name;
+  register(ctx.h, { ...peer, brokerGeneration: ctx.record.generation });
+  return peer;
+}
 
 export async function busFixture(t) {
   const root = fs.realpathSync(
@@ -30,8 +44,26 @@ export async function busFixture(t) {
     tmux: async (args) =>
       String(rows.get(args[args.indexOf("-t") + 1].split(":")[0])?.pid || ""),
   };
+  // The conversation each OpenCode session shows, as its launch reported it, the prompts
+  // its launch took, and the sessions whose launch has no connection to the host.
+  const natives = new Map(),
+    prompts = [],
+    offline = new Set();
+  const bindings = {
+    resolve: async ({ id, tool, pid }) =>
+      tool === "opencode" && natives.has(id) ? { id: natives.get(id), pid } : null,
+  };
+  const commands = {
+    connected: (id) => natives.has(id) && !offline.has(id),
+    send: async (id, command) => {
+      if (!commands.connected(id)) throw Error("No connection to the session");
+      prompts.push({ id, ...command });
+      return { ok: true };
+    },
+  };
   const f = { root, home, cwd, dataDir, accounts, sessions, rows, children };
-  f.bus = new AgentBus({ dataDir, home, accounts, sessions });
+  Object.assign(f, { natives, prompts, offline, bindings, commands });
+  f.bus = new AgentBus(f);
   t.after(async () => {
     await f.bus.close();
     for (const child of children) {

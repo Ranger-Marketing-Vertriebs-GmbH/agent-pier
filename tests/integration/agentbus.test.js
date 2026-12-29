@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import net from "node:net";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { AgentBus } from "../../server/features/agentbus/agent-bus.js";
@@ -21,7 +20,6 @@ import { createMessage } from "../../vendor/agentbus/core/message.js";
 import { openQueue } from "../../vendor/agentbus/core/queue.js";
 import { writeJsonAtomic } from "../../vendor/agentbus/core/fsx.js";
 import { unregister } from "../../vendor/agentbus/core/peers.js";
-import OpenCodePlugin from "../../vendor/agentbus/agentpier/opencode.js";
 async function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-bus-"));
   const home = path.join(root, "home");
@@ -57,7 +55,6 @@ function legacyContext(ctx, launch) {
     ...launch.env,
     AGENTBUS_HOME: home,
     AGENTPIER_AGENTBUS_SESSION: capability.sessionId,
-    AGENTBUS_SOCKET_DIR: `/tmp/ap-bus-${process.getuid?.() || 0}-${createHash("sha256").update(home).digest("hex").slice(0, 12)}`,
   });
 }
 async function prepare(ctx, id, tool, extra = {}) {
@@ -119,7 +116,11 @@ test("session-only launch adapters preserve options, profile files and project s
     /agentbus-hook\.js/,
   );
   assert.equal(opencode.args[0], "--existing");
-  assert.match(JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT).plugin[0], /^file:/);
+  const inline = JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual(Object.keys(inline), ["mcp"]);
+  const server = inline.mcp.servers.agentpier_agentbus;
+  assert.match(server.command[1], /agentbus-mcp\.js$/);
+  assert.equal(server.codemode, false);
   assert.equal(
     fs.readFileSync(path.join(codex.env.CODEX_HOME, "config.toml"), "utf8"),
     'cli_auth_credentials_store = "file"\nmcp_oauth_credentials_store = "file"\n',
@@ -216,45 +217,6 @@ test("legacy helper coverage: Codex wake uses the registered target binary and p
   const queue = openQueue(a.h);
   assert.equal(queue.summary(target.key).count, 1);
   queue.close();
-});
-test("legacy helper coverage: OpenCode resolves every concurrent tool call by exact native session without a shared active slot", async (t) => {
-  const ctx = await setup(t);
-  const c = legacyContext(ctx, await prepare(ctx, "oc", "opencode"));
-  const first = registerPeer(c, "ses_first", { pid: process.pid });
-  const tools = toolsFor(c);
-  const inbox = tools.find((tool) => tool.name === "inbox_read");
-  assert.match(await inbox.run({ __agentpierSession: "ses_first" }), /Keine neuen/);
-  const second = registerPeer(c, "ses_second", { pid: process.pid });
-  enqueue(
-    c.h,
-    first.key,
-    createMessage({
-      from: second,
-      to: first.key,
-      toName: first.name,
-      text: "Only first",
-    }),
-  );
-  enqueue(
-    c.h,
-    second.key,
-    createMessage({
-      from: first,
-      to: second.key,
-      toName: second.name,
-      text: "Only second",
-    }),
-  );
-  const [one, two] = await Promise.all([
-    inbox.run({ __agentpierSession: "ses_first" }),
-    inbox.run({ __agentpierSession: "ses_second" }),
-  ]);
-  assert.match(one, /Only first/);
-  assert.doesNotMatch(one, /Only second/);
-  assert.match(two, /Only second/);
-  assert.doesNotMatch(two, /Only first/);
-  await assert.rejects(inbox.run({}), /exact OpenCode/);
-  await assert.rejects(inbox.run({ __agentpierSession: "../escape" }), /not registered/);
 });
 test("MCP stdin transport exposes tools and uses registered launch identity without model calls", async (t) => {
   const ctx = await setup(t);
@@ -414,86 +376,6 @@ test("legacy helper coverage: Claude wake uses the target profile registry socke
     false,
   );
 });
-test("legacy helper coverage: OpenCode hook attaches exact per-call identity and never redirects a deleted socket target", async (t) => {
-  const ctx = await setup(t);
-  const launch = await prepare(ctx, "plugin", "opencode");
-  const legacy = legacyContext(ctx, launch);
-  const old = {};
-  for (const key of [
-    "AGENTBUS_HOME",
-    "AGENTPIER_AGENTBUS_SESSION",
-    "AGENTBUS_SOCKET_DIR",
-  ]) {
-    old[key] = process.env[key];
-    process.env[key] = legacy.env[key];
-  }
-  const prompts = [];
-  let hooks;
-  try {
-    hooks = await OpenCodePlugin({
-      directory: ctx.cwd,
-      client: {
-        session: {
-          promptAsync: async (value) => {
-            prompts.push(value);
-          },
-          get: async () => ({ data: null }),
-        },
-      },
-    });
-  } finally {
-    for (const [key, value] of Object.entries(old))
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-  }
-  t.after(async () => {
-    await hooks.dispose();
-    fs.rmSync(legacy.env.AGENTBUS_SOCKET_DIR, { recursive: true, force: true });
-  });
-  await hooks.event({
-    event: { type: "session.created", properties: { info: { id: "ses_one" } } },
-  });
-  await hooks.event({
-    event: { type: "session.created", properties: { info: { id: "ses_two" } } },
-  });
-  const output = { system: [] };
-  await hooks["experimental.chat.system.transform"]({ sessionID: "ses_one" }, output);
-  assert.match(output.system.join("\n"), /nur nach einem Nachrichtenhinweis/);
-  assert.match(output.system.join("\n"), /nicht periodisch/);
-  assert.doesNotMatch(output.system.join("\n"), /neue Nachricht\(en\)/);
-  const one = { args: { __agentpierSession: "ses_two" } },
-    two = { args: {} };
-  const nativeArgs = one.args;
-  await Promise.all([
-    hooks["tool.execute.before"](
-      { tool: "agentpier_agentbus_inbox_read", sessionID: "ses_one" },
-      one,
-    ),
-    hooks["tool.execute.before"](
-      { tool: "agentpier_agentbus_inbox_read", sessionID: "ses_two" },
-      two,
-    ),
-  ]);
-  assert.equal(nativeArgs.__agentpierSession, "ses_one");
-  assert.equal(one.args, nativeArgs);
-  assert.equal(two.args.__agentpierSession, "ses_two");
-  await hooks.event({
-    event: { type: "session.deleted", properties: { sessionID: "ses_one" } },
-  });
-  const sock = net.createConnection(
-    path.join(legacy.env.AGENTBUS_SOCKET_DIR, `${process.pid}.sock`),
-  );
-  await new Promise((resolve, reject) => {
-    sock.on("error", reject);
-    sock.on("connect", () => {
-      sock.end(JSON.stringify({ v: 1, session: "ses_one", text: "fake wake" }) + "\n");
-    });
-    sock.on("close", resolve);
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(prompts, []);
-});
-
 for (const tool of ["codex", "claude"]) {
   test(`${tool} hooks request inbox reads only for pending messages or explicit requests`, async (t) => {
     const ctx = await setup(t);

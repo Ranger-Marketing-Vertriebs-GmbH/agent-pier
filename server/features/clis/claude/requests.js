@@ -10,6 +10,7 @@ import { addClaudeBridge } from "../../claude-mod/claude-mod-launch.js";
 import { answerFolderTrust } from "../../requests/claude-folder-trust.js";
 import { answerStartupPrompt } from "../../requests/claude-startup-prompts.js";
 
+export { defaultClaudeTool as defaultAllowed } from "../../requests/cli-approval-defaults.js";
 export const shellToolName = "Bash";
 
 /** What the launch file records about the hooks and Claude's trust file. */

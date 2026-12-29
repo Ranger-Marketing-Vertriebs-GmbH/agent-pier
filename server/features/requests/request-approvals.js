@@ -7,12 +7,7 @@ import { projectScope } from "../memory/project-scope.js";
 import { shellSegments, programKey } from "./shell-command.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
-import {
-  defaultClaudeTool,
-  judgedSegments,
-  secretCommand,
-  touchesSecret,
-} from "./cli-approval-defaults.js";
+import { judgedSegments, secretCommand, touchesSecret } from "./cli-approval-defaults.js";
 import { riskyForm } from "./risky-forms.js";
 import { optionLabel } from "./option-labels.js";
 
@@ -36,6 +31,12 @@ import { optionLabel } from "./option-labels.js";
 // The shell tool of each CLI (its driver's shellToolName); its requests carry a
 // command line.
 const shellTool = (cli) => (isCodingCli(cli) ? cliDriver(cli).shellToolName : undefined);
+// Whether the default list covers another tool of the CLI (its driver's defaultAllowed).
+const allowedTool = (cli, tool, session) =>
+  isCodingCli(cli) &&
+  cliDriver(cli).defaultAllowed?.(tool, {
+    agentBus: session?.agentbus?.enabled === true,
+  }) === true;
 // The tool a stored rule covers: an older version may have named the shell tool otherwise.
 const ruleTool = ({ cli, tool }) =>
   isCodingCli(cli) && tool === cliDriver(cli).formerShellToolName ? shellTool(cli) : tool;
@@ -138,7 +139,7 @@ export class RequestApprovals {
    * `[{}]` (the tool), or
    * `[{ command: path }]` for a secret path. Null when the request cannot be
    * remembered or answered automatically. `place` is where the command runs;
-   * `session` says whether it runs with AgentBus (defaultClaudeTool).
+   * `session` says whether it runs with AgentBus (allowedTool).
    */
   subject(entry, place, session) {
     const cli = entry.source;
@@ -156,9 +157,7 @@ export class RequestApprovals {
       const target = entry.subject.path;
       if (typeof target === "string" && touchesSecret([target]))
         return { cli, tool, needs: [{ command: target }], builtIn: false };
-      const builtIn =
-        cli === "claude" &&
-        defaultClaudeTool(tool, { agentBus: session?.agentbus?.enabled === true });
+      const builtIn = allowedTool(cli, tool, session);
       return { cli, tool, needs: [{}], builtIn };
     }
     const segments = shellSegments(entry.subject.command);

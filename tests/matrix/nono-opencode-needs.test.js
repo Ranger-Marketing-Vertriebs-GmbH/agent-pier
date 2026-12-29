@@ -42,10 +42,7 @@ const reason = !executable
     : null;
 const options = reason ? { skip: reason } : {};
 const opencode = onPath("opencode");
-const bun = onPath("bun");
 const withOpenCode = reason || opencode ? options : { skip: "opencode is not installed" };
-const withBun =
-  reason || opencode || bun ? options : { skip: "neither opencode nor bun is installed" };
 
 // Grants nothing of its own beyond what lets a binary start (nono-cli-needs.test.js).
 const restrictive = {
@@ -222,42 +219,6 @@ test(
       prepareCli: (tool, value) => value,
     });
     assert.match(plain, /CA:.*(not permitted|denied)/i);
-  },
-);
-
-// The modules a launch names to OpenCode as plugins.
-const plugins = [
-  "server/features/agentbus/agentbus-opencode.js",
-  "server/features/memory/memory-opencode.js",
-  "server/features/ssh/ssh-opencode.js",
-];
-
-test(
-  "OpenCode's runtime loads AgentPier's plugins in a sandbox that cannot list the installation root",
-  withBun,
-  async (t) => {
-    const { cwd, profile, launch } = managedAccount(t);
-    const script = path.join(cwd, "plugins.mjs");
-    fs.writeFileSync(
-      script,
-      `for (const file of ${JSON.stringify(plugins)})
-  try {
-    await import(${JSON.stringify(`file://${INSTALLATION_ROOT}/`)} + file);
-    console.log("LOADED:" + file);
-  } catch (error) {
-    console.log("FAILED:" + file + " " + String(error?.message).slice(0, 300));
-  }
-`,
-    );
-    // OpenCode is a compiled Bun program and runs a script as Bun with this variable.
-    const composed = await launch(
-      opencode || bun,
-      ["run", script],
-      opencode ? { BUN_BE_BUN: "1" } : {},
-    );
-    const output = await run({ launch: composed, profile, cwd });
-    assert.doesNotMatch(output, /FAILED:/);
-    for (const file of plugins) assert.ok(output.includes(`LOADED:${file}\n`), output);
   },
 );
 

@@ -3,22 +3,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
-import { busFixture, provisionLaunch, requestBus } from "../helpers/agentbus-broker.js";
-import { AgentBus } from "../../server/features/agentbus/agent-bus.js";
 import {
-  registerPeer,
-  register,
-} from "../../server/features/agentbus/agentbus-runtime.js";
+  busFixture,
+  hostRegister,
+  provisionLaunch,
+  requestBus,
+} from "../helpers/agentbus-broker.js";
+import { AgentBus } from "../../server/features/agentbus/agent-bus.js";
 
 // The launch record under projects/<id>/launches lies in the folder a sandboxed
 // session may write. These tests change it the way such a session could and check
 // that the server keeps using what it recorded for itself.
-function hostRegister(f, session, nativeSessionId) {
-  const ctx = f.bus.broker.access.record(session.id);
-  const peer = registerPeer(ctx, nativeSessionId, { pid: session.native.pid });
-  register(ctx.h, { ...peer, brokerGeneration: ctx.record.generation });
-  return peer;
-}
 const recordFile = (f, id) =>
   path.join(f.bus.broker.access.record(id).h, "launches", `${id}.json`);
 function rewrite(f, id, changes) {
@@ -42,7 +37,7 @@ function recorder(f, name) {
 }
 async function codexPair(t) {
   const f = await busFixture(t);
-  const sender = await f.prepare("trust-sender", "opencode");
+  const sender = await f.prepare("trust-sender", "claude");
   const recipient = await f.prepare("trust-recipient", "codex");
   hostRegister(f, sender, "native-sender");
   const target = hostRegister(f, recipient, "native-recipient");
@@ -52,7 +47,7 @@ async function codexPair(t) {
   const send = async (bus = f.bus) => {
     const response = await requestBus(sender.launch.env, "tools/call", {
       name: "peer_send",
-      arguments: { __agentpierSession: "native-sender", to: target.key, text: "Hello" },
+      arguments: { to: target.key, text: "Hello" },
     });
     assert.equal(response.error, undefined);
     assert.notEqual(response.result.isError, true);
@@ -127,7 +122,7 @@ test("a launch record that names another folder ends the session's access", asyn
 
 test("a Claude wake reads the socket and key only from the folder the server recorded", async (t) => {
   const f = await busFixture(t);
-  const sender = await f.prepare("claude-trust-sender", "opencode");
+  const sender = await f.prepare("claude-trust-sender", "claude");
   const recipient = await f.prepare("claude-trust-recipient", "claude");
   hostRegister(f, sender, "native-sender");
   const target = hostRegister(f, recipient, "native-recipient");
@@ -158,7 +153,7 @@ test("a Claude wake reads the socket and key only from the folder the server rec
   rewrite(f, recipient.id, { claudeSessionsDir: planted });
   const response = await requestBus(sender.launch.env, "tools/call", {
     name: "peer_send",
-    arguments: { __agentpierSession: "native-sender", to: target.key, text: "Hello" },
+    arguments: { to: target.key, text: "Hello" },
   });
   assert.notEqual(response.result.isError, true);
   await f.bus.broker.drainWakes();

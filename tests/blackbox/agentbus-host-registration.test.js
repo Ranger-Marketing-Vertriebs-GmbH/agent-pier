@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { busFixture, requestBus } from "../helpers/agentbus-broker.js";
+import { busFixture, hostRegister, requestBus } from "../helpers/agentbus-broker.js";
 
 // Codex runs its SessionStart hook with the first prompt, so a session that was
 // started or resumed and then left waiting has not registered itself. The host
@@ -10,20 +10,17 @@ const text = (response) => {
   assert.equal(response.error, undefined, JSON.stringify(response));
   return response.result.content[0].text;
 };
-const call = (session, name, args = {}) =>
+const call = (session, name, args = {}, native) =>
   requestBus(session.launch.env, "tools/call", {
     name,
-    arguments: { ...args, __agentpierSession: `native-${session.id}` },
+    arguments: args,
+    ...(native ? { _meta: { "ai.opencode/sessionID": native } } : {}),
   });
 
 async function fixture(t) {
   const f = await busFixture(t);
-  const caller = await f.prepare("caller");
-  const registered = await requestBus(caller.launch.env, "agentbus/register", {
-    nativeSessionId: "native-caller",
-    pid: caller.native.pid,
-  });
-  assert.equal(registered.error, undefined, JSON.stringify(registered));
+  const caller = await f.prepare("caller", "claude");
+  hostRegister(f, caller, "native-caller");
   const idle = await f.prepare("idle01", "codex");
   const resolved = [];
   f.bus.bindings = {
@@ -140,4 +137,96 @@ test("a hook that proves another process replaces the host's registration", asyn
   f.binding = () => null;
   broker.hostRegistration.attempts.clear();
   assert.match(text(await call(caller, "peers_list")), /have not joined AgentBus yet/);
+});
+
+// OpenCode has no AgentBus hook: the host registers its sessions, the calling one
+// included, as the conversation and server process the launch reported.
+async function openCodeFixture(t) {
+  const f = await busFixture(t);
+  const caller = await f.prepare("caller", "claude");
+  hostRegister(f, caller, "native-caller");
+  const idle = await f.prepare("oc-idle1", "opencode");
+  f.natives.set(idle.id, "ses_first");
+  return { f, caller, idle, h: f.bus.broker.access.record(idle.id).h };
+}
+const overviewRow = async (f, id) =>
+  (await f.bus.list()).projects[0].sessions.find((session) => session.id === id);
+
+test("an idle OpenCode session is listed and takes a message", async (t) => {
+  const { f, caller, idle, h } = await openCodeFixture(t);
+  assert.equal((await overviewRow(f, idle.id)).registered, true);
+  const listing = text(await call(caller, "peers_list"));
+  assert.match(listing, /^1 peer\(s\) reachable/);
+  const key = "opencode-oc-idle1--ses_first";
+  assert.match(listing, new RegExp(`- opencode:project-\\S+ {2}cwd=.*\\(key ${key}\\)`));
+  assert.match(
+    text(await call(caller, "peer_send", { to: key, text: "Hello" })),
+    /^Sent/,
+  );
+  assert.equal(f.bus.queue(h).summary(key).count, 1);
+  // Its own calls need no earlier registration either.
+  const read = text(await call(idle, "inbox_read", {}, "ses_first"));
+  assert.match(read, /Hello/);
+});
+
+test("an OpenCode session without a connection is named as not reachable", async (t) => {
+  const { f, caller, idle } = await openCodeFixture(t);
+  assert.match(text(await call(caller, "peers_list")), /^1 peer\(s\) reachable/);
+  f.offline.add(idle.id);
+  const listing = text(await call(caller, "peers_list"));
+  assert.match(listing, /^No other AgentBus peers are reachable\./);
+  assert.match(
+    listing,
+    /1 other session\(s\) in this project are running but not reachable right now and cannot receive messages:\n- opencode:project-\S+\n/,
+  );
+  assert.doesNotMatch(listing, /next prompt/);
+  const refused = await call(caller, "peer_send", {
+    to: "opencode-oc-idle1--ses_first",
+    text: "Hello",
+  });
+  const error = JSON.parse(text(refused));
+  assert.equal(error.code, "UNKNOWN_PEER");
+  assert.match(error.message, /^No reachable peer matches/);
+  assert.deepEqual(f.prompts, []);
+  const row = await overviewRow(f, idle.id);
+  assert.equal(row.registered, false);
+  assert.equal(row.reasonKey, "agentbus.serverConnectionPending");
+});
+
+test("an OpenCode peer follows the conversation its terminal shows", async (t) => {
+  const { f, caller, idle, h } = await openCodeFixture(t);
+  const first = "opencode-oc-idle1--ses_first",
+    second = "opencode-oc-idle1--ses_second";
+  text(await call(caller, "peer_send", { to: first, text: "For the first" }));
+  f.natives.set(idle.id, "ses_second");
+  const listing = text(await call(caller, "peers_list"));
+  assert.match(listing, /^1 peer\(s\) reachable/);
+  assert.ok(listing.includes(second) && !listing.includes(first));
+  assert.match(text(await call(idle, "inbox_read", {}, "ses_second")), /^No new/);
+  assert.equal(f.bus.queue(h).summary(first).count, 1);
+  f.natives.set(idle.id, "ses_first");
+  assert.match(text(await call(idle, "inbox_read", {}, "ses_first")), /For the first/);
+});
+
+test("an OpenCode subagent does not act as the session's conversation", async (t) => {
+  const { f, idle } = await openCodeFixture(t);
+  text(await call(idle, "peers_list", {}, "ses_first"));
+  const error = JSON.parse(text(await call(idle, "peers_list", {}, "ses_child")));
+  assert.equal(error.code, "NOT_REGISTERED");
+  assert.match(error.message, /not to a subagent/);
+  assert.equal((await overviewRow(f, idle.id)).registered, true);
+});
+
+test("a headless OpenCode turn uses AgentBus but is no reachable peer", async (t) => {
+  const { f, caller } = await openCodeFixture(t);
+  const turn = await f.prepare("oc-turn1", "opencode");
+  f.rows.get(turn.id).pipeline = { headless: true };
+  const listing = text(await call(turn, "peers_list", {}, "ses_turn"));
+  assert.match(listing, /^2 peer\(s\) reachable/);
+  const sent = await call(turn, "peer_send", { to: "claude-caller", text: "Done" });
+  assert.match(text(sent), /^Sent/);
+  assert.doesNotMatch(
+    text(await call(caller, "peers_list")).split("not reachable right now")[0],
+    /oc-turn1/,
+  );
 });

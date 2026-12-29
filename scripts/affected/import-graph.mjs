@@ -114,7 +114,7 @@ export function buildGraph(files, read) {
       const matches = [...(byBasename.get(clean) || [])];
       return matches.length <= maxBasenameMatches ? matches : [];
     }
-    // A path below some prefix, such as "features/agentbus/agentbus-opencode.js"
+    // A path below some prefix, such as "features/agentbus/agentbus-mcp.js"
     // joined to a feature directory at run time.
     const suffixed = clean.split("/").length >= 2 && extension.test(clean);
     if (!suffixed) return [];

@@ -16,3 +16,5 @@ export const agentBusReadTools = Object.freeze(["peers_list", "inbox_read"]);
  */
 export const claudeAgentBusTool = (tool) =>
   `mcp__plugin_${agentBusPluginName}_${agentBusServerName}__${tool}`;
+/** The same tool as OpenCode names it: `<server>_<tool>`. */
+export const openCodeAgentBusTool = (tool) => `${agentBusServerName}_${tool}`;

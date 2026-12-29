@@ -4,27 +4,26 @@ import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
 import { EventEmitter } from "node:events";
-import { busFixture, provisionLaunch, requestBus } from "../helpers/agentbus-broker.js";
 import {
-  registerPeer,
-  register,
+  busFixture,
+  hostRegister,
+  provisionLaunch,
+  requestBus,
+} from "../helpers/agentbus-broker.js";
+import {
+  trustedPeers,
+  unregister,
 } from "../../server/features/agentbus/agentbus-runtime.js";
 
 // These records are provisioned by the trusted host fixture. The synthetic native
 // process never handles CLI arguments; a disposable executable records queue wakes.
-function hostRegister(f, session, nativeSessionId) {
-  const ctx = f.bus.broker.access.record(session.id);
-  const peer = registerPeer(ctx, nativeSessionId, { pid: session.native.pid });
-  register(ctx.h, { ...peer, brokerGeneration: ctx.record.generation });
-  return peer;
-}
 
 test(
   "Codex wake cannot switch native targets while awaiting binding proof",
   { timeout: 10000 },
   async (t) => {
     const f = await busFixture(t);
-    const sender = await f.prepare("wake-sender", "opencode");
+    const sender = await f.prepare("wake-sender", "claude");
     const recipient = await f.prepare("wake-recipient", "codex");
     hostRegister(f, sender, "native-sender");
     const target = hostRegister(f, recipient, "native-before");
@@ -40,7 +39,7 @@ test(
     const send = async (text) => {
       const response = await requestBus(sender.launch.env, "tools/call", {
         name: "peer_send",
-        arguments: { __agentpierSession: "native-sender", to: target.key, text },
+        arguments: { to: target.key, text },
       });
       assert.equal(response.error, undefined);
       assert.notEqual(response.result.isError, true);
@@ -105,7 +104,7 @@ test(
 
 test("revoking a recipient during deferred proof preserves delivery but prevents wake", async (t) => {
   const f = await busFixture(t);
-  const sender = await f.prepare("revoke-wake-sender", "opencode");
+  const sender = await f.prepare("revoke-wake-sender", "claude");
   const recipient = await f.prepare("revoke-wake-recipient", "codex");
   hostRegister(f, sender, "native-sender");
   const target = hostRegister(f, recipient, "native-recipient");
@@ -136,7 +135,6 @@ test("revoking a recipient during deferred proof preserves delivery but prevents
     const response = await requestBus(sender.launch.env, "tools/call", {
       name: "peer_send",
       arguments: {
-        __agentpierSession: "native-sender",
         to: target.key,
         text: "Before revoke",
       },
@@ -155,7 +153,7 @@ test("revoking a recipient during deferred proof preserves delivery but prevents
 
 test("broker close cancels a pending Claude socket connection and prevents late delivery", async (t) => {
   const f = await busFixture(t);
-  const sender = await f.prepare("socket-sender", "opencode");
+  const sender = await f.prepare("socket-sender", "claude");
   const recipient = await f.prepare("socket-recipient", "claude");
   hostRegister(f, sender, "native-sender");
   const target = hostRegister(f, recipient, "native-recipient");
@@ -201,7 +199,6 @@ test("broker close cancels a pending Claude socket connection and prevents late 
   );
   assert.match(
     await f.bus.broker.call(credential, "peer_send", {
-      __agentpierSession: "native-sender",
       to: target.key,
       text: "Persist before connect",
     }),
@@ -233,7 +230,7 @@ test("broker close cancels a pending Claude socket connection and prevents late 
 
 test("Codex coalesces unread notices, cancels stale wakes and retries failed wakes", async (t) => {
   const f = await busFixture(t);
-  const sender = await f.prepare("batch-sender", "opencode");
+  const sender = await f.prepare("batch-sender", "claude");
   const recipient = await f.prepare("batch-recipient", "codex");
   // This test covers wake mechanics with bursts beyond the per-peer send budget.
   f.bus.broker.sendBudget = {
@@ -255,7 +252,7 @@ test("Codex coalesces unread notices, cancels stale wakes and retries failed wak
   const send = async (text) => {
     const response = await requestBus(sender.launch.env, "tools/call", {
       name: "peer_send",
-      arguments: { __agentpierSession: "native-sender", to: target.key, text },
+      arguments: { to: target.key, text },
     });
     assert.equal(response.error, undefined);
     assert.notEqual(response.result.isError, true);
@@ -320,4 +317,79 @@ test("Codex coalesces unread notices, cancels stale wakes and retries failed wak
   const remaining = await read();
   assert.match(remaining, /Failed proof/);
   assert.match(remaining, /Retry after failure/);
+});
+
+async function openCodePair(t) {
+  const f = await busFixture(t);
+  const sender = await f.prepare("prompt-sender", "claude");
+  hostRegister(f, sender, "native-sender");
+  const recipient = await f.prepare("prompt-idle", "opencode");
+  f.natives.set(recipient.id, "ses_idle");
+  const send = async (text) => {
+    const response = await requestBus(sender.launch.env, "tools/call", {
+      name: "peer_send",
+      arguments: { to: "opencode-prompt-idle--ses_idle", text },
+    });
+    assert.equal(response.error, undefined);
+    assert.notEqual(response.result.isError, true, JSON.stringify(response));
+    await f.bus.broker.drainWakes();
+    return response.result.content[0].text;
+  };
+  const read = async () =>
+    (await requestBus(recipient.launch.env, "tools/call", { name: "inbox_read" })).result
+      .content[0].text;
+  return { f, sender, recipient, send, read };
+}
+
+test("OpenCode is woken by one queued prompt per unread batch", async (t) => {
+  const { f, recipient, send, read } = await openCodePair(t);
+  const sent = await send("First message");
+  const id = sent.match(/\(id ([^)]+)\)/)[1];
+  assert.equal(f.prompts.length, 1);
+  const [{ params, ...command }] = f.prompts;
+  assert.deepEqual(command, { id: recipient.id, name: "session.prompt" });
+  assert.equal(params.sessionID, "ses_idle");
+  assert.equal(params.delivery, "queue", "A wake never interrupts a running turn");
+  assert.equal(params.resume, undefined, "An idle session starts a turn");
+  assert.ok(params.text.includes(`inbox_read({"messageId":"${id}"})`));
+  assert.doesNotMatch(params.text, /First message/);
+  await send("Second message");
+  assert.equal(f.prompts.length, 1);
+  assert.match(await read(), /First message[\s\S]*Second message/);
+  await send("Next batch");
+  assert.equal(f.prompts.length, 2);
+  assert.notEqual(f.prompts[1].params.id, params.id);
+});
+
+test("an OpenCode prompt the launch refuses is sent again with the next message", async (t) => {
+  const { f, send, read } = await openCodePair(t);
+  const accept = f.commands.send;
+  f.commands.send = async () => ({ ok: false, reason: "another conversation is open" });
+  assert.match(await send("Kept"), /stored durably/);
+  assert.equal(f.prompts.length, 0);
+  f.commands.send = accept;
+  await send("Second");
+  assert.equal(f.prompts.length, 1);
+  assert.match(await read(), /Kept[\s\S]*Second/);
+});
+
+test("an OpenCode server that comes up joins the bus and hears of unread messages once", async (t) => {
+  const { f, recipient, send, read } = await openCodePair(t);
+  await send("Unread over a restart");
+  const wake = f.prompts[0].params;
+  const { h } = f.bus.broker.access.record(recipient.id);
+  const [peer] = trustedPeers(h).filter(
+    ({ agentpierSessionId }) => agentpierSessionId === recipient.id,
+  );
+  unregister(h, peer.key);
+  f.commands.onServer(recipient.id);
+  while (f.prompts.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  const hint = f.prompts[1].params;
+  assert.equal(hint.resume, false, "No turn starts for a reconnect");
+  // OpenCode takes a prompt of a known id once.
+  assert.equal(hint.id, wake.id);
+  assert.ok(trustedPeers(h).some(({ key }) => key === peer.key));
+  await read();
+  await f.bus.broker.openCode.serverUp(recipient.id);
+  assert.equal(f.prompts.length, 2);
 });

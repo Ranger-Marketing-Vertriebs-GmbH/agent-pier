@@ -1,4 +1,4 @@
-// How a session launch hands OpenCode an extra MCP server or start hint: entries in the
+// How a session launch hands OpenCode an extra MCP server or instruction: entries in the
 // inline configuration OPENCODE_CONFIG_CONTENT, merged with what it already holds.
 import { mcpEntries } from "../../extensions/mcp-section.js";
 import { grantOpenCode } from "./attachments.js";
@@ -68,6 +68,9 @@ export function addMcpServer(
               ...(env ? { environment: env } : {}),
             }),
         disabled: false,
+        // Listed to the model as `<server>_<tool>`. OpenCode's default ("Code Mode") names
+        // the server alone, and the model has to search for its tools and write a script.
+        codemode: false,
         // OpenCode bounds each tool call with the server's execution timeout.
         ...(toolTimeoutSec ? { timeout: { execution: toolTimeoutSec * 1000 } } : {}),
       },
@@ -77,50 +80,36 @@ export function addMcpServer(
 }
 
 /**
- * Adds the `pluginUrl` module URL to the configuration's plugins once. `invalid()` builds
- * the error for a configuration or plugin list that is not valid.
+ * Gives the model the text of `file` as an instruction, beside the user's own: OpenCode
+ * merges the `instructions` of its configurations. A change of the file reaches the model
+ * with the next prompt, but only a file that exists when the server starts is followed.
+ * `invalid()` builds the error for a configuration that is not valid.
  */
-export function addReminder(launch, { pluginUrl, invalid }) {
+export function addInstructions(launch, file, { invalid }) {
   let config;
   try {
-    config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT || "{}");
-    if (!isRecord(config)) throw Error("Invalid configuration");
-    if (
-      config.plugin !== undefined &&
-      (!Array.isArray(config.plugin) ||
-        config.plugin.some((value) => typeof value !== "string"))
-    )
-      throw Error("Invalid plugins");
+    config = inlineConfig(launch.env);
+    if (config.instructions !== undefined && !Array.isArray(config.instructions))
+      throw Error("Invalid instructions");
   } catch {
     throw invalid();
   }
-  config.plugin = [...new Set([...(config.plugin || []), pluginUrl])];
+  config.instructions = [...new Set([...(config.instructions || []), file])];
   launch.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
 }
 
 /**
- * Adds a session integration: appends the `pluginUrl` module URL to the configuration's
- * plugins (the plugin bridges hooks and tools itself, so `events` and `server` are not
- * used). `invalid()` builds the error for a configuration or plugin list that is not
- * valid.
+ * Adds a session integration: its MCP `server`. OpenCode has no hooks for `events`; the
+ * server's own instructions introduce it. `invalid()` builds the error for a
+ * configuration that is not valid.
  */
-export function addSessionHooks(launch, { pluginUrl, invalid }) {
-  const { env } = launch;
-  let config = {};
+export function addSessionHooks(launch, { server, invalid }) {
   try {
-    if (env.OPENCODE_CONFIG_CONTENT) config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
+    inlineConfig(launch.env);
   } catch {
     throw invalid();
   }
-  if (
-    !config ||
-    typeof config !== "object" ||
-    Array.isArray(config) ||
-    (config.plugin !== undefined && !Array.isArray(config.plugin))
-  )
-    throw invalid();
-  config.plugin = [...(config.plugin || []), pluginUrl];
-  env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+  addMcpServer(launch, server);
 }
 
 /** Names of the MCP servers the inline configuration holds; throws when it is invalid. */

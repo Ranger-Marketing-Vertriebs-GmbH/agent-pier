@@ -26,7 +26,7 @@ export const doorDir = (dataDir) => path.join(dataDir, "session-tools-door");
 
 /**
  * Per route: the most a request body may hold (what its socket accepts) and how long
- * the socket may take to answer. AgentBus answers within 30 s (agentbus/wait 25 s),
+ * the socket may take to answer. AgentBus answers within 30 s,
  * memory within 10 s, and the session socket holds agent_ask for about 110 s under the
  * CLIs' tool timeout of 150 s (session-launch.js).
  */

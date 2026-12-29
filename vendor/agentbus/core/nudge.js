@@ -83,13 +83,6 @@ function nudgeClaude({ socketPath, keyPath }, text, fromName, readKey, timeoutMs
   return sendSocket(socketPath, payload, timeoutMs, signal);
 }
 
-// The socket lives in the same user's private directory. Target the exact native
-// OpenCode session; never fall back to another session in the same process.
-function nudgeOpencode({ socketPath, sessionId }, text, timeoutMs, signal) {
-  const payload = JSON.stringify({ v: 1, text, session: sessionId }) + '\n';
-  return sendSocket(socketPath, payload, timeoutMs, signal);
-}
-
 async function nudgeCodex({ threadId, command, codexHome }, text, exec) {
   if (!command || !codexHome || !threadId) return false;
   const env=Object.fromEntries(['PATH','HOME','USER','LOGNAME','LANG','LC_ALL','TMPDIR','SSL_CERT_FILE','SSL_CERT_DIR','HTTPS_PROXY','HTTP_PROXY','NO_PROXY'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]));
@@ -103,6 +96,5 @@ export async function nudge(peer, text, fromName, { readKey = defaultReadKey, ex
   const n = peer?.nudge ?? {};
   if (n.kind === 'cc-socks') return nudgeClaude(n, text, fromName, readKey, timeoutMs, signal, fromMode);
   if (n.kind === 'codex-queue') return nudgeCodex(n, text, exec);
-  if (n.kind === 'oc-sock') return nudgeOpencode(n, text, timeoutMs, signal);
   return false;
 }

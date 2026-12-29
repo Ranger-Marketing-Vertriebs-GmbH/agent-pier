@@ -5,11 +5,9 @@ import { promisify } from "node:util";
 import { pidStart } from "../../../vendor/agentbus/core/proc.js";
 
 import { interpreterExecutable, processArgv } from "./agentbus-process-argv.js";
-import { cliDefinition, isCodingCli } from "../clis/catalog.js";
+import { isCodingCli } from "../clis/catalog.js";
 
 const exec = promisify(execFile);
-const pluginBridge = (id) =>
-  isCodingCli(id) && cliDefinition(id).capabilities.pluginBridge;
 const validPid = (value) => Number.isSafeInteger(value) && value > 1;
 
 function reject() {
@@ -61,17 +59,11 @@ async function runtimePid(chain, launch, claimedPid) {
     // A removed installation does not relax matching to an arbitrary interpreter.
   }
   // Hook claims identify the hook process. Its interpreter is never a runtime.
-  // OpenCode executes the plugin in the native runtime itself.
   // Linux comm is a mutable thread title (Node may report MainThread). Verify
   // the executable link instead; re-check it with the second ancestry snapshot.
   const candidates = [];
   for (const entry of chain) {
-    if (
-      !launch.runtimeInterpreter &&
-      !pluginBridge(launch.tool) &&
-      entry.pid === claimedPid
-    )
-      continue;
+    if (!launch.runtimeInterpreter && entry.pid === claimedPid) continue;
     const executable =
       process.platform === "linux"
         ? readlinkSync(`/proc/${entry.pid}/exe`)
@@ -97,9 +89,7 @@ async function runtimePid(chain, launch, claimedPid) {
       }
     } else if (names.has(path.basename(executable))) candidates.push(entry);
   }
-  if (candidates.length !== 1) reject();
-  if (!pluginBridge(launch.tool) && candidates[0].pid === claimedPid) reject();
-  if (pluginBridge(launch.tool) && candidates[0].pid !== claimedPid) reject();
+  if (candidates.length !== 1 || candidates[0].pid === claimedPid) reject();
   return candidates[0].pid;
 }
 

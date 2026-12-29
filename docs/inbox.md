@@ -187,9 +187,11 @@ Some requests need no card at all. The list lives in one constant,
   does a tool of the same short name from another MCP server
   (`mcp__other__inbox_read`) or in a session without AgentBus. The name is what
   Claude Code reports, not proof of where a tool comes from: a plugin and server
-  configured under the same two names would be answered the same way. Codex
-  approves MCP tools in its own terminal, and OpenCode's AgentBus tools are not on
-  the list;
+  configured under the same two names would be answered the same way. In an
+  OpenCode session started with AgentBus the same two tools count under OpenCode's
+  names (`agentpier_agentbus_peers_list`, `agentpier_agentbus_inbox_read`), where the
+  user's own rules ask about them; a `deny` stays one. Codex approves MCP tools in
+  its own terminal;
 - read-only git in a repository of the project: `git status`, `log`, `diff`, `show`,
   `rev-parse`, `fetch` and `git branch` when it only lists branches, optionally after
   `-C <dir>`. Each subcommand has a list of the options that only choose what is

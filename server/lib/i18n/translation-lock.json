@@ -112,6 +112,7 @@
   "agentbus.sendBudgetDepth": "de:59b0ee46cf5a en:3aba89fa8a0d",
   "agentbus.sendBudgetPair": "de:7d2e66d7d975 en:c3e3e6593839",
   "agentbus.sendBudgetSender": "de:db5e6310aae3 en:f6178936f253",
+  "agentbus.serverConnectionPending": "de:466527767252 en:2c04dcda85f2",
   "agentbus.sessionAlreadyExists": "de:56f1bd1af474 en:6e52aecc9edf",
   "artifacts.ARTIFACT_ACCESS_DENIED": "de:3cc89f5fd603 en:539521b48310",
   "artifacts.ARTIFACT_BUSY": "de:b6bec769d36c en:fe0fde46cb93",
