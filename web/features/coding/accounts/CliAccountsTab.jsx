@@ -142,11 +142,12 @@ export default function CliAccountsTab({
   const usage = useAccountUsage(JSON.stringify([agentsEnabled, ids(state.accounts)]));
   const authStates = useAccountAuthStates(state.accounts);
   const entry = resolveCliAccount(route.item, accounts);
-  const localCopies = useLiveTopic(
+  // Copies to delete, or a failed one to explain.
+  const localData = useLiveTopic(
     accounts?.some((account) => account.id === LOCAL_OPENCODE)
       ? openCodeCopiesTopicId(LOCAL_OPENCODE)
       : null,
-  ).data?.copies;
+  ).data;
   const narrow = useNarrowViewport();
   const { vaultMode } = useSshVault();
   const info = useInfoHint();
@@ -226,7 +227,8 @@ export default function CliAccountsTab({
                     navigate={navigate}
                     vaultMode={vaultMode}
                     hasCopies={
-                      account.id === LOCAL_OPENCODE && Boolean(localCopies?.length)
+                      account.id === LOCAL_OPENCODE &&
+                      Boolean(localData?.copies?.length || localData?.problem)
                     }
                   />
                 ))}

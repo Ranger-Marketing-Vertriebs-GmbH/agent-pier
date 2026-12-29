@@ -6,8 +6,16 @@ export const accounts = Object.freeze({
   stopBeforeDelete: "Bitte zuerst die Sessions dieses Accounts beenden.",
   openCodeDataInUse:
     "OpenCode läuft noch mit diesen Daten. Vor dem ersten Start von OpenCode 2 kopiert AgentPier die Daten von OpenCode 1; bitte zuerst alle OpenCode-1-Sessions dieses Accounts beenden.",
-  openCodeDataCopyFailed: (reason) =>
-    `Die Daten von OpenCode 1 konnten nicht kopiert werden (${reason}). OpenCode 2 wurde nicht gestartet, die Daten sind unverändert.`,
+  openCodeDataCopying:
+    "AgentPier kopiert gerade die Daten von OpenCode 1. Bitte gleich noch einmal versuchen.",
+  openCodeDataCopyFailed:
+    "Die Daten von OpenCode 1 konnten nicht kopiert werden. OpenCode 2 wurde nicht gestartet, die Daten sind unverändert. Einzelheiten stehen im Serverprotokoll.",
+  openCodeDataCopyNoSpace:
+    "Für die Kopie der Daten von OpenCode 1 ist nicht genug Speicherplatz frei. OpenCode 2 wurde nicht gestartet, die Daten sind unverändert.",
+  openCodeDataCopyNoAccess:
+    "AgentPier darf die Daten von OpenCode 1 nicht lesen oder die Kopie nicht schreiben (Dateirechte). OpenCode 2 wurde nicht gestartet, die Daten sind unverändert.",
+  openCodeDataCopyDamaged:
+    "Die Datenbank von OpenCode 1 ist beschädigt und kann nicht kopiert werden. OpenCode 2 wurde nicht gestartet, die Daten sind unverändert.",
   openCodeDataCopyNotFound: "Diese Datenkopie gibt es nicht.",
   localAccountName: (toolName) => `${toolName} · Lokal`,
   notFound: "Account nicht gefunden.",

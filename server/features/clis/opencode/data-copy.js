@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { backup, DatabaseSync } from "node:sqlite";
 import { serverMessages } from "../../../lib/i18n/de.js";
@@ -20,7 +21,13 @@ const DATABASE_FILES = new Set(
 );
 // What makes a finished copy one; written before the copy gets its name.
 const MANIFEST = ".agentpier-copy.json";
-const BUSY_MS = 1000;
+// node:sqlite waits for a busy database on the main thread: it is never let to
+// (`timeout: 0`), and the retries wait between the attempts instead.
+const RETRY_MS = 100;
+const TRIES = 5;
+// How long a background read waits for a copy under way.
+const BACKGROUND_WAIT_MS = 6000;
+const LOCK = "PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE; COMMIT";
 
 const listeners = new Set();
 /** `listener()` runs after a copy was made or deleted; returns how to stop. */
@@ -32,41 +39,88 @@ const changed = () => {
   for (const listener of listeners) listener();
 };
 
-// A system error's code: its message would name private paths.
-const reasonOf = (error) =>
-  typeof error.code === "string" && !error.code.startsWith("ERR_")
-    ? error.code
-    : error.errstr || error.message;
+const isBusy = (error) => /database is (?:locked|busy)/i.test(error.message);
 
-/** The refusal of an OpenCode 2 start; `inUse`: another process holds the database. */
+async function whenFree(run) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return run();
+    } catch (error) {
+      if (!isBusy(error) || attempt >= TRIES) throw error;
+      await delay(RETRY_MS);
+    }
+  }
+}
+
+const refused = (message, detail) =>
+  Object.assign(problem(message, 409), {
+    code: "OPENCODE_DATA_COPY_FAILED",
+    ...detail,
+  });
+
+// SQLite's codes: full, corrupt, not a database.
+const SQLITE = { 13: "NoSpace", 11: "Damaged", 26: "Damaged" };
+const SYSTEM = {
+  ENOSPC: "NoSpace",
+  EDQUOT: "NoSpace",
+  EACCES: "NoAccess",
+  EPERM: "NoAccess",
+  EROFS: "NoAccess",
+};
+
+/**
+ * The refusal of an OpenCode 2 start; `inUse`: another process holds the database.
+ * An error's own message would name private paths: it goes to the server log only.
+ */
 function refusal(error) {
   if (error.code === "OPENCODE_DATA_COPY_FAILED") return error;
-  const inUse = /database is (?:locked|busy)/i.test(error.message);
-  return Object.assign(
-    problem(
-      inUse
-        ? serverMessages.accounts.openCodeDataInUse
-        : serverMessages.accounts.openCodeDataCopyFailed(reasonOf(error)),
-      409,
-    ),
-    { code: "OPENCODE_DATA_COPY_FAILED", inUse },
-  );
+  if (isBusy(error))
+    return refused(serverMessages.accounts.openCodeDataInUse, { inUse: true });
+  console.error(`OpenCode data copy failed: ${error.code || ""} ${error.message}`);
+  const known = SYSTEM[error.code] ?? SQLITE[error.errcode & 0xff] ?? "Failed";
+  return refused(serverMessages.accounts[`openCodeDataCopy${known}`]);
 }
 
 const statOf = (file) => fs.statSync(file, { throwIfNoEntry: false });
 
-/** Whether `dataDir` holds a database OpenCode 2 has not migrated (no `session_v2`). */
-export function needsCopy(dataDir) {
-  const file = path.join(dataDir, DATABASE);
-  if (!statOf(file)) return false;
-  const db = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MS });
-  try {
-    return !db
+/** The data folder of a launch's environment: the guard's and the listing's one. */
+export const dataDirectory = (env, home) => path.resolve(dataRoot(env, home));
+
+const hasSchemaV2 = (db) =>
+  Boolean(
+    db
       .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_v2'")
-      .get();
+      .get(),
+  );
+
+/** `read(db)` on the database of `dataDir`, opened read-only without waiting. */
+function reading(dataDir, read) {
+  const db = new DatabaseSync(path.join(dataDir, DATABASE), {
+    readOnly: true,
+    timeout: 0,
+  });
+  try {
+    return read(db);
   } finally {
     db.close();
   }
+}
+
+/** Whether `dataDir` holds a database OpenCode 2 has not migrated (no `session_v2`). */
+export function needsCopy(dataDir) {
+  if (!statOf(path.join(dataDir, DATABASE))) return false;
+  return reading(dataDir, (db) => !hasSchemaV2(db));
+}
+
+/**
+ * The folder the OpenCode 1 session `id` was started in; undefined without one. For
+ * the reload of a session whose data cannot be exported yet.
+ */
+export function storedFolder(env, home, id) {
+  return reading(
+    dataDirectory(env, home),
+    (db) => db.prepare("SELECT directory FROM session WHERE id=?").get(id)?.directory,
+  );
 }
 
 /** Changes whenever OpenCode 1 wrote to the database. */
@@ -182,16 +236,35 @@ async function write(dataDir, db, temporary) {
   await backup(db, path.join(temporary, DATABASE));
 }
 
+/**
+ * The exclusive lock of an unmigrated database, or null when it is migrated: another
+ * start got there first. Fails while any other process has it open (OpenCode 1 keeps
+ * it open for as long as it runs).
+ */
+async function lock(dataDir) {
+  const db = new DatabaseSync(path.join(dataDir, DATABASE), { timeout: 0 });
+  try {
+    await whenFree(() => db.exec(LOCK));
+    if (!hasSchemaV2(db)) return db;
+  } catch (error) {
+    db.close();
+    // OpenCode 2 running on migrated data holds it too.
+    if (isBusy(error) && !(await whenFree(() => needsCopy(dataDir)))) return null;
+    throw error;
+  }
+  db.close();
+  return null;
+}
+
 async function lockedCopy(dataDir) {
   const before = fingerprint(dataDir);
   const parent = path.dirname(dataDir);
   let temporary = null;
-  const db = new DatabaseSync(path.join(dataDir, DATABASE), { timeout: BUSY_MS });
+  // No process opens the database while the copy is taken.
+  const db = await lock(dataDir);
+  if (!db) return null;
   let open = true;
   try {
-    // Fails while any other process has the database open (OpenCode 1 keeps it open
-    // for as long as it runs); no process opens it while the copy is taken.
-    db.exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE; COMMIT");
     const done = records(dataDir).find((record) => record.source === before);
     if (done) return shown(done);
     for (const entry of entries(parent))
@@ -234,10 +307,41 @@ function confine(dataDir, boundary) {
 
 const running = new Map();
 
+// The failures of this process's run, by data folder: `{ source, error }`. A background
+// read repeats no failed copy of the same database (a full disk would fill again).
+const failures = new Map();
+
+const sourceOf = (dataDir) => {
+  try {
+    return fingerprint(dataDir);
+  } catch {
+    return "";
+  }
+};
+
+function forget(dataDir) {
+  if (failures.delete(dataDir)) changed();
+}
+
+function remember(dataDir, error) {
+  // In use: nothing was copied, and it ends by itself.
+  if (error.inUse) return;
+  failures.set(dataDir, { source: sourceOf(dataDir), error });
+  changed();
+}
+
+/** Why the last copy of `dataDir` failed, as long as its database is unchanged. */
+export function copyProblem(dataDir) {
+  const failure = failures.get(path.resolve(dataDir));
+  return failure && failure.source === sourceOf(path.resolve(dataDir))
+    ? failure.error
+    : null;
+}
+
 /**
- * The copy of the unmigrated database in `dataDir`: a new one, or the one already made
- * of its current state. Calls at the same time share one. `boundary`: the folder no
- * link may lead out of.
+ * The copy of the unmigrated database in `dataDir`: a new one, the one already made
+ * of its current state, or null when it is migrated. Calls at the same time share one.
+ * `boundary`: the folder no link may lead out of.
  */
 export function copyBeforeMigration(dataDir, { boundary } = {}) {
   const key = path.resolve(dataDir);
@@ -246,9 +350,13 @@ export function copyBeforeMigration(dataDir, { boundary } = {}) {
     job = (async () => {
       try {
         confine(key, boundary);
-        return await lockedCopy(key);
+        const copy = await lockedCopy(key);
+        forget(key);
+        return copy;
       } catch (error) {
-        throw refusal(error);
+        const failure = refusal(error);
+        remember(key, failure);
+        throw failure;
       }
     })().finally(() => running.delete(key));
     running.set(key, job);
@@ -256,20 +364,85 @@ export function copyBeforeMigration(dataDir, { boundary } = {}) {
   return job;
 }
 
+/** `job`, or after `ms` the refusal that the copy is still being made. */
+function within(job, ms) {
+  let timer;
+  const late = new Promise((_resolve, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(refused(serverMessages.accounts.openCodeDataCopying, { pending: true })),
+      ms,
+    );
+  });
+  return Promise.race([job, late]).finally(() => clearTimeout(timer));
+}
+
+async function folderBytes(folder) {
+  let bytes = 0;
+  for (const entry of await fsp.readdir(folder, { withFileTypes: true })) {
+    const target = path.join(folder, entry.name);
+    if (entry.isDirectory()) bytes += await folderBytes(target);
+    else if (entry.isFile()) bytes += (await fsp.lstat(target)).size;
+  }
+  return bytes;
+}
+
+/**
+ * Before a reload stops the old session: throws what would keep the copy from being
+ * made. `others`: another session of the account runs; `running`: the reloaded one
+ * does, and holds the database itself.
+ */
+async function checkCopy(dataDir, { others, running: holds }) {
+  forget(dataDir);
+  if (!(await whenFree(() => needsCopy(dataDir)))) return;
+  if (others) throw refused(serverMessages.accounts.openCodeDataInUse, { inUse: true });
+  const parent = path.dirname(dataDir);
+  await fsp.access(parent, fs.constants.W_OK);
+  const { bavail, bsize } = await fs.promises.statfs(parent);
+  if ((await folderBytes(dataDir)) > bavail * bsize)
+    throw refused(serverMessages.accounts.openCodeDataCopyNoSpace);
+  if (!holds) (await lock(dataDir))?.close();
+}
+
 /**
  * The guard before AgentPier runs `command`, an OpenCode binary, with `env`: every
  * such run goes through it (AccountStore.prepareData). An OpenCode 1 binary migrates
  * nothing; one whose version cannot be read counts as OpenCode 2.
+ * `explicit`: the owner asked (a start, a reload), so a failed copy is tried again;
+ * other callers wait at most `waitMs`. `check`: only `checkCopy`.
  */
-export async function prepareData(env, command, { home, versions, boundary }) {
-  const dataDir = path.resolve(dataRoot(env, home));
+export async function prepareData(
+  env,
+  command,
+  { home, versions, boundary, explicit = false, waitMs = BACKGROUND_WAIT_MS, check },
+) {
+  const dataDir = dataDirectory(env, home);
   try {
-    // A copy under way holds the database; asking it now would read as "in use".
-    if (!running.has(dataDir) && !needsCopy(dataDir)) return;
+    if (!statOf(path.join(dataDir, DATABASE))) return forget(dataDir);
   } catch (error) {
     throw refusal(error);
   }
   const version = await versions.read(command);
   if (version && Number(version.split(".")[0]) < 2) return;
-  await copyBeforeMigration(dataDir, { boundary });
+  if (check) {
+    try {
+      return await checkCopy(dataDir, check);
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+  const before = !explicit && copyProblem(dataDir);
+  if (before) throw before;
+  // A copy under way holds the database; asking it now would read as "in use".
+  if (!running.has(dataDir)) {
+    try {
+      if (!(await whenFree(() => needsCopy(dataDir)))) return forget(dataDir);
+    } catch (error) {
+      const failure = refusal(error);
+      remember(dataDir, failure);
+      throw failure;
+    }
+  }
+  const job = copyBeforeMigration(dataDir, { boundary });
+  await (explicit ? job : within(job, waitMs));
 }

@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { serverMessages } from "../../server/lib/i18n/de.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import {
   copyBeforeMigration,
@@ -14,6 +15,8 @@ import {
   listCopies,
   needsCopy,
 } from "../../server/features/clis/opencode/data-copy.js";
+import { openCodeCopies } from "../../server/features/clis/opencode/account-copies.js";
+import { readReloadContext } from "../../server/features/clis/opencode/history.js";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
 
 const versions = (value = "2.7.0") => ({
@@ -197,7 +200,8 @@ test(
       await assert.rejects(launch(), (error) => {
         assert.equal(error.code, "OPENCODE_DATA_COPY_FAILED");
         assert.equal(error.status, 409);
-        assert.match(error.message, /EACCES|EPERM/);
+        // The reason, never a path of the server's file system.
+        assert.equal(error.message, serverMessages.accounts.openCodeDataCopyNoAccess);
         return true;
       });
       assert.deepEqual(siblings(dataDir), []);
@@ -286,4 +290,251 @@ test("the history export copies before it runs the CLI", async (t) => {
   const session = { tool: "opencode", accountId: account.id, cwd: root };
   const seen = await history.opencode(session, []);
   assert.equal(seen.filter((name) => name.includes(".opencode1-")).length, 1);
+});
+
+test("the local account's copies are listed where the guard put them", async (t) => {
+  const f = fixture(t);
+  // Sessions and the guard never see the server's XDG_DATA_HOME (cleanEnvironment).
+  process.env.XDG_DATA_HOME = path.join(f.root, "server-xdg");
+  try {
+    const { launch } = localData(f);
+    await launch();
+    assert.equal(openCodeCopies(f.accounts, "local-opencode").copies.length, 1);
+  } finally {
+    delete process.env.XDG_DATA_HOME;
+  }
+});
+
+/** Another process holding the database of `dataDir` open, as OpenCode 1 does. */
+async function holding(t, dataDir, sql = "SELECT 1 FROM session") {
+  const holder = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec(process.argv[2]);
+       process.stdout.write("open");
+       setInterval(() => {}, 1000);`,
+      path.join(dataDir, "opencode.db"),
+      sql,
+    ],
+    { stdio: ["ignore", "pipe", "ignore"] },
+  );
+  t.after(() => holder.kill("SIGKILL"));
+  await new Promise((resolve) => holder.stdout.once("data", resolve));
+  return async () => {
+    const closed = new Promise((resolve) => holder.once("close", resolve));
+    holder.kill("SIGKILL");
+    await closed;
+  };
+}
+
+/** The longest time the event loop did not run while `work` was pending. */
+async function longestStall(work) {
+  let last = performance.now();
+  let longest = 0;
+  const tick = () => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+  };
+  const timer = setInterval(tick, 5);
+  try {
+    await work();
+    tick();
+  } finally {
+    clearInterval(timer);
+  }
+  return longest;
+}
+
+for (const [name, sql] of [
+  ["open", "SELECT 1 FROM session"],
+  ["locked", "PRAGMA locking_mode=EXCLUSIVE; SELECT 1 FROM session"],
+])
+  test(`a database another process has ${name} does not stall the server`, async (t) => {
+    const { dataDir, launch } = fixture(t);
+    v1Data(dataDir);
+    await holding(t, dataDir, sql);
+    const stall = await longestStall(() => assert.rejects(launch(), { inUse: true }));
+    assert.ok(stall < 400, `the event loop stood for ${Math.round(stall)} ms`);
+  });
+
+test("data in use is asked again, also by a background read", async (t) => {
+  const { dataDir, accounts, account } = fixture(t);
+  v1Data(dataDir);
+  const stop = await holding(t, dataDir);
+  const read = () => accounts.runEnvironment(account.id, "/usr/local/bin/opencode");
+  await assert.rejects(read(), { inUse: true });
+  await stop();
+  await read();
+  assert.equal(listCopies(dataDir).length, 1);
+});
+
+test(
+  "a failed copy is not made again by background reads",
+  { skip: skipRoot },
+  async (t) => {
+    const f = fixture(t);
+    const { dataDir, launch } = localData(f);
+    const read = () =>
+      f.accounts.runEnvironment("local-opencode", "/usr/local/bin/opencode");
+    const unreadable = path.join(dataDir, "auth.json");
+    const view = () => openCodeCopies(f.accounts, "local-opencode");
+    fs.chmodSync(unreadable, 0o000);
+    try {
+      await assert.rejects(read(), { code: "OPENCODE_DATA_COPY_FAILED" });
+    } finally {
+      fs.chmodSync(unreadable, 0o600);
+    }
+    // The cause is gone, yet nothing retries by itself; the account says why.
+    await assert.rejects(read(), {
+      message: serverMessages.accounts.openCodeDataCopyNoAccess,
+    });
+    assert.deepEqual(siblings(dataDir), []);
+    assert.equal(view().problem.messageKey, "accounts.openCodeDataCopyNoAccess");
+    assert.ok(!JSON.stringify(view()).includes(f.root));
+    await launch();
+    assert.equal(listCopies(dataDir).length, 1);
+    assert.equal(view().problem, undefined);
+  },
+);
+
+test(
+  "data OpenCode 1 changed since a failure is tried again",
+  { skip: skipRoot },
+  async (t) => {
+    const f = fixture(t);
+    const { dataDir } = localData(f);
+    const read = () =>
+      f.accounts.runEnvironment("local-opencode", "/usr/local/bin/opencode");
+    const unreadable = path.join(dataDir, "auth.json");
+    fs.chmodSync(unreadable, 0o000);
+    try {
+      await assert.rejects(read());
+    } finally {
+      fs.chmodSync(unreadable, 0o600);
+    }
+    v1Data(dataDir, { sessions: 2 });
+    await read();
+    assert.equal(listCopies(dataDir).length, 1);
+  },
+);
+
+test("a background read does not wait for a long copy", async (t) => {
+  const { dataDir, accounts, account, launch } = fixture(t);
+  v1Data(dataDir);
+  for (let i = 0; i < 200; i++)
+    fs.writeFileSync(path.join(dataDir, "storage", `${i}.json`), "{}");
+  const env = accounts.environment(account.id);
+  await assert.rejects(
+    accounts.prepareData(account.id, "/usr/local/bin/opencode", env, { waitMs: 0 }),
+    { code: "OPENCODE_DATA_COPY_FAILED", pending: true },
+  );
+  // The copy goes on; a start waits for it.
+  await launch();
+  assert.equal(listCopies(dataDir).length, 1);
+});
+
+const migrate = (dataDir) => {
+  const db = new DatabaseSync(path.join(dataDir, "opencode.db"));
+  db.exec("CREATE TABLE session_v2(id TEXT)");
+  db.close();
+};
+
+test("data another start migrated meanwhile is neither copied nor refused", async (t) => {
+  const { dataDir } = fixture(t);
+  v1Data(dataDir);
+  migrate(dataDir);
+  assert.equal(await copyBeforeMigration(dataDir), null);
+  // OpenCode 2 runs on it.
+  await holding(t, dataDir);
+  assert.equal(await copyBeforeMigration(dataDir), null);
+  assert.deepEqual(siblings(dataDir), []);
+});
+
+test("an OpenCode 1 binary is never refused over data that cannot be read", async (t) => {
+  const { dataDir, accounts, account } = fixture(t, { version: "1.19.6" });
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, "opencode.db"), "no database".repeat(200));
+  await accounts.runEnvironment(account.id, "/usr/local/bin/opencode");
+});
+
+test("a damaged database is named as that, without a path", async (t) => {
+  const { dataDir, launch } = fixture(t);
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, "opencode.db"), "no database".repeat(200));
+  t.mock.method(console, "error", () => {});
+  await assert.rejects(launch(), {
+    message: serverMessages.accounts.openCodeDataCopyDamaged,
+  });
+  assert.equal(console.error.mock.callCount(), 1);
+});
+
+test("before a reload, what would stop the copy is found", async (t) => {
+  const { dataDir, accounts, account } = fixture(t);
+  v1Data(dataDir);
+  const check = (options) =>
+    accounts.prepareData(
+      account.id,
+      "/usr/local/bin/opencode",
+      accounts.environment(account.id),
+      { check: { others: false, running: true, ...options } },
+    );
+  await check();
+  await assert.rejects(check({ others: true }), { inUse: true });
+  const stop = await holding(t, dataDir);
+  // The session being reloaded holds it itself.
+  await check();
+  await assert.rejects(check({ running: false }), { inUse: true });
+  await stop();
+  t.mock.method(fs.promises, "statfs", async () => ({ bavail: 0, bsize: 4096 }));
+  await assert.rejects(check(), {
+    message: serverMessages.accounts.openCodeDataCopyNoSpace,
+  });
+  assert.deepEqual(listCopies(dataDir), []);
+});
+
+test(
+  "a reload onto a folder that takes no copy is refused before it",
+  { skip: skipRoot },
+  async (t) => {
+    const f = fixture(t);
+    const { dataDir } = localData(f);
+    const parent = path.dirname(dataDir);
+    fs.chmodSync(parent, 0o500);
+    try {
+      await assert.rejects(
+        f.accounts.prepareData(
+          "local-opencode",
+          "/usr/local/bin/opencode",
+          f.accounts.environment("local-opencode"),
+          { check: { others: false, running: true } },
+        ),
+        { message: serverMessages.accounts.openCodeDataCopyNoAccess },
+      );
+    } finally {
+      fs.chmodSync(parent, 0o700);
+    }
+  },
+);
+
+test("a reload of a running OpenCode 1 session still checks its conversation", async (t) => {
+  const { root, accounts, account, dataDir } = fixture(t);
+  v1Data(dataDir);
+  const db = new DatabaseSync(path.join(dataDir, "opencode.db"));
+  db.exec("ALTER TABLE session ADD COLUMN directory TEXT");
+  db.prepare("UPDATE session SET directory=?").run("/projects/one");
+  db.close();
+  await holding(t, dataDir);
+  const history = new ProviderHistory({ accounts, home: root });
+  history.executable = () => "/usr/local/bin/opencode";
+  const session = { tool: "opencode", accountId: account.id, cwd: "/projects/one" };
+  assert.deepEqual(await readReloadContext(history, session, "ses_0"), {});
+  assert.deepEqual(await readReloadContext(history, session, "ses_new"), {});
+  await assert.rejects(
+    readReloadContext(history, { ...session, cwd: "/projects/two" }, "ses_0"),
+    { message: serverMessages.chat.historyProjectMismatch },
+  );
 });

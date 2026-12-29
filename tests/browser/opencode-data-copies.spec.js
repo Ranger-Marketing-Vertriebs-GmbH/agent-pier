@@ -91,3 +91,26 @@ test("is German too, and says when there is no copy", async ({ page }) => {
   ).toBeVisible();
   await expect(detail.getByText("Keine Datenkopien.")).toBeVisible();
 });
+
+test("says why the last copy failed, in the interface language", async ({
+  page,
+  liveStub,
+}) => {
+  await setup(page, "en", []);
+  await page.goto(`${baseURL}/coding/clis?tab=accounts&item=local-opencode`);
+  const detail = accountDetail(page);
+  await liveStub.waitForSubscribe(topic);
+  liveStub.push(topic, {
+    copies: [],
+    problem: {
+      message:
+        "Für die Kopie der Daten von OpenCode 1 ist nicht genug Speicherplatz frei. OpenCode 2 wurde nicht gestartet, die Daten sind unverändert.",
+      messageKey: "accounts.openCodeDataCopyNoSpace",
+    },
+  });
+  await expect(detail.getByRole("alert")).toContainText(
+    "There is not enough free disk space to copy the OpenCode 1 data.",
+  );
+  liveStub.push(topic, { copies: [] });
+  await expect(detail.getByRole("alert")).toHaveCount(0);
+});

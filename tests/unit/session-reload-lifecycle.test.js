@@ -550,3 +550,26 @@ test("a reload attaches REA as granted at the restart and drops it when ungrante
   assert.equal(final.toolAccess, undefined);
   assert.equal(fs.existsSync(f.services.sessionTools.folder("session")), false);
 });
+
+test("an OpenCode reload is refused before the stop when its data cannot be copied", async () => {
+  const f = fixture();
+  Object.assign(f.session, { tool: "opencode" });
+  f.services.accounts.get = () => ({ id: "account", tool: "opencode" });
+  f.services.accounts.environment = () => ({});
+  f.services.tools = () => [{ id: "opencode", path: "/bin/sh", installed: true }];
+  f.services.sessions.list = async () => [
+    f.session,
+    { id: "other", accountId: "account", status: "running" },
+  ];
+  const asked = [];
+  f.services.accounts.prepareData = async (id, command, env, options) => {
+    asked.push([id, command, options.check]);
+    throw new Error("in use");
+  };
+  await assert.rejects(f.prepareReload(f.session, "native-exact"), /in use/);
+  assert.deepEqual(asked, [["account", "/bin/sh", { others: true, running: true }]]);
+  assert.equal(
+    f.calls.some(([name]) => name === "stop" || name === "command"),
+    false,
+  );
+});

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { applicationFixture } from "../helpers/application.js";
+import { signedInUser } from "../helpers/users.js";
 import { openLive } from "../helpers/live-socket.js";
 import { openCodeCopies } from "../../server/features/clis/opencode/account-copies.js";
 import { executePluginCommand } from "../../server/features/plugins/plugin-process.js";
@@ -151,4 +152,21 @@ test("a generated provider profile's copies are listed with its source", async (
   assert.equal(copies[0].account, "Router profile");
   assert.ok(copies[0].id.startsWith(`${id}~`));
   assert.deepEqual(openCodeCopies(accounts, "local-opencode").copies, []);
+});
+
+test("only the owner, from AgentPier's own pages, deletes a copy", async (t) => {
+  const { f, accounts, account, cli, list } = await fixture(t);
+  await accounts.runEnvironment(account.id, cli);
+  const [copy] = await list();
+  const url = `/api/accounts/${account.id}/opencode-copies`;
+  const remove = (options) =>
+    f.request(`${url}/${copy.id}`, { method: "DELETE", ...options });
+  const { cookie } = await signedInUser(f);
+  assert.equal((await remove({ headers: { cookie } })).status, 404);
+  assert.equal((await f.request(url, { headers: { cookie } })).status, 404);
+  // The request forgery protection of the accounts routes: the Origin header.
+  assert.equal((await remove({ origin: null })).status, 403);
+  assert.equal((await remove({ origin: "http://evil.example" })).status, 403);
+  assert.equal((await remove({ headers: { cookie: "" } })).status, 401);
+  assert.equal((await list()).length, 1);
 });
