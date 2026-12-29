@@ -42,9 +42,13 @@ test("setup steps match the former per-CLI literals", () => {
   );
   assert.deepEqual(setupSteps("opencode", endpoint), [
     { id: "add", value: config, kind: "config" },
-    command("login", "opencode mcp auth agentpier"),
-    command("check", "opencode mcp list"),
-    command("remove", "opencode mcp logout agentpier"),
+    command("login", "opencode mcp auth agentpier --standalone"),
+    // These two cannot run on a private server, so the screen says what they start.
+    { ...command("check", "opencode mcp list"), note: "opencodeCheckNote" },
+    {
+      ...command("remove", "opencode mcp logout agentpier"),
+      note: "opencodeLogoutNote",
+    },
   ]);
   assert.equal(setupPlan("opencode", endpoint).removeNote, "opencodeRemove");
   assert.equal(setupPlan("codex", endpoint).removeNote, undefined);

@@ -25,7 +25,11 @@ export const mcpCopy = {
   claudeHint:
     "Nach dem Hinzufügen Claude Code öffnen und /mcp ausführen. AgentPier wählen und die Anmeldung im Browser starten.",
   opencodeHint:
-    "Diesen Eintrag in die vorhandene opencode.json unter mcp übernehmen; weitere Einstellungen behalten. Die Konfiguration verwendet das OpenCode-1.x-Format.",
+    "Diesen Eintrag in die vorhandene opencode.json unter mcp.servers übernehmen; weitere Einstellungen behalten. Die Konfiguration verwendet das OpenCode-2-Format.",
+  opencodeCheckNote:
+    "Dieser Befehl startet den eigenen Hintergrunddienst von OpenCode. Direkt nach diesem Start kann er keine Server melden; dann erneut ausführen.",
+  opencodeLogoutNote:
+    "Dieser Befehl startet den eigenen Hintergrunddienst von OpenCode und meldet „MCP server not found“, bis dieser die Konfiguration gelesen hat. Zuerst die Verbindung prüfen.",
   opencodeRemove:
     "Danach den Eintrag mcp.servers.agentpier aus der opencode.json entfernen.",
   revokeHint:

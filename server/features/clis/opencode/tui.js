@@ -3,9 +3,9 @@
 // dispatch here.
 import { clean, unknownComposer } from "../tui-screen.js";
 
-/** The text a row draws after its bar in the default colour, before any other style. */
+/** The text a row draws after its bar in one style, the default or the theme's. */
 const barText = (row) =>
-  /┃(?:\x1b\[[\d;]*m)* {2}([^\x1b]*)/.exec(row)?.[1].trimEnd() ?? "";
+  /┃(?:\x1b\[[\d;]*m)* {2}(?:\x1b\[[\d;]*m)*([^\x1b]*)/.exec(row)?.[1].trimEnd() ?? "";
 
 const permissionAsked = (lines) =>
   lines.slice(-14).some((row) => /^ *┃ +△ Permission required *$/.test(row));
@@ -14,9 +14,13 @@ const questionAsked = (lines) => {
   const end = lines.slice(-6).join(" ");
   return /┃/.test(end) && /↑↓/.test(end) && /\besc\s+dismiss\b/.test(end);
 };
-/** A dialog names `esc` in grey right of its title (model, command, session, notices). */
+/**
+ * A dialog names `esc` right of its title (model, command, session, notices), in the
+ * theme's muted colour: any colour but the default one transcript text is drawn in.
+ */
 const dialogHeader = (row) =>
-  /38;2;(\d+);\1;\1mesc\x1b/.test(row) && /^ {2,}\S.*\S {4,}esc *$/.test(clean(row));
+  /38;2;(?!255;255;255m)[\d;]+mesc\x1b/.test(row) &&
+  /^ {2,}\S.*\S {4,}esc *$/.test(clean(row));
 
 /** `{ lines, original }`: the last screen rows, stripped and with their styles. */
 export function activity({ lines, original }) {
@@ -87,8 +91,9 @@ const greyBar = (row) => {
 
 /**
  * `{ styled, lines, row, pane, hashes }`: the hashes of the prompts OpenCode has not
- * delivered yet. It draws their bar grey, a delivered prompt's in its agent's colour.
- * Tool output has a bar in the pane's own background, which is grey too.
+ * delivered yet. It draws their bar in the theme's border colour, a delivered prompt's in
+ * its agent's. Only a grey border can be told apart, so under a coloured theme nothing
+ * reads as queued. Tool output has a bar in the pane's own background, grey too.
  */
 export function queuedInputs({ styled, lines, row, pane, hashes }) {
   const background = Number(
@@ -98,7 +103,7 @@ export function queuedInputs({ styled, lines, row, pane, hashes }) {
   const values = [];
   for (let i = 1; i < row - 3; i++) {
     const grey = greyBar(styled[i]);
-    if (grey === null || Math.abs(grey - background) < 32) continue;
+    if (grey === null || Math.abs(grey - background) < 16) continue;
     if (!blank(lines[i - 1]) || !blank(lines[i + 1])) continue;
     const value = lines[i].replace(/^\s*┃ {2}/, "").trimEnd();
     if (value && barText(styled[i]) === value) values.push(value);
@@ -154,7 +159,6 @@ export function promptState({ raw, pane }) {
   return { state: placeholder ? "empty" : "draft", rows: content };
 }
 
-/** OpenCode recognizes a paste holding exactly one bare image path. */
 /**
  * The slash commands (with aliases) the OpenCode 2.7.0 terminal UI runs itself: they
  * reach no session inbox, so only the screen confirms them.
@@ -167,4 +171,5 @@ export const localCommands = (
   "thinking web"
 ).split(" ");
 
+/** OpenCode recognizes a paste holding exactly one bare image path. */
 export const images = { pathText: (file) => file };

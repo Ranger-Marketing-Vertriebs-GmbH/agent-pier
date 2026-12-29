@@ -76,7 +76,7 @@ export default function McpSetup({ config, cli, navigate }) {
           <div id="mcp-cli-panel" role="tabpanel" aria-labelledby={`mcp-tab-${cli}`}>
             <p>{copy[`${cli}Hint`]}</p>
             <p>{copy.connectionHint}</p>
-            {plan.steps.map(({ id, value, kind, label: labelKey }) => {
+            {plan.steps.map(({ id, value, kind, label: labelKey, note }) => {
               const label = copy[labelKey ?? id];
               // A "config" step is JSON for a config file; every other step is a command.
               const button =
@@ -84,12 +84,10 @@ export default function McpSetup({ config, cli, navigate }) {
                   ? copy.copyConfiguration(label)
                   : copy.copyCommand(label);
               return (
-                <CopyBlock
-                  key={`${cli}-${id}`}
-                  label={label}
-                  value={value}
-                  button={button}
-                />
+                <React.Fragment key={`${cli}-${id}`}>
+                  <CopyBlock label={label} value={value} button={button} />
+                  {note && <p>{copy[note]}</p>}
+                </React.Fragment>
               );
             })}
             {plan.removeNote && <p>{copy[plan.removeNote]}</p>}

@@ -3,7 +3,10 @@
 // disposable; tmux runs on a private socket. The screens are the source of the
 // fixtures under tests/fixtures/tui-input/opencode-*.json.
 //
-//   AGENTPIER_TEST_OPENCODE=/path/to/opencode node scripts/probe-chat-tui-opencode.mjs [out]
+//   AGENTPIER_TEST_OPENCODE=/path/to/opencode \
+//     node scripts/probe-chat-tui-opencode.mjs [out] [--theme=name] [--256]
+//
+// `--theme` picks a built-in OpenCode theme, `--256` a terminal without truecolor.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -17,7 +20,10 @@ import { nativePromptState } from "../server/features/sessions/native-prompt.js"
 import { parseSessionActivity } from "../server/features/sessions/session-activity.js";
 import { realOpenCode } from "../tests/helpers/opencode-real.js";
 
-const out = process.argv[2] ? path.resolve(process.argv[2]) : null;
+const [target] = process.argv.slice(2).filter((value) => !value.startsWith("--"));
+const out = target ? path.resolve(target) : null;
+const theme = process.argv.find((value) => value.startsWith("--theme="))?.slice(8);
+const colors256 = process.argv.includes("--256");
 const cleanups = [];
 const context = {
   after: (cleanup) => cleanups.push(cleanup),
@@ -45,7 +51,10 @@ async function probe({ bin, env, work, serve }) {
   const paneEnv = {
     ...env,
     TERM: "xterm-256color",
-    COLORTERM: "truecolor",
+    ...(colors256 ? {} : { COLORTERM: "truecolor" }),
+    ...(theme && {
+      OPENCODE_CLI_CONFIG_CONTENT: JSON.stringify({ theme: { name: theme } }),
+    }),
     OPENCODE_SERVER_PASSWORD: server.password,
   };
   const tmux = async (...args) =>
@@ -119,6 +128,16 @@ async function probe({ bin, env, work, serve }) {
   await submit('TOOL:shell {"command":"echo AP_PROBE","description":"Echo"}');
   await record("permission", "Permission required");
   await keys("Right", "Right", "Enter");
+  await sleep(1500);
+  await submit(
+    'TOOL:question {"questions":[{"question":"Which color?","header":"Color",' +
+      '"options":[{"label":"Red","description":"Warm"}]}]}',
+  );
+  // Under an ask-all rule the question tool asks for itself first.
+  await record("question-permission", "Permission required");
+  await keys("Enter");
+  await record("question", "dismiss");
+  await keys("Escape");
   await sleep(1500);
   await submit("AP_PROBE_HOLD SLOW");
   await record("busy", "interrupt");

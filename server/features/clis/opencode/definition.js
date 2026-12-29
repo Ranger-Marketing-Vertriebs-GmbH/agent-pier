@@ -78,7 +78,9 @@ const definition = {
     clearResetsBinding: false,
     typedCommandArguments: false,
   },
-  mcpLoginCommand: (name) => `opencode mcp auth ${name}`,
+  // `mcp auth` works on a private server. `mcp list` and `mcp logout` there ask before
+  // that server has read the configuration, so they stay on the background service.
+  mcpLoginCommand: (name) => `opencode mcp auth ${name} --standalone`,
   mcpSetup: ({ endpoint }) => ({
     steps: [
       {
@@ -97,9 +99,23 @@ const definition = {
         ),
         kind: "config",
       },
-      { id: "login", value: "opencode mcp auth agentpier", kind: "command" },
-      { id: "check", value: "opencode mcp list", kind: "command" },
-      { id: "remove", value: "opencode mcp logout agentpier", kind: "command" },
+      {
+        id: "login",
+        value: "opencode mcp auth agentpier --standalone",
+        kind: "command",
+      },
+      {
+        id: "check",
+        value: "opencode mcp list",
+        kind: "command",
+        note: "opencodeCheckNote",
+      },
+      {
+        id: "remove",
+        value: "opencode mcp logout agentpier",
+        kind: "command",
+        note: "opencodeLogoutNote",
+      },
     ],
     removeNote: "opencodeRemove",
   }),
