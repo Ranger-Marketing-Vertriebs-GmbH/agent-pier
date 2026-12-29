@@ -133,7 +133,7 @@ What each CLI does after a stop:
 
 - **Claude Code.** The mod calls `TaskStop`. For an agent, Claude Code would announce the stop with a `killed` notification that wakes the model for a turn; the mod drops that one notification, and the terminal shows "Prompt dropped by a hook: Stopped in AgentPier". A stopped shell leaves no record. The model learns of either only from the stop note.
 - **Codex.** A stopped agent gets `turn/interrupt` on its thread, then each of its running background terminals is terminated. The main agent is not told and keeps waiting for the child until its own wait times out. A stopped shell is terminated; the model is not told.
-- **OpenCode.** The launch interrupts the child session (`POST /api/session/<child>/interrupt`), only for a child of the session it follows.
+- **OpenCode.** The launch interrupts the child session (`POST /api/session/<child>/interrupt`), only for a session below the one it follows.
 
 ### Telling the main agent about a stop
 

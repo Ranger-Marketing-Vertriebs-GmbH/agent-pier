@@ -273,4 +273,7 @@ test("a session launched with AgentPier's inline configuration runs its model", 
     async () => activity() === "idle" && !(await active()).length,
     () => "the end of all work",
   );
+  // The parent took the result in between; only the end of that is one.
+  const ends = reported.slice(mark).filter(({ state }) => state === "idle");
+  assert.equal(ends.length, 1);
 });
