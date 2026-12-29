@@ -71,9 +71,8 @@ export const cases = [
     secrets: header,
     native: {
       claude: { type: "sse", url, headers: header.headers },
-      opencode: { type: "remote", url, headers: header.headers, disabled: false },
     },
-    unsupported: { codex: "transport" },
+    unsupported: { codex: "transport", opencode: "transport" },
   },
   {
     // Codex takes both timeouts in seconds; Claude Code and OpenCode only a per-server
@@ -131,9 +130,8 @@ export const cases = [
     secrets: none,
     native: {
       claude: { type: "sse", url },
-      opencode: { type: "remote", url, oauth: {}, disabled: false },
     },
-    unsupported: { codex: "transport" },
+    unsupported: { codex: "transport", opencode: "transport" },
   },
 ];
 

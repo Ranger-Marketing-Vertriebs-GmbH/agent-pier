@@ -13,6 +13,7 @@ import {
   safePath,
 } from "../../plugins/plugin-schema.js";
 import { configFiles } from "./profile-files.js";
+import { oneShot } from "./definition.js";
 
 // See codex/plugins.js. OpenCode plugins live in its config files and folders.
 export const configFolders = ["plugins", "plugin"];
@@ -23,12 +24,9 @@ export async function inventory(store, ctx) {
   const result = store.empty(ctx);
   if (!ctx.command) return result;
   result.installed = configured(ctx).installed;
-  const help = await store.execute(ctx, ["--help"]);
-  result.capabilities.install = /plugin\s+<module>/.test(help);
+  result.capabilities.install = true;
   result.note = serverMessages.plugins.openCodeConfigurationNotice;
   result.noteCodes = ["openCodeConfiguration"];
-  if (!result.capabilities.install)
-    result.reason = serverMessages.plugins.openCodeInstallerUnavailable;
   return result;
 }
 
@@ -39,7 +37,8 @@ export const selection = (action, input) => ({
     : { pluginId: npmSpec(input.pluginId) }),
 });
 
-export const actionArgs = (_action, { source }) => ["plugin", source, "--global"];
+// Installing is the only change the CLI makes; removal edits its config files.
+export const actionArgs = (_action, { source }) => oneShot.pluginAdd(source);
 
 // OpenCode 2 reads `plugins`, and the `plugin` of an OpenCode 1 file.
 const pluginKeys = ["plugins", "plugin"];

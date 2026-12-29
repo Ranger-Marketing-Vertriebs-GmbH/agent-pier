@@ -71,7 +71,12 @@ for (const [tool, mode, prefix, resume] of [
     ["--print", "--output-format", "stream-json", "--verbose"],
     ["--resume", "native-42"],
   ],
-  ["opencode", "auto", ["run", "--format", "json"], ["--session", "native-42"]],
+  [
+    "opencode",
+    "auto",
+    ["run", "--standalone", "--format", "json"],
+    ["--session", "native-42"],
+  ],
 ]) {
   test(`${tool} headless turn preserves provider pins and resumes explicit history`, () => {
     assert.equal(typeof native.nativeCommand, "function");

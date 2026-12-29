@@ -36,6 +36,6 @@ test("normal text, custom skills and other tools are not commands", () => {
   assert.equal(unconfirmedCommand("claude", "/my-skill"), false);
   assert.equal(unconfirmedCommand("claude", "/status\nmore"), false);
   assert.equal(unconfirmedCommand("claude", ""), false);
-  assert.equal(unconfirmedCommand("opencode", "!ls"), false);
-  assert.equal(unconfirmedCommand("opencode", "/status"), false);
+  assert.equal(unconfirmedCommand("shell", "!ls"), false);
+  assert.equal(unconfirmedCommand("shell", "/status"), false);
 });

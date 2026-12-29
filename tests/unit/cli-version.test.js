@@ -175,49 +175,49 @@ test("an unknown version warns without blocking, a current one passes", async ()
   assert.equal(cliVersionStatus("opencode", "1.0.0").versionStatus, "update-required");
 });
 
-test("a release line AgentPier does not work with is refused however it was installed", async () => {
-  // No CLI names such a line today: any newer release stays supported.
-  for (const id of CODING_CLI_IDS) {
-    assert.equal(cliDefinition(id).unsupportedFrom, undefined);
-    assert.equal(cliVersionStatus(id, "9.0.0").versionStatus, "ok");
-  }
-  // One that does, as its definition's `unsupportedFrom` would say.
-  const line = { unsupportedFrom: "3.0.0" };
-  assert.deepEqual(cliVersionStatus("opencode", "3.4.2", line), {
-    version: "3.4.2",
-    minimumVersion: MINIMUM_CLI_VERSIONS.opencode,
-    versionStatus: "unsupported",
-  });
-  assert.equal(cliVersionStatus("opencode", "3.0.0", line).versionStatus, "unsupported");
-  assert.equal(cliVersionStatus("opencode", "2.99.9", line).versionStatus, "ok");
-  for (const managed of [true, false])
-    await assert.rejects(
-      requireCliVersion("opencode", "/opt/opencode", {
-        ...line,
-        version: "3.4.2",
-        managed,
-      }),
-      (error) => {
-        assert.equal(error.status, 409);
-        assert.equal(error.code, "CLI_VERSION_UNSUPPORTED");
-        assert.deepEqual(error.versionUnsupported, {
-          tool: "opencode",
-          found: "3.4.2",
-          minimum: MINIMUM_CLI_VERSIONS.opencode,
-          unsupportedFrom: "3.0.0",
-        });
-        assert.equal(
-          error.message,
-          serverMessages.tools.cliVersionUnsupported(
-            "OpenCode",
-            "3.4.2",
-            MINIMUM_CLI_VERSIONS.opencode,
-            "3.0.0",
-          ),
-        );
-        return true;
-      },
-    );
+test("OpenCode 1 is refused however it was installed", async () => {
+  const found = "1.19.6";
+  assert.equal(cliDefinition("opencode").unsupportedBelow, "2.0.0");
+  // A managed one is updated, which reruns the installer.
+  assert.equal(cliVersionStatus("opencode", found).versionStatus, "update-required");
+  assert.equal(
+    cliVersionStatus("opencode", found, { managed: false }).versionStatus,
+    "unsupported",
+  );
+  // An external release of the current line below the minimum only warns.
+  assert.equal(
+    cliVersionStatus("opencode", "2.6.0", { managed: false }).versionStatus,
+    "update-required",
+  );
+  for (const id of CODING_CLI_IDS)
+    if (id !== "opencode")
+      assert.equal(
+        cliVersionStatus(id, "0.0.1", { managed: false }).versionStatus,
+        "update-required",
+      );
+  await assert.rejects(
+    requireCliVersion("opencode", "/opt/opencode", { version: found, managed: false }),
+    (error) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "CLI_VERSION_UNSUPPORTED");
+      assert.deepEqual(error.versionUnsupported, {
+        tool: "opencode",
+        found,
+        minimum: MINIMUM_CLI_VERSIONS.opencode,
+      });
+      assert.equal(
+        error.message,
+        serverMessages.tools.cliVersionUnsupported(
+          "OpenCode",
+          found,
+          MINIMUM_CLI_VERSIONS.opencode,
+          "curl -fsSL https://opencode.ai/v2/install | bash",
+          "npm install -g @opencode/cli",
+        ),
+      );
+      return true;
+    },
+  );
 });
 
 test("OpenCode 1 needs the update to OpenCode 2", async () => {

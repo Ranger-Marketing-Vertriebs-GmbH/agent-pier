@@ -15,8 +15,6 @@ function setup(t, options = {}) {
   const calls = [];
   const run = async (command, args, opts) => {
     calls.push({ command, args, ...opts });
-    if (args.includes("--help"))
-      return "Commands: plugin <module> install plugin and update config";
     if (args.includes("marketplace") && args.includes("list"))
       return JSON.stringify(
         command === "claude"
@@ -201,7 +199,7 @@ test("OpenCode combines npm, tuple and TUI entries; removal preserves comments, 
     action: "install",
     source: "@fixture/demo@next",
   });
-  assert.deepEqual(calls.at(-1).args, ["plugin", "@fixture/demo@next", "--global"]);
+  assert.deepEqual(calls.at(-1).args, ["plugin", "add", "@fixture/demo@next"]);
   for (const source of [
     "--help",
     "file:///tmp/plugin",
@@ -272,7 +270,7 @@ test("per-profile mutation lock exposes busy and rejects duplicates, releases af
   assert.equal((await store.list("local-claude")).busy, false);
 });
 
-test("missing executable and unsupported OpenCode versions return truthful capability state", async (t) => {
+test("a missing executable returns a truthful capability state", async (t) => {
   const { store } = setup(t, { resolveTool: () => null });
   const missing = await store.list("local-codex");
   assert.equal(missing.available, false);
@@ -282,9 +280,6 @@ test("missing executable and unsupported OpenCode versions return truthful capab
     store.mutate("local-codex", { action: "marketplace-add", source: "example/plugins" }),
     { status: 409 },
   );
-  const old = setup(t, { run: async () => "Usage: opencode [project]" });
-  const listed = await old.store.list("local-opencode");
-  assert.equal(listed.capabilities.install, false);
 });
 
 test("all managed environment roots are checked before profile initialization can follow links", async (t) => {

@@ -25,11 +25,7 @@ export async function probeNativePayloads({
     const marker = text.match(/AP_PROBE_[A-Z]+/)[0];
     const normalized = text.replace(/\r\n?/g, "\n");
     const nativeText =
-      tool === "claude"
-        ? normalized.replaceAll("\t", "    ")
-        : tool === "opencode"
-          ? normalized + " "
-          : normalized;
+      tool === "claude" ? normalized.replaceAll("\t", "    ") : normalized;
     const expected = {
       marker,
       length: Buffer.byteLength(nativeText),

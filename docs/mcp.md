@@ -599,8 +599,8 @@ another server** offers the rest without pasting again. Codex TOML and `claude m
 lines are not read yet. The own-command step offers **Switch to package** when its
 command is such a runner.
 
-- **Support.** Claude Code: stdio, HTTP, SSE. Codex: stdio, HTTP (no SSE). OpenCode:
-  stdio and HTTP or SSE (`remote`). Only Claude Code cannot start a stdio command in a
+- **Support.** Claude Code: stdio, HTTP, SSE. Codex and OpenCode: stdio and
+  HTTP (`remote` in OpenCode), no SSE. Only Claude Code cannot start a stdio command in a
   working directory. Unsupported combinations are disabled with a reason in the form
   and refused by the API (`400 MCP_CLI_TRANSPORT_UNSUPPORTED`,
   `400 MCP_CLI_CWD_UNSUPPORTED`). No CLI takes a server with

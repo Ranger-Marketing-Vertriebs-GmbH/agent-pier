@@ -59,6 +59,7 @@ for (const [output, exitCode, expected] of [
     );
   });
 
+const openCodeStatus = ["--standalone", "auth", "list", "--format", "json"];
 for (const [tool, args, output, exitCode, expected] of [
   ["codex", ["login", "status"], "Logged in using ChatGPT", 0, "authenticated"],
   [
@@ -71,24 +72,30 @@ for (const [tool, args, output, exitCode, expected] of [
   ["codex", ["login", "status"], "Not logged in", 1, "unauthenticated"],
   ["codex", ["login", "status"], "unexpected output", 0, "unknown"],
   ["codex", ["login", "status"], "Logged in using ChatGPT", 2, "unknown"],
-  ["opencode", ["auth", "list"], "┌ Credentials\n└ 0 credentials", 0, "unauthenticated"],
+  ["opencode", openCodeStatus, "[]", 0, "unauthenticated"],
   [
     "opencode",
-    ["auth", "list"],
-    "┌ Credentials\n│ Provider oauth\n└ 1 credential",
+    openCodeStatus,
+    '[{"id":"openrouter","connections":[{"type":"credential","method":"key"}]}]',
     0,
     "authenticated",
   ],
-  ["opencode", ["auth", "list"], "┌ Credentials\n└ 2 credentials", 0, "authenticated"],
-  ["opencode", ["auth", "list"], "unexpected output", 0, "unknown"],
-  ["opencode", ["auth", "list"], "└ 1 credential", 1, "unknown"],
+  [
+    "opencode",
+    openCodeStatus,
+    '[{"id":"openai","connections":[{"type":"env","name":"OPENAI_API_KEY"}]}]',
+    0,
+    "unauthenticated",
+  ],
+  ["opencode", openCodeStatus, "unexpected output", 0, "unknown"],
+  ["opencode", openCodeStatus, "[]", 1, "unknown"],
 ])
   test(`${tool} local status handles exit ${exitCode}: ${output}`, async (t) => {
     const f = await applicationFixture(t);
     const binary = path.join(f.root, "status-cli");
     await fs.writeFile(
       binary,
-      `#!${process.execPath}\nconst ok=JSON.stringify(process.argv.slice(2))===${JSON.stringify(JSON.stringify(args))} && process.env.HOME===${JSON.stringify(f.home)}; console.error(${JSON.stringify(output)}); process.exitCode=ok?${exitCode}:3;`,
+      `#!${process.execPath}\nconst ok=JSON.stringify(process.argv.slice(2))===${JSON.stringify(JSON.stringify(args))} && process.env.HOME===${JSON.stringify(f.home)}; console.${tool === "opencode" ? "log" : "error"}(${JSON.stringify(output)}); process.exitCode=ok?${exitCode}:3;`,
       { mode: 0o700 },
     );
     f.application.accountAuthStatus.tools = () => [

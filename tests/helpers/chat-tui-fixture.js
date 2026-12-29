@@ -39,6 +39,6 @@ export function nativeDraftScreen(tool, screen, text) {
   rows[pane.cursorY] =
     tool === "codex"
       ? `\x1b[1m›\x1b[0m ${text}`
-      : `${" ".repeat(pane.cursorX - 3)}┃  \x1b[38;2;238;238;238m${text}\x1b[38;2;255;255;255m `;
+      : `${" ".repeat(pane.cursorX - 3)}┃  ${text} `;
   return { raw: rows.join("\n"), pane: { ...pane, cursorX: pane.cursorX + text.length } };
 }

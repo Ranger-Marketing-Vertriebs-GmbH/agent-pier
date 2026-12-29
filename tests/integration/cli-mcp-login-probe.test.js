@@ -10,6 +10,7 @@ import {
   codexArgs,
   installedClis,
   isolatedHome,
+  openCodeServer,
   keychainAttempts,
   run,
 } from "../helpers/cli-contract.js";
@@ -218,32 +219,36 @@ test(
         file,
         JSON.stringify({
           mcp: {
-            probe: { type: "remote", url: oauth.url, oauth: oauthConfig, enabled: true },
+            servers: { probe: { type: "remote", url: oauth.url, oauth: oauthConfig } },
           },
         }),
         { mode: 0o600 },
       );
     // No browser may open: isolatedHome()'s `open` stub refuses and records the URL.
-    const status = async () =>
-      lineOf((await run(bins.opencode, ["mcp", "auth", "list"], env)).text);
     write({});
+    // A server of its own: a one-shot asks before it has connected the MCP server.
+    const server = await openCodeServer(t, bins.opencode, env);
+    const status = async () =>
+      lineOf((await server.list(["mcp", "list"], (text) => /\bprobe\b/.test(text))).text);
+    const auth = server.command(["mcp", "auth", "probe"]);
+    await status();
     // OpenCode has no prompt for a pasted callback: it waits on its loopback listener.
     const report = {
       pasted: summary(
-        await drive(bins.opencode, ["mcp", "auth", "probe"], env, direct, 15000),
+        await drive(bins.opencode, auth, server.env, direct, 15000),
         await status(),
       ),
     };
     // The browser's own path: the callback reaches that listener on this host.
     report.loopback = summary(
-      await drive(bins.opencode, ["mcp", "auth", "probe"], env, loopback),
+      await drive(bins.opencode, auth, server.env, loopback),
       await status(),
     );
-    await run(bins.opencode, ["mcp", "logout", "probe"], env);
+    await run(bins.opencode, server.command(["mcp", "logout", "probe"]), server.env);
     report.loggedOut = await status();
-    write({ redirectUri: brokered });
+    write({ redirect_uri: brokered });
     report.brokered = summary(
-      await drive(bins.opencode, ["mcp", "auth", "probe"], env, viaAgentPier),
+      await drive(bins.opencode, auth, server.env, viaAgentPier),
       await status(),
     );
     report.keychain = keychainAttempts(isolated).length;

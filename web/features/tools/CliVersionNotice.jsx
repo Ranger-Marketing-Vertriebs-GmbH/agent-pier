@@ -6,8 +6,8 @@ import { toolInstallerCopy as copy } from "../../lib/i18n/messages/tools.js";
  * The selected CLI's version state in the launch dialog. Below its minimum the
  * server refuses the launch of an installation AgentPier manages, so the notice
  * offers the existing update dialog; an external installation and an unreadable
- * version only warn. A release line AgentPier does not work with (OpenCode 2) is
- * refused however it was installed, so its notice names what AgentPier works with.
+ * version only warn. A release older than the CLI works with at all (OpenCode 1) is
+ * refused however it was installed, so its notice names what AgentPier needs.
  * `refused` is the server's detail (cli-refusal.js) when the launch was refused
  * with a newer state than the tool list shows.
  */

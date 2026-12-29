@@ -12,7 +12,7 @@ const spin = (glyph = "✽", seconds = 3) =>
 const codex = (status = "") =>
   `${status}\n\n› \x1b[2mAsk Codex to do anything\x1b[0m\n\n  gpt-6-astra high · ~/project`;
 const opencode = (footer = "ctrl+p commands") =>
-  `Assistant text\n┃ Build · Claude Sonnet\n┃ Ask anything\n╹━━━━━━━━━━━━━━━━\n ${footer}`;
+  `Assistant text\n┃  Ask anything\n┃  Build · Claude Sonnet\n╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n ${footer}`;
 const nativeClaude = (name) =>
   JSON.parse(
     readFileSync(new URL(`../fixtures/tui-input/${name}.json`, import.meta.url), "utf8"),
@@ -130,7 +130,7 @@ test("activity parses native composer/footer states and approvals without treati
   assert.equal(
     parseSessionActivity(
       "opencode",
-      "Permission required\nAllow once   Allow always   Reject\n⇆ select    enter confirm",
+      "┃  △ Permission required\n┃  Allow once   Always allow   Reject\n┃  ⇆ select  enter confirm",
     ).state,
     "waiting",
   );

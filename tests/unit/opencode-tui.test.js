@@ -1,0 +1,68 @@
+// The OpenCode 2.7.0 terminal UI, on screens recorded from the real binary.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { nativePromptState } from "../../server/features/sessions/native-prompt.js";
+import { parseSessionActivity } from "../../server/features/sessions/session-activity.js";
+import {
+  inputHash,
+  nativeInputQueue,
+} from "../../server/features/chat/native-input-queue.js";
+import { unconfirmedCommand } from "../../server/features/chat/delivery-commands.js";
+
+const read = (file) =>
+  JSON.parse(fs.readFileSync(new URL(`../fixtures/${file}`, import.meta.url), "utf8"));
+const { frames } = read("tui-input/opencode-prompt-spike.json");
+const { snapshots, narrow } = read("native-input-queue.json").opencode;
+const activity = ({ raw }) => parseSessionActivity("opencode", raw).state;
+
+test("permission and question dialogs hold typed input and wait for the owner", () => {
+  for (const name of [
+    "permission",
+    "permission-50",
+    "permission-36",
+    "question",
+    "question-50",
+    "question-multi",
+  ]) {
+    assert.equal(nativePromptState("opencode", frames[name]).state, "dialog", name);
+    assert.equal(activity(frames[name]), "waiting", name);
+  }
+});
+
+test("a dialog that names esc in its title holds typed input", () => {
+  for (const name of ["model", "menu-50", "menu-36", "palette", "notice"]) {
+    assert.equal(nativePromptState("opencode", frames[name]).state, "dialog", name);
+    assert.equal(activity(frames[name]), "unknown", name);
+  }
+});
+
+test("activity follows the footer below the prompt box", () => {
+  assert.equal(activity(snapshots.idle), "idle");
+  assert.equal(activity(snapshots.busy), "working");
+  assert.equal(activity(snapshots.queued), "working");
+  assert.equal(activity(narrow), "working");
+});
+
+test("only a prompt OpenCode has not delivered counts as queued", () => {
+  const queued = [inputHash("AP_PROBE_SECOND")];
+  for (const { raw, pane } of [snapshots.queued, narrow])
+    assert.deepEqual(nativeInputQueue("opencode", raw, pane), queued);
+  // Delivered, its bar takes the agent's colour.
+  const delivered = snapshots.queued.raw.replaceAll(
+    "38;2;72;72;72m",
+    "38;2;118;153;254m",
+  );
+  assert.deepEqual(nativeInputQueue("opencode", delivered, snapshots.queued.pane), []);
+  // Tool output has a bar in the pane's background.
+  const tool = snapshots.queued.raw.replaceAll("38;2;72;72;72m", "38;2;8;8;8m");
+  assert.deepEqual(nativeInputQueue("opencode", tool, snapshots.queued.pane), []);
+});
+
+test("commands the terminal runs itself are confirmed by the screen", () => {
+  for (const text of ["/models", "/new", "/compact", "!ls"])
+    assert.equal(unconfirmedCommand("opencode", text), true, text);
+  // A custom or built-in prompt command reaches the session like any prompt.
+  for (const text of ["/init", "/review main", "hello /new"])
+    assert.equal(unconfirmedCommand("opencode", text), false, text);
+});

@@ -1,3 +1,5 @@
+import { oneShot } from "./definition.js";
+
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : undefined);
 
 /** See codex/pipeline.js. */
@@ -9,7 +11,7 @@ export function command({ args, mode, resumeNativeId, headless }) {
     args.push(...permissions);
   }
   if (resumeNativeId) args.push("--session", resumeNativeId);
-  if (headless) return { args: ["run", "--format", "json", ...args], permissions };
+  if (headless) return { args: oneShot.run(args), permissions };
   return { args, permissions };
 }
 

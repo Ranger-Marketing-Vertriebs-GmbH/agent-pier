@@ -9,7 +9,7 @@ import {
   detectUtilities,
 } from "../../server/features/accounts/account-store.js";
 
-async function fixture(t, tool, { legacy = false, fail = false } = {}) {
+async function fixture(t, tool, { legacy = false, fail = false, installed } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ap-tool-update-"));
   const home = path.join(root, "home");
   const native = path.join(
@@ -27,7 +27,12 @@ async function fixture(t, tool, { legacy = false, fail = false } = {}) {
       mode: 0o700,
     });
     await fs.symlink(".packages/old", managed);
-  } else await fs.writeFile(native, binary, { mode: 0o700 });
+  } else
+    await fs.writeFile(
+      native,
+      installed ? binary.replace("echo 9.8.7", `echo ${installed}`) : binary,
+      { mode: 0o700 },
+    );
   const detect = () => detectTools({ HOME: home, PATH: path.join(managed, "bin") }, true);
   let downloads = 0;
   const installer = new ToolInstaller({
@@ -132,6 +137,18 @@ for (const tool of ["codex", "claude", "opencode"]) {
     assert.equal(f.downloads(), 1);
   });
 }
+
+test("an OpenCode 1 is updated by rerunning the installer, not by its own upgrade", async (t) => {
+  const f = await fixture(t, "opencode", { installed: "1.19.6" });
+  f.installer.startUpdate("opencode");
+  await f.installer.active.done;
+  const job = f.installer.list().installations.find((item) => item.tool === "opencode");
+  assert.equal(job.status, "succeeded", job.message);
+  assert.equal(job.version, "9.8.7");
+  assert.equal(f.downloads(), 1);
+  // Neither binary was asked to upgrade itself.
+  await assert.rejects(fs.stat(path.join(f.root, "args")), { code: "ENOENT" });
+});
 
 test("failed native migration preserves the old executable and activation", async (t) => {
   const f = await fixture(t, "codex", { legacy: true, fail: true });

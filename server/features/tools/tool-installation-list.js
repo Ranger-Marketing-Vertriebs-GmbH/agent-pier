@@ -1,6 +1,8 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { isManagedInstall, withCliVersions } from "./cli-version.js";
+import { cliDefinition } from "../clis/catalog.js";
+import { atLeast } from "./cli-version-compare.js";
 
 /**
  * What GET /tool-installations answers: every installation (the installer's job
@@ -55,6 +57,10 @@ async function withVersions(installer, list) {
         versionStatus: found.versionStatus,
         managedInstall: found.managedInstall,
       });
+    // Such a release is replaced by rerunning the installer (tool-update.js).
+    const floor = found?.minimumVersion && cliDefinition(found.id).unsupportedBelow;
+    if (floor && found.version && !atLeast(found.version, floor) && item.updateCommand)
+      item.updateCommand = cliDefinition(found.id).nativeInstaller.url;
   }
   return list;
 }

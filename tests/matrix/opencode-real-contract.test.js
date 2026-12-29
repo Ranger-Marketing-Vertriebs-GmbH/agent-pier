@@ -5,6 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { oneShot } from "../../server/features/clis/opencode/definition.js";
+import { parseAuthStatus } from "../../server/features/clis/opencode/profile.js";
 import { run } from "../helpers/cli-contract.js";
 import { OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
 
@@ -223,13 +226,39 @@ test("permission and question requests are answered over the API", async (t) => 
   );
 });
 
-test("a standalone one-shot leaves no background service behind", async (t) => {
+test("no one-shot AgentPier runs leaves a background service behind", async (t) => {
   const opencode = await realOpenCode(t);
   if (!opencode) return;
+  const one = async (args) => {
+    const result = await run(opencode.bin, args, opencode.env);
+    assert.equal(result.code, 0, `${args.join(" ")}: ${result.text}`);
+    return result;
+  };
 
-  const listed = await run(opencode.bin, ["--standalone", "auth", "list"], opencode.env);
-  assert.equal(listed.code, 0, listed.text);
-  assert.match(listed.text, /No authenticated integrations/);
+  const signedIn = await one(oneShot.authStatus);
+  assert.equal(parseAuthStatus(signedIn.stdout, "", 0), "unauthenticated");
+  assert.deepEqual(JSON.parse((await one(oneShot.sessionList)).stdout), []);
+  const missing = await run(
+    opencode.bin,
+    oneShot.sessionExport("ses_missing"),
+    opencode.env,
+  );
+  assert.match(missing.text, /Session not found/);
+  const turn = await one(oneShot.run(["--auto", "hello"]));
+  assert.match(turn.text, /SPIKE-OK/);
+  const source = path.join(opencode.home, "plugin-source");
+  fs.mkdirSync(source);
+  fs.writeFileSync(
+    path.join(source, "package.json"),
+    JSON.stringify({ name: "ap-probe-plugin", version: "1.0.0", main: "index.js" }),
+  );
+  fs.writeFileSync(path.join(source, "index.js"), "export default {};\n");
+  const git = (...args) => execFileSync("git", ["-C", source, ...args]);
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=probe", "-c", "user.email=probe@localhost", "commit", "-qm", "x");
+  await one(oneShot.pluginAdd(`git+file://${source}`));
+
   const files = fs.readdirSync(opencode.home, { recursive: true });
   assert.ok(files.some((file) => file.endsWith("opencode.db")));
   assert.deepEqual(

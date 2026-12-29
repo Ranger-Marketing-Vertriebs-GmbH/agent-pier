@@ -15,7 +15,7 @@ AGENTPIER_CLI_MCP_LOGIN_PROBE=1 AGENTPIER_CLI_CONTRACT_DATA_DIR=<AgentPier data 
   node --test tests/integration/cli-mcp-login-probe.test.js
 ```
 
-Qualified versions: Claude Code 2.1.340, Codex 0.180.0, OpenCode 1.19.6, the minimum versions of [CLI updates](cli-updates.md#minimum-cli-versions). On 2026-12-25 the native-entry contract, the login probe and the brokered Codex login (now pinned to 0.180.0) passed with Codex 0.180.0, run beside Claude Code 2.1.358 and OpenCode 1.19.6; on 2026-12-12 the Codex cases of the three passed with Codex 0.177.3; on 2026-12-09 all three passed with Claude Code 2.1.340, Codex 0.175.0 and OpenCode 1.19.6. Earlier runs: on 2026-12-03 with Claude Code 2.1.335, Codex 0.173.0 and OpenCode 1.19.6; on 2026-11-20 with Claude Code 2.1.329, Codex 0.169.1 and OpenCode 1.19.6; on 2026-11-29 the native-entry contract with Claude Code 2.1.332, Codex 0.172.0 and OpenCode 1.19.6, and the brokered Codex login with Codex 0.172.0. OpenCode 2 is not qualified: it has no `mcp debug`, prints another `mcp list`, and its per-user background service on a fixed port fails in a second temporary HOME ([CLI updates](cli-updates.md#opencode-2)). They were first qualified with Claude Code 2.1.296, Codex 0.160.1 and OpenCode 1.18.35.
+Qualified versions: Claude Code 2.1.340, Codex 0.180.0, OpenCode 2.7.0, the minimum versions of [CLI updates](cli-updates.md#minimum-cli-versions). On 2026-12-25 the native-entry contract, the login probe and the brokered Codex login (now pinned to 0.180.0) passed with Codex 0.180.0, run beside Claude Code 2.1.358 and OpenCode 1.19.6; on 2026-12-12 the Codex cases of the three passed with Codex 0.177.3; on 2026-12-09 all three passed with Claude Code 2.1.340, Codex 0.175.0 and OpenCode 1.19.6. Earlier runs: on 2026-12-03 with Claude Code 2.1.335, Codex 0.173.0 and OpenCode 1.19.6; on 2026-11-20 with Claude Code 2.1.329, Codex 0.169.1 and OpenCode 1.19.6; on 2026-11-29 the native-entry contract with Claude Code 2.1.332, Codex 0.172.0 and OpenCode 1.19.6, and the brokered Codex login with Codex 0.172.0. On 2026-12-29 the OpenCode cases of the native-entry contract passed with OpenCode 2.7.0 (OpenCode 1 is no longer supported). They were first qualified with Claude Code 2.1.296, Codex 0.160.1 and OpenCode 1.18.35.
 
 The temporary HOME (`tests/helpers/cli-contract.js` `isolatedHome()`) also holds
 `CODEX_HOME`, the XDG directories and Claude Code's `CLAUDE_CONFIG_DIR` and
@@ -38,7 +38,7 @@ directory.
 | ------------------ | ------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
 | stdio              | `{type:"stdio",command,args,env}`           | `{command,args,env[,cwd]}`                   | `{type:"local",command:[cmd,...args],environment[,cwd],disabled}` |
 | HTTP, headers      | `{type:"http",url,headers}`                 | `{url,http_headers}`                         | `{type:"remote",url,headers,disabled}`                            |
-| SSE, headers       | `{type:"sse",url,headers}`                  | none (no SSE)                                | `{type:"remote",url,headers,disabled}`                            |
+| SSE, headers       | `{type:"sse",url,headers}`                  | none (no SSE)                                | none (no SSE)                                                     |
 | HTTP or SSE, OAuth | `{type:"http"\|"sse",url}`                  | `{url[,scopes:[...]]}` (HTTP only)           | `{type:"remote",url,oauth:{[scope]},disabled}`                    |
 | Timeouts (any)     | `+{timeout}` (tool, ms)                     | `+{startup_timeout_sec,tool_timeout_sec}`    | `+{timeout:{execution}}` (tool, ms)                               |
 
@@ -55,7 +55,7 @@ header. It calls no tool through AgentPier's proxy.
 
 - Claude Code: stdio, HTTP, SSE. A stdio `cwd` is not in its schema (`claude mcp add-json` drops it), so a server with a working directory cannot be bound.
 - Codex: stdio (with `cwd`) and streamable HTTP. There is no SSE form; an SSE endpoint written as `url` is treated as streamable HTTP. SSE servers cannot be bound.
-- OpenCode: stdio (`local`) and `remote`; `remote` reaches SSE servers (it falls back from streamable HTTP to SSE). A `local` entry's `cwd` is honoured: OpenCode starts the command in that directory (the contract compares real paths, since `/tmp` is `/private/tmp` on macOS).
+- OpenCode: stdio (`local`) and `remote`; `remote` is Streamable HTTP only: 2.7.0 sends an SSE endpoint the `POST` of Streamable HTTP and reports it as failed, without falling back to SSE, so SSE servers cannot be bound. A `local` entry's `cwd` is honoured: OpenCode starts the command in that directory (the contract compares real paths, since `/tmp` is `/private/tmp` on macOS).
 - Timeouts: Codex reads `startup_timeout_sec` and `tool_timeout_sec` as seconds (floats; `codex mcp list --json` reports them, `null` when unset; `startup_timeout_ms` is an alias AgentPier does not manage). Claude Code's per-server `timeout` is the tool-call limit in milliseconds (values below 1000 are ignored; startup has only the global `MCP_TIMEOUT`). This was tried with Claude Code 2.1.302; Claude Code 2.1.335 describes the field the same way in its settings schema. The native-entry contract only checks that Claude Code keeps and lists an entry with a `timeout`, not that a tool call stops at it. OpenCode 2's per-server `timeout.execution` (milliseconds) bounds tool calls; AgentPier leaves its `startup` and `catalog` timeouts at their defaults.
 - Claude Code rewrites `~/.claude.json` on every start but keeps `mcpServers` entries as written; the TOML and JSONC files keep entries as written. Entry hashes therefore stay stable.
 
@@ -74,7 +74,7 @@ On 2026-12-13 the contract passed with Claude Code 2.1.346, Codex 0.177.4 and Op
 - With the same launch pointed at a server that presents a certificate of the same shape
   but another key (what a program that took the port would serve), each CLI opens TCP
   connections and sends no HTTP request: its bearer never leaves it.
-- `claude mcp list` and `opencode mcp list` connect with the right bearer and fail with
+- `claude mcp list` and `opencode mcp list` (against a running server) connect with the right bearer and fail with
   a wrong one; `codex mcp list --json` reads the URL and `bearer_token_env_var`.
 - Codex 0.177.4 adds `CODEX_CA_CERTIFICATE` to the roots `SSL_CERT_FILE` names: by hand,
   a model behind a test CA in `SSL_CERT_FILE` and the door's certificate in
@@ -85,7 +85,7 @@ On 2026-12-13 the contract passed with Claude Code 2.1.346, Codex 0.177.4 and Op
 
 - `claude mcp list` (text, health-checks each server): `<name>: <url> (HTTP|SSE) - <status>`; an OAuth server without a login shows a status asking for authentication (`! Needs authentication`), a connected one `✔ Connected`. `claude mcp get <name>` prints a `Status:` line with the same values. No machine-readable output: AgentPier shows the login hint "run `/mcp`".
 - `codex mcp list --json`: one object per server with `transport.type` (`stdio`, `streamable_http`) and `auth_status` (`o_auth` logged in, `not_logged_in`, `bearer_token`, `unsupported`, `unknown`). AgentPier reads OAuth status from here, for the owner's own profile (`local-codex`, `~/.codex`) and, with the account's `-c` store overrides, for each AgentPier-managed Codex account (its own `CODEX_HOME`, `mcp_oauth_credentials_store="file"`). `o_auth` means stored credentials, not valid ones: the command does no network I/O once credentials exist. Observed: `bearer_token` for an entry with an `Authorization` header, `unsupported` for stdio, `unknown` for a URL that does not announce OAuth.
-- `opencode mcp list` and `opencode mcp auth list` (text): status per server, `authenticated`/`not authenticated` for OAuth servers. `mcp auth list` lists every `remote` server, including header-only ones (shown as `not authenticated`), so only entries AgentPier wrote with `oauth` carry meaning there. No machine-readable output: AgentPier shows the hint `opencode mcp auth <name>`.
+- `opencode mcp list` (text): status per server; an OAuth server without a login shows `needs authentication`. 2.7.0 has no `mcp auth list` (it reads `list` as a server name). It lists what its server has connected: a one-shot with `--standalone` asks its private server before that and prints `No MCP servers configured`, so the contract asks a running server (`--server`). No machine-readable output: AgentPier runs neither and shows the hint `opencode mcp auth <name>`.
 
 ## OAuth login brokering
 
@@ -96,11 +96,11 @@ once rewritten to AgentPier's origin (with the CLI's custom-redirect setting whe
 exists: Codex `mcp_oauth_callback_url`, OpenCode `oauth.redirectUri`; Claude Code has
 only `--callback-port`).
 
-| CLI         | Redirect URIs requested                                                                                         | Status after the brokered login                                                               | Brokering     |
-| ----------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------- |
-| Claude Code | `http://localhost:<random port>/callback`                                                                       | `Status: ✔ Connected` from a pasted callback, but the redirect never names AgentPier's origin | does not work |
-| Codex       | `https://agentpier.example.test/api/mcp-servers/cli-oauth/callback/<suffix>` (configured URL plus a suffix)     | `o_auth`                                                                                      | works         |
-| OpenCode    | none: with an `https` `redirectUri` it fails before authorizing ("Failed to start server. Is port 443 in use?") | `not authenticated`                                                                           | does not work |
+| CLI         | Redirect URIs requested                                                                                     | Status after the brokered login                                                               | Brokering     |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------- |
+| Claude Code | `http://localhost:<random port>/callback`                                                                   | `Status: ✔ Connected` from a pasted callback, but the redirect never names AgentPier's origin | does not work |
+| Codex       | `https://agentpier.example.test/api/mcp-servers/cli-oauth/callback/<suffix>` (configured URL plus a suffix) | `o_auth`                                                                                      | works         |
+| OpenCode    | `http://127.0.0.1:<random port>/callback`, also with an `https` `oauth.redirect_uri` set                    | `needs authentication`                                                                        | does not work |
 
 Details from the probe:
 
@@ -111,10 +111,9 @@ Details from the probe:
 - Claude Code's `--no-browser` login accepts a pasted callback URL of any origin (it
   reads `code` and `state`), but the authorization server always redirects the browser
   to `http://localhost:<port>/callback`, which has no setting.
-- OpenCode has no prompt for a pasted callback. It always listens for the callback
-  itself: on `127.0.0.1:19876` by default (a fixed port), or on the host and port of
-  `oauth.redirectUri`, which must therefore be a local address it can bind. A callback
-  delivered to that listener completes the login (`authenticated`).
+- OpenCode has no prompt for a pasted callback. It listens for the callback itself on a
+  loopback port; a callback delivered to that listener completes the login
+  (`connected`). Probed with OpenCode 2.7.0 on 2026-12-29 against a private server.
 
 Built for Codex in AgentPier-managed accounts (docs/mcp.md, "Codex accounts";
 `server/features/mcp-servers/codex-mcp-logins.js`). What it relies on in Codex 0.180.0 (first established with 0.160.1),

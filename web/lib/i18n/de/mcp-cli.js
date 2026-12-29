@@ -1,6 +1,6 @@
 export const mcpCliCopy = {
   unsupported: {
-    transport: "Codex unterstützt keine SSE-Server.",
+    transport: "Codex und OpenCode unterstützen keine SSE-Server.",
     cwd: "Claude Code kann einen lokalen Befehl nicht in einem Arbeitsverzeichnis starten; Codex und OpenCode können das.",
     placeholder:
       "Coding-CLIs können keinen Server mit Agenten-Platzhaltern nutzen; gib ihn nur Agenten.",

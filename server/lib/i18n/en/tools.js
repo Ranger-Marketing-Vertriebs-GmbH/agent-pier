@@ -2,8 +2,8 @@
 export const tools = Object.freeze({
   cliUpdateRequired: (name, found, required) =>
     `${name} version ${found} is installed, but AgentPier needs ${required} or later. Update the CLI, then start the session again.`,
-  cliVersionUnsupported: (name, found, minimum, unsupportedFrom) =>
-    `${name} version ${found} is installed, but AgentPier only supports versions from ${minimum} and below ${unsupportedFrom}. Install a supported version, then start the session again.`,
+  cliVersionUnsupported: (name, found, minimum, installer, npm) =>
+    `${name} version ${found} is installed, but AgentPier needs ${minimum} or later and does not work with this older major version. Install it with \`${installer}\` or \`${npm}\`, then start the session again.`,
   nativeUpdateRequired:
     "Updates require a native installation or an npm installation managed by AgentPier.",
   installationChanged: "The CLI installation changed during the update.",

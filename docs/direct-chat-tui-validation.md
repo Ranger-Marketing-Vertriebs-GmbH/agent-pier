@@ -26,11 +26,10 @@ behavior during actual tool execution.
 node scripts/probe-chat-tui.mjs --synthetic
 node scripts/probe-chat-tui.mjs --native --tool codex --local-mock
 node scripts/probe-chat-tui.mjs --native --tool claude --local-mock
-node scripts/probe-chat-tui.mjs --native --tool opencode --local-mock
 node scripts/probe-chat-tui.mjs --native --tool codex --local-mock --http --bound
 node scripts/probe-chat-tui.mjs --native --tool claude --local-mock --http --bound
-node scripts/probe-chat-tui.mjs --native --tool opencode --local-mock --http --bound
 node scripts/probe-chat-tui-bang.mjs
+AGENTPIER_TEST_OPENCODE=/path/to/opencode node scripts/probe-chat-tui-opencode.mjs
 ```
 
 `probe-chat-tui-bang.mjs` sends chat messages that start with `!` (Claude Code bash
@@ -44,11 +43,11 @@ Native mode without explicit `--local-mock` exits with status 2 and a
 and removes its processes, private tmux socket, profiles, and project. Only
 synthetic markers, timing summaries, and sanitized screens are printed.
 
-For OpenCode the probe runs `opencode models` in the fresh profile before it starts the
-session. OpenCode 1.19.6 sets up its data folder on first use and drops an answer that
-is still streaming when that finishes, about three seconds after its first start; the
-probe's held response then never completed. A profile OpenCode has used before does not
-show this.
+`probe-chat-tui-opencode.mjs` records the screens of a real OpenCode 2 terminal UI
+(idle, draft, model dialog, permission dialog, running turn, queued prompt) from a
+private server in a disposable home and prints what AgentPier reads from each. With a
+folder as argument it also writes the screens, the source of the
+`tests/fixtures/tui-input/opencode-*.json` fixtures.
 
 Add `--http` to test the current application HTTP delivery path, including durable
 receipts and composer guards. This records server HTTP-entry-to-Enter-completion

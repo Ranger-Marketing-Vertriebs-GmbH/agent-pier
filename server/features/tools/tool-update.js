@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import { problem } from "../../lib/storage.js";
 import { cliDefinition, codingCliIds } from "../clis/catalog.js";
 import { prepareData } from "../clis/opencode/data-copy.js";
+import { atLeast } from "./cli-version-compare.js";
 import {
   nativeDestination,
   nativeInstallers,
@@ -25,6 +26,12 @@ export const updateCommands = {
 };
 // CLIs whose update must prepare the data it runs on (driver `prepareData`).
 const dataGuards = { opencode: prepareData };
+async function tooOldToUpdate(tool, binary, versions) {
+  const floor = codingCliIds().includes(tool) && cliDefinition(tool).unsupportedBelow;
+  if (!floor) return false;
+  const found = await versions.read(binary);
+  return Boolean(found) && !atLeast(found, floor);
+}
 const unmanaged = () => problem(serverMessages.tools.nativeUpdateRequired, 409);
 
 export function planToolUpdate(tool, home, root, detected) {
@@ -81,7 +88,8 @@ export async function updateTool({
   delete nativeEnv.DISABLE_AUTOUPDATER;
   delete nativeEnv.OPENCODE_DISABLE_AUTOUPDATE;
   let version;
-  if (plan.install) {
+  // A release the CLI cannot update from is replaced by rerunning its installer.
+  if (plan.install || (await tooOldToUpdate(tool, plan.binary, versions))) {
     version = await installNative({
       tool,
       home,

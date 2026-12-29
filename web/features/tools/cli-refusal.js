@@ -1,7 +1,7 @@
 /**
  * The CLI version behind a refused launch, for CliVersionNotice: the server's
  * `updateRequired` detail (`{ tool, found, required }`), or its `versionUnsupported`
- * detail marked `unsupported` (`{ tool, found, minimum, unsupportedFrom }`); null
+ * detail marked `unsupported` (`{ tool, found, minimum }`); null
  * for any other error.
  */
 export function refusedCli(error) {

@@ -33,7 +33,7 @@ for (const [label, use] of [
         wizard.getByText("Guessed from the address; change it if needed."),
       ).toBeVisible();
       await expect(
-        wizard.getByText("SSE is an older kind; Codex cannot use it."),
+        wizard.getByText("SSE is an older kind; Codex and OpenCode cannot use it."),
       ).toBeVisible();
       await expect(wizard.getByText(/This address is not encrypted/)).toBeVisible();
       await expect(

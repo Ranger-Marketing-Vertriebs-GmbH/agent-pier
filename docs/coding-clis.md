@@ -48,34 +48,34 @@ home, or the owning service (for example the `ProviderHistory` instance for `his
 
 ## Definition
 
-| Field                            | Meaning                                                                                                                                       |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`, `name`, `shortName`        | Id, full name (`Claude Code`) and short name (`Claude`)                                                                                       |
-| `docsUrl`                        | Official installation and update guide                                                                                                        |
-| `npmPackage`                     | The npm package of older AgentPier-managed installations                                                                                      |
-| `nativeInstaller`                | `{ url, shell, args, directory }` of the official install script                                                                              |
-| `updateArgs`                     | Arguments of the CLI's own update command                                                                                                     |
-| `minVersion`                     | Minimum version for sessions (see [CLI updates](cli-updates.md#minimum-cli-versions))                                                         |
-| `unsupportedFrom`                | Optional: first release AgentPier does not work with, refused however installed (OpenCode `2.0.0`, [CLI updates](cli-updates.md#opencode-2))  |
-| `launchModes`                    | `{ mode: args }`; `default` is always present                                                                                                 |
-| `defaultLaunchMode`              | The mode new accounts start in                                                                                                                |
-| `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                               |
-| `unattendedArgs`                 | Pipeline permission arguments that make a session unattended (AgentBus permission class); not launch arguments, which come from `launchModes` |
-| `accountArgs`                    | Arguments of every work session on a CLI account without a provider (Codex asks for the model's largest context window)                       |
-| `loginArgs`                      | Sign-in command (`[]`: the CLI signs in inside its own TUI)                                                                                   |
-| `authStatusArgs`                 | Command whose output `parseAuthStatus` reads                                                                                                  |
-| `apiKeyEnv`                      | Variable for API-key accounts                                                                                                                 |
-| `resumeArgs(sessionId)`          | Arguments that resume a native session                                                                                                        |
-| `questionView(q)`                | Chat view `{ multiple, allowOther, previews, notes }` of one native question                                                                  |
-| `sessionIdArgs(id)`              | Arguments that make AgentPier's session id the native one at launch (Claude Code `--session-id`), or `null`                                   |
-| `nativeSandbox`                  | The CLI's own sandbox mode for a session (Codex `workspace-write`, published as `AGENTRUNNER_SANDBOX`), or `null`                             |
-| `configFormat`                   | Format of the CLI's config files: `toml`, `json` (no comments) or `jsonc`                                                                     |
-| `mcpHomeConfig`                  | The home configuration file a Connections › MCP servers binding writes (`~/.claude.json`), named on the Connect step                          |
-| `protocol`                       | Custom-endpoint protocol: `responses`, `messages` or `chatCompletions`                                                                        |
-| `mcpLoginCommand(name)`          | The command (or slash command) that signs MCP server `name` in inside the CLI                                                                 |
-| `mcpSetup({ endpoint, quoted })` | Manual steps that add AgentPier's MCP endpoint: `{ steps: [{ id, value, kind: "command" \| "config", label? }], removeNote? }`                |
-| `capabilities`                   | Booleans, listed below                                                                                                                        |
-| `pipeline.permissionModes`       | Permission modes a pipeline profile may choose                                                                                                |
+| Field                            | Meaning                                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`, `name`, `shortName`        | Id, full name (`Claude Code`) and short name (`Claude`)                                                                                                |
+| `docsUrl`                        | Official installation and update guide                                                                                                                 |
+| `npmPackage`                     | The npm package of older AgentPier-managed installations                                                                                               |
+| `nativeInstaller`                | `{ url, shell, args, directory }` of the official install script                                                                                       |
+| `updateArgs`                     | Arguments of the CLI's own update command                                                                                                              |
+| `minVersion`                     | Minimum version for sessions (see [CLI updates](cli-updates.md#minimum-cli-versions))                                                                  |
+| `unsupportedBelow`               | Optional: first release AgentPier works with at all, older ones refused however installed (OpenCode `2.0.0`, [CLI updates](cli-updates.md#opencode-2)) |
+| `launchModes`                    | `{ mode: args }`; `default` is always present                                                                                                          |
+| `defaultLaunchMode`              | The mode new accounts start in                                                                                                                         |
+| `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                                        |
+| `unattendedArgs`                 | Pipeline permission arguments that make a session unattended (AgentBus permission class); not launch arguments, which come from `launchModes`          |
+| `accountArgs`                    | Arguments of every work session on a CLI account without a provider (Codex asks for the model's largest context window)                                |
+| `loginArgs`                      | Sign-in command (`[]`: the CLI signs in inside its own TUI)                                                                                            |
+| `authStatusArgs`                 | Command whose output `parseAuthStatus` reads                                                                                                           |
+| `apiKeyEnv`                      | Variable for API-key accounts                                                                                                                          |
+| `resumeArgs(sessionId)`          | Arguments that resume a native session                                                                                                                 |
+| `questionView(q)`                | Chat view `{ multiple, allowOther, previews, notes }` of one native question                                                                           |
+| `sessionIdArgs(id)`              | Arguments that make AgentPier's session id the native one at launch (Claude Code `--session-id`), or `null`                                            |
+| `nativeSandbox`                  | The CLI's own sandbox mode for a session (Codex `workspace-write`, published as `AGENTRUNNER_SANDBOX`), or `null`                                      |
+| `configFormat`                   | Format of the CLI's config files: `toml`, `json` (no comments) or `jsonc`                                                                              |
+| `mcpHomeConfig`                  | The home configuration file a Connections › MCP servers binding writes (`~/.claude.json`), named on the Connect step                                   |
+| `protocol`                       | Custom-endpoint protocol: `responses`, `messages` or `chatCompletions`                                                                                 |
+| `mcpLoginCommand(name)`          | The command (or slash command) that signs MCP server `name` in inside the CLI                                                                          |
+| `mcpSetup({ endpoint, quoted })` | Manual steps that add AgentPier's MCP endpoint: `{ steps: [{ id, value, kind: "command" \| "config", label? }], removeNote? }`                         |
+| `capabilities`                   | Booleans, listed below                                                                                                                                 |
+| `pipeline.permissionModes`       | Permission modes a pipeline profile may choose                                                                                                         |
 
 Capabilities (every one is read; a new CLI states each of them):
 
@@ -86,7 +86,7 @@ Capabilities (every one is read; a new CLI states each of them):
 | `storageCleanup`        | takes part in the storage cleanup                                                                                    | yes   | yes    | no       |
 | `transcriptIndex`       | keeps its own thread databases, which the transcript cleanup leaves alone                                            | yes   | no     | no       |
 | `mcpOAuth`              | has per-account MCP OAuth that AgentPier reads and starts                                                            | yes   | no     | no       |
-| `mcpSse`                | accepts an SSE MCP server                                                                                            | no    | yes    | yes      |
+| `mcpSse`                | accepts an SSE MCP server                                                                                            | no    | yes    | no       |
 | `mcpStdioCwd`           | starts a stdio MCP server in its `cwd`                                                                               | yes   | no     | yes      |
 | `imagePaste`            | shows pasted image paths as chips (chip-paste path; `tui.images`)                                                    | no    | yes    | no       |
 | `requestHandoff`        | holds a request in a hook that can be released to its own terminal dialog                                            | no    | yes    | no       |

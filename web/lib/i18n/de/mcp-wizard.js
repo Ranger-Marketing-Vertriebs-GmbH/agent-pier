@@ -51,7 +51,7 @@ export const mcpWizardCopy = {
     title: "Wo liegt der Server?",
     connection: (kind) => `Verbindung: ${kind}`,
     change: "Ändern",
-    sseNote: "SSE ist eine ältere Art; Codex kann sie nicht nutzen.",
+    sseNote: "SSE ist eine ältere Art; Codex und OpenCode können sie nicht nutzen.",
     guessed: "Aus der Adresse geschlossen; ändere das bei Bedarf.",
     signIn: "Anmeldung",
     signIns: {
