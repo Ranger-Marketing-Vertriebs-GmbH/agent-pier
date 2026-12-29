@@ -58,6 +58,7 @@ async function follow(t, { prepare = () => {}, ...options } = {}) {
     client,
     channel,
     sessionId: OWN,
+    directory: "/fake/project",
     onActivity: (update) => updates.push(update),
     ...options,
   });
@@ -103,11 +104,11 @@ async function follow(t, { prepare = () => {}, ...options } = {}) {
         agent: "general",
       }),
     /** Waits until every event sent so far is handled. */
-    async settled() {
+    async settled(sessionID = OWN) {
       const id = `mark${++marks}`;
-      f.tool("input.started", id, { name: id });
+      f.tool("input.started", id, { name: id, sessionID });
       await until(() => last("preparing")?.[1] === id, "the mark");
-      f.tool("called", id, { input: {}, executed: false });
+      f.tool("called", id, { input: {}, executed: false, sessionID });
       await until(() => last("preparing")?.[1] !== id, "the mark's end");
     },
   };
@@ -253,8 +254,80 @@ test("a running child session is a task until it ends", async (t) => {
   assert.deepEqual(f.last("tasks")[1], [{ threadId: CHILD, turnId: CHILD }]);
   f.run(CHILD, "succeeded");
   await until(() => !f.last("tasks")[1].length, "its end");
-  // The child's turn is not the session's.
-  assert.equal(f.updates.length, 1);
+});
+
+test("the session works until its last subagent ends", async (t) => {
+  const f = await follow(t);
+  f.updates.length = 0;
+  f.child();
+  f.child(OWN, "ses_child2");
+  f.run(OWN, "started");
+  f.run(CHILD, "started");
+  f.run("ses_child2", "started");
+  f.run(OWN, "succeeded");
+  f.run(CHILD, "succeeded");
+  await f.settled();
+  assert.deepEqual(states(f.updates), [["working", "turn/started"]]);
+  f.run("ses_child2", "succeeded");
+  await until(() => f.updates.length === 2, "the end of all work");
+  await f.settled();
+  assert.deepEqual(states(f.updates).slice(1), [["idle", "turn/completed"]]);
+});
+
+test("a turn that fails while a subagent runs is reported at once and at the end", async (t) => {
+  const f = await follow(t);
+  f.updates.length = 0;
+  f.child();
+  f.run(OWN, "started");
+  f.run(CHILD, "started");
+  f.run(OWN, "failed", { error: { type: "provider.quota", message: "used up" } });
+  f.run(CHILD, "succeeded");
+  await until(() => f.updates.length === 3, "both reports");
+  const limit = { failure: "usage-limit", detail: "used up" };
+  assert.deepEqual(
+    f.updates.map(({ at, ...update }) => (assert.ok(at), update)),
+    [
+      { state: "working", event: "turn/started" },
+      { state: "working", event: "turn/completed", ...limit },
+      // Without it this end would read as a turn that lifted the limit.
+      { state: "idle", event: "turn/completed", ...limit },
+    ],
+  );
+  f.run(OWN, "started");
+  f.run(OWN, "succeeded");
+  await until(() => f.updates.length === 5, "the next turn");
+  assert.equal(f.updates[4].failure, undefined);
+});
+
+test("a reread that finds only a subagent running reports working", async (t) => {
+  const f = await follow(t);
+  await f.client.post("/api/session", { id: CHILD, parentID: OWN });
+  f.server.sessions.get(CHILD).running = true;
+  f.updates.length = 0;
+  f.server.dropEvents();
+  await until(() => f.updates.length, "the report");
+  assert.deepEqual(states(f.updates), [["working", "thread/status/changed"]]);
+});
+
+test("a session left running in the terminal UI still counts after a switch", async (t) => {
+  const f = await follow(t, { onSession: () => true });
+  f.run(OWN, "started");
+  f.server.emit("session.viewed", { sessionID: OTHER, idle: 1 });
+  f.run(OTHER, "started");
+  f.run(OTHER, "succeeded");
+  await f.settled(OTHER);
+  assert.ok(f.updates.slice(1).every(({ state }) => state === "working"));
+  f.run(OWN, "succeeded");
+  await until(() => f.updates.at(-1).state === "idle", "the end of all work");
+});
+
+test("an id that is no session id is ignored", async (t) => {
+  const f = await follow(t);
+  f.calls.length = 0;
+  f.child(OWN, "ses_a-b");
+  f.run("ses_a-b", "started");
+  await f.settled();
+  assert.equal(f.count("tasks"), 0);
 });
 
 test("a child that runs again after a reconnect is asked about", async (t) => {
@@ -315,7 +388,9 @@ test("session.abort interrupts a child and nothing else", async (t) => {
     await assert.rejects(onCommand(name, { sessionID: CHILD }), {
       message: "unknown command",
     });
-  assert.deepEqual(f.server.requests, [], "refused before the server is asked");
+  assert.ok(f.server.requests.every(({ method }) => method === "GET"));
+  assert.ok(f.server.requests.every(({ path }) => !path.includes("..")));
+  f.server.requests.length = 0;
 
   await onCommand("session.abort", { sessionID: CHILD });
   assert.deepEqual(
@@ -326,6 +401,30 @@ test("session.abort interrupts a child and nothing else", async (t) => {
   await assert.rejects(onCommand("session.abort", { sessionID: CHILD }), {
     message: "session not running",
   });
+});
+
+test("a child that ended before a reconnect is not running, not foreign", async (t) => {
+  const f = await follow(t, {
+    prepare: (_server, client) =>
+      client.post("/api/session", { id: CHILD, parentID: OWN }),
+  });
+  await assert.rejects(f.channel.onCommand("session.abort", { sessionID: CHILD }), {
+    message: "session not running",
+  });
+});
+
+test("an unknown own session does not open the way to another folder", async (t) => {
+  const asked = [];
+  const f = await follow(t, {
+    prepare(server) {
+      server.sessions.delete(OWN);
+      server.sessions.get(OTHER).info.location = { directory: "/else" };
+    },
+    onSession: (id) => asked.push(id) > 0,
+  });
+  f.server.emit("session.viewed", { sessionID: OTHER, idle: 1 });
+  await f.settled();
+  assert.deepEqual(asked, []);
 });
 
 for (const [name, show] of [

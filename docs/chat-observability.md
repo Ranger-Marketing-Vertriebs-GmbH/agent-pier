@@ -205,7 +205,8 @@ node --test tests/unit/task-observability.test.js \
   tests/integration/chat-delivery-stop-notes.test.js \
   tests/integration/claude-mod-commands.test.js \
   tests/integration/codex-proxy-commands.test.js \
-  tests/integration/native-commands.test.js
+  tests/integration/native-commands.test.js \
+  tests/integration/opencode-events.test.js
 npx playwright test tests/browser/task-control.spec.js
 ```
 
