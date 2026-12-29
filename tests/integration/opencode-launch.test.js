@@ -84,6 +84,7 @@ if (serving) {
     const server = await fakeOpenCodeServer({
       port: Number(args[args.indexOf("--port") + 1]),
       password: process.env.${PASSWORD},
+      directory: process.cwd(),
     });
     // Sends each line [type, data] appended to the file "events".
     let sent = 0;
@@ -312,6 +313,19 @@ test(
     assert.deepEqual(serverState(f.state), next);
   },
 );
+
+test("a launch that cannot report runs the terminal UI", caseTimeout, async (t) => {
+  const f = setup(t);
+  const { socketPath, ...launch } = readJson(f.file);
+  assert.ok(socketPath);
+  fs.writeFileSync(f.file, JSON.stringify(launch));
+  const run = f.start();
+  await until(() => f.recorded("tui"), "the terminal UI");
+  f.quit();
+  const [code] = await run.closed;
+  assert.equal(code, 0);
+  assert.equal(run.output, "This session cannot report its activity to AgentPier.\n");
+});
 
 for (const signal of ["SIGTERM", "SIGHUP"])
   test(`a terminal UI that ignores ${signal} is killed`, caseTimeout, async (t) => {

@@ -77,19 +77,22 @@ function liveReply(channel) {
  * Follows the server behind `client` (clis/opencode/server-client.js) for the session
  * `sessionId` and reports to `channel` (NativeRequestChannel) until the returned
  * function is called. `onActivity(update)` hears each activity before the channel
- * does. After every (re)connect the current state is read and reported again, because
+ * does. The session works while it or one of its subagents runs: OpenCode runs them in
+ * the background, and their parent's turn ends first. After every (re)connect the current state is read and reported again, because
  * events sent meanwhile are lost.
  *
  * The user can open another conversation in the terminal UI. OpenCode has no event
  * for that as such; what shows it is `session.viewed` (the UI showed a session that
  * finished unseen, or finished in view) and a user's prompt. When either names another
- * top-level session of the same folder, `onSession(id)` binds it, and once that
- * resolves true the reports are about that session.
+ * top-level session of the folder `directory`, `onSession(id)` binds it, and once that
+ * resolves true the reports are about that session. One left running still counts as
+ * work.
  */
 export function followOpenCode({
   client,
   channel,
   sessionId,
+  directory,
   onActivity = () => {},
   onSession = () => false,
 }) {
@@ -101,6 +104,9 @@ export function followOpenCode({
   let running = new Set();
   let current = sessionId;
   let state = null;
+  // Every session followed so far, and how the current one's last turn failed.
+  const followed = new Set([sessionId]);
+  let failure;
 
   function remember(id, { parentID, location }) {
     known.set(id, { parentID, directory: location?.directory });
@@ -120,10 +126,14 @@ export function followOpenCode({
     return known.get(id) ?? null;
   }
   const isChild = (id) => known.get(id)?.parentID === current;
+  const working = () =>
+    [...running].some((id) => followed.has(id) || followed.has(known.get(id)?.parentID));
 
-  function reportActivity(next, event, failure) {
-    state = next;
-    const update = { state, event, at: Date.now(), ...failure };
+  function reportActivity(event) {
+    state = working() ? "working" : "idle";
+    const update = { state, event, at: Date.now() };
+    // Also at the end of the last subagent, which must not read as a turn that worked.
+    if (event === "turn/completed") Object.assign(update, failure);
     try {
       onActivity(update);
     } catch {
@@ -144,7 +154,7 @@ export function followOpenCode({
   /** Reports the followed session from what is known, not from an event of its own. */
   function reportState() {
     reply.end();
-    reportActivity(running.has(current) ? "working" : "idle", "thread/status/changed");
+    reportActivity("thread/status/changed");
     reportTasks();
   }
 
@@ -154,34 +164,40 @@ export function followOpenCode({
       client.get("/api/session/active", { signal }),
       lookup(current),
     ]);
-    running = new Set(Object.keys(active));
+    running = new Set(Object.keys(active).filter((id) => SESSION.test(id)));
     for (const id of running) await lookup(id);
     reportState();
   }
   async function shown(id) {
     if (id === current) return;
-    const [from, to] = [await lookup(current), await lookup(id)];
-    if (!to || to.parentID || (from && from.directory !== to.directory)) return;
+    const session = await lookup(id);
+    if (!session || session.parentID || session.directory !== directory) return;
     if ((await onSession(id)) !== true) return;
     current = id;
+    followed.add(id);
+    failure = undefined;
     reportState();
   }
   async function started(id) {
     running.add(id);
-    if (id !== current) {
-      await lookup(id);
-      if (isChild(id)) reportTasks();
-    } else if (state !== "working") reportActivity("working", "turn/started");
+    if (id === current) failure = undefined;
+    else await lookup(id);
+    if (state !== "working" && working()) reportActivity("turn/started");
+    if (isChild(id)) reportTasks();
   }
-  function ended(id, failure) {
+  function ended(id, failed) {
     running.delete(id);
     if (id === current) {
       reply.end();
-      if (state !== "idle" || failure) reportActivity("idle", "turn/completed", failure);
-    } else if (isChild(id)) reportTasks();
+      failure = failed;
+    }
+    if ((id === current && failed) || (state !== "idle" && !working()))
+      reportActivity("turn/completed");
+    if (isChild(id)) reportTasks();
   }
   async function observe({ type, data }) {
     const id = data?.sessionID;
+    if (!SESSION.test(id)) return;
     if (type === "session.created") remember(id, data);
     else if (type === "session.viewed") await shown(id);
     else if (type === "session.inbox.enqueued") {
@@ -208,6 +224,7 @@ export function followOpenCode({
   const commands = {
     /** Stops a subagent of the followed session. */
     async "session.abort"({ sessionID }) {
+      await lookup(sessionID);
       if (!isChild(sessionID)) throw Error("not a child");
       const { data } = await client.post(
         `/api/session/${sessionID}/interrupt`,

@@ -131,15 +131,24 @@ function startServer(launch, { env, port, onGone }) {
 /**
  * Reports what the server says about the session `sessionId` to AgentPier until
  * `close()` (opencode-events.js). A launch without a binding keeps the terminal
- * reading and its session.
+ * reading and its session. Null when AgentPier cannot be told: the terminal UI runs
+ * all the same.
  */
-function reportSession({ client, sessionId, env }) {
+function reportSession({ client, sessionId, cwd, env }) {
   const bound = Boolean(env.AGENTPIER_NATIVE_BINDING_FILE);
-  const channel = new NativeRequestChannel({ env, commands: true });
+  let channel;
+  try {
+    channel = new NativeRequestChannel({ env, commands: true });
+  } catch {
+    process.stderr.write("This session cannot report its activity to AgentPier.\n");
+    return null;
+  }
   const stop = followOpenCode({
     client,
     channel,
     sessionId,
+    // As the server names it.
+    directory: fs.realpathSync(cwd),
     onActivity: (update) => {
       if (bound) recordNativeActivity(update, env);
     },
@@ -277,7 +286,7 @@ export async function runOpenCodeLaunch(
     }
     const { url, client } = started;
     writeServerState(stateFile, { url, password, pid: started.info.pid });
-    if (sessionId) reports = reportSession({ client, sessionId, env });
+    if (sessionId) reports = reportSession({ client, sessionId, cwd: launch.cwd, env });
     terminal = spawn(launch.command, ["--server", url, ...launch.args], {
       cwd: launch.cwd,
       env: started.env,

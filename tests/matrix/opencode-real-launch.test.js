@@ -243,4 +243,34 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   );
   const { data: messages } = await client.get(`/api/session/${second}/message`);
   assert.ok(JSON.stringify(messages).includes("second conversation"));
+
+  // The subagent runs in the background: its parent's turn ends first.
+  const activity = () => app.bindings.activity(session).state;
+  await until(
+    () => activity() === "idle",
+    () => "the second turn's end",
+  );
+  const mark = reported.length;
+  const task = { agent: "general", description: "sub task", prompt: "SLOW hi" };
+  await client.post(`/api/session/${second}/prompt`, {
+    text: `TOOL:subagent ${JSON.stringify(task)}`,
+  });
+  const active = async () => Object.keys((await client.get("/api/session/active")).data);
+  const child = await until(
+    async () => {
+      const ids = await active();
+      return ids.length === 1 && ids[0] !== second && ids[0];
+    },
+    () => "the subagent to run alone",
+  );
+  assert.equal((await client.get(`/api/session/${child}`)).data.parentID, second);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.deepEqual(await active(), [child]);
+  assert.equal(activity(), "working");
+  const states = reported.slice(mark).filter(({ type }) => type === "activity");
+  assert.ok(states.length && states.every(({ state }) => state === "working"));
+  await until(
+    async () => activity() === "idle" && !(await active()).length,
+    () => "the end of all work",
+  );
 });
