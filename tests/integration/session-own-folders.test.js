@@ -15,6 +15,7 @@ import {
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { AgentBus } from "../../server/features/agentbus/agent-bus.js";
 import { RequestBroker } from "../../server/features/requests/request-broker.js";
+import { sessionServerFile } from "../../server/features/clis/opencode/server-state.js";
 import { refreshClaudeRuntime } from "../../server/features/requests/claude-runtime.js";
 
 // What a sandboxed session is granted of the folders all sessions share: its own
@@ -230,9 +231,13 @@ test("a request launch reads its own folder and no other session's token", async
     path.join(shared, "other", "other.claude", "hooks/hooks.json"),
   ])
     assert.equal(covers(prepared.sandboxGrants, denied), false, denied);
-  const tui = await prepare("tui", "opencode");
-  assert.equal(tui.env.OPENCODE_TUI_CONFIG, path.join(shared, "tui", "tui.tui.json"));
-  assert.ok(writable(tui.sandboxGrants, tui.env.OPENCODE_TUI_CONFIG));
+  // The server state of an OpenCode session holds its password.
+  const open = await prepare("open", "opencode");
+  assert.ok(covers(open.sandboxGrants, sessionServerFile(ctx.dataDir, "open")));
+  assert.equal(
+    covers(open.sandboxGrants, sessionServerFile(ctx.dataDir, "other")),
+    false,
+  );
   await broker.discard("mine");
   assert.equal(fs.existsSync(own), false);
   assert.ok(fs.existsSync(path.join(shared, "other", "other.launch.json")));

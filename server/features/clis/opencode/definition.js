@@ -4,18 +4,15 @@ const definition = {
   name: "OpenCode",
   shortName: "OpenCode",
   docsUrl: "https://opencode.ai/docs/",
-  npmPackage: "opencode-ai",
+  npmPackage: "@opencode/cli",
   nativeInstaller: {
-    url: "https://opencode.ai/install",
+    url: "https://opencode.ai/v2/install",
     shell: "/bin/bash",
     args: ["--no-modify-path"],
     directory: ".opencode/bin",
   },
   updateArgs: ["upgrade", "--method", "curl"],
-  minVersion: "1.19.6",
-  // OpenCode 2 is another integration (its own installer, plugin API, session storage
-  // and background service): AgentPier starts no session with it (docs/cli-updates.md).
-  unsupportedFrom: "2.0.0",
+  minVersion: "2.7.0",
   launchModes: { default: [], auto: ["--auto"] },
   defaultLaunchMode: "auto",
   unattendedModes: ["auto"],
@@ -25,8 +22,8 @@ const definition = {
   authStatusArgs: ["auth", "list"],
   apiKeyEnv: "OPENAI_API_KEY",
   resumeArgs: (sessionId) => ["--session", sessionId],
-  // Arguments that pin the native session id to AgentPier's own at launch, or null.
-  sessionIdArgs: null,
+  // Arguments that pin the native session id at launch (binding.js `pinnedId`), or null.
+  sessionIdArgs: (sessionId) => ["--session", sessionId],
   // The CLI's own operating-system sandbox mode for an attachment grant, or null.
   nativeSandbox: null,
   // How the chat shows one OpenCode question.
@@ -56,7 +53,7 @@ const definition = {
     keychainCredentials: false,
     transcriptIndex: false,
     npmPlugins: true,
-    pluginBridge: true,
+    pluginBridge: false,
     clearResetsBinding: false,
     typedCommandArguments: false,
   },

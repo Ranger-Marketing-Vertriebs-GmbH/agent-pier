@@ -2,9 +2,7 @@
   "result": {
     "command": "/opt/opencode",
     "args": [
-      "--fixture-flag",
-      "--model",
-      "zai/glm-5.3"
+      "--fixture-flag"
     ],
     "env": {
       "PATH": "/bin",

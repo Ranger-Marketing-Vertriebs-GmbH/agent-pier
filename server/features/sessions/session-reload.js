@@ -287,7 +287,8 @@ export class SessionReload {
       if (current.status !== "running")
         throw problem(serverMessages.sessionReload.resumedCliExited, 409);
       const bound = await this.services.bindings.resolve(current);
-      if (bound?.id === nativeId) return true;
+      // A pinned id is known before its CLI is up (`starting`): only that proves it.
+      if (bound?.id === nativeId && !bound.starting) return true;
       if (bound?.id && bound.id !== nativeId)
         throw problem(serverMessages.sessionReload.resumedCliDifferentConversation, 409);
       if (Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));

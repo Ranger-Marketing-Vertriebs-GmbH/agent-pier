@@ -1,0 +1,304 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import {
+  serverState,
+  serverStateFile,
+} from "../../server/features/clis/opencode/server-state.js";
+import { cliDriver } from "../../server/features/clis/drivers.js";
+import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
+import { runOpenCodeLaunch } from "../../server/features/requests/opencode-launch.js";
+import { chatInputSnapshot } from "../../server/features/sessions/session-chat-input.js";
+import { applicationFixture } from "../helpers/application.js";
+import { guardProcess } from "../helpers/process-guard.js";
+
+const at = (relative) => fileURLToPath(new URL(relative, import.meta.url));
+const wrapper = at("../../server/features/requests/opencode-launch.js");
+const fixture = new URL("../helpers/opencode-server-fixture.js", import.meta.url).href;
+const PASSWORD = "OPENCODE_SERVER_PASSWORD";
+// A case starts a chain of Node processes; every state is polled, never slept for.
+const settleMs = 20_000;
+const caseTimeout = { timeout: 3 * settleMs };
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+async function until(check, what) {
+  for (const end = Date.now() + settleMs; Date.now() < end;) {
+    const value = check();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+// Stands in for `opencode`: `serve` answers as the fake server (or never, `silent`),
+// anything else is the terminal UI, which stays until the file `quit` appears. Both
+// record their process, arguments and environment.
+const cliSource = `#!${process.execPath}
+import fs from "node:fs";
+import path from "node:path";
+const dir = path.dirname(process.argv[1]);
+const at = (name) => path.join(dir, name);
+const args = process.argv.slice(2);
+const serving = args[0] === "serve";
+fs.writeFileSync(at(serving ? "serve.tmp" : "tui.tmp"), JSON.stringify({
+  pid: process.pid, args, cwd: process.cwd(),
+  password: process.env.${PASSWORD},
+  username: process.env.OPENCODE_SERVER_USERNAME ?? null,
+  config: process.env.OPENCODE_CONFIG_CONTENT,
+}));
+if (serving) {
+  process.on("SIGTERM", () => { fs.writeFileSync(at("serve.term"), ""); process.exit(0); });
+  process.stderr.write("private server log\\n");
+  if (!fs.existsSync(at("silent"))) {
+    const { fakeOpenCodeServer } = await import(${JSON.stringify(fixture)});
+    await fakeOpenCodeServer({
+      port: Number(args[args.indexOf("--port") + 1]),
+      password: process.env.${PASSWORD},
+    });
+  }
+  fs.renameSync(at("serve.tmp"), at("serve.json"));
+  setInterval(() => {}, 1000);
+} else {
+  process.on("SIGTERM", () => { process.stderr.write("TUI closed\\n"); process.exit(0); });
+  fs.renameSync(at("tui.tmp"), at("tui.json"));
+  setInterval(() => { if (fs.existsSync(at("quit"))) process.exit(0); }, 10);
+}
+`;
+
+function setup(t, { args = ["--session", "ses_pinned"], silent = false } = {}) {
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-opencode-launch-")),
+  );
+  const command = path.join(dir, "opencode.mjs");
+  fs.writeFileSync(command, cliSource, { mode: 0o700 });
+  if (silent) fs.writeFileSync(path.join(dir, "silent"), "");
+  const file = path.join(dir, "s1.launch.json");
+  fs.writeFileSync(file, JSON.stringify({ token: "fixture", command, args, cwd: dir }));
+  const recorded = (name) => readJson(path.join(dir, `${name}.json`));
+  t.after(() => {
+    for (const name of ["serve", "tui"]) {
+      const pid = recorded(name)?.pid;
+      if (pid && alive(pid)) process.kill(pid, "SIGKILL");
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const env = {
+    PATH: process.env.PATH,
+    AGENTPIER_REQUEST_FILE: file,
+    AGENTPIER_REQUEST_TOKEN: "fixture",
+    OPENCODE_SERVER_USERNAME: "someone",
+  };
+  return {
+    dir,
+    file,
+    env,
+    recorded,
+    state: serverStateFile(file),
+    has: (name) => fs.existsSync(path.join(dir, name)),
+    quit: () => fs.writeFileSync(path.join(dir, "quit"), ""),
+    start() {
+      const child = spawn(process.execPath, [wrapper, file], {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      guardProcess(t, child);
+      const run = { child, output: "", closed: once(child, "close") };
+      for (const stream of [child.stdout, child.stderr])
+        stream.on("data", (chunk) => (run.output += chunk));
+      return run;
+    },
+  };
+}
+
+test(
+  "the terminal UI attaches to a private server that ends with it",
+  caseTimeout,
+  async (t) => {
+    const f = setup(t);
+    const run = f.start();
+    const tui = await until(() => f.recorded("tui"), "the terminal UI");
+    const server = f.recorded("serve");
+
+    const state = readJson(f.state);
+    assert.equal(fs.statSync(f.state).mode & 0o777, 0o600);
+    assert.deepEqual(Object.keys(state).sort(), ["password", "pid", "url"]);
+    assert.match(state.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.match(state.password, /^[0-9a-f]{64}$/);
+    assert.equal(state.pid, server.pid);
+    assert.deepEqual(serverState(f.state), state);
+    const client = openCodeClient(state);
+    assert.equal((await client.get("/api/info")).data.pid, server.pid);
+    // Exists before the terminal UI's first prompt.
+    assert.equal((await client.get("/api/session/ses_pinned")).data.id, "ses_pinned");
+
+    const { port } = new URL(state.url);
+    assert.deepEqual(server.args, ["serve", "--hostname", "127.0.0.1", "--port", port]);
+    assert.deepEqual(tui.args, ["--server", state.url, "--session", "ses_pinned"]);
+    for (const side of [server, tui]) {
+      assert.equal(side.password, state.password);
+      // The server would take another user name from here than the client uses.
+      assert.equal(side.username, null);
+      assert.equal(side.cwd, f.dir);
+      assert.ok(!side.args.join(" ").includes(state.password));
+    }
+
+    f.quit();
+    const [code] = await run.closed;
+    assert.equal(code, 0, run.output);
+    assert.equal(f.has("serve.term"), true, "the server got SIGTERM");
+    assert.equal(alive(server.pid), false);
+    assert.equal(fs.existsSync(f.state), false);
+    assert.equal(serverState(f.state), null);
+    assert.equal(run.output, "", "server output stays out of the terminal");
+  },
+);
+
+test("a server that stops first ends the terminal UI", caseTimeout, async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await until(() => f.recorded("tui"), "the terminal UI");
+  process.kill(f.recorded("serve").pid, "SIGKILL");
+  const [code] = await run.closed;
+  assert.notEqual(code, 0);
+  assert.equal(run.output, "TUI closed\nThe OpenCode server stopped unexpectedly.\n");
+  assert.equal(fs.existsSync(f.state), false);
+});
+
+test("a server that never answers ends the launch with 127", caseTimeout, async (t) => {
+  const f = setup(t, { silent: true });
+  const written = t.mock.method(process.stderr, "write", () => true);
+  const code = await runOpenCodeLaunch(f.file, { env: f.env, waitMs: 1500 });
+  const output = written.mock.calls.map((call) => call.arguments[0]).join("");
+  written.mock.restore();
+  assert.equal(code, 127);
+  assert.equal(output, "The OpenCode server did not start.\n");
+  assert.equal(f.recorded("tui"), null, "no terminal UI without a server");
+  assert.equal(fs.existsSync(f.state), false);
+  assert.equal(alive(f.recorded("serve").pid), false);
+});
+
+test(
+  "a command that cannot start ends the launch without the wait",
+  caseTimeout,
+  async (t) => {
+    const f = setup(t);
+    fs.rmSync(path.join(f.dir, "opencode.mjs"));
+    const run = f.start();
+    const [code] = await run.closed;
+    assert.equal(code, 127);
+    assert.equal(run.output, "The OpenCode server did not start.\n");
+  },
+);
+
+test("a wrong token starts nothing", async (t) => {
+  const f = setup(t);
+  await assert.rejects(
+    runOpenCodeLaunch(f.file, { env: { ...f.env, AGENTPIER_REQUEST_TOKEN: "wrong" } }),
+    /Invalid OpenCode launch/,
+  );
+  await assert.rejects(
+    runOpenCodeLaunch(f.file, { env: { PATH: f.env.PATH } }),
+    /Invalid OpenCode launch/,
+  );
+  assert.equal(f.recorded("serve"), null);
+});
+
+for (const signal of ["SIGTERM", "SIGHUP", "SIGKILL"])
+  test(`no server outlives a wrapper ended by ${signal}`, caseTimeout, async (t) => {
+    const f = setup(t);
+    const run = f.start();
+    const tui = await until(() => f.recorded("tui"), "the terminal UI");
+    const { pid } = f.recorded("serve");
+    run.child.kill(signal);
+    await until(() => !alive(pid), "the server's end");
+    assert.equal(serverState(f.state), null);
+    if (signal === "SIGKILL") return; // Nobody is left to end the terminal UI.
+    await run.closed;
+    assert.equal(alive(tui.pid), false);
+    assert.equal(fs.existsSync(f.state), false);
+    assert.doesNotMatch(run.output, /unexpectedly/);
+  });
+
+test("a stop during the start opens no terminal UI", caseTimeout, async (t) => {
+  const f = setup(t, { silent: true });
+  const run = f.start();
+  const { pid } = await until(() => f.recorded("serve"), "the server process");
+  run.child.kill("SIGTERM");
+  const [code] = await run.closed;
+  assert.notEqual(code, 0);
+  assert.equal(run.output, "");
+  assert.equal(f.recorded("tui"), null);
+  assert.equal(alive(pid), false);
+});
+
+test("the server state is null without a file, a valid one or a live process", async (t) => {
+  const f = setup(t);
+  assert.equal(serverState(f.state), null);
+  fs.writeFileSync(f.state, "{");
+  assert.equal(serverState(f.state), null);
+  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  await once(child, "exit");
+  const state = { url: "http://127.0.0.1:1", password: "p", pid: child.pid };
+  fs.writeFileSync(f.state, JSON.stringify(state));
+  assert.equal(serverState(f.state), null);
+  fs.writeFileSync(f.state, JSON.stringify({ ...state, pid: process.pid }));
+  assert.deepEqual(serverState(f.state), { ...state, pid: process.pid });
+});
+
+test(
+  "AgentPier launches a session with the id it derived and its model inline",
+  caseTimeout,
+  async (t) => {
+    const f = await applicationFixture(t);
+    const app = f.application;
+    const cli = setup(t);
+    const command = app.accounts.command.bind(app.accounts);
+    app.accounts.command = (id, _binaries, login, mode, options) =>
+      command(id, { opencode: path.join(cli.dir, "opencode.mjs") }, login, mode, {
+        ...options,
+        cliVersion: "2.7.0",
+      });
+    const account = app.accounts.create({ name: "one", tool: "opencode" });
+    const session = await app.launch({
+      accountId: account.id,
+      cwd: f.project,
+      agentbus: false,
+      launchMode: "auto",
+      nativeModelId: "openai/gpt",
+    });
+    const pinned = cliDriver("opencode").binding.pinnedId(session.id);
+    // Bound before anything runs.
+    assert.equal(readJson(app.chat.file(session.id)).providerSessionId, pinned);
+    const tui = await until(() => cli.recorded("tui"), "the terminal UI");
+    assert.deepEqual(tui.args.slice(2), ["--auto", "--session", pinned]);
+    assert.equal(JSON.parse(tui.config).model, "openai/gpt");
+    const bound = await app.bindings.resolve(session, { forInput: true });
+    assert.equal(bound.id, pinned);
+    assert.equal(bound.pid, cli.recorded("serve").pid);
+    // Chat input can be recovered after a restart without waiting for a receipt.
+    const input = await chatInputSnapshot(app.sessions, session);
+    assert.equal(input.providerSessionId, pinned);
+    assert.ok(input.recoveryGeneration);
+    await app.sessions.stop(session.id);
+    await until(() => !alive(bound.pid), "the server's end");
+  },
+);

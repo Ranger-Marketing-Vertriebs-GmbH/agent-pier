@@ -2,9 +2,7 @@
   "result": {
     "command": "/opt/opencode",
     "args": [
-      "--fixture-flag",
-      "--model",
-      "agentpier-endpoint/qwen3"
+      "--fixture-flag"
     ],
     "env": {
       "PATH": "/bin",

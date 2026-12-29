@@ -20,8 +20,6 @@ import { fileURLToPath } from "node:url";
  */
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const OPENCODE_PLUGINS = [
-  "server/native-session-opencode.js",
-  "server/features/sessions/native-session-opencode.js",
   "server/features/requests/opencode-plugin.js",
   "server/features/agentbus/agentbus-opencode.js",
   "server/features/memory/memory-opencode.js",

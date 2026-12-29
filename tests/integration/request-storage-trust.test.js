@@ -165,7 +165,7 @@ test("a Claude launch reads its own request folder and may write only its plugin
   );
 });
 
-test("an OpenCode launch may write only its own TUI configuration", async (t) => {
+test("an OpenCode launch only reads its own request folder", async (t) => {
   const f = await fixture(t);
   const launch = await f.broker.prepare({
     id: "open",
@@ -176,10 +176,7 @@ test("an OpenCode launch may write only its own TUI configuration", async (t) =>
   const requests = path.join(f.root, "requests/open");
   assert.deepEqual(
     launch.sandboxGrants.filter((grant) => grant.path.startsWith(f.root)),
-    [
-      { access: "read", path: requests },
-      { access: "allow", path: path.join(requests, "open.tui.json") },
-    ],
+    [{ access: "read", path: requests }],
   );
 });
 

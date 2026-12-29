@@ -99,6 +99,10 @@ const frozen = (value) => {
   return value;
 };
 const drivers = new Map();
+/** The usual way to name a model; a CLI whose session part has its own overrides it. */
+const modelArgument = (launch, modelId) => {
+  launch.args.push("--model", modelId);
+};
 
 /**
  * The driver of one coding CLI; docs/coding-clis.md describes every member.
@@ -125,6 +129,8 @@ const drivers = new Map();
  * addMcpServer(launch, { name, command, args, env? } or { name, url, bearer },
  *   claude?): adds a stdio or HTTP MCP server to the launch's own `args`/`env`
  *   (Claude Code also needs `{ pluginFolder, manifest, write }`).
+ * selectModel(launch, modelId): names the model of a plain account's launch: `--model`,
+ *   or OpenCode's inline configuration.
  * extraCaVariable: the environment variable naming one more CA file the CLI trusts for
  *   HTTPS (the session tools door hands it its certificate there).
  * ownCaVariables: the variables in which a launch names a CA of the operator's for the
@@ -217,13 +223,16 @@ const drivers = new Map();
  *   { account, description, endpoint, secret, connectionName, selection, model,
  *   metadata, env, cliVersion, adapterRoute, endpointKind }; each returns `result`.
  * binding: the native session binding (see `<id>/binding.js`). idOptional: a hook may
- *   record a launch before the CLI names its session (OpenCode). addHooks(launch, { id,
- *   directory, script, cliVersion, isCliVersion, pluginUrl, ensureDir, write, quote, fail }):
- *   adds the hooks running `script --record`. resolve?(binding, session, { forInput,
- *   receipt, resolveProcess }): the thread of the running process, or null for the
- *   receipt (Codex). reportedActivity?(binding, session, activity): the activity report
- *   corrected from the transcript (Claude Code). hookActivity?(payload): the activity a
- *   hook payload reports, or null (Claude Code).
+ *   record a launch before the CLI names its session. addHooks(launch, { id,
+ *   directory, script, cliVersion, isCliVersion, ensureDir, write, quote, fail }):
+ *   adds the hooks running `script --record`; what it returns joins the launch record
+ *   (OpenCode's `providerSessionId`). pinnedId?(id): the native id for the definition's
+ *   `sessionIdArgs` when it is not AgentPier's own (OpenCode). resolve?(binding,
+ *   session, { forInput, launch, receipt, resolveProcess }): the thread of the running
+ *   process (Codex) or of the launch record (OpenCode), or null for the receipt.
+ *   reportedActivity?(binding, session, activity): the activity report corrected from
+ *   the transcript (Claude Code). hookActivity?(payload): the activity a hook payload
+ *   reports, or null (Claude Code).
  * transfer: moving a session between accounts; null unless the definition has
  *   `capabilities.accountTransfer` (see `<id>/transfer.js`). `fail(key)` builds the
  *   session transfer problem named `key`. locate({ history, session, id, fail }):
@@ -241,6 +250,7 @@ export function cliDriver(id) {
       configRoot: profile.configRoot,
       dataRoot: profile.dataRoot,
       addMcpServer: sessions[id].addMcpServer,
+      selectModel: sessions[id].selectModel ?? modelArgument,
       extraCaVariable: sessions[id].extraCaVariable,
       ownCaVariables: sessions[id].ownCaVariables,
       addSessionHooks: sessions[id].addSessionHooks,
@@ -302,6 +312,7 @@ export function cliDriver(id) {
       binding: {
         idOptional: bindings[id].idOptional,
         addHooks: bindings[id].addHooks,
+        pinnedId: bindings[id].pinnedId,
         resolve: bindings[id].resolve,
         reportedActivity: bindings[id].reportedActivity,
         hookActivity: bindings[id].hookActivity,

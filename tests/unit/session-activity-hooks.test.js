@@ -6,7 +6,6 @@ import {
 } from "../../server/features/sessions/native-session-activity.js";
 import { mergeActivity } from "../../server/features/sessions/session-activity-merge.js";
 import { codexActivityTracker } from "../../server/features/requests/codex-activity.js";
-import { openCodeActivity } from "../../server/features/sessions/native-session-opencode.js";
 
 test("Claude hook events map to activity, with background tasks as working", () => {
   const map = (payload) => claudeHookActivity(payload);
@@ -223,31 +222,6 @@ test("Codex turns and thread status become one session activity", () => {
   assert.doesNotThrow(() =>
     failing({ method: "turn/started", params: { threadId: "a" } }),
   );
-});
-
-test("OpenCode reports its visible session's busy state and pending dialogs", () => {
-  const data = { status: { type: "idle" }, permission: [], question: [] };
-  const api = {
-    state: {
-      session: {
-        status: () => data.status,
-        permission: () => data.permission,
-        question: () => data.question,
-      },
-    },
-  };
-  assert.equal(openCodeActivity(api, null), null);
-  assert.equal(openCodeActivity({ state: {} }, "s"), null);
-  assert.equal(openCodeActivity(api, "s"), "idle");
-  data.status = { type: "busy" };
-  assert.equal(openCodeActivity(api, "s"), "working");
-  data.status = { type: "retry", attempt: 2 };
-  assert.equal(openCodeActivity(api, "s"), "working");
-  data.question = [{ id: "q" }];
-  assert.equal(openCodeActivity(api, "s"), "waiting");
-  data.question = [];
-  data.status = undefined;
-  assert.equal(openCodeActivity(api, "s"), "idle");
 });
 
 test("a reported question dialog stays a question in the merged activity", () => {

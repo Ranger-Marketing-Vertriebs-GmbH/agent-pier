@@ -429,6 +429,24 @@ test("grantDirectory adds each CLI's attachment grant like the launch did", () =
   });
 });
 
+test("OpenCode takes the model of a launch from its inline configuration", () => {
+  const launch = {
+    args: ["--auto"],
+    env: { OPENCODE_CONFIG_CONTENT: '{"model":"a/b","mcp":{}}' },
+  };
+  cliDriver("opencode").selectModel(launch, "openai/gpt");
+  assert.deepEqual(launch.args, ["--auto"]);
+  assert.deepEqual(JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT), {
+    model: "openai/gpt",
+    mcp: {},
+  });
+  for (const id of ["codex", "claude"]) {
+    const other = { args: [], env: {} };
+    cliDriver(id).selectModel(other, "m");
+    assert.deepEqual(other, { args: ["--model", "m"], env: {} });
+  }
+});
+
 test("OpenCode grants attachments through its profile, read lazily", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-grant-"));
   const launch = { args: [], env: {}, launchMode: "default" };
@@ -459,7 +477,17 @@ test("OpenCode grants attachments through its profile, read lazily", () => {
 test("session id, reload model and credential members per CLI", () => {
   assert.deepEqual(cliDefinition("claude").sessionIdArgs("s1"), ["--session-id", "s1"]);
   assert.equal(cliDefinition("codex").sessionIdArgs, null);
-  assert.equal(cliDefinition("opencode").sessionIdArgs, null);
+  assert.deepEqual(cliDefinition("opencode").sessionIdArgs("ses_1"), [
+    "--session",
+    "ses_1",
+  ]);
+  // OpenCode takes ids of its own format only: one is derived from AgentPier's.
+  const { pinnedId } = cliDriver("opencode").binding;
+  assert.match(pinnedId("s1"), /^ses_[A-Za-z0-9]{26}$/);
+  assert.equal(pinnedId("s1"), pinnedId("s1"));
+  assert.notEqual(pinnedId("s1"), pinnedId("s2"));
+  for (const id of ["codex", "claude"])
+    assert.equal(cliDriver(id).binding.pinnedId, undefined);
   const history = { readCodexModels: async (session) => [session.id] };
   return cliDriver("codex")
     .history.models(history, { id: "s1" })

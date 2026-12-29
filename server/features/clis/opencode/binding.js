@@ -1,19 +1,36 @@
-// How the native session binding hooks into OpenCode: a TUI plugin that may report
-// before OpenCode has a session id.
-import path from "node:path";
+// How the native session binding knows an OpenCode session: AgentPier names it at
+// launch (`--session`, which creates it) and runs its server (server-state.js).
+import { createHash } from "node:crypto";
+import { serverState, sessionServerFile } from "./server-state.js";
 
-/** The TUI plugin may record a launch before OpenCode names its session. */
-export const idOptional = true;
+/** A missing session id in a hook payload is an error. */
+export const idOptional = false;
+
+/** The OpenCode session id of a new AgentPier session `id`, in OpenCode's own format. */
+export const pinnedId = (id) =>
+  `ses_${createHash("sha256").update(id).digest("hex").slice(0, 26)}`;
+
+/** OpenCode needs no hooks: the launch record keeps the session id its argv names. */
+export function addHooks({ args }) {
+  const at = args.indexOf("--session");
+  return at >= 0 ? { providerSessionId: args[at + 1] } : {};
+}
 
 /**
- * Writes `<directory>/<id>.tui.json` loading the `pluginUrl` TUI plugin with
- * `write(file, value)` and points OPENCODE_TUI_CONFIG at it. A launch that already
- * sets OPENCODE_TUI_CONFIG fails with `fail("temporaryTuiConfigConflict")`.
+ * The session the launch was started with, and while its server runs that server's
+ * `pid` (`starting` until it answers). `forInput` asks for a live one only. Null
+ * without a pinned id (a pipeline turn, or a session still running from before
+ * OpenCode 2, whose receipt decides).
  */
-export function addHooks(launch, { id, directory, pluginUrl, write, fail }) {
-  const { env } = launch;
-  if (env.OPENCODE_TUI_CONFIG) throw fail("temporaryTuiConfigConflict");
-  const config = path.join(directory, `${id}.tui.json`);
-  write(config, { plugin: [pluginUrl] });
-  env.OPENCODE_TUI_CONFIG = config;
+export function resolve(ctx, session, { forInput, launch }) {
+  if (!launch?.providerSessionId) return null;
+  const running = session.status === "running";
+  const server = running ? serverState(sessionServerFile(ctx.dataDir, session.id)) : null;
+  if (forInput && !server) return null;
+  return {
+    id: launch.providerSessionId,
+    updatedAt: launch.createdAt,
+    ...(server && { pid: server.pid }),
+    ...(running && !server && { starting: true }),
+  };
 }

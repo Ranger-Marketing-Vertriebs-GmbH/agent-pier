@@ -1,12 +1,5 @@
-// The hook side of the native session binding: what a CLI's hook or plugin runs to
-// tell AgentPier which native conversation its launch holds.
-//
-// OpenCode loads this through its TUI plugin, in its own runtime (Bun). Bun finds a
-// package named by a bare specifier only when it may list every folder above the
-// importing file up to the one that holds `node_modules`; a sandbox does not let it
-// list the installation root (docs/sandbox.md), and the plugin would not load. So
-// this module and everything it imports names files by relative path or `node:` only,
-// and stays clear of the CLI drivers (tests/unit/opencode-plugin-imports.test.js).
+// The hook side of the native session binding: what a CLI's hook runs to tell
+// AgentPier which native conversation its launch holds.
 import fs from "node:fs";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";

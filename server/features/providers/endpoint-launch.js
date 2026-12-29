@@ -191,6 +191,5 @@ export function endpointOpenCodeLaunch(
     provider: { ...current.provider, ...config.provider },
   });
   result.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
-  result.args.push("--model", cliModelId);
   return cliModelId;
 }

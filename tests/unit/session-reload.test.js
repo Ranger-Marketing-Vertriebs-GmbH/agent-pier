@@ -83,6 +83,16 @@ test("unverified native conversation never restarts; preflight failure leaves pr
   );
   assert.equal(f.stops, 0);
 });
+test("a reload is complete once the CLI of a pinned conversation is up", async () => {
+  const f = fixture();
+  let bound = { id: "native-exact", starting: true };
+  f.services.bindings.resolve = async () => bound;
+  const body = { requestId: randomUUID(), mode: "now" };
+  assert.equal((await f.reload.request("session", body)).state, "reloading");
+  bound = { id: "native-exact", pid: 1234 };
+  await f.reload.poll();
+  assert.equal((await f.reload.status("session")).state, "completed");
+});
 test("a reload that could not keep the displayed model records it for the user", async () => {
   const f = fixture();
   const modelFallback = { displayed: "Mythos Preview", modelId: "claude-fable-5-2" };

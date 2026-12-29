@@ -2,9 +2,7 @@
   "result": {
     "command": "/opt/opencode",
     "args": [
-      "--fixture-flag",
-      "--model",
-      "openrouter/anthropic/claude-sonnet-4.6"
+      "--fixture-flag"
     ],
     "env": {
       "PATH": "/bin",

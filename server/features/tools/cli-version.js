@@ -21,7 +21,7 @@ export const MINIMUM_CLI_VERSIONS = Object.freeze(
 const CLI_NAMES = Object.fromEntries(codingCliIds().map((id) => [id, cliName(id)]));
 /**
  * The first release of a CLI that AgentPier does not work with (the definition
- * record's `unsupportedFrom`, today OpenCode 2), or nothing for a CLI without one.
+ * record's `unsupportedFrom`, today of no CLI), or nothing for a CLI without one.
  */
 const UNSUPPORTED_FROM = Object.freeze(
   Object.fromEntries(
@@ -141,7 +141,11 @@ export const cliVersions = createCliVersionProbe();
  * (a release line AgentPier does not work with), `unknown`, or `checking` while its
  * first probe still runs.
  */
-export function cliVersionStatus(tool, version, { checking = false } = {}) {
+export function cliVersionStatus(
+  tool,
+  version,
+  { checking = false, unsupportedFrom = UNSUPPORTED_FROM[tool] } = {},
+) {
   const minimumVersion = MINIMUM_CLI_VERSIONS[tool] || null;
   const found = isCliVersion(version) ? version : null;
   return {
@@ -151,7 +155,7 @@ export function cliVersionStatus(tool, version, { checking = false } = {}) {
       ? "checking"
       : !found
         ? "unknown"
-        : UNSUPPORTED_FROM[tool] && atLeast(found, UNSUPPORTED_FROM[tool])
+        : unsupportedFrom && atLeast(found, unsupportedFrom)
           ? "unsupported"
           : minimumVersion && !atLeast(found, minimumVersion)
             ? "update-required"
@@ -186,18 +190,24 @@ export function isManagedInstall(tool, command, { home, dataDir }) {
 export async function requireCliVersion(
   tool,
   command,
-  { probe = cliVersions, version, managed = true } = {},
+  {
+    probe = cliVersions,
+    version,
+    managed = true,
+    unsupportedFrom = UNSUPPORTED_FROM[tool],
+  } = {},
 ) {
   const status = cliVersionStatus(
     tool,
     version !== undefined ? version : await probe.read(command),
+    { unsupportedFrom },
   );
   if (status.versionStatus === "unsupported") {
     const versionUnsupported = {
       tool,
       found: status.version,
       minimum: status.minimumVersion,
-      unsupportedFrom: UNSUPPORTED_FROM[tool],
+      unsupportedFrom,
     };
     throw Object.assign(
       problem(
