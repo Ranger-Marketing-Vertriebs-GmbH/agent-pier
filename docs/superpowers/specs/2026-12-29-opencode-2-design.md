@@ -56,6 +56,9 @@ Verified:
   `session.text.started|delta|ended`, `session.step.*`, `session.usage.updated`,
   `session.inbox.*`. `GET /api/session/{id}` carries `time.busy`/`time.idle`,
   `outcome`, `model` and token totals. Messages come paged with cursors.
+- Answers wrap their payload in `data` (lists add `cursor`, some routes `location`),
+  but not all: `GET /api/info` and `POST …/interrupt` (`{ interrupted }`) answer
+  unwrapped.
 - The API has routes for permission requests and replies, forms (questions), model
   switch, interrupt, revert (stage/commit/clear), fork, compact, commands, MCP,
   credentials and plugins. `opencode run --format json --model …` still exists.
@@ -72,7 +75,8 @@ Verified by a second round of probes (same setup, scripted tool calls):
   `GET /api/session/{id}/permission` lists the request (action, resources, the tool
   call it belongs to); `POST …/permission/{requestID}/reply` with
   `{ decision: "once" | "always" | "reject", message? }` answers it. Without a rule
-  the server allows tools in the project folder without asking.
+  the server allows tools in the project folder without asking. Under an `ask` rule
+  the `question` tool asks for permission before it shows its form.
 - Questions: the `question` tool raises `form.created`; `GET …/form` lists fields
   (`key`, `title`, `description`, `options`, `custom`); `POST …/form/{formID}/reply`
   with `{ answer: { <key>: value } }` answers it and the model receives the answer.
@@ -85,8 +89,9 @@ Verified by a second round of probes (same setup, scripted tool calls):
 - Model: `POST …/model` with `{ model: { providerID, id } }` switches from the next
   call (`session.model.selected`).
 - History: messages carry `type` (`user`, `assistant`, `idle`, `synthetic`,
-  `model-switched`); an assistant message holds `content` parts (`text`, `tool` with
-  `state.status|input|content`), `model`, `tokens`, `finish`. `?limit=` and cursors page.
+  `model-switched`), newest first unless `?order=asc` is asked; an assistant message
+  holds `content` parts (`text`, `tool` with `state.status|input|content`), `model`,
+  `tokens`, `finish`. `?limit=` and cursors page.
 - Revert: `POST …/revert/stage` with `{ messageID }` and `DELETE …/revert` answer.
 - MCP: servers under `mcp.servers` in the config connect; their tools reach the model
   through OpenCode's `execute` tool ("Code Mode", `tools.<server>.<tool>(input)`), and
