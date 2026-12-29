@@ -40,14 +40,18 @@ function configuredShell(env) {
   return files.find((file) => path.isAbsolute(file) && executableFile(file)) ?? null;
 }
 
-/** Writes the script into the launch's own `folder` and returns its path. */
-export function writeAgentShell(folder, env) {
+/**
+ * Writes the script into the launch's own `folder` and returns its path. `keyVariable`
+ * is the variable the launch passes its provider key in, if any (provider.js).
+ */
+export function writeAgentShell(folder, env, keyVariable) {
   const shell = configuredShell(env) ?? resolveShell(env) ?? "/bin/sh";
   const directory = path.join(folder, "agent-shell");
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   // OpenCode picks the arguments by the shell's name.
   const file = path.join(directory, path.basename(shell));
-  const script = `#!/bin/sh\nunset ${HIDDEN.join(" ")}\nexec ${shellQuote(shell)} "$@"\n`;
+  const hidden = [...HIDDEN, ...(keyVariable ? [keyVariable] : [])].join(" ");
+  const script = `#!/bin/sh\nunset ${hidden}\nexec ${shellQuote(shell)} "$@"\n`;
   fs.writeFileSync(file, script, { mode: 0o700 });
   return file;
 }

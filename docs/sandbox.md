@@ -784,12 +784,16 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    - Through the broker a session sends messages to the peers of its project and
      reads its own inbox, as AgentBus is meant to work; it does so under its own
      identity.
-   - **Without a sandbox** a session runs as the AgentPier user and can read all of
-     these files, so an OpenCode session can find its private server's password there
-     and answer its own permission requests, just as any CLI can read its own request
-     token. The local MCP servers of an OpenCode session inherit that password in their
-     environment, with or without a sandbox; AgentPier keeps it only out of the shell
-     the agent runs commands in.
+   - **An OpenCode session can obtain its private server's password**, and with it
+     answer its own permission requests. The shell the agent runs commands in does not
+     inherit the password, and AgentPier writes it to no file, so there is none a
+     session could read, in a sandbox or without one. But OpenCode's server and
+     terminal UI carry it in their environment, and the session's local MCP servers
+     inherit it. Without a sandbox any process of the same user can read that
+     environment. A sandbox did not prevent it either on macOS with nono 0.79.0 and a
+     restrictive profile: `ps` was refused, but the `KERN_PROCARGS2` system call still
+     returned the environment of processes inside and outside the sandbox. Linux
+     (Landlock) was not checked.
    - **Sessions started before this release** keep the files and the grants they were
      started with until they are reloaded: their files lie directly in
      `native-sessions/` and `requests/`, a sandboxed one among them can still write

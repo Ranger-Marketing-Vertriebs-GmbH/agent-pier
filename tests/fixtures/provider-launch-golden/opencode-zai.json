@@ -42,7 +42,8 @@
       "assumedContextTokens": 1000000,
       "contextStatus": "configured",
       "modelChangeRequiresRestart": false
-    }
+    },
+    "keyVariable": "ZHIPU_API_KEY"
   },
   "files": {
     "providers/zai/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"zai/glm-5.3\",\n  \"provider\": {\n    \"zai\": {\n      \"options\": {\n        \"apiKey\": \"{env:ZHIPU_API_KEY}\"\n      },\n      \"models\": {\n        \"glm-5.3\": {\n          \"name\": \"GLM-5.3\",\n          \"limit\": {\n            \"context\": 1000000,\n            \"output\": 131072\n          }\n        }\n      }\n    }\n  }\n}\n"

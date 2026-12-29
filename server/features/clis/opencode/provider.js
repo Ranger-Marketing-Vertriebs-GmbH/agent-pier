@@ -12,10 +12,15 @@ export function environment(env, { directory, key, description }) {
   return env;
 }
 
+/**
+ * Both launches name the variable with the provider's key (`keyVariable`): OpenCode
+ * reads it, the agent's shell does not get it (agent-shell.js).
+ */
 export function endpointLaunch(
   result,
   { description, secret, connectionName, metadata, endpoint },
 ) {
+  result.keyVariable = description.auth.keyEnv;
   metadata.cliModelId = endpointOpenCodeLaunch(
     result,
     description,
@@ -27,6 +32,7 @@ export function endpointLaunch(
 }
 
 export function catalogLaunch(result, { description, selection, model, metadata, env }) {
+  result.keyVariable = description.auth.keyEnv;
   const cliModelId = `${selection.id}/${model.modelId}`;
   const context =
     model.routingContextTokens && model.contextTokens

@@ -3,6 +3,8 @@ import { writeAgentShell } from "./agent-shell.js";
 import { selectShell } from "./session-config.js";
 
 export const shellToolName = "shell";
+/** Approvals remembered with OpenCode 1 still name it. */
+export const formerShellToolName = "bash";
 export const startupDialogs = {};
 /** Without the wrapper OpenCode would start its per-user background service. */
 export const wrapsEveryLaunch = true;
@@ -14,7 +16,7 @@ export const wrapsEveryLaunch = true;
  * codex/requests.js).
  */
 export async function prepareRequests({ file, folder, env, grants }, launch) {
-  selectShell({ env }, writeAgentShell(folder, env));
+  selectShell({ env }, writeAgentShell(folder, env, launch.keyVariable));
   const wrapper = fileURLToPath(
     new URL("../../requests/opencode-launch.js", import.meta.url),
   );

@@ -51,12 +51,25 @@ export function recordNativeSession(data, env = process.env, options = {}) {
   });
 }
 export class NativeSessionBinding {
-  constructor({ dataDir, accounts, sessions, history, processOptions = {} }) {
+  /**
+   * `serverState(sessionId)`: `{ url, password, pid }` of the session's running
+   * OpenCode server, or null (the request broker's NativeCommands). It holds a
+   * password: no answer to a browser may carry it.
+   */
+  constructor({
+    dataDir,
+    accounts,
+    sessions,
+    history,
+    serverState = () => null,
+    processOptions = {},
+  }) {
     this.dataDir = fs.realpathSync(dataDir);
     this.directory = path.join(this.dataDir, "native-sessions");
     this.accounts = accounts;
     this.sessions = sessions;
     this.history = history;
+    this.serverState = serverState;
     this.processOptions = processOptions;
     this.processCache = new Map();
   }

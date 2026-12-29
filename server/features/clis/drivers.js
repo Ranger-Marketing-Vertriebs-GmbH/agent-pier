@@ -158,7 +158,8 @@ const modelArgument = (launch, modelId) => {
  *   launch names before that file is written (Claude Code's hook dispatcher),
  *   wrapsEveryLaunch: a task-profile launch goes through prepareRequests too and pins
  *   its session id, as the CLI must not run without its wrapper (OpenCode) }.
- * shellToolName: the tool whose requests carry a shell command line.
+ * shellToolName: the tool whose requests carry a shell command line;
+ *   formerShellToolName?: its name in approvals remembered before (OpenCode).
  * startupDialogs: { [presentation]: answer(broker, entry, choice) } for the startup
  *   dialogs AgentPier answers in the terminal itself.
  * history: reads the CLI's own chat history. `history` in each call is the
@@ -265,6 +266,7 @@ export function cliDriver(id) {
       loginStore: loginStores[id] ? { ...loginStores[id] } : null,
       prepareRequests: requests[id].prepareRequests,
       shellToolName: requests[id].shellToolName,
+      formerShellToolName: requests[id].formerShellToolName,
       requests: {
         launchRecord: requests[id].launchRecord,
         launchEnvironment: requests[id].launchEnvironment,

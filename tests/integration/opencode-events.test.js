@@ -449,6 +449,46 @@ test("a session left running in the terminal UI still counts after a switch", as
   await until(() => f.updates.at(-1).state === "idle", "the end of all work");
 });
 
+test("a request relay that throws does not cost the event its report", async (t) => {
+  const f = await follow(t);
+  const published = [];
+  f.channel.publish = (key) => published.push(key);
+  f.channel.resolve = () => {
+    throw Error("fixture");
+  };
+  f.tool("input.started", "call_1", { name: "shell" });
+  f.server.emit("permission.asked", {
+    id: "per_1",
+    sessionID: OWN,
+    action: "edit",
+    resources: ["a.txt"],
+    source: { type: "tool", messageID: MESSAGE, id: "call_1" },
+  });
+  await until(() => published.length, "the request");
+  f.tool("failed", "call_1", { error: { type: "tool.execution", message: "x" } });
+  await until(() => f.last("preparing")[1] === null, "the call's end");
+});
+
+test("activity does not wait for the lookup of a command", async (t) => {
+  const f = await follow(t);
+  f.channel.publish = () => assert.fail("not before the lookup ends");
+  f.server.stalled.add(`/api/session/${OWN}/message/${MESSAGE}`);
+  f.updates.length = 0;
+  f.run(OWN, "started");
+  f.server.emit("permission.asked", {
+    id: "per_1",
+    sessionID: OWN,
+    action: "shell",
+    resources: ["ls"],
+    source: { type: "tool", messageID: MESSAGE, id: "call_1" },
+  });
+  const asked = Date.now();
+  f.run(OWN, "succeeded");
+  await until(() => f.updates.length === 2, "the turn's end");
+  assert.ok(Date.now() - asked < 1500);
+  f.stop();
+});
+
 test("an id that is no session id is ignored", async (t) => {
   const f = await follow(t);
   f.calls.length = 0;

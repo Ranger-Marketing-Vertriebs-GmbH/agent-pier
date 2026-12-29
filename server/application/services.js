@@ -245,6 +245,7 @@ export async function createServices(config) {
     accounts,
     sessions,
     history,
+    serverState: (id) => tasks.nativeCommands.serverState(id), // Created below.
   });
   const chat = new ChatStore({
     dataDir: config.dataDir,
@@ -418,8 +419,7 @@ export async function createServices(config) {
     },
     // Read late: the live hub exists only once the server listens.
     onChange: (sessionId) => requestsChanged(services.live, sessionId),
-    // A CLI's own report reaches an open chat at once (the same debounced read the
-    // file watcher triggers); the activity file stays for restarts.
+    // A CLI's own report reaches an open chat at once; its file stays for restarts.
     onNative: (sessionId, push) => {
       if (push.type === "binding") return bindings.claim(sessionId, push);
       if (push.type === "activity") chatEvents.publish(sessionId, "native-activity");
