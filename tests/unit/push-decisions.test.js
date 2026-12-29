@@ -15,7 +15,7 @@ import {
 } from "../../server/features/notifications/push-validation.js";
 
 // The options each CLI offers for a permission (claude-hook.js, codex-protocol.js,
-// opencode-plugin.js).
+// opencode-requests.js).
 const claude = {
   id: "r1",
   sessionId: "s1",
@@ -49,7 +49,7 @@ const opencode = {
   subject: { tool: "edit" },
   options: [
     { id: "once", scope: "once" },
-    { id: "always", scope: "session" },
+    { id: "always", scope: "persistent" },
     { id: "reject" },
   ],
 };

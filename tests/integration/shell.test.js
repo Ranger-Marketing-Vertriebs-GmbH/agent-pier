@@ -8,8 +8,8 @@ import { promisify } from "node:util";
 import {
   AccountStore,
   detectTools,
-  resolveShell,
 } from "../../server/features/accounts/account-store.js";
+import { resolveShell } from "../../server/lib/user-shell.js";
 import { SessionManager } from "../../server/features/sessions/session-manager.js";
 import { shellQuote } from "../../server/lib/launch-serialization.js";
 const exec = promisify(execFile);

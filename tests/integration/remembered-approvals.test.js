@@ -345,7 +345,7 @@ test("Codex and OpenCode shell requests use the same defaults and rules", async 
   const opencode = {
     kind: "permission",
     source: "opencode",
-    subject: { tool: "bash", command: "rm -rf dist" },
+    subject: { tool: "shell", command: "rm -rf dist" },
     options: [
       { id: "once", label: "Once", scope: "once" },
       { id: "reject", label: "Deny" },
@@ -497,7 +497,7 @@ test("a session in a linked work tree reaches the main work tree by default", as
   const request = (command, cwd) => ({
     kind: "permission",
     source: "opencode",
-    subject: { tool: "bash", command, ...(cwd ? { cwd } : {}) },
+    subject: { tool: "shell", command, ...(cwd ? { cwd } : {}) },
     options: [{ id: "once", label: "Once", scope: "once" }],
   });
   const allowed = { choice: "once", decision: "allow-default" };

@@ -17,7 +17,7 @@ export const requestCopy = {
   planAcceptEdits: "Plan annehmen, Änderungen automatisch erlauben",
   planApprove: "Plan annehmen, Änderungen einzeln freigeben",
   planKeep: "Weiter planen",
-  sessionRules: "Bei Erlaubnis für die Session gelten diese Muster:",
+  alwaysRules: "Bei dauerhafter Erlaubnis gelten diese Muster künftig im ganzen Projekt:",
   cancel: "Abbrechen",
   unsupported: "Native Anfragen benötigen eine unterstützte CLI-Version.",
   approval: "Berechtigung angefordert",

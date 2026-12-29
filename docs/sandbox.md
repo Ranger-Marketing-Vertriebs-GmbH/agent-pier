@@ -626,8 +626,8 @@ launch of a managed account gets `npm_config_cache=<account folder>/cache/npm`
 instead, unless the launch already names a cache. Programs the session starts inherit
 the variable, so an `npm install` the agent runs uses that cache too.
 
-**OpenCode: AgentPier's plugins.** OpenCode loads AgentPier's plugins (session
-binding and activity, questions and approvals, AgentBus, project memory, SSH) into
+**OpenCode: AgentPier's plugins.** OpenCode loads AgentPier's plugins (AgentBus,
+project memory, SSH) into
 its own runtime. Bun finds a package named by a bare import only when it may list
 the folders above the importing file up to the one that holds `node_modules`, and a
 sandboxed session may not list the installation root
@@ -636,8 +636,7 @@ is not affected. The binding plugin used to
 reach the CLI drivers and their parsers and did not load in a sandbox ("Cannot find
 package 'smol-toml'"): the session had no binding receipt, no activity report and no
 streamed replies. The modules OpenCode loads now import relative files and `node:`
-builtins only (`server/features/sessions/native-session-receipt.js`;
-`tests/unit/opencode-plugin-imports.test.js` keeps it that way).
+builtins only (`server/features/sessions/native-session-receipt.js`).
 
 What a sandboxed OpenCode session is denied and does not need: listing the folders
 above its project, its account folder and the installation (`/Users`, the home

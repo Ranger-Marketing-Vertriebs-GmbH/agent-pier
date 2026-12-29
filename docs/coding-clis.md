@@ -159,11 +159,10 @@ from `launchModes` (`server/features/accounts/account-store.js`).
   profile (`linkedFolderTargets` in `clis/linked-folders.js`). A CLI whose account
   sets `XDG_*_HOME` (OpenCode) needs nothing for that: the nono adapter keeps those
   variables from nono and hands them to the CLI (`nono/nono-environment.js`).
-- A plugin module a CLI loads into its own runtime (OpenCode's `*-opencode.js`,
-  `requests/opencode-plugin.js`) imports relative files and `node:` builtins only,
-  never a package and never `drivers.js`: OpenCode's Bun cannot resolve a package
-  inside a sandbox ([sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox);
-  `tests/unit/opencode-plugin-imports.test.js`).
+- A plugin module a CLI loads into its own runtime (OpenCode's `*-opencode.js`) imports
+  relative files and `node:` builtins only, never a package and never `drivers.js`:
+  OpenCode's Bun cannot resolve a package inside a sandbox
+  ([sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)).
 - `provider`: how the CLI runs against a provider connection. `environment(env, {
 directory, key, description, adapterRoute, adapterToken })` returns the launch
   environment; `launch(result, ctx)` (Claude Code) or `endpointLaunch` and `catalogLaunch`

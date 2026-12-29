@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { codexRequest } from "../../server/features/requests/codex-protocol.js";
-import { observeOpenCode } from "../../server/features/requests/opencode-plugin.js";
 import { requestValue } from "../../server/features/requests/request-validation.js";
 import {
   localizedOptionLabel,
@@ -12,7 +11,8 @@ import { serverCatalogs } from "../../server/lib/i18n/catalogs.js";
 import * as webDe from "../../web/lib/i18n/de/requests.js";
 import * as webEn from "../../web/lib/i18n/en/requests.js";
 
-// AGENTPIER-442: Codex and OpenCode approval buttons carry a stable label key, so
+// AGENTPIER-442: Codex and OpenCode approval buttons carry a stable label key (OpenCode's
+// in tests/integration/opencode-requests.test.js), so
 // the browser and Telegram show them in their own language.
 const keyed = (options) => options.map((o) => [o.id, o.labelKey]);
 
@@ -46,31 +46,6 @@ test("Codex permission grants name their options by label key", () => {
   assert.deepEqual(keyed(requestValue(request.view).options), [
     ["allow", "turnAllow"],
     ["deny", "deny"],
-  ]);
-});
-
-test("OpenCode approvals name their options by label key", () => {
-  const published = [];
-  const request = {
-    id: "permission",
-    sessionID: "session",
-    permission: "bash",
-    patterns: ["git status"],
-    always: ["git *"],
-    metadata: { command: "git status" },
-  };
-  observeOpenCode(
-    {
-      route: { current: { name: "session", params: { sessionID: "session" } } },
-      state: { session: { permission: () => [request], question: () => [] } },
-      client: {},
-    },
-    { publish: (_id, view) => published.push(view), resolve() {}, close() {} },
-  ).update();
-  assert.deepEqual(keyed(requestValue(published[0]).options), [
-    ["once", "once"],
-    ["always", "sessionAllow"],
-    ["reject", "deny"],
   ]);
 });
 

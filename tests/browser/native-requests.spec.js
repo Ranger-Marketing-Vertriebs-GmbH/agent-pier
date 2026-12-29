@@ -205,7 +205,7 @@ test.describe("English remembered approvals", () => {
           kind: "permission",
           source,
           questions: undefined,
-          subject: { tool: "bash", command: "curl -sI https://example.com" },
+          subject: { tool: "shell", command: "curl -sI https://example.com" },
           options,
         },
       ];

@@ -113,7 +113,7 @@ test("every driver provides prepareRequests, shellToolName and startupDialogs", 
   const shells = {
     codex: "item/commandExecution/requestApproval",
     claude: "Bash",
-    opencode: "bash",
+    opencode: "shell",
   };
   const dialogs = {
     codex: ["codexHookTrust"],

@@ -26,6 +26,20 @@ export function selectModel(launch, modelId) {
   launch.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
 }
 
+/**
+ * Runs the agent's commands in `shell` (agent-shell.js); with `ask` every tool call
+ * asks. That rule comes first: the last one that matches decides.
+ */
+export function setToolPolicy(launch, { shell, ask }) {
+  const config = { ...inlineConfig(launch.env), shell };
+  if (ask)
+    config.permissions = [
+      { action: "*", resource: "*", effect: "ask" },
+      ...(config.permissions ?? []),
+    ];
+  launch.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+}
+
 /** A server with a `url` is a remote entry that sends its `bearer`. */
 export function addMcpServer(
   launch,

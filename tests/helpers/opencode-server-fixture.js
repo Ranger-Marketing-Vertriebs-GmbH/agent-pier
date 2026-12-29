@@ -5,8 +5,8 @@
 // Messages are served newest first, as 2.7.0 does without `?order=asc`.
 // `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
 // running }` for a test to fill; `requests` records every call. A pathname in
-// `stalled` is never answered. `port` and `password` are for a fixture that stands in
-// for `opencode serve`.
+// `stalled` is never answered, one in `failing` with 500. `port` and `password` are
+// for a fixture that stands in for `opencode serve`.
 import http from "node:http";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -23,6 +23,7 @@ export async function fakeOpenCodeServer({
   const requests = [];
   const streams = new Set();
   const stalled = new Set();
+  const failing = new Set();
   let url;
 
   const frame = (type, data) =>
@@ -106,6 +107,11 @@ export async function fakeOpenCodeServer({
         query.get("order") === "asc" ? session.messages : [...session.messages].reverse(),
         { cursor: {} },
       );
+    const [, messageID] = /^GET \/message\/([^/]+)$/.exec(route) ?? [];
+    if (messageID) {
+      const message = session.messages.find((item) => item.id === messageID);
+      return message ? data(message) : missing("MessageNotFoundError", "Not found");
+    }
     if (route === "GET /permission") return data(session.permissions);
     if (route === "GET /form") return data(session.forms);
     if (route === "GET /inbox") return data(session.inbox);
@@ -171,6 +177,7 @@ export async function fakeOpenCodeServer({
         message: "Authentication required",
       });
     if (stalled.has(pathname)) return;
+    if (failing.has(pathname)) return send(500, { _tag: "UnknownError" });
     if (req.method === "GET" && pathname === "/api/event") {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.flushHeaders();
@@ -190,6 +197,7 @@ export async function fakeOpenCodeServer({
     sessions,
     requests,
     stalled,
+    failing,
     emit,
     openStreams: () => streams.size,
     /** Cuts every event stream, as the server does with a slow consumer. */

@@ -3,7 +3,6 @@ import { requestValue } from "../../server/features/requests/request-validation.
 import assert from "node:assert/strict";
 import { codexRequest } from "../../server/features/requests/codex-protocol.js";
 import { claudeRequest } from "../../server/features/requests/claude-hook.js";
-import { observeOpenCode } from "../../server/features/requests/opencode-plugin.js";
 
 test("Codex complete questions preserve typed RPC IDs and map every native question ID", () => {
   const request = codexRequest({
@@ -158,50 +157,6 @@ test("Claude questions without usable questions never become bare approvals", ()
         null,
       );
 });
-test("OpenCode plugin uses current native pending IDs and rejects a Terminal-won race", async () => {
-  let route = "session-a";
-  let pending = [
-    {
-      id: "native-q",
-      sessionID: "session-a",
-      questions: [
-        {
-          question: "Which?",
-          header: "Choice",
-          options: [{ label: "One", description: "First" }],
-          custom: true,
-        },
-      ],
-    },
-  ];
-  const published = new Map(),
-    replies = [];
-  const channel = {
-    publish: (id, view, deliver) => published.set(id, { view, deliver }),
-    resolve: (id) => published.delete(id),
-    close() {},
-  };
-  const api = {
-    route: {
-      get current() {
-        return { name: "session", params: { sessionID: route } };
-      },
-    },
-    state: { session: { permission: () => [], question: () => pending } },
-    client: { question: { reply: async (value) => replies.push(value) } },
-  };
-  const observer = observeOpenCode(api, channel);
-  observer.update();
-  const request = [...published.values()][0];
-  await request.deliver({ answers: { q0: ["One"] } });
-  assert.deepEqual(replies, [{ requestID: "native-q", answers: [["One"]] }]);
-  pending = [];
-  await assert.rejects(request.deliver({ answers: { q0: ["o0"] } }), { stale: true });
-  route = "session-b";
-  observer.update();
-  assert.equal(published.size, 0);
-});
-
 test("free text which resembles an option ID is never rewritten into a choice", () => {
   const request = codexRequest({
     id: 1,
@@ -222,37 +177,6 @@ test("free text which resembles an option ID is never rewritten into a choice", 
     request.answer({ answers: { q0: ["o0"] } }).result.answers.native.answers,
     ["o0"],
   );
-});
-
-test("OpenCode remembered approval discloses the session-scoped future patterns", () => {
-  const published = [];
-  const request = {
-    id: "permission",
-    sessionID: "session",
-    permission: "bash",
-    patterns: ["git status"],
-    always: ["git *"],
-    metadata: { command: "git status" },
-  };
-  const api = {
-    route: { current: { name: "session", params: { sessionID: "session" } } },
-    state: { session: { permission: () => [request], question: () => [] } },
-    client: {},
-  };
-  observeOpenCode(api, {
-    publish: (_id, view) => published.push(view),
-    resolve() {},
-    close() {},
-  }).update();
-  assert.equal(published[0].options.find((o) => o.id === "always").scope, "session");
-  assert.ok(published[0].subject.description.includes("git *"));
-});
-
-test("OpenCode module exposes the default export required by the actual TUI loader", async () => {
-  const module = await import("../../server/features/requests/opencode-plugin.js");
-  assert.equal(module.default?.id, "agentpier-requests");
-  assert.equal(module.default?.tui, module.tui);
-  assert.equal(module.default?.server, undefined);
 });
 
 test("Codex additional permissions disclose the full native turn scope", async () => {

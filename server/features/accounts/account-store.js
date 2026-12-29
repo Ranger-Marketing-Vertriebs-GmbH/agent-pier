@@ -16,6 +16,7 @@ import { vaultLaunchInputs } from "../providers/vault-launch.js";
 import { withLoopbackNoProxy } from "../providers/adapter-launch.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { cleanEnvironment } from "../../lib/clean-environment.js";
+import { resolveShell, shellExecutable } from "../../lib/user-shell.js";
 import {
   cliVersions,
   isManagedInstall,
@@ -36,36 +37,6 @@ const TOOLS = CODING_CLI_IDS.map((id) => ({ id, name: cliName(id) }));
 const SHELL = { id: "shell", name: "Shell" };
 const launchModes = (tool) =>
   tool === "shell" ? { default: ["-l"] } : cliDefinition(tool).launchModes;
-function shellPath(file) {
-  return (
-    typeof file === "string" &&
-    path.isAbsolute(file) &&
-    ["zsh", "bash", "sh"].includes(path.basename(file)) &&
-    !file.includes("\0")
-  );
-}
-function shellExecutable(file) {
-  if (!shellPath(file)) return false;
-  try {
-    fs.accessSync(file, fs.constants.X_OK);
-    return fs.statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
-export function resolveShell(env = process.env, available = shellExecutable) {
-  return (
-    [
-      env.SHELL,
-      "/bin/zsh",
-      "/usr/bin/zsh",
-      "/bin/bash",
-      "/usr/bin/bash",
-      "/bin/sh",
-      "/usr/bin/sh",
-    ].find((file) => shellPath(file) && available(file)) || null
-  );
-}
 export { cleanEnvironment };
 function detectExecutables(tools, env, common, additionalDirectories) {
   const dirs = (env.PATH || "").split(path.delimiter).filter(Boolean);
