@@ -236,6 +236,44 @@ test("a page of the server continues from the export once the session stopped", 
   );
 });
 
+test("an export of another project does not continue a page of the server", async (t) => {
+  const f = await openCodeHistory(t);
+  const session = f.add(
+    {},
+    Array.from({ length: 80 }, (_, i) => user(`m${i}`)),
+  );
+  const { next } = await f.history.readPage(f.session, NATIVE);
+  session.info.location = { directory: f.root };
+  f.export();
+  await assert.rejects(f.history.readPage(f.session, NATIVE, next), { status: 409 });
+});
+
+test("a server that never answers leaves the export after the time limit", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask")]);
+  f.export({ running: true });
+  const limits = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    limits.push(ms);
+    return timeout(ms / 100);
+  });
+  const at = `/api/session/${NATIVE}`;
+  for (const path of [at, `${at}/message`]) {
+    f.server.stalled.add(path);
+    const { messages } = await f.history.readPage(f.session, NATIVE);
+    assert.deepEqual(
+      messages.map(({ text }) => text),
+      ["ask"],
+      path,
+    );
+    f.server.stalled.delete(path);
+  }
+  assert.equal(f.calls().length, 2);
+  // The whole read has one limit, below that of a single call.
+  assert.equal(Math.min(...limits), 8000);
+});
+
 test("cursors end with the project, the account or an undone message", async (t) => {
   const f = await openCodeHistory(t);
   const session = f.add(
@@ -300,6 +338,16 @@ test("a page too large to answer at once is read in smaller steps, one message i
   await assert.rejects(f.history.readPage(f.session, NATIVE), { status: 413 });
 });
 
+test("only a message with a text id can end a page", async (t) => {
+  const f = await openCodeHistory(t);
+  const messages = Array.from({ length: 80 }, (_, i) => user(`m${i}`));
+  // The oldest of the newest page.
+  messages[30].id = ["msg_m30"];
+  f.add({}, messages);
+  const { next } = await f.history.readPage(f.session, NATIVE);
+  assert.equal(next.opencode.id, "msg_m31");
+});
+
 test("malformed messages are skipped and a redirect is not followed", async (t) => {
   const f = await openCodeHistory(t);
   f.add({}, [
@@ -307,6 +355,7 @@ test("malformed messages are skipped and a redirect is not followed", async (t) 
     7,
     { id: "../x", type: "user", time: { created: 1 }, text: "bad id" },
     user("good"),
+    { ...user("list"), id: ["msg_list"] },
     { ...reply("odd"), content: "text", tokens: "many" },
   ]);
   f.export({ running: true });
@@ -369,7 +418,13 @@ test("subagents show the server's current state and their usage", async (t) => {
         (agent) => [agent.id, agent.status],
       ),
     );
+  f.server.sessions.set("odd", {
+    info: { ...done, ...at, id: ["ses_odd"] },
+    running: true,
+  });
   assert.deepEqual(await status(), { [stopped.id]: "stopped", [done.id]: "completed" });
+  const { observability } = await f.history.readPage(f.session, NATIVE);
+  assert.equal(Object.keys(observability.subagentUsage.agents).length, 2);
   // Continued: its last result is from before.
   f.server.sessions.get(done.id).running = true;
   assert.deepEqual(await status(), { [stopped.id]: "stopped", [done.id]: "running" });
