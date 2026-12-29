@@ -36,6 +36,9 @@ import { optionLabel } from "./option-labels.js";
 // The shell tool of each CLI (its driver's shellToolName); its requests carry a
 // command line.
 const shellTool = (cli) => (isCodingCli(cli) ? cliDriver(cli).shellToolName : undefined);
+// The tool a stored rule covers; OpenCode 1 called its shell tool `bash`.
+const ruleTool = ({ cli, tool }) =>
+  cli === "opencode" && tool === "bash" ? shellTool(cli) : tool;
 // Requests that grant more than one call (Codex sandbox permissions) or are not
 // tool calls at all are never remembered.
 const unremembered = new Set([
@@ -177,7 +180,7 @@ export class RequestApprovals {
     return this.rules.filter(
       (rule) =>
         rule.cli === subject.cli &&
-        rule.tool === subject.tool &&
+        ruleTool(rule) === subject.tool &&
         (rule.program ?? null) === (need.program ?? null) &&
         (rule.command ?? null) === (need.command ?? null) &&
         ((rule.scope === "session" && rule.target === sessionId) ||
