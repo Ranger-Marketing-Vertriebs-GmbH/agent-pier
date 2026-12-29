@@ -579,7 +579,7 @@ export class AccountStore {
         launch.args.push(...this.credentialArgs(id));
       }
       if (!login && cli) launch.args.push(...cliDefinition(account.tool).accountArgs);
-      if (modelId) launch.args.push("--model", modelId);
+      if (modelId && cli) cliDriver(account.tool).selectModel(launch, modelId);
       return launch;
     }
     const root = this.profile(id);

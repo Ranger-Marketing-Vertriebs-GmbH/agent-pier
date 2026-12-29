@@ -1,32 +1,21 @@
-import fs from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 export const shellToolName = "bash";
 export const startupDialogs = {};
 
-/** Adds the request plugin to the launch's own TUI configuration. */
-export async function prepareRequests({ broker, id, folder, env, grants }) {
-  const own = path.join(folder, `${id}.tui.json`);
-  const configFile = env.OPENCODE_TUI_CONFIG || own;
-  const parent = await fs.realpath(path.dirname(configFile));
-  const dataDir = await fs.realpath(path.dirname(broker.directory));
-  if (parent !== dataDir && !parent.startsWith(dataDir + path.sep))
-    throw Error("Native TUI configuration is not owned by this launch");
-  const info = await fs.lstat(configFile).catch((error) => {
-    if (error.code !== "ENOENT") throw error;
-  });
-  if (info && !info.isFile()) throw Error("Unsafe native TUI configuration");
-  const config = info ? JSON.parse(await fs.readFile(configFile, "utf8")) : {};
-  config.plugin = [
-    ...(config.plugin || []),
-    pathToFileURL(
-      fileURLToPath(new URL("../../requests/opencode-plugin.js", import.meta.url)),
-    ).href,
-  ];
-  await fs.writeFile(configFile, JSON.stringify(config), { mode: 0o600 });
-  env.OPENCODE_TUI_CONFIG = configFile;
-  // The launch's own TUI configuration stays writable for it; its request folder
-  // around it is only read.
-  if (configFile === own) grants?.push({ access: "allow", path: own });
+/**
+ * Starts OpenCode through opencode-launch.js, which runs the session's private server
+ * and the terminal UI. Returns the replacement launch; `grants` receives what the
+ * wrapper must be able to run (see codex/requests.js).
+ */
+export async function prepareRequests({ file, env, grants }, launch) {
+  const wrapper = fileURLToPath(
+    new URL("../../requests/opencode-launch.js", import.meta.url),
+  );
+  grants.push(
+    { access: "read", path: launch.command },
+    { access: "read", path: process.execPath },
+    { access: "read", path: wrapper },
+  );
+  return { ...launch, command: process.execPath, args: [wrapper, file], env };
 }

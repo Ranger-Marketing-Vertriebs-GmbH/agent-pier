@@ -206,12 +206,20 @@ async function nativeGeneration(manager, session) {
   } catch (error) {
     // Codex registers its native conversation on the first UserPromptSubmit.
     // The live pane and launch authorize initial input, never later recovery.
+    // A launch that pinned its native conversation (OpenCode) needs no receipt.
     if (error.code === "ENOENT")
-      return {
-        identity: [launch.token, "awaiting-native-receipt"],
-        launchToken: launch.token,
-        recoverable: false,
-      };
+      return launch.providerSessionId
+        ? {
+            identity: [launch.providerSessionId, launch.token],
+            launchToken: launch.token,
+            providerSessionId: launch.providerSessionId,
+            recoverable: true,
+          }
+        : {
+            identity: [launch.token, "awaiting-native-receipt"],
+            launchToken: launch.token,
+            recoverable: false,
+          };
     throw problem(serverMessages.sessionInput.receiptInvalid, 409);
   }
   if (

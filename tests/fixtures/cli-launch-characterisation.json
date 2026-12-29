@@ -593,7 +593,7 @@
     },
     "opencode/openrouter": {
       "command": "<root>/fixture-bin/opencode",
-      "args": ["--model", "openrouter/anthropic/claude-sonnet-4.6"],
+      "args": [],
       "env": {
         "HOME": "<root>",
         "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"openrouter/anthropic/claude-sonnet-4.6\",\"provider\":{\"openrouter\":{\"options\":{\"apiKey\":\"{env:OPENROUTER_API_KEY}\"},\"models\":{\"anthropic/claude-sonnet-4.6\":{\"name\":\"Claude Sonnet 4.6\",\"limit\":{\"context\":1000000,\"output\":128000}}}}}}",
@@ -612,7 +612,7 @@
     },
     "opencode/zai": {
       "command": "<root>/fixture-bin/opencode",
-      "args": ["--model", "zai/glm-5.3"],
+      "args": [],
       "env": {
         "HOME": "<root>",
         "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"zai/glm-5.3\",\"provider\":{\"zai\":{\"options\":{\"apiKey\":\"{env:ZHIPU_API_KEY}\"},\"models\":{\"glm-5.3\":{\"name\":\"GLM-5.3\",\"limit\":{\"context\":1000000,\"output\":131072}}}}}}",
@@ -631,7 +631,7 @@
     },
     "opencode/zai-coding-plan": {
       "command": "<root>/fixture-bin/opencode",
-      "args": ["--model", "zai-coding-plan/glm-5.3"],
+      "args": [],
       "env": {
         "HOME": "<root>",
         "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"zai-coding-plan/glm-5.3\",\"provider\":{\"zai-coding-plan\":{\"options\":{\"apiKey\":\"{env:ZHIPU_API_KEY}\"},\"models\":{\"glm-5.3\":{\"name\":\"GLM-5.3\",\"limit\":{\"context\":1000000,\"output\":131072}}}}}}",
@@ -774,7 +774,7 @@
     },
     "opencode/endpoint": {
       "command": "<root>/fixture-bin/opencode",
-      "args": ["--model", "agentpier-endpoint/qwen3"],
+      "args": [],
       "env": {
         "AGENTPIER_ENDPOINT_API_KEY": "fixture-endpoint-key",
         "HOME": "<root>",
@@ -793,7 +793,7 @@
     },
     "opencode/endpoint/model-override": {
       "command": "<root>/fixture-bin/opencode",
-      "args": ["--model", "agentpier-endpoint/llama"],
+      "args": [],
       "env": {
         "AGENTPIER_ENDPOINT_API_KEY": "fixture-endpoint-key",
         "HOME": "<root>",

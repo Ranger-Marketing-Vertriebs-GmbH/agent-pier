@@ -9,6 +9,7 @@ import {
 } from "../features/sessions/attachment-access.js";
 import { profileLocation } from "../features/cli-profiles/configuration.js";
 import { cliDefinition, isCodingCli } from "../features/clis/catalog.js";
+import { cliDriver } from "../features/clis/drivers.js";
 import { addGrant } from "../features/nono/sandbox-grants.js";
 import { sessionHolder } from "../features/providers/model-access.js";
 import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
@@ -22,9 +23,13 @@ import {
   setSessionDeviceAccess,
 } from "../features/devices/session-device-access.js";
 
-// A CLI that takes AgentPier's session id as its own (Claude Code's --session-id), so
-// the chat binds to it from the start; the shell and the others do not.
-const pinsSessionId = (tool) => isCodingCli(tool) && !!cliDefinition(tool).sessionIdArgs;
+// The native session id AgentPier names at launch, so the chat binds to it from the
+// start: its own (Claude Code's --session-id) or one derived from it (OpenCode's
+// --session). Null for the shell and a CLI that names its sessions itself.
+const pinnedSessionId = (tool, id) =>
+  isCodingCli(tool) && cliDefinition(tool).sessionIdArgs
+    ? (cliDriver(tool).binding.pinnedId?.(id) ?? id)
+    : null;
 
 export function createSessionLifecycle(services) {
   const {
@@ -269,8 +274,9 @@ export function createSessionLifecycle(services) {
     if (!login && services.cliMcp)
       launch = await services.cliMcp.prepare({ account, launch });
     if (!login) sharedProfiles?.prepare(account, launch);
-    if (!login && pinsSessionId(account.tool) && !trusted.transformLaunch)
-      launch.args.push(...cliDefinition(account.tool).sessionIdArgs(id));
+    const pinnedId = login ? null : pinnedSessionId(account.tool, id);
+    if (pinnedId && !trusted.transformLaunch)
+      launch.args.push(...cliDefinition(account.tool).sessionIdArgs(pinnedId));
     const attachments =
       login || account.tool === "shell" || trusted.pipeline?.headless
         ? null
@@ -470,7 +476,9 @@ export function createSessionLifecycle(services) {
       } catch {}
       throw error;
     }
-    if (!login && pinsSessionId(account.tool)) chat.initialize(session, id, "automatic");
+    // A pipeline launch names its session itself, by AgentPier's own id or not at all.
+    if (pinnedId && (!trusted.transformLaunch || pinnedId === id))
+      chat.initialize(session, pinnedId, "automatic");
     return session;
   }
   return {

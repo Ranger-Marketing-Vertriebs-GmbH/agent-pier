@@ -20,6 +20,12 @@ export function inlineConfig(env) {
   return config;
 }
 
+/** The launch's model: OpenCode's terminal UI takes none as an argument. */
+export function selectModel(launch, modelId) {
+  const config = { ...inlineConfig(launch.env), model: modelId };
+  launch.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+}
+
 /** A server with a `url` is a remote entry that sends its `bearer`. */
 export function addMcpServer(
   launch,

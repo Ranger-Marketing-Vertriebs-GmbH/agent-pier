@@ -46,8 +46,6 @@ export const sessions = Object.freeze({
   codexHooksCannotBeMerged:
     "Die temporären Codex-Hooks können nicht sicher ergänzt werden.",
   unknownCodexHookFormat: "Die temporären Codex-Hooks haben ein unbekanntes Format.",
-  temporaryTuiConfigConflict:
-    "Eine zusätzliche temporäre OpenCode-TUI-Konfiguration ist bereits gesetzt.",
   activityWorking: "Arbeitet",
   activityReady: "Bereit",
   activityLimited: "Limit erreicht",

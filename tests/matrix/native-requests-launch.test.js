@@ -17,16 +17,10 @@ for (const tool of ["codex", "claude", "opencode", "shell"]) {
           await broker.close();
           await fs.rm(root, { recursive: true, force: true });
         });
-        const tuiConfig = path.join(root, "owned-tui.json");
-        await fs.writeFile(
-          tuiConfig,
-          JSON.stringify({ plugin: ["existing-reader-plugin"], theme: "existing" }),
-        );
         const env = {
           HOME: root,
           FIXTURE_KEY: "private-key",
           ...(profile === "managed" ? { CODEX_HOME: path.join(root, "profile") } : {}),
-          ...(tool === "opencode" ? { OPENCODE_TUI_CONFIG: tuiConfig } : {}),
         };
         const args = mode === "permissive" ? ["--fixture-permissive"] : [];
         const original = { command: `/fixture/${tool}`, args, env };
@@ -46,11 +40,17 @@ for (const tool of ["codex", "claude", "opencode", "shell"]) {
         const config = JSON.parse(
           await fs.readFile(launch.env.AGENTPIER_REQUEST_FILE, "utf8"),
         );
-        if (tool === "codex") {
+        if (tool !== "claude") {
           assert.equal(launch.command, process.execPath);
           assert.equal(config.command, `/fixture/${tool}`);
           assert.deepEqual(config.args, args);
-          assert.ok(launch.args[0].endsWith("codex-launch.js"));
+          assert.equal(launch.args[1], launch.env.AGENTPIER_REQUEST_FILE);
+          const readable = launch.sandboxGrants
+            .filter((grant) => grant.access === "read")
+            .map((grant) => grant.path);
+          for (const file of [original.command, process.execPath, launch.args[0]])
+            assert.ok(readable.includes(file), file);
+          assert.ok(launch.args[0].endsWith(`${tool}-launch.js`));
         } else assert.equal(launch.command, original.command);
         if (tool === "claude") {
           const directory = launch.args.at(-1);
@@ -60,12 +60,6 @@ for (const tool of ["codex", "claude", "opencode", "shell"]) {
           assert.equal(hooks.hooks.PreToolUse[0].matcher, "AskUserQuestion");
           assert.equal(hooks.hooks.PermissionRequest[0].hooks[0].type, "command");
           assert.ok(launch.args.includes("--plugin-dir"));
-        }
-        if (tool === "opencode") {
-          const config = JSON.parse(await fs.readFile(tuiConfig, "utf8"));
-          assert.equal(config.plugin[0], "existing-reader-plugin");
-          assert.equal(config.theme, "existing");
-          assert.ok(config.plugin[1].endsWith("opencode-plugin.js"));
         }
       });
     }

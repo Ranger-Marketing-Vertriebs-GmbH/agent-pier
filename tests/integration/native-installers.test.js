@@ -51,7 +51,7 @@ for (const tool of ["codex", "claude", "opencode"])
       {
         codex: "https://chatgpt.com/codex/install.sh",
         claude: "https://claude.ai/install.sh",
-        opencode: "https://opencode.ai/install",
+        opencode: "https://opencode.ai/v2/install",
       }[tool],
     );
   });
@@ -139,40 +139,21 @@ test("native script download follows only the documented vendor bootstrap redire
   );
 });
 
-test("OpenCode's install address may redirect to its v1 installer only", async () => {
+test("OpenCode's install address serves the script itself and may not redirect", async () => {
   const { downloadNativeScript } =
     await import("../../server/features/tools/native-installer.js");
-  const redirectTo = (location) => {
-    const urls = [];
-    const fetchImpl = async (url) => {
-      urls.push(String(url));
-      return urls.length === 1
-        ? new Response(null, { status: 307, headers: { location } })
-        : new Response("#!/usr/bin/env bash\nexit 0\n");
-    };
-    return { urls, fetchImpl };
-  };
-  const v1 = redirectTo(
-    "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install",
-  );
-  const script = await downloadNativeScript(
-    "opencode",
-    v1.fetchImpl,
-    new AbortController().signal,
-  );
-  assert.ok(script.toString().startsWith("#!"));
-  assert.deepEqual(v1.urls, [
+  for (const location of [
     "https://opencode.ai/install",
     "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install",
-  ]);
-  // The dev branch's installer is OpenCode 2's, which AgentPier does not support.
-  const dev = redirectTo(
-    "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/dev/install",
-  );
-  await assert.rejects(
-    downloadNativeScript("opencode", dev.fetchImpl, new AbortController().signal),
-    { message: serverMessages.tools.nativeRedirectNotOfficial },
-  );
+  ])
+    await assert.rejects(
+      downloadNativeScript(
+        "opencode",
+        async () => new Response(null, { status: 307, headers: { location } }),
+        new AbortController().signal,
+      ),
+      { message: serverMessages.tools.nativeRedirectNotOfficial },
+    );
 });
 
 for (const [name, response] of [

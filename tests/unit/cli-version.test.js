@@ -12,7 +12,7 @@ import {
   parseCliVersion,
   requireCliVersion,
 } from "../../server/features/tools/cli-version.js";
-import { cliDefinition } from "../../server/features/clis/catalog.js";
+import { CODING_CLI_IDS, cliDefinition } from "../../server/features/clis/catalog.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 
 function directory(t) {
@@ -176,43 +176,60 @@ test("an unknown version warns without blocking, a current one passes", async ()
 });
 
 test("a release line AgentPier does not work with is refused however it was installed", async () => {
-  assert.equal(cliDefinition("opencode").unsupportedFrom, "2.0.0");
-  // "opencode v2.4.2" is what OpenCode 2 prints for --version.
-  assert.equal(parseCliVersion("opencode v2.4.2\n"), "2.4.2");
-  assert.deepEqual(cliVersionStatus("opencode", "2.4.2"), {
-    version: "2.4.2",
+  // No CLI names such a line today: any newer release stays supported.
+  for (const id of CODING_CLI_IDS) {
+    assert.equal(cliDefinition(id).unsupportedFrom, undefined);
+    assert.equal(cliVersionStatus(id, "9.0.0").versionStatus, "ok");
+  }
+  // One that does, as its definition's `unsupportedFrom` would say.
+  const line = { unsupportedFrom: "3.0.0" };
+  assert.deepEqual(cliVersionStatus("opencode", "3.4.2", line), {
+    version: "3.4.2",
     minimumVersion: MINIMUM_CLI_VERSIONS.opencode,
     versionStatus: "unsupported",
   });
-  assert.equal(cliVersionStatus("opencode", "2.0.0").versionStatus, "unsupported");
-  assert.equal(cliVersionStatus("opencode", "1.99.9").versionStatus, "ok");
-  // Codex and Claude Code name no such line: any newer release stays supported.
-  assert.equal(cliVersionStatus("codex", "9.0.0").versionStatus, "ok");
-  assert.equal(cliVersionStatus("claude", "9.0.0").versionStatus, "ok");
+  assert.equal(cliVersionStatus("opencode", "3.0.0", line).versionStatus, "unsupported");
+  assert.equal(cliVersionStatus("opencode", "2.99.9", line).versionStatus, "ok");
   for (const managed of [true, false])
     await assert.rejects(
-      requireCliVersion("opencode", "/opt/opencode", { version: "2.4.2", managed }),
+      requireCliVersion("opencode", "/opt/opencode", {
+        ...line,
+        version: "3.4.2",
+        managed,
+      }),
       (error) => {
         assert.equal(error.status, 409);
         assert.equal(error.code, "CLI_VERSION_UNSUPPORTED");
         assert.deepEqual(error.versionUnsupported, {
           tool: "opencode",
-          found: "2.4.2",
+          found: "3.4.2",
           minimum: MINIMUM_CLI_VERSIONS.opencode,
-          unsupportedFrom: "2.0.0",
+          unsupportedFrom: "3.0.0",
         });
         assert.equal(
           error.message,
           serverMessages.tools.cliVersionUnsupported(
             "OpenCode",
-            "2.4.2",
+            "3.4.2",
             MINIMUM_CLI_VERSIONS.opencode,
-            "2.0.0",
+            "3.0.0",
           ),
         );
         return true;
       },
     );
+});
+
+test("OpenCode 1 needs the update to OpenCode 2", async () => {
+  assert.equal(MINIMUM_CLI_VERSIONS.opencode, "2.7.0");
+  // "opencode v2.7.0" is what OpenCode 2 prints for --version.
+  assert.equal(parseCliVersion("opencode v2.7.0\n"), "2.7.0");
+  assert.equal(cliVersionStatus("opencode", "2.7.0").versionStatus, "ok");
+  assert.equal(cliVersionStatus("opencode", "1.19.6").versionStatus, "update-required");
+  await assert.rejects(
+    requireCliVersion("opencode", "/opt/opencode", { version: "1.19.6" }),
+    { status: 409, code: "CLI_UPDATE_REQUIRED" },
+  );
 });
 
 test("a failed probe is cached for the same binary and retried after it changes", async (t) => {

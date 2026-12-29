@@ -4,7 +4,7 @@ import { shellQuote as quote } from "../../lib/launch-serialization.js";
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { problem } from "../../lib/storage.js";
 import { providerId } from "../chat/provider-history.js";
 import {
@@ -101,7 +101,7 @@ export class NativeSessionBinding {
       AGENTPIER_NATIVE_BINDING_TOKEN: token,
     };
     const args = [...(launch.args || [])];
-    cliDriver(account.tool).binding.addHooks(
+    const record = cliDriver(account.tool).binding.addHooks(
       { args, env },
       {
         id,
@@ -109,9 +109,6 @@ export class NativeSessionBinding {
         script: modulePath,
         cliVersion: launch.cliVersion,
         isCliVersion,
-        pluginUrl: pathToFileURL(
-          fileURLToPath(new URL("./native-session-opencode.js", import.meta.url)),
-        ).href,
         ensureDir,
         write: writeJsonAtomic,
         quote,
@@ -125,6 +122,7 @@ export class NativeSessionBinding {
       cwd: canonical,
       token,
       createdAt: new Date().toISOString(),
+      ...record,
     });
     // The CLI runs this module as a hook subprocess and the hook writes its receipt
     // and activity through a temporary file next to the plugin and TUI files, so the
@@ -180,6 +178,7 @@ export class NativeSessionBinding {
     const value = await bindingOf(session.tool).resolve?.(this, session, {
       forInput,
       receipt,
+      launch: this.verifiedLaunch(session),
       resolveProcess: resolveCodexProcess,
     });
     if (value) return value;
@@ -208,16 +207,26 @@ export class NativeSessionBinding {
     const report = bindingOf(session?.tool).reportedActivity;
     return report ? report(this, session, activity) : activity;
   }
+  /** The record of the session's current launch, or null when it is not this one's. */
+  verifiedLaunch(session) {
+    try {
+      const launch = readJson(this.file(session.id));
+      if (
+        launch.id === session.id &&
+        launch.accountId === session.accountId &&
+        launch.tool === session.tool &&
+        launch.cwd === fs.realpathSync(session.cwd)
+      )
+        return launch;
+    } catch {}
+    return null;
+  }
   verifiedReceipt(session) {
     try {
-      const file = this.file(session.id);
-      const launch = readJson(file);
-      const receipt = readJson(receiptPath(file));
+      const launch = this.verifiedLaunch(session);
+      if (!launch) return null;
+      const receipt = readJson(receiptPath(this.file(session.id)));
       if (
-        launch.id !== session.id ||
-        launch.accountId !== session.accountId ||
-        launch.tool !== session.tool ||
-        launch.cwd !== fs.realpathSync(session.cwd) ||
         receipt.id !== launch.id ||
         receipt.accountId !== launch.accountId ||
         receipt.tool !== launch.tool ||

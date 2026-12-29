@@ -8,6 +8,10 @@ import {
   NativeSessionBinding,
   recordNativeSession,
 } from "../../server/features/sessions/native-session-binding.js";
+import {
+  serverStateFile,
+  writeServerState,
+} from "../../server/features/clis/opencode/server-state.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { ChatStore } from "../../server/features/chat/chat-store.js";
 function setup(t) {
@@ -61,12 +65,6 @@ test("binding adapters are session-only, merge existing Codex hooks and remain i
   assert.equal(parse(hook).hooks.SessionStart.length, 2);
   assert.match(hook, /existing hook/);
   assert.ok(!prepared.args.some((value) => value.includes("bypass-hook-trust")));
-  const oc = await launch(ctx, "opencode-one", "opencode");
-  assert.ok(oc.prepared.env.OPENCODE_TUI_CONFIG);
-  assert.match(
-    JSON.parse(fs.readFileSync(oc.prepared.env.OPENCODE_TUI_CONFIG)).plugin[0],
-    /^file:/,
-  );
 });
 test("concurrent sessions in the same cwd bind only their exact receipt and survive server restart", async (t) => {
   const ctx = setup(t);
@@ -382,40 +380,49 @@ test("process probes read macOS metadata and Linux proc files without native inp
   assert.equal(await linux.executable(102), process.execPath);
   assert.deepEqual(await linux.files(102), ["/a/rollout.jsonl"]);
 });
-test("OpenCode default TUI loader follows the displayed session and stops on disposal; Shell skips reader APIs", async (t) => {
+test("an OpenCode session is bound to its pinned id without a receipt, with its server's pid", async (t) => {
   const ctx = setup(t);
-  const { prepared, session } = await launch(ctx, "route", "opencode");
-  const config = JSON.parse(fs.readFileSync(prepared.env.OPENCODE_TUI_CONFIG, "utf8"));
-  const module = await import(config.plugin[0]);
-  const plugin = module.default;
-  assert.equal(plugin?.id, "agentpier-reader");
-  assert.equal(plugin?.tui, module.tui);
-  const saved = { ...process.env };
-  Object.assign(process.env, prepared.env);
-  t.after(() => {
-    for (const key of Object.keys(process.env))
-      if (!(key in saved)) delete process.env[key];
-    Object.assign(process.env, saved);
+  const args = ["--auto", "--session", "ses_pinned"];
+  const { session } = await launch(ctx, "pinned", "opencode", { args });
+  // The server is not up yet: the chat knows its session, input needs a live process.
+  assert.equal((await ctx.bindings.resolve(session)).id, "ses_pinned");
+  assert.equal((await ctx.bindings.resolve(session)).pid, undefined);
+  assert.equal((await ctx.bindings.resolve(session)).starting, true);
+  assert.equal(await ctx.bindings.resolve(session, { forInput: true }), null);
+
+  const requests = path.join(ctx.bindings.dataDir, "requests", session.id);
+  fs.mkdirSync(requests, { recursive: true });
+  const file = path.join(requests, `${session.id}.launch.json`);
+  fs.writeFileSync(file, "{}");
+  const state = { url: "http://127.0.0.1:1", password: "secret", pid: process.pid };
+  writeServerState(serverStateFile(file), state);
+  for (const options of [{}, { forInput: true }]) {
+    const bound = await ctx.bindings.resolve(session, options);
+    assert.equal(bound.id, "ses_pinned");
+    assert.equal(bound.pid, process.pid);
+    assert.equal(bound.starting, undefined);
+    assert.ok(!JSON.stringify(bound).includes("secret"));
+  }
+  const stopped = { ...session, status: "stopped" };
+  assert.equal((await ctx.bindings.resolve(stopped)).id, "ses_pinned");
+  assert.equal((await ctx.bindings.resolve(stopped)).pid, undefined);
+  assert.equal((await ctx.bindings.resolve(stopped)).starting, undefined);
+  // The record belongs to this account and project alone.
+  assert.equal(await ctx.bindings.resolve({ ...session, accountId: "other" }), null);
+  assert.equal(await ctx.bindings.resolve({ ...session, cwd: ctx.root }), null);
+});
+test("an OpenCode session from before the pinned id keeps its receipt", async (t) => {
+  const ctx = setup(t);
+  const { prepared, session } = await launch(ctx, "before", "opencode");
+  assert.equal(await ctx.bindings.resolve(session), null);
+  recordNativeSession({ session_id: "ses_old", cwd: ctx.cwd }, prepared.env, {
+    pid: process.pid,
   });
-  let current = { name: "session", params: { sessionID: "ses_first" } };
-  let dispose;
-  await plugin.tui({
-    route: {
-      get current() {
-        return current;
-      },
-    },
-    lifecycle: { onDispose: (fn) => (dispose = fn) },
-  });
-  t.after(() => dispose());
-  assert.equal((await ctx.bindings.resolve(session)).id, "ses_first");
-  current = { name: "session", params: { sessionID: "ses_second" } };
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal((await ctx.bindings.resolve(session)).id, "ses_second");
-  current = { name: "home" };
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal((await ctx.bindings.resolve(session)).id, null);
-  dispose();
+  assert.equal((await ctx.bindings.resolve(session)).id, "ses_old");
+});
+test("Shell skips reader APIs", async (t) => {
+  const ctx = setup(t);
+  const { session } = await launch(ctx, "route", "opencode");
   const shell = { ...session, tool: "shell" };
   const chat = new ChatStore({
     dataDir: ctx.accounts.dataDir,

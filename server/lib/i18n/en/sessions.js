@@ -39,8 +39,6 @@ export const sessions = Object.freeze({
   nativeProcessAlreadyBound: "Another running process has already bound this session.",
   codexHooksCannotBeMerged: "The temporary Codex hooks cannot be merged safely.",
   unknownCodexHookFormat: "The temporary Codex hooks have an unknown format.",
-  temporaryTuiConfigConflict:
-    "An additional temporary OpenCode TUI configuration is already set.",
   activityWorking: "Working",
   activityReady: "Ready",
   activityLimited: "Limit reached",

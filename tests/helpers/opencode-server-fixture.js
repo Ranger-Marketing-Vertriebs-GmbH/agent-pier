@@ -5,15 +5,19 @@
 // Messages are served newest first, as 2.7.0 does without `?order=asc`.
 // `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
 // running }` for a test to fill; `requests` records every call. A pathname in
-// `stalled` is never answered.
+// `stalled` is never answered. `port` and `password` are for a fixture that stands in
+// for `opencode serve`.
 import http from "node:http";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 
 const id = (prefix) => `${prefix}_${randomBytes(12).toString("hex")}`;
 
-export async function fakeOpenCodeServer({ directory = "/fake/project" } = {}) {
-  const password = randomBytes(18).toString("base64url");
+export async function fakeOpenCodeServer({
+  directory = "/fake/project",
+  port = 0,
+  password = randomBytes(18).toString("base64url"),
+} = {}) {
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
   const sessions = new Map();
   const requests = [];
@@ -174,7 +178,7 @@ export async function fakeOpenCodeServer({ directory = "/fake/project" } = {}) {
     }
     send(...answer(req.method, pathname, body, searchParams));
   });
-  server.listen(0, "127.0.0.1");
+  server.listen(port, "127.0.0.1");
   await once(server, "listening");
   url = `http://127.0.0.1:${server.address().port}`;
 

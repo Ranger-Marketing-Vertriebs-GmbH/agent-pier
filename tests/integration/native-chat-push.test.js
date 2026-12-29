@@ -14,7 +14,6 @@ import { ChatStore } from "../../server/features/chat/chat-store.js";
 import { ChatStreams } from "../../server/features/chat/chat-streams.js";
 import { ChatEvents } from "../../server/features/chat/chat-events.js";
 import { runNativeSessionHook } from "../../server/features/sessions/native-session-binding.js";
-import { readerTui } from "../../server/features/sessions/native-session-opencode.js";
 import { until } from "../helpers/adapter-process.js";
 
 const NATIVE = "11111111-1111-1111-1111-111111111111";
@@ -128,36 +127,6 @@ test("a Codex proxy or OpenCode plugin channel push reaches the chat at once", a
   channel.activity("turn/completed");
   await within(1000, f.fresh);
   assert.equal(f.pushes[0].event, "turn/completed");
-});
-
-test("the OpenCode reader plugin pushes its activity change", async (t) => {
-  const f = await fixture(t, { tool: "opencode" });
-  // A real binding file is not needed: recording fails, the push still names it.
-  const pushed = [];
-  const fake = { activity: (event) => pushed.push(event), close() {} };
-  const disposers = [];
-  let busy = false;
-  const api = {
-    route: { current: { name: "session", params: { sessionID: "ses_1" } } },
-    state: { session: { status: () => ({ type: busy ? "busy" : "idle" }) } },
-    lifecycle: { onDispose: (fn) => disposers.push(fn) },
-  };
-  const env = {
-    AGENTPIER_NATIVE_BINDING_FILE: path.join(f.dataDir, "native-sessions/s1.launch.json"),
-    AGENTPIER_NATIVE_BINDING_TOKEN: "x",
-  };
-  fs.mkdirSync(path.dirname(env.AGENTPIER_NATIVE_BINDING_FILE), { recursive: true });
-  fs.writeFileSync(
-    env.AGENTPIER_NATIVE_BINDING_FILE,
-    JSON.stringify({ id: "s1", accountId: "account-s1", tool: "opencode", token: "x" }),
-  );
-  const stderr = process.stderr.write;
-  process.stderr.write = () => true;
-  t.after(() => (process.stderr.write = stderr));
-  await readerTui({ channel: () => fake, env })(api);
-  busy = true;
-  await until(() => pushed.includes("session.status"), 2000);
-  disposers.forEach((dispose) => dispose());
 });
 
 test("a push for a foreign session is refused and never reaches its chat", async (t) => {

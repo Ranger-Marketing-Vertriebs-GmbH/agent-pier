@@ -268,16 +268,14 @@ const BINDING = {
   },
   "opencode": {
     args: [],
-    env: {"KEEP":"1","AGENTPIER_NATIVE_BINDING_FILE":"<root>/data/native-sessions/opencode/opencode.launch.json","AGENTPIER_NATIVE_BINDING_TOKEN":"<token>","OPENCODE_TUI_CONFIG":"<root>/data/native-sessions/opencode/opencode.tui.json"},
+    env: {"KEEP":"1","AGENTPIER_NATIVE_BINDING_FILE":"<root>/data/native-sessions/opencode/opencode.launch.json","AGENTPIER_NATIVE_BINDING_TOKEN":"<token>"},
     nativeBinding: {"enabled":true,"version":1},
     sandboxGrants: [{"access":"allow","path":"<root>/data/native-sessions/opencode"},{"access":"read","path":"<node>"},{"access":"read","path":"<repo>/server/features/sessions/native-session-binding.js"}],
-    files: {
-      "opencode.tui.json": {"plugin":["file://<repo>/server/features/sessions/native-session-opencode.js"]},
-    },
+    files: {},
   },
 };
 
-test("the native binding adds each CLI's hooks, plugins and TUI configuration", async (t) => {
+test("the native binding adds each CLI's hooks and plugins", async (t) => {
   const ctx = bindingFixture(t);
   const cases = {
     codex: ["codex", {}],
@@ -315,10 +313,6 @@ test("the native binding keeps its errors and the shell and login exits", async 
       status: 409,
       message,
     });
-  await assert.rejects(
-    bindingLaunch(ctx, "opencode", "tui", { env: { OPENCODE_TUI_CONFIG: "x" } }),
-    { status: 409, message: sessions.temporaryTuiConfigConflict },
-  );
   for (const input of [
     { account: { id: "x", tool: "shell" } },
     { account: { id: "x", tool: "codex" }, purpose: "login" },
@@ -409,7 +403,7 @@ test("binding results per CLI: ids, process lookup, hook activity and interrupts
       transcriptReads: 1,
     },
     opencode: {
-      missing: false,
+      missing: true,
       resolved: "native-opencode",
       cached: "native-opencode",
       forInput: null,
@@ -512,6 +506,7 @@ test("session hook and binding members per CLI", () => {
   const binding = (idOptional, members) => ({
     idOptional,
     addHooks: "function",
+    pinnedId: undefined,
     resolve: undefined,
     reportedActivity: undefined,
     hookActivity: undefined,
@@ -531,7 +526,7 @@ test("session hook and binding members per CLI", () => {
     opencode: {
       addSessionHooks: "function",
       addPluginFolder: "undefined",
-      binding: binding(true, {}),
+      binding: binding(false, { pinnedId: "function", resolve: "function" }),
     },
   });
   assert.ok(Object.isFrozen(cliDriver("claude").binding));

@@ -127,7 +127,7 @@ test("hook trust, keychain, transcript index, npm plugin and clear flags", () =>
   assert.deepEqual(flag("npmPlugins"), ["opencode"]);
   assert.deepEqual(flag("clearResetsBinding"), ["codex"]);
   assert.deepEqual(flag("typedCommandArguments"), ["claude"]);
-  assert.deepEqual(flag("pluginBridge"), ["opencode"]);
+  assert.deepEqual(flag("pluginBridge"), []);
 });
 
 test("resumeArgs reproduce the session reload launch", () => {

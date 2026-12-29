@@ -538,7 +538,9 @@ test("first native input needs a valid launch but cannot authorize recovery with
     chat.withChatInput(manager, "one", () => assert.fail("Missing launch accepted")),
     { status: 409 },
   );
-  await writeFile(launchFile, JSON.stringify(identity));
+  // Codex names its conversation in the receipt, never in the launch.
+  const { providerSessionId: _native, ...launch } = identity;
+  await writeFile(launchFile, JSON.stringify(launch));
   await chat.withChatInput(manager, "one", async (tx) => {
     assert.equal(tx.recoveryGeneration, null);
     assert.match(tx.generation, /^[a-f0-9]{64}$/);
@@ -548,6 +550,12 @@ test("first native input needs a valid launch but cannot authorize recovery with
     manager.events.map((event) => event.args[0]),
     ["load-buffer", "paste-buffer", "send-keys"],
   );
+  // A launch that pinned its conversation (OpenCode) needs no receipt.
+  await writeFile(launchFile, JSON.stringify(identity));
+  await chat.withChatInput(manager, "one", (tx) =>
+    assert.equal(tx.recoveryGeneration, tx.generation),
+  );
+  await writeFile(launchFile, JSON.stringify(launch));
   await writeFile(receiptFile, JSON.stringify(identity));
   await chat.withChatInput(manager, "one", (tx) =>
     assert.equal(tx.recoveryGeneration, tx.generation),

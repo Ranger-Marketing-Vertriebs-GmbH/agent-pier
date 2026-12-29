@@ -69,7 +69,6 @@ export function catalogLaunch(result, { description, selection, model, metadata,
     provider: { ...current.provider, ...config.provider },
   });
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
-  result.args.push("--model", cliModelId);
   Object.assign(metadata, {
     cliModelId,
     assumedContextTokens: context,

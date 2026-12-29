@@ -228,7 +228,6 @@ test(
 // The modules a launch names to OpenCode as plugins
 // (tests/unit/opencode-plugin-imports.test.js keeps the list complete).
 const plugins = [
-  "server/features/sessions/native-session-opencode.js",
   "server/features/requests/opencode-plugin.js",
   "server/features/agentbus/agentbus-opencode.js",
   "server/features/memory/memory-opencode.js",

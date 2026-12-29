@@ -268,40 +268,23 @@ test("a login with an outdated managed CLI is refused with update_required", asy
   assert.deepEqual(await f.application.sessions.list(), []);
 });
 
-test("OpenCode 2 is refused however it was installed, with a typed problem and nothing started", async (t) => {
+test("an OpenCode 1 AgentPier installed is refused with update_required", async (t) => {
   const f = await applicationFixture(t);
-  // An external copy (Homebrew-style path) and one where the official installer puts it.
-  for (const location of ["opt/homebrew/bin/opencode", ".opencode/bin/opencode"]) {
-    const two = cli(f.home, location, 'echo "opencode v2.4.2"');
-    const original = f.application.accounts.command.bind(f.application.accounts);
-    f.application.accounts.command = (id, _binaries, login, mode, options) =>
-      original(id, { opencode: two }, login, mode, options);
-    const response = await f.request("/api/sessions", {
-      method: "POST",
-      body: { accountId: "local-opencode", cwd: f.home, agentbus: false },
-    });
-    assert.equal(response.status, 409, location);
-    const body = await response.json();
-    assert.equal(body.code, "CLI_VERSION_UNSUPPORTED");
-    assert.deepEqual(body.versionUnsupported, {
-      tool: "opencode",
-      found: "2.4.2",
-      minimum: MINIMUM_CLI_VERSIONS.opencode,
-      unsupportedFrom: "2.0.0",
-    });
-    f.application.accounts.command = original;
-  }
+  const one = cli(f.home, ".opencode/bin/opencode", 'echo "1.19.6"');
+  const original = f.application.accounts.command.bind(f.application.accounts);
+  f.application.accounts.command = (id, _binaries, login, mode, options) =>
+    original(id, { opencode: one }, login, mode, options);
+  const response = await f.request("/api/sessions", {
+    method: "POST",
+    body: { accountId: "local-opencode", cwd: f.home, agentbus: false },
+  });
+  assert.equal(response.status, 409);
+  const body = await response.json();
+  assert.equal(body.code, "CLI_UPDATE_REQUIRED");
+  assert.deepEqual(body.updateRequired, {
+    tool: "opencode",
+    found: "1.19.6",
+    required: MINIMUM_CLI_VERSIONS.opencode,
+  });
   assert.deepEqual(await f.application.sessions.list(), []);
-  const [tool] = await withCliVersions(
-    [
-      {
-        id: "opencode",
-        installed: true,
-        path: cli(f.home, "bin/opencode", "echo 'opencode v2.4.2'"),
-      },
-    ],
-    { probe: createCliVersionProbe(), wait: true },
-  );
-  assert.equal(tool.versionStatus, "unsupported");
-  assert.equal(tool.version, "2.4.2");
 });
