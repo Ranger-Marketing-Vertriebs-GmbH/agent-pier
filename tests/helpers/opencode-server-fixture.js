@@ -1,0 +1,194 @@
+// A fake OpenCode 2 server on loopback that speaks the shapes of 2.7.0: Basic auth
+// (user `opencode`), JSON answers wrapped in `{ data }` (paged ones with `cursor`;
+// `/api/info` and `interrupt` unwrapped), 204 for replies and the model switch, and
+// server-sent events `{ id, created, type, location, data }` on `/api/event`.
+// Messages are served newest first, as 2.7.0 does without `?order=asc`.
+// `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
+// running }` for a test to fill; `requests` records every call.
+import http from "node:http";
+import { once } from "node:events";
+import { randomBytes } from "node:crypto";
+
+const id = (prefix) => `${prefix}_${randomBytes(12).toString("hex")}`;
+
+export async function fakeOpenCodeServer({ directory = "/fake/project" } = {}) {
+  const password = randomBytes(18).toString("base64url");
+  const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
+  const sessions = new Map();
+  const requests = [];
+  const streams = new Set();
+  let url;
+
+  const frame = (type, data) =>
+    `data: ${JSON.stringify({
+      id: id("evt"),
+      created: Date.now(),
+      type,
+      location: { directory },
+      data,
+    })}\n\n`;
+  /** Sends one event to every open stream, a few bytes at a time like a slow socket. */
+  function emit(type, data) {
+    const bytes = Buffer.from(frame(type, data));
+    for (const stream of streams)
+      for (let at = 0; at < bytes.length; at += 7)
+        stream.write(bytes.subarray(at, at + 7));
+  }
+
+  function createSession(body = {}) {
+    const sessionID = body.id ?? id("ses");
+    // As 2.7.0: an existing id is returned unchanged.
+    if (!sessions.has(sessionID)) {
+      const now = Date.now();
+      sessions.set(sessionID, {
+        info: {
+          id: sessionID,
+          ...(body.parentID && { parentID: body.parentID }),
+          projectID: "global",
+          title: body.title ?? "New session",
+          ...(body.model && { model: body.model }),
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: now, updated: now },
+          location: { directory },
+        },
+        messages: [],
+        permissions: [],
+        forms: [],
+        inbox: [],
+        running: false,
+      });
+      emit("session.created", {
+        sessionID,
+        ...(body.parentID && { parentID: body.parentID }),
+        location: { directory },
+      });
+    }
+    return sessions.get(sessionID).info;
+  }
+
+  function answer(method, path, body, query) {
+    const data = (value, extra) => [200, { data: value, ...extra }];
+    const missing = (tag, message) => [404, { _tag: tag, message }];
+    const empty = [204];
+    if (method === "GET" && path === "/api/info")
+      return [200, { version: "2.7.0", pid: process.pid, urls: [url], paths: {} }];
+    if (path === "/api/session") {
+      if (method === "POST") return data(createSession(body));
+      return data(
+        [...sessions.values()].map((session) => session.info),
+        { cursor: {} },
+      );
+    }
+    if (method === "GET" && path === "/api/session/active")
+      return data(
+        Object.fromEntries(
+          [...sessions]
+            .filter(([, session]) => session.running)
+            .map(([sessionID]) => [sessionID, { type: "running" }]),
+        ),
+      );
+    const [, sessionID, rest = ""] = /^\/api\/session\/([^/]+)(\/.*)?$/.exec(path) ?? [];
+    const session = sessions.get(sessionID);
+    if (!session) return missing("SessionNotFoundError", "Session not found");
+    const route = `${method} ${rest}`;
+    if (route === "GET ") return data(session.info);
+    if (route === "GET /message")
+      return data(
+        query.get("order") === "asc" ? session.messages : [...session.messages].reverse(),
+        { cursor: {} },
+      );
+    if (route === "GET /permission") return data(session.permissions);
+    if (route === "GET /form") return data(session.forms);
+    if (route === "GET /inbox") return data(session.inbox);
+    if (route === "POST /prompt") {
+      const item = {
+        id: body.id ?? id("msg"),
+        sessionID,
+        time: { created: Date.now() },
+        type: "user",
+        payload: { text: body.text, ...(body.files && { files: body.files }) },
+        delivery: body.delivery ?? "steer",
+      };
+      session.inbox.push(item);
+      emit("session.inbox.enqueued", { sessionID, inboxID: item.id, item });
+      return data(item);
+    }
+    if (route === "POST /interrupt") {
+      const interrupted = session.running;
+      session.running = false;
+      if (interrupted) emit("session.execution.interrupted", { sessionID });
+      return [200, { interrupted }];
+    }
+    if (route === "POST /model") {
+      session.info.model = body.model;
+      emit("session.model.selected", { sessionID, model: body.model });
+      return empty;
+    }
+    const reply = /^POST \/(permission|form)\/([^/]+)\/reply$/.exec(route);
+    if (reply) {
+      const [, kind, requestID] = reply;
+      const pending = kind === "form" ? session.forms : session.permissions;
+      const at = pending.findIndex((item) => item.id === requestID);
+      if (at < 0) return missing("NotFoundError", "Request not found");
+      pending.splice(at, 1);
+      if (kind === "form")
+        emit("form.replied", { id: requestID, sessionID, answer: body.answer });
+      else emit("permission.replied", { sessionID, requestID, reply: body.decision });
+      return empty;
+    }
+    return missing("NotFoundError", "Route not found");
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString("utf8");
+    const { pathname, search, searchParams } = new URL(req.url, "http://fake");
+    const body = text ? JSON.parse(text) : undefined;
+    requests.push({
+      method: req.method,
+      path: pathname,
+      search,
+      body,
+      authorization: req.headers.authorization,
+    });
+    const send = (status, value) => {
+      res.writeHead(status, value && { "content-type": "application/json" });
+      res.end(value && JSON.stringify(value));
+    };
+    if (req.headers.authorization !== authorization)
+      return send(401, {
+        _tag: "UnauthorizedError",
+        message: "Authentication required",
+      });
+    if (req.method === "GET" && pathname === "/api/event") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.flushHeaders();
+      streams.add(res);
+      res.once("close", () => streams.delete(res));
+      return;
+    }
+    send(...answer(req.method, pathname, body, searchParams));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  url = `http://127.0.0.1:${server.address().port}`;
+
+  return {
+    url,
+    password,
+    sessions,
+    requests,
+    emit,
+    /** Cuts every event stream, as the server does with a slow consumer. */
+    dropEvents() {
+      for (const stream of streams) stream.destroy();
+      streams.clear();
+    },
+    async close() {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
