@@ -537,6 +537,8 @@ test("after a reconnect the requests match the server's lists", async (t) => {
   f.server.dropEvents();
   own.permissions.push(permission("per_new"));
   own.forms.push(form("frm_new", [PICK]));
+  // Two lists, read separately: either may arrive first.
+  await f.published("per_new");
   await f.published("frm_new");
   assert.deepEqual([...f.requests.keys()].sort(), ["frm_new", "per_kept", "per_new"]);
   // Its event may still follow the list that already named it.
