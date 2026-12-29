@@ -2,7 +2,8 @@
 // (user `opencode`), JSON answers wrapped in `{ data }` (paged ones with `cursor`;
 // `/api/info` and `interrupt` unwrapped), 204 for replies and the model switch, and
 // server-sent events `{ id, created, type, location, data }` on `/api/event`.
-// Messages are served newest first, as 2.7.0 does without `?order=asc`.
+// Messages are served newest first, as 2.7.0 does without `?order=asc`, 50 a page or
+// `?limit=` (200 at most), with a cursor on every page that has a message.
 // `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
 // running }` for a test to fill; `requests` records every call. A pathname in
 // `stalled` is never answered, one in `failing` with 500. `port` and `password` are
@@ -10,6 +11,40 @@
 import http from "node:http";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
+
+const encodeCursor = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+/** One page of `messages` (oldest first), or null for a query 2.7.0 refuses. */
+function messagePage(messages, query) {
+  const limit = Number(query.get("limit") ?? 50);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return null;
+  let anchor = { order: query.get("order") ?? "desc", direction: "next" };
+  if (query.has("cursor"))
+    try {
+      anchor = JSON.parse(Buffer.from(query.get("cursor"), "base64url"));
+    } catch {
+      return null;
+    }
+  const { order, direction } = anchor;
+  const all = order === "asc" ? [...messages] : [...messages].reverse();
+  let page = all.slice(0, limit);
+  if (anchor.id) {
+    const at = all.findIndex((message) => message.id === anchor.id);
+    // As 2.7.0: a cursor whose message is gone leads to an empty page.
+    if (at < 0) page = [];
+    else if (direction === "next") page = all.slice(at + 1, at + 1 + limit);
+    else page = all.slice(Math.max(0, at - limit), at);
+  }
+  const cursor = (message, towards) =>
+    encodeCursor({ id: message.id, order, direction: towards });
+  if (!page.some(Boolean)) return { page, cursor: {} };
+  return {
+    page,
+    cursor: {
+      previous: cursor(page.find(Boolean), "previous"),
+      next: cursor(page.findLast(Boolean), "next"),
+    },
+  };
+}
 
 const id = (prefix) => `${prefix}_${randomBytes(12).toString("hex")}`;
 
@@ -84,8 +119,12 @@ export async function fakeOpenCodeServer({
       if (method === "POST" && body.id && !body.id.startsWith("ses"))
         return [400, { _tag: "InvalidRequestError", message: "Expected a session id" }];
       if (method === "POST") return data(createSession(body));
+      const parent = query.get("parentID");
       return data(
-        [...sessions.values()].map((session) => session.info),
+        [...sessions.values()]
+          .map((session) => session.info)
+          .filter((info) => !parent || (info.parentID ?? "null") === parent)
+          .slice(0, Number(query.get("limit") ?? 50)),
         { cursor: {} },
       );
     }
@@ -102,11 +141,28 @@ export async function fakeOpenCodeServer({
     if (!session) return missing("SessionNotFoundError", "Session not found");
     const route = `${method} ${rest}`;
     if (route === "GET ") return data(session.info);
-    if (route === "GET /message")
-      return data(
-        query.get("order") === "asc" ? session.messages : [...session.messages].reverse(),
-        { cursor: {} },
-      );
+    if (route === "GET /message") {
+      const found = messagePage(session.messages, query);
+      if (!found) return [400, { _tag: "InvalidRequestError", message: "Invalid query" }];
+      return data(found.page, { cursor: found.cursor });
+    }
+    if (route === "POST /revert/stage") {
+      if (!session.messages.some((message) => message.id === body.messageID))
+        return missing("MessageNotFoundError", "Not found");
+      session.info.revert = { messageID: body.messageID, files: [] };
+      return data(session.info.revert);
+    }
+    if (route === "POST /revert/commit") {
+      const { messageID } = session.info.revert;
+      const at = session.messages.findIndex((message) => message.id === messageID);
+      session.messages.splice(at);
+      delete session.info.revert;
+      return empty;
+    }
+    if (route === "DELETE /revert") {
+      delete session.info.revert;
+      return empty;
+    }
     const [, messageID] = /^GET \/message\/([^/]+)$/.exec(route) ?? [];
     if (messageID) {
       const message = session.messages.find((item) => item.id === messageID);
@@ -131,6 +187,7 @@ export async function fakeOpenCodeServer({
     if (route === "POST /interrupt") {
       const interrupted = session.running;
       session.running = false;
+      if (interrupted) session.info.outcome = "interrupted";
       if (interrupted) emit("session.execution.interrupted", { sessionID });
       return [200, { interrupted }];
     }

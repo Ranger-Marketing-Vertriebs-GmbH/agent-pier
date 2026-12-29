@@ -4,8 +4,8 @@ import express from "express";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { chatTaskRoutes } from "../../server/http/routes/chat-tasks.js";
+import { openCodeHistory, user } from "../helpers/opencode-history-fixture.js";
 import { TaskReads } from "../../server/features/chat/task-reads.js";
 import { problem } from "../../server/lib/storage.js";
 import { codexTurnStore } from "../helpers/codex-turn-store.js";
@@ -321,41 +321,16 @@ test("a Codex child whose parent chain misses the session thread answers 404", a
 });
 
 test("an OpenCode child session needs the session as its parent", async (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "task-reads-oc-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  const data = path.join(home, "data");
-  fs.mkdirSync(path.join(data, "opencode"), { recursive: true });
-  const db = new DatabaseSync(path.join(data, "opencode", "opencode.db"));
-  t.after(() => db.close());
-  db.exec(`
-    CREATE TABLE session(id TEXT PRIMARY KEY, directory TEXT, time_created INTEGER, revert TEXT, parent_id TEXT);
-    CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
-    CREATE INDEX message_session_time_created_id_idx ON message(session_id,time_created,id);
-    CREATE TABLE part(id TEXT PRIMARY KEY, session_id TEXT, message_id TEXT, data TEXT);
-    CREATE INDEX part_message_id_id_idx ON part(message_id,id);
-    CREATE TABLE todo(session_id TEXT, content TEXT, status TEXT, priority TEXT, position INTEGER);
-  `);
-  const insert = db.prepare("INSERT INTO session VALUES (?, ?, ?, NULL, ?)");
-  insert.run("ses_own", "/work", 1, NATIVE);
-  insert.run("ses_foreign", "/work", 1, "ses_somebody_else");
-  db.prepare("INSERT INTO message VALUES (?, ?, ?, ?)").run(
-    "msg_1",
-    "ses_own",
-    1,
-    JSON.stringify({ role: "user", time: { created: 1 } }),
-  );
-  db.prepare("INSERT INTO part VALUES (?, ?, ?, ?)").run(
-    "msg_1_p1",
-    "ses_own",
-    "msg_1",
-    JSON.stringify({ type: "text", text: "child says hi" }),
-  );
+  const opencode = await openCodeHistory(t);
+  opencode.add({ id: "ses_own", parentID: NATIVE }, [user("one", "child says hi")]);
+  opencode.add({ id: "ses_foreign", parentID: "ses_somebody_else" }, [user("two")]);
   const f = await app(t, {
     tool: "opencode",
     subagents: [subagent("ses_own"), subagent("ses_foreign")],
     history: {
-      home,
-      environment: () => ({ HOME: home, XDG_DATA_HOME: data }),
+      environment: () => ({}),
+      serverState: () => opencode.server,
+      opencode: () => assert.fail("must not start the CLI"),
     },
   });
   const ok = await f.get(transcript("ses_own"));

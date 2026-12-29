@@ -69,7 +69,6 @@ export async function startQueueStreamProbe({ fixture, session, env, snapshot })
       ],
       current.messages,
       current.nativeInput,
-      session.tool,
     ).get(originalReceipt.deliveryId)?.state;
   return {
     close: () => ws.terminate(),
@@ -89,15 +88,6 @@ export async function startQueueStreamProbe({ fixture, session, env, snapshot })
         );
       assert.equal((await snapshot()).pane.width, initial.pane.width);
       assert.equal((await snapshot()).pane.height, initial.pane.height);
-      if (session.tool === "opencode") {
-        await until((data) =>
-          data?.messages.some((row) => row.text === "AP_PROBE_SECOND"),
-        );
-        assert.equal(
-          current.messages.find((row) => row.text === "AP_PROBE_SECOND").inputConsumed,
-          undefined,
-        );
-      }
     },
     async additional(send) {
       if (!process.argv.includes("--multi-queue")) return;
@@ -124,10 +114,7 @@ export async function startQueueStreamProbe({ fixture, session, env, snapshot })
       );
       await until((data) =>
         data?.messages.some(
-          (row) =>
-            row.role === "user" &&
-            row.text === "AP_PROBE_SECOND" &&
-            (session.tool !== "opencode" || row.inputConsumed),
+          (row) => row.role === "user" && row.text === "AP_PROBE_SECOND",
         ),
       );
       if (!process.argv.includes("--multi-queue")) {

@@ -47,7 +47,7 @@ const item = (patch = {}) => ({
 });
 const input = { generation: "launch", providerSessionId: "claude-session", queue: [] };
 const states = (items, messages, current = input) =>
-  nativeDeliveryStates(items, messages, current, "claude");
+  nativeDeliveryStates(items, messages, current);
 
 test("a queued 4-image Claude prompt confirms its delivery by text and image count", () => {
   const messages = history({ type: "queue-operation", operation: "enqueue" }, queued());

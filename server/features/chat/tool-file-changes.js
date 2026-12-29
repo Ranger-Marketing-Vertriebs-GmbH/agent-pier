@@ -16,6 +16,29 @@ const parse = (value) => {
     return null;
   }
 };
+const OPENCODE_STATUS = { added: "create", modified: "update", deleted: "delete" };
+/**
+ * The patches OpenCode's result names per file; empty unless every one is usable. It
+ * lists a moved file as a change of its new path: only the patch itself (`moves`) says so.
+ */
+function openCodeFiles(key, { files }, moves) {
+  if (!["edit", "write", "patch", "apply_patch"].includes(key)) return [];
+  if (!Array.isArray(files) || files.length > 30) return [];
+  const found = files.map((file) => {
+    const move = moves.find((entry) => entry?.movePath === file?.file);
+    return move
+      ? unifiedPatch(move.path, file.patch, "rename", { movePath: move.movePath })
+      : unifiedPatch(file?.file, file?.patch, OPENCODE_STATUS[file?.status] || "update");
+  });
+  return found.every(Boolean) ? found : [];
+}
+// Optional additive payload: the original raw tool text is always retained.
+const withinLimit = (files) =>
+  files.length &&
+  files.every(Boolean) &&
+  JSON.stringify(files).length <= MAX_CHANGE_CHARS * 2
+    ? { fileChanges: files }
+    : {};
 export function toolFileChanges(name, raw, metadata = {}) {
   metadata = object(metadata);
   const input = object(parse(raw));
@@ -23,27 +46,17 @@ export function toolFileChanges(name, raw, metadata = {}) {
     .replace(/^functions\./, "")
     .toLowerCase();
   let files = [];
-  if (key === "apply_patch") {
-    if (Array.isArray(metadata.files) && metadata.files.length <= 30)
-      files = metadata.files.map((file) =>
-        unifiedPatch(
-          file?.filePath,
-          file?.patch,
-          { add: "create", update: "update", delete: "delete", move: "rename" }[
-            file?.type
-          ] || "update",
-          file?.movePath ? { movePath: file.movePath } : {},
-        ),
-      );
-    if (!files.length || files.some((file) => !file))
-      files = applyPatch(
-        typeof raw === "string" && raw.startsWith("*** Begin Patch")
-          ? raw
-          : input.patchText || input.patch || input.input,
-      );
-  } else if (["edit", "multiedit"].includes(key)) {
-    const path = input.file_path || input.filePath;
-    // OpenCode's result diff includes the real file coordinates and formatting.
+  if (["apply_patch", "patch"].includes(key))
+    files = applyPatch(
+      typeof raw === "string" && raw.startsWith("*** Begin Patch")
+        ? raw
+        : input.patchText || input.patch || input.input,
+    );
+  const named = openCodeFiles(key, metadata, files);
+  if (named.length) return withinLimit(named);
+  if (["edit", "multiedit"].includes(key)) {
+    const path = input.file_path || input.path || input.filePath;
+    // The result diff of an OpenCode 1 session keeps the real file coordinates.
     const native = unifiedPatch(path, metadata.diff || metadata.filediff?.patch);
     if (native) files = [native];
     else {
@@ -58,19 +71,13 @@ export function toolFileChanges(name, raw, metadata = {}) {
         );
     }
   } else if (key === "write") {
-    const path = input.file_path || input.filePath;
+    const path = input.file_path || input.path || input.filePath;
     files = [
       unifiedPatch(path, metadata.diff || metadata.filediff?.patch) ||
         codePreview(path, input.content),
     ];
   }
-  if (files.some((file) => !file)) return {};
-  // Optional additive payload: the original raw tool text is always retained.
-  return files.length &&
-    files.every(Boolean) &&
-    JSON.stringify(files).length <= MAX_CHANGE_CHARS * 2
-    ? { fileChanges: files }
-    : {};
+  return withinLimit(files);
 }
 /**
  * A Codex file change's `changes` as a list of `{ path, kind, diff }`. The app-server

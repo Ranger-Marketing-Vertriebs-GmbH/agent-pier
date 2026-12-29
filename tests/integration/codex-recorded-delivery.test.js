@@ -83,7 +83,7 @@ test("a recorded Codex image row with a text file path retires its card and show
     const item = f.delivery(message);
     assert.deepEqual(visibleDeliveries([item], messages), [], label);
     assert.deepEqual(
-      nativeDeliveryStates([item], messages, nativeInput, "codex").get(item.id),
+      nativeDeliveryStates([item], messages, nativeInput).get(item.id),
       { state: "nativeAccepted", messageId: messages[0].id },
       label,
     );

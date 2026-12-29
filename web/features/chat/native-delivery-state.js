@@ -1,4 +1,3 @@
-import { cliDefinition, isCodingCli } from "../../../server/features/clis/catalog.js";
 import { deliveryMatches } from "./chat-draft.js";
 import { awaitsConfirmation } from "./delivery-confirmation.js";
 import { deliveryContentMatches, queuedImagesUnique } from "./delivery-content.js";
@@ -8,7 +7,7 @@ import { deliveryContentMatches, queuedImagesUnique } from "./delivery-content.j
  * receipts. A server-accepted message always gets "nativeAccepted"; a plain
  * handoff gets a state only from the live native input and transcript match.
  */
-export function nativeDeliveryStates(items, messages, input, tool, live = true) {
+export function nativeDeliveryStates(items, messages, input, live = true) {
   const states = new Map();
   const matches = deliveryMatches(items, messages);
   for (const item of items) {
@@ -75,14 +74,7 @@ export function nativeDeliveryStates(items, messages, input, tool, live = true) 
         state: "nativeQueued",
         messageId: nativeMatch && fresh && !ambiguousImage ? messageId : null,
       });
-    else if (
-      queued === 0 &&
-      fresh &&
-      nativeMatch &&
-      !ambiguousImage &&
-      (!(isCodingCli(tool) && cliDefinition(tool).capabilities.pluginBridge) ||
-        message.inputConsumed === true)
-    )
+    else if (queued === 0 && fresh && nativeMatch && !ambiguousImage)
       states.set(item.id, { state: "nativeAccepted", messageId });
   }
   return states;

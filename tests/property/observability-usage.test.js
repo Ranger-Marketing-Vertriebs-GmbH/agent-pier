@@ -50,16 +50,14 @@ test("generated request histories report the last input once without cumulative 
       }));
       const opencode = {
         messages: history.map((u) => ({
-          info: {
-            role: "assistant",
-            time: { completed: 1000 },
-            tokens: {
-              input: u.input,
-              output: u.output,
-              cache: { read: u.read, write: u.write },
-            },
+          type: "assistant",
+          time: { completed: 1000 },
+          tokens: {
+            input: u.input,
+            output: u.output,
+            cache: { read: u.read, write: u.write },
           },
-          parts: [],
+          content: [],
         })),
       };
       for (const observed of [observeClaude(claude), observeOpenCode(opencode)])
@@ -77,7 +75,8 @@ test("arbitrary JSON content cannot create native usage or agent records from pr
         observeCodex({ turns: [{ items: [{ type: "agentMessage", text: prose }] }] }),
         observeOpenCode({
           messages: [
-            { info: { role: "assistant" }, parts: [{ type: "text", text: prose }] },
+            { type: "assistant", content: [{ type: "text", text: prose }] },
+            { type: "synthetic", text: prose, metadata: value },
           ],
         }),
       ]) {

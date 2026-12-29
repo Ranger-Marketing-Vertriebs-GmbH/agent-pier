@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
 const history = await import("../../server/features/chat/history-parsers.js");
-const { normalizeClaude, normalizeCodex, normalizeOpenCode } = history;
+const { normalizeClaude, normalizeCodex } = history;
 const assistant = (id, content) => ({
   type: "assistant",
   uuid: id,
@@ -20,7 +21,7 @@ const call = (id, name, input) =>
   assistant(`message-${id}`, [{ type: "tool_use", id, name, input }]);
 
 test("provider normalizers are available", () => {
-  for (const name of ["normalizeClaude", "normalizeCodex", "normalizeOpenCode"])
+  for (const name of ["normalizeClaude", "normalizeCodex"])
     assert.equal(typeof history[name], "function");
 });
 
@@ -257,75 +258,29 @@ test("Codex structured update_plan and enriched turn plans carry task state with
   );
 });
 
-test("OpenCode exports separate visible text and tools while retaining stable part IDs", () => {
-  const exported = {
-    info: { id: "session" },
-    messages: [
+test("OpenCode todos update and drop cancelled tasks, but not from a refused call", () => {
+  const call = (status, todos) => ({
+    id: "msg_a",
+    type: "assistant",
+    content: [
       {
-        info: { id: "u", role: "user", time: { created: 1000 } },
-        parts: [{ id: "ut", type: "text", text: "Working…\n  literal" }],
-      },
-      {
-        info: { id: "a", role: "assistant", time: { created: 2000 } },
-        parts: [
-          { id: "r", type: "reasoning", text: "private" },
-          { id: "at", type: "text", text: "```\n  code\n```" },
-          {
-            id: "tool",
-            type: "tool",
-            tool: "bash",
-            state: { status: "error", input: { command: "false" }, error: "  failed\n" },
-          },
-        ],
-      },
-      {
-        info: { id: "system", role: "system" },
-        parts: [{ type: "text", text: "private" }],
+        type: "tool",
+        id: "todo",
+        name: "todowrite",
+        state: { status, input: { todos } },
       },
     ],
-  };
-  const { messages, tasks } = normalizeOpenCode(exported);
+  });
+  const build = { content: "Build", status: "completed" };
+  const done = call("completed", [build, { content: "Skip", status: "cancelled" }]);
+  const refused = call("error", [{ content: "Other", status: "pending" }]);
   assert.deepEqual(
-    messages.map((m) => [m.id, m.role]),
-    [
-      ["ut", "user"],
-      ["at", "assistant"],
-      ["tool", "tool"],
-    ],
+    normalizeOpenCode({ messages: [done, refused] }).tasks.map((task) => [
+      task.text,
+      task.status,
+    ]),
+    [["Build", "completed"]],
   );
-  assert.equal(messages[1].text, "```\n  code\n```");
-  assert.equal(messages[2].status, "failed");
-  assert.ok(messages[2].text.endsWith("  failed\n"));
-  assert.deepEqual(tasks, []);
-});
-
-test("OpenCode todos update, remove cancelled tasks, and obey explicit final snapshot", () => {
-  const messages = [
-    {
-      info: { id: "a", role: "assistant" },
-      parts: [
-        {
-          id: "todo",
-          type: "tool",
-          tool: "todowrite",
-          state: {
-            status: "completed",
-            input: {
-              todos: [
-                { id: "1", content: "Build", status: "completed" },
-                { id: "2", content: "Skip", status: "cancelled" },
-              ],
-            },
-            output: "Todos updated",
-          },
-        },
-      ],
-    },
-  ];
-  assert.deepEqual(normalizeOpenCode({ messages }).tasks, [
-    { id: "1", text: "Build", status: "completed" },
-  ]);
-  assert.deepEqual(normalizeOpenCode({ messages, todos: [] }).tasks, []);
 });
 
 test("all parsers are defensive, pure, deterministic and do not fabricate prose tasks", () => {
@@ -369,8 +324,9 @@ test("all parsers are defensive, pure, deterministic and do not fabricate prose 
         messages: [
           null,
           {
-            info: { role: "assistant" },
-            parts: [null, { type: "text", text: "- [ ] A task in prose" }],
+            id: "msg_a",
+            type: "assistant",
+            content: [null, { type: "text", text: "- [ ] A task in prose" }],
           },
         ],
       },
@@ -541,13 +497,15 @@ test("malformed task statuses cannot create tasks and failed plan updates preser
     history.normalizeCodexRecords(records).tasks.map((t) => t.text),
     ["Build"],
   );
+  const todos = [
+    null,
+    { content: "Invalid", status: "__proto__" },
+    { content: "Invalid2", status: "constructor" },
+  ];
+  const part = { type: "tool", name: "todowrite", state: { input: { todos } } };
   assert.deepEqual(
     normalizeOpenCode({
-      todos: [
-        null,
-        { content: "Invalid", status: "__proto__" },
-        { content: "Invalid2", status: "constructor" },
-      ],
+      messages: [{ id: "msg_a", type: "assistant", content: [part] }],
     }).tasks,
     [],
   );

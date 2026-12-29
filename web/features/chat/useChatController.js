@@ -223,7 +223,6 @@ export default function useChatController({ active, session, request, onConnecti
             data?.nativeInput?.providerSessionId === data?.providerSessionId
               ? data?.nativeInput
               : null,
-            session.tool,
             session.status === "running",
           ),
     },

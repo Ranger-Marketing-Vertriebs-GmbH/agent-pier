@@ -30,11 +30,14 @@ export class ProviderHistory {
   constructor({
     accounts,
     home,
+    serverState = () => null,
     codexClientFactory = (command, env, cwd, configArgs) =>
       new CodexHistoryClient(command, env, cwd, configArgs),
   }) {
     this.accounts = accounts;
     this.home = home;
+    // `{ url, password }` of a session's running OpenCode server, or null.
+    this.serverState = serverState;
     this.codexClientFactory = codexClientFactory;
     this.codexClients = new Map();
     this.codexMetadata = new CodexRolloutMetadata();
@@ -124,7 +127,10 @@ export class ProviderHistory {
       this.openCodeJobs.add(job);
       const { stdout } = await operation;
       return JSON.parse(stdout);
-    } catch {
+    } catch (error) {
+      // A session its CLI has not stored yet, as before its first launch finished.
+      if (!this.closed && /^Session not found/m.test(error.stderr))
+        throw problem(serverMessages.chat.sessionHistoryPending, 404);
       throw problem(
         this.closed
           ? serverMessages.chat.serviceStopping

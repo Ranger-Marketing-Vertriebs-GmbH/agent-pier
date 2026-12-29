@@ -62,6 +62,30 @@ const notification = (id, status, summary = "Background command finished") => ({
   },
 });
 
+const subagentCall = (status, created, error) => ({
+  id: `msg_${created}`,
+  type: "assistant",
+  time: { created },
+  content: [
+    {
+      type: "tool",
+      id: "call",
+      name: "subagent",
+      state: {
+        status,
+        input: { agent: "general", description: "A task" },
+        metadata: { sessionID: "ses_child" },
+        ...(error && { error }),
+      },
+      time: { created },
+    },
+  ],
+});
+// The parent was interrupted while it waited for the subagent.
+const aborted = () => ({
+  messages: [subagentCall("error", 1100, { type: "aborted", message: "Aborted" })],
+});
+
 test("Claude background shells, a killed agent, and aborted or interrupted tasks read as stopped", () => {
   const claude = observeClaude(fixture("claude-shells"));
   assert.deepEqual(
@@ -76,10 +100,7 @@ test("Claude background shells, a killed agent, and aborted or interrupted tasks
     claude.subagents.find((a) => a.id === "ad8fe347eb34a68b1").status,
     "stopped",
   );
-  assert.equal(
-    observeOpenCode(fixture("opencode-aborted")).subagents[0].status,
-    "stopped",
-  );
+  assert.equal(observeOpenCode(aborted()).subagents[0].status, "stopped");
   assert.equal(
     observeCodex({}, fixture("codex-interrupted")).subagents[0].status,
     "stopped",
@@ -225,35 +246,18 @@ test("101 background shells yield 100", () => {
   assert.equal(tracker.snapshot().length, 100);
 });
 
-test("an OpenCode child continued with its task id is a new run of the same agent", () => {
-  const aborted = fixture("opencode-aborted");
-  const [first] = observeOpenCode(aborted).subagents;
+test("an OpenCode subagent called again is a new run of the same agent", () => {
+  const { messages } = aborted();
+  const [first] = observeOpenCode({ messages }).subagents;
   assert.deepEqual(
     [first.status, first.runStartedAt],
     ["stopped", new Date(1100).toISOString()],
   );
-  // The parent calls the task tool again with task_id: a new part for the same child.
-  const part = structuredClone(aborted.messages[0].parts[0]);
-  part.id = "part-continued";
-  part.state = {
-    status: "running",
-    input: { ...part.state.input, task_id: "native-child-aborted" },
-    metadata: part.state.metadata,
-    time: { start: 2000 },
-  };
-  const continued = {
-    ...aborted,
-    messages: [
-      ...aborted.messages,
-      {
-        info: { id: "continued", role: "assistant", time: { created: 1900 } },
-        parts: [part],
-      },
-    ],
-  };
-  const [again] = observeOpenCode(continued).subagents;
+  const [again] = observeOpenCode({
+    messages: [...messages, subagentCall("running", 2000)],
+  }).subagents;
   assert.deepEqual(
     [again.id, again.status, again.runStartedAt],
-    ["native-child-aborted", "running", new Date(2000).toISOString()],
+    [first.id, "running", new Date(2000).toISOString()],
   );
 });

@@ -26,9 +26,12 @@ test("two accounts run their own OpenCode server; reload resumes; a kill leaves 
   if (!opencode) return;
   const f = await applicationFixture(t);
   const app = f.application;
+  // A name of its own: other suites run servers of the same binary meanwhile.
+  const bin = path.join(f.root, "opencode");
+  fs.symlinkSync(opencode.bin, bin);
   const command = app.accounts.command.bind(app.accounts);
   app.accounts.command = async (id, _binaries, login, mode, options) => {
-    const launch = await command(id, { opencode: opencode.bin }, login, mode, {
+    const launch = await command(id, { opencode: bin }, login, mode, {
       ...options,
       cliVersion: "2.7.0",
     });
@@ -41,13 +44,11 @@ test("two accounts run their own OpenCode server; reload resumes; a kill leaves 
     assert.ok(launch.env.XDG_DATA_HOME.startsWith(f.dataDir));
     return launch;
   };
-  // Reading the history of an OpenCode 2 session is not this suite's subject.
-  app.history.readReloadContext = async () => ({});
 
   const servers = () =>
     execFileSync("/bin/ps", ["-A", "-ww", "-o", "pid=,command="], { encoding: "utf8" })
       .split("\n")
-      .filter((line) => line.includes(`${opencode.bin} serve`));
+      .filter((line) => line.includes(`${bin} serve`));
   const screen = async (session) =>
     stripVTControlCharacters(
       await app.sessions.tmux([

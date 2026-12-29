@@ -4,8 +4,8 @@ import {
   normalizeClaude,
   normalizeCodex,
   normalizeCodexRecords,
-  normalizeOpenCode,
 } from "../../server/features/chat/history-parsers.js";
+import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
 
 const DATA = "A".repeat(100 * 1024);
 const png = {
@@ -116,72 +116,31 @@ test("legacy Codex records extract images when the output is joined", () => {
   assert.equal(messages[0].toolImagePath, "/y.png");
 });
 
-test("OpenCode tool output extracts images", () => {
-  const { messages } = normalizeOpenCode({
-    messages: [
-      {
-        info: { id: "i1", role: "assistant" },
-        parts: [
-          {
-            id: "p1",
-            type: "tool",
-            tool: "read",
-            state: {
-              status: "completed",
-              input: { file_path: "/z.png" },
-              output: [mcpPng],
-            },
-          },
-        ],
-      },
-    ],
-  });
-  assert.ok(messages[0].text.includes("[image 1]"));
-  assert.ok(!messages[0].text.includes(DATA));
-  assert.equal(messages[0].toolImages.length, 1);
-  assert.equal(messages[0].toolImagePath, "/z.png");
-});
-
-test("OpenCode read attachments become tool images", () => {
+test("images in an OpenCode tool's output become tool images", () => {
   const pngBase64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzN8AAAAASUVORK5CYII=";
-  const attachment = (id, mime, url) => ({
-    id,
-    sessionID: "ses_1",
-    messageID: "msg_1",
-    type: "file",
-    mime,
-    url,
-  });
+  const file = (mime, uri) => ({ type: "file", mime, uri, name: "shot.png" });
   const { messages } = normalizeOpenCode({
     messages: [
       {
-        info: { id: "msg_1", role: "assistant", time: { created: 1 } },
-        parts: [
+        id: "msg_1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [
           {
-            id: "prt_1",
-            sessionID: "ses_1",
-            messageID: "msg_1",
             type: "tool",
-            callID: "call_1",
-            tool: "read",
+            id: "call_1",
+            name: "read",
             state: {
               status: "completed",
-              input: { filePath: "/repo/shot.png" },
-              output: "Image read successfully",
-              title: "shot.png",
-              metadata: { truncated: false },
-              time: { start: 1, end: 2 },
-              attachments: [
-                attachment("prt_a", "image/png", `data:image/png;base64,${pngBase64}`),
-                attachment(
-                  "prt_b",
-                  "image/svg+xml",
-                  "data:image/svg+xml;base64,PHN2Zy8+",
-                ),
-                attachment("prt_c", "image/png", "https://example.com/x.png"),
-                attachment("prt_d", "image/jpeg", `data:image/png;base64,${pngBase64}`),
-                attachment("prt_e", "image/png", `data:image/png;base64,${DATA}`),
+              input: { path: "/repo/shot.png" },
+              content: [
+                { type: "text", text: "Image read successfully" },
+                file("image/png", `data:image/png;base64,${pngBase64}`),
+                file("image/svg+xml", "data:image/svg+xml;base64,PHN2Zy8+"),
+                file("image/png", "https://example.com/x.png"),
+                file("image/jpeg", `data:image/png;base64,${pngBase64}`),
+                file("image/png", `data:image/png;base64,${DATA}`),
               ],
             },
           },

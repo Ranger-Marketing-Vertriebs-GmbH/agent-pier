@@ -8,9 +8,10 @@ existing tool activity disclosure. Raw arguments and output remain available.
 
 - Claude `Edit` and `MultiEdit` inputs provide replacement excerpts. `Write` inputs
   without prior content provide a code preview, never an invented file creation.
-- OpenCode edit/write result metadata may supply a unified patch; `apply_patch`
-  metadata supplies per-file patches. Pending or failed operations use their input
-  evidence instead of treating result metadata as a successful change.
+- OpenCode edit, write and patch results supply a unified patch per file; a move shows
+  only in the patch the model wrote, so the operation comes from there. Pending or
+  failed operations use their input evidence instead of treating result metadata as a
+  successful change.
 - Codex app-server file updates supply unified patches, while additions and deletions
   supply full contents. `kind.move_path` identifies renames; the known app-server
   `Moved to:` suffix is removed only when it matches that structured path. A rollout's
@@ -62,7 +63,7 @@ Diff-only changes participate in the existing full-message stream fingerprint.
 
 Unit fixtures cover all three provider formats, multiple edits/files, CRLF, Unicode,
 blank lines, missing final newlines, renames and defensive limits. Integration tests
-cover Claude provisional/indexed history, OpenCode SQLite pagination, Codex cursors,
+cover Claude provisional/indexed history, OpenCode results, Codex cursors,
 snapshots and actual WebSocket updates/reconnection. Browser tests cover German and
 English, all providers, keyboard expansion, status updates, reload, syntax tokens and
 390px horizontal containment in Chromium and WebKit.

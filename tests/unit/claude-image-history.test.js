@@ -45,9 +45,8 @@ test("Claude image source confirms one uploaded message without exposing image d
   };
   assert.deepEqual(visibleDeliveries([item], messages), []);
   assert.equal(
-    nativeDeliveryStates([item], messages, { generation: "g", queue: [] }, "claude").get(
-      item.id,
-    )?.state,
+    nativeDeliveryStates([item], messages, { generation: "g", queue: [] }).get(item.id)
+      ?.state,
     "nativeAccepted",
   );
   assert.equal(

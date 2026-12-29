@@ -1,0 +1,154 @@
+{
+  "info": {
+    "id": "ses_fixtureparent0000000000000",
+    "projectID": "7a01208d4f43c30b01781f9e5cb0015040962471",
+    "model": {
+      "id": "bad-model",
+      "providerID": "bad",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 316,
+      "output": 89,
+      "reasoning": 10,
+      "cache": {
+        "read": 60,
+        "write": 0
+      }
+    },
+    "outcome": "failed",
+    "time": {
+      "created": 1798563655139,
+      "updated": 1798563685725,
+      "busy": 1798563685711,
+      "idle": 1798563685727
+    },
+    "title": "SPIKE-OK",
+    "location": {
+      "directory": "/work"
+    }
+  },
+  "children": [
+    {
+      "id": "ses_d3d4034b5ffe95gu3p1si33j5l",
+      "parentID": "ses_fixtureparent0000000000000",
+      "projectID": "7a01208d4f43c30b01781f9e5cb0015040962471",
+      "agent": "general",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      },
+      "outcome": "interrupted",
+      "time": {
+        "created": 1798563679052,
+        "updated": 1798563679091,
+        "busy": 1798563679065,
+        "idle": 1798563679092
+      },
+      "title": "stopped task",
+      "location": {
+        "directory": "/work"
+      }
+    },
+    {
+      "id": "ses_d3d406595ffey01UGuOqXKfEDe",
+      "parentID": "ses_fixtureparent0000000000000",
+      "projectID": "7a01208d4f43c30b01781f9e5cb0015040962471",
+      "agent": "general",
+      "cost": 0,
+      "tokens": {
+        "input": 12,
+        "output": 3,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      },
+      "outcome": "succeeded",
+      "time": {
+        "created": 1798563666540,
+        "updated": 1798563672561,
+        "busy": 1798563666550,
+        "idle": 1798563672562
+      },
+      "title": "sub task",
+      "location": {
+        "directory": "/work"
+      }
+    }
+  ],
+  "child": {
+    "info": {
+      "id": "ses_d3d4034b5ffe95gu3p1si33j5l",
+      "parentID": "ses_fixtureparent0000000000000",
+      "projectID": "7a01208d4f43c30b01781f9e5cb0015040962471",
+      "agent": "general",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      },
+      "outcome": "interrupted",
+      "time": {
+        "created": 1798563679052,
+        "updated": 1798563679091,
+        "busy": 1798563679065,
+        "idle": 1798563679092
+      },
+      "title": "stopped task",
+      "location": {
+        "directory": "/work"
+      }
+    },
+    "messages": [
+      {
+        "id": "msg_2c2bfcb4e0015eSb8g5X43bisF",
+        "time": {
+          "created": 1798563679068
+        },
+        "text": "You are a subagent spawned by another session.\nSLOW stop",
+        "type": "user"
+      },
+      {
+        "id": "msg_2c2bfcb61001u3lGb5nV7U17mO",
+        "time": {
+          "created": 1798563679074,
+          "completed": 1798563679091
+        },
+        "type": "assistant",
+        "agent": "general",
+        "model": {
+          "id": "spike-model",
+          "providerID": "spike"
+        },
+        "content": [],
+        "finish": "error",
+        "error": {
+          "type": "aborted",
+          "message": "Step interrupted"
+        }
+      },
+      {
+        "id": "msg_2c2bfcb74002vRBGaM03ljmHt3",
+        "time": {
+          "created": 1798563679092
+        },
+        "type": "idle",
+        "outcome": "interrupted"
+      }
+    ]
+  }
+}
