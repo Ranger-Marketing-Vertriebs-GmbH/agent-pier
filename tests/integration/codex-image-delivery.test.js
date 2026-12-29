@@ -92,7 +92,7 @@ test("Codex image history reconciles an existing upload and native acceptance wi
   const item = f.delivery(); // Old drafts need no new hash or receipt fields.
   assert.deepEqual(visibleDeliveries([item], messages), []);
   assert.equal(
-    nativeDeliveryStates([item], messages, nativeInput, "codex").get(item.id)?.state,
+    nativeDeliveryStates([item], messages, nativeInput).get(item.id)?.state,
     "nativeAccepted",
   );
   assert.equal(messages[0].text, "[Image #1] What is wrong?");
@@ -118,7 +118,7 @@ test("image-only, multiple images and literal image labels preserve authored con
     const item = f.delivery(text, [f.first, f.second]);
     assert.deepEqual(visibleDeliveries([item], messages), []);
     assert.equal(
-      nativeDeliveryStates([item], messages, nativeInput, "codex").get(item.id)?.state,
+      nativeDeliveryStates([item], messages, nativeInput).get(item.id)?.state,
       "nativeAccepted",
     );
     assert.equal(
@@ -147,7 +147,7 @@ test("same text with different images, missing chip evidence and old native rows
     { ...nativeInput, providerSessionId: "other" },
     { ...nativeInput, queue: ["body-hash", "body-hash"] },
   ])
-    assert.equal(nativeDeliveryStates([item], messages, input, "codex").size, 0);
+    assert.equal(nativeDeliveryStates([item], messages, input).size, 0);
   assert.equal(visibleDeliveries([item, { ...item, id: "second" }], messages).length, 1);
 });
 
@@ -169,16 +169,12 @@ test("identical reuploads match their own paths, changed or foreign files cannot
     observation: { ...original.observation, hash: "different-path-body" },
   };
   assert.equal(visibleDeliveries([original, reupload], messages).length, 1);
-  assert.equal(
-    nativeDeliveryStates([original, reupload], messages, nativeInput, "codex").size,
-    0,
-  );
+  assert.equal(nativeDeliveryStates([original, reupload], messages, nativeInput).size, 0);
   assert.equal(
     nativeDeliveryStates(
       [{ ...original, matchedMessageId: "older-native-user" }, reupload],
       messages,
       nativeInput,
-      "codex",
     ).get(reupload.id)?.state,
     "nativeAccepted",
   );

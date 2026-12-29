@@ -15,8 +15,16 @@ const cases = [
   ["interrupted", "stopped"],
   ["killed", "stopped"],
 ];
+// OpenCode's tool states.
+const openCodeCases = [
+  ["streaming", "running"],
+  ["running", "running"],
+  ["completed", "completed"],
+  ["error", "failed"],
+  ["pending", "unknown"],
+];
 for (const tool of ["claude", "codex", "opencode"])
-  for (const [nativeStatus, expected] of cases) {
+  for (const [nativeStatus, expected] of tool === "opencode" ? openCodeCases : cases) {
     test(`${tool} reports native agent ${nativeStatus} as ${expected}`, () => {
       let result;
       if (tool === "claude")
@@ -59,11 +67,11 @@ for (const tool of ["claude", "codex", "opencode"])
         result = observeOpenCode({
           messages: [
             {
-              info: { role: "assistant" },
-              parts: [
+              type: "assistant",
+              content: [
                 {
                   type: "tool",
-                  tool: "task",
+                  name: "subagent",
                   state: {
                     status: nativeStatus,
                     metadata: { sessionID: "native-agent" },

@@ -83,12 +83,20 @@ if (serving) {
       password: process.env.${PASSWORD},
       directory: process.cwd(),
     });
-    // Sends each line [type, data] appended to the file "events".
+    // Sends each line [type, data] appended to the file "events"; "fixture.session"
+    // sets a session of the server instead.
     let sent = 0;
     setInterval(() => {
       if (!server.openStreams() || !fs.existsSync(at("events"))) return;
       const lines = fs.readFileSync(at("events"), "utf8").split("\\n").slice(0, -1);
-      for (; sent < lines.length; sent++) server.emit(...JSON.parse(lines[sent]));
+      for (; sent < lines.length; sent++) {
+        const [type, data] = JSON.parse(lines[sent]);
+        if (type === "fixture.session")
+          server.sessions.set(data.info.id, {
+            messages: [], permissions: [], forms: [], inbox: [], running: false, ...data,
+          });
+        else server.emit(type, data);
+      }
     }, 10);
   }
   fs.renameSync(at("serve.tmp"), at("serve.json"));
@@ -580,3 +588,83 @@ for (const launchMode of [undefined, "auto"])
       await until(() => !alive(bound.pid), "the server's end");
     },
   );
+
+test(
+  "a subagent the chat lists is stopped from the task sheet",
+  caseTimeout,
+  async (t) => {
+    const f = await applicationFixture(t);
+    const app = f.application;
+    const cli = setup(t);
+    const command = app.accounts.command.bind(app.accounts);
+    app.accounts.command = (id, _binaries, login, mode, options) =>
+      command(id, { opencode: path.join(cli.dir, "opencode.mjs") }, login, mode, {
+        ...options,
+        cliVersion: "2.7.0",
+      });
+    const account = app.accounts.create({ name: "one", tool: "opencode" });
+    const session = await app.launch({
+      accountId: account.id,
+      cwd: f.project,
+      agentbus: false,
+    });
+    const pinned = cliDriver("opencode").binding.pinnedId(session.id);
+    await until(() => app.requests.commands.serverState(session.id), "the server");
+    await until(
+      () => app.bindings.activity(session)?.state === "idle",
+      "the first report",
+    );
+    const info = (id, extra) => ({
+      id,
+      time: { created: 1, updated: 2 },
+      location: { directory: cli.recorded("serve").cwd },
+      ...extra,
+    });
+    const call = {
+      type: "tool",
+      id: "call_1",
+      name: "subagent",
+      state: {
+        status: "completed",
+        input: { agent: "general", description: "Look around", prompt: "Look" },
+        content: [],
+        metadata: { sessionID: "ses_child", status: "running" },
+      },
+      time: { created: 3 },
+    };
+    const time = { created: 3, completed: 4 };
+    cli.emit("fixture.session", {
+      info: info(pinned),
+      messages: [{ id: "msg_1", type: "assistant", time, content: [call] }],
+    });
+    cli.emit("fixture.session", {
+      info: info("ses_child", { parentID: pinned }),
+      running: true,
+    });
+    cli.emit("session.created", { sessionID: "ses_child", parentID: pinned });
+    cli.emit("session.execution.started", { sessionID: "ses_child" });
+    const child = async () => {
+      const { observability } = await app.chat.read(session.id);
+      return observability?.subagents?.find((agent) => agent.id === "ses_child");
+    };
+    const listed = async (status) => {
+      for (const end = Date.now() + settleMs; Date.now() < end;) {
+        const agent = await child();
+        if (agent?.status === status) return agent;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.fail(`the subagent is not ${status}: ${JSON.stringify(await child())}`);
+    };
+    assert.equal((await listed("running")).task, "Look around");
+    const stop = await f.request(`/api/sessions/${session.id}/tasks/ses_child/stop`, {
+      method: "POST",
+      body: {},
+    });
+    assert.ok(stop.ok, await stop.text());
+    await listed("stopped");
+    const client = openCodeClient(app.requests.commands.serverState(session.id));
+    const { data } = await client.get("/api/session/ses_child");
+    assert.equal(data.outcome, "interrupted");
+    await app.sessions.stop(session.id);
+  },
+);

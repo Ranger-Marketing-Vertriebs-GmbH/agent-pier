@@ -15,6 +15,11 @@ const fixture = (name) =>
     ),
   );
 
+const opencode = () => ({
+  messages: JSON.parse(
+    fs.readFileSync(new URL("../fixtures/opencode2/messages.json", import.meta.url)),
+  ),
+});
 test("Claude uses only the latest parent request input plus cache, and native agent identities", () => {
   const result = observeClaude(fixture("claude"));
   assert.equal(result.context.usedTokens, 60);
@@ -79,28 +84,57 @@ test("Codex tool completion does not complete a receiving agent without its own 
   assert.equal(result.subagents.find((a) => a.id === "native-child").status, "unknown");
   assert.equal(result.subagents.find((a) => a.id === "other-child").status, "running");
 });
-test("OpenCode reads latest per-request input and cache while background dispatch remains unknown", () => {
-  const result = observeOpenCode(fixture("opencode"));
-  assert.equal(result.context.usedTokens, 6000);
-  assert.equal(result.context.limitTokens, null);
+test("OpenCode reads the latest request's input and cache; a compaction empties it", () => {
+  const { messages } = opencode();
+  const { context } = observeOpenCode({ messages });
   assert.deepEqual(
-    result.subagents.map((a) => [a.id, a.status]),
-    [
-      ["native-child-one", "unknown"],
-      ["native-child-two", "completed"],
-    ],
+    [context.usedTokens, context.limitTokens, context.modelId],
+    [100, null, "mix/mix-model"],
   );
-  const reset = fixture("opencode");
-  reset.messages.push({ info: { role: "user" }, parts: [{ type: "compaction" }] });
-  assert.equal(observeOpenCode(reset).context.usedTokens, null);
+  const compaction = { type: "compaction", time: { created: 1 } };
+  const after = (status) =>
+    observeOpenCode({ messages: [...messages, { ...compaction, status }] }).context;
+  assert.equal(after("failed").usedTokens, 100);
+  assert.equal(after("completed").usedTokens, null);
+});
+test("an OpenCode subagent in the background ends with its result, not with its call", () => {
+  const { messages } = opencode();
+  const statuses = (content) =>
+    observeOpenCode(content).subagents.map((agent) => [agent.task, agent.status]);
+  assert.deepEqual(statuses({ messages }), [
+    ["sub task", "completed"],
+    ["stopped task", "stopped"],
+  ]);
+  const running = messages.filter((message) => message.type !== "synthetic");
+  assert.deepEqual(statuses({ messages: running }), [
+    ["sub task", "unknown"],
+    ["stopped task", "unknown"],
+  ]);
+});
+test("a running OpenCode subagent from an older page is listed, an ended one is not", () => {
+  const child = (id) => ({
+    id,
+    agent: "general",
+    title: id,
+    time: { created: 1, busy: 2 },
+  });
+  const { subagents } = observeOpenCode({
+    messages: [],
+    children: [child("ses_running"), { ...child("ses_ended"), outcome: "succeeded" }],
+    active: new Set(["ses_running", "ses_unrelated"]),
+  });
+  assert.deepEqual(
+    subagents.map((agent) => [agent.id, agent.status, agent.task, agent.runStartedAt]),
+    [["ses_running", "running", "ses_running", new Date(2).toISOString()]],
+  );
 });
 test("configured limits are labeled separately and never survive a known model mismatch", () => {
-  const content = observeOpenCode(fixture("opencode"));
+  const content = observeOpenCode({ messages: opencode().messages });
   const session = {
     status: "running",
     provider: {
-      assumedContextTokens: 12000,
-      requestedModelId: "fixture-model",
+      assumedContextTokens: 200,
+      cliModelId: "mix/mix-model",
       contextStatus: "configured",
     },
   };
@@ -110,7 +144,7 @@ test("configured limits are labeled separately and never survive a known model m
   assert.equal(
     finalizeObservability(content, {
       ...session,
-      provider: { ...session.provider, requestedModelId: "different" },
+      provider: { ...session.provider, cliModelId: "mix/different" },
     }).context.limitTokens,
     null,
   );
@@ -118,9 +152,10 @@ test("configured limits are labeled separately and never survive a known model m
   assert.equal(native.context.limitTokens, 128000);
   assert.equal(native.context.limitSource, "native");
   assert.equal(
-    finalizeObservability(content, { status: "stopped" }).subagents.find(
-      (a) => a.id === "native-child-one",
-    ).status,
+    finalizeObservability(
+      { ...content, subagents: [{ id: "ses_child", status: "running" }] },
+      { status: "stopped" },
+    ).subagents[0].status,
     "unknown",
   );
 });
@@ -155,8 +190,9 @@ test("malformed, quoted and cumulative-only records never invent usage or subage
     observeOpenCode({
       messages: [
         {
-          info: { role: "assistant", tokens: { input: NaN } },
-          parts: [{ type: "subtask", id: "part-not-session", agent: "fake" }],
+          type: "assistant",
+          tokens: { input: NaN },
+          content: [{ type: "subagent", id: "part-not-session", agent: "fake" }],
         },
       ],
     }),
@@ -280,12 +316,7 @@ test("Codex context follows last total tokens and the native baseline-normalized
   assert.equal(context.usedTokens, 18000);
   assert.equal(context.remainingPercent, 95);
 });
-test("background dispatch completion does not establish a live OpenCode state, but a Claude launch runs", () => {
-  const opencode = observeOpenCode(fixture("opencode"));
-  assert.equal(
-    opencode.subagents.find((a) => a.id === "native-child-one").status,
-    "unknown",
-  );
+test("a Claude launch runs in the background", () => {
   const claude = observeClaude([
     {
       type: "assistant",

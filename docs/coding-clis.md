@@ -40,7 +40,7 @@ coding CLIs. They stay outside the catalog; tables that also cover them, such as
 outside `clis/`: the web app bundles them (`web/features/**` imports
 `server/features/clis/catalog.js`). `catalog.js` deep-freezes every definition once. A
 feature reaches a driver through `cliDriver(id)`; it imports a driver's helper module
-directly only to avoid an import cycle (for example `opencode-history-page.js`, the
+directly only to avoid an import cycle (for example `opencode-history-api.js`, the
 history imports in `provider-history.js` and `inlineConfig`). Drivers are stateless.
 Whatever state a call needs is passed in: the launch being built, the environment and
 home, or the owning service (for example the `ProviderHistory` instance for `history`).
@@ -276,7 +276,7 @@ member is used.
 - `readReloadContext(history, session, id)`.
 - `normalize` and `observe` take what the CLI's reader produced: Codex
   `normalize(thread)`, `observe(thread, records)`; Claude Code `normalize(records)`,
-  `observe(records)`; OpenCode `normalize(exported)`, `observe(exported)`.
+  `observe(records)`; OpenCode `normalize({ messages })`, `observe({ info, messages, children?, active? })`.
 - `watchRoots(env, home, cwd)`: folders to watch while a chat has no known sources.
 - `slashCommands(scan, env, cwd)`: discovers custom slash commands.
 - `transcriptFiles(home)`: the transcript walk plan (steps of

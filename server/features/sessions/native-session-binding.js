@@ -54,14 +54,14 @@ export class NativeSessionBinding {
   /**
    * `serverState(sessionId)`: `{ url, password, pid }` of the session's running
    * OpenCode server, or null (the request broker's NativeCommands). It holds a
-   * password: no answer to a browser may carry it.
+   * password: no answer to a browser may carry it. The history knows it as well.
    */
   constructor({
     dataDir,
     accounts,
     sessions,
     history,
-    serverState = () => null,
+    serverState = history?.serverState ?? (() => null),
     processOptions = {},
   }) {
     this.dataDir = fs.realpathSync(dataDir);

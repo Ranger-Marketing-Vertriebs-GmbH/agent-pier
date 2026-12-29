@@ -7,7 +7,6 @@ import {
   inputHash,
 } from "../../server/features/chat/native-input-queue.js";
 import { nativeDeliveryStates } from "../../web/features/chat/native-delivery-state.js";
-import { markOpenCodeInput } from "../../server/features/chat/opencode-input-state.js";
 const fixtures = JSON.parse(
   fs.readFileSync(new URL("../fixtures/native-input-queue.json", import.meta.url)),
 );
@@ -52,26 +51,13 @@ const input = {
   providerSessionId: "thread",
   queue: [item.observation.hash],
 };
-test("queued OpenCode message stays queued even though its history row already exists", () => {
-  const states = nativeDeliveryStates([item], [message], input, "opencode");
+test("a message the CLI still queues is not accepted, whatever its history shows", () => {
+  const states = nativeDeliveryStates([item], [message], input);
   assert.deepEqual(states.get("a"), { state: "nativeQueued", messageId: "native" });
-  assert.equal(
-    nativeDeliveryStates([item], [message], { ...input, queue: [] }, "opencode").size,
-    0,
-  );
-  assert.equal(
-    nativeDeliveryStates(
-      [item],
-      [{ ...message, inputConsumed: true }],
-      { ...input, queue: [] },
-      "opencode",
-    ).get("a").state,
-    "nativeAccepted",
-  );
 });
 test("queue disappearance, duplicate texts, composer-only text and replaced scopes cannot confirm acceptance", () => {
   const observe = (items, messages, current = input) =>
-    nativeDeliveryStates(items, messages, current, "codex");
+    nativeDeliveryStates(items, messages, current);
   assert.equal(observe([item], [], { ...input, queue: [] }).size, 0);
   assert.equal(observe([item, { ...item, id: "b" }], [message]).size, 0);
   assert.equal(observe([item], [], { ...input, generation: "new" }).size, 0);
@@ -90,7 +76,7 @@ test("queue disappearance, duplicate texts, composer-only text and replaced scop
     ).size,
     0,
   );
-  assert.equal(nativeDeliveryStates([item], [message], input, "codex", false).size, 0);
+  assert.equal(nativeDeliveryStates([item], [message], input, false).size, 0);
   assert.equal(observe([{ ...item, status: "uncertain" }], [message]).size, 0);
   assert.equal(
     observe([item], [{ ...message, text: " hello " }], { ...input, queue: [] }).size,
@@ -116,7 +102,6 @@ test("trailing whitespace Claude trims and its paste wrapper still confirm accep
       [{ ...item, text, observation: { ...item.observation, hash: inputHash(text) } }],
       [{ ...message, text: native }],
       { ...input, queue: [] },
-      "claude",
     ).get("a")?.state;
   assert.equal(observe("hello ", "hello"), "nativeAccepted");
   assert.equal(observe("hello\n\t", "hello"), "nativeAccepted");
@@ -129,22 +114,6 @@ test("trailing whitespace Claude trims and its paste wrapper still confirm accep
     "nativeAccepted",
   );
 });
-test("OpenCode consumes only messages with an explicit native assistant parent", () => {
-  const rows = [
-    { ...message, id: "part-1" },
-    { ...message, id: "part-2" },
-  ];
-  const envelopes = [
-    { info: { id: "u1", role: "user" }, parts: [{ id: "part-1" }] },
-    { info: { id: "u2", role: "user" }, parts: [{ id: "part-2" }] },
-    { info: { role: "assistant", parentID: "u1" }, parts: [] },
-  ];
-  const next = markOpenCodeInput(rows, envelopes);
-  assert.equal(next[0].inputConsumed, true);
-  assert.equal(next[1].inputConsumed, undefined);
-  assert.equal(rows[0].inputConsumed, undefined);
-});
-
 test("Codex input timestamps come from native UUIDv7 IDs, never a history read clock", () => {
   assert.equal(codexInputTime("01a09544-bdbf-7201-929c-8d775a6d79c1"), 1789210705343);
   for (const id of [

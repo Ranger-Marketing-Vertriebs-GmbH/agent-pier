@@ -238,14 +238,14 @@ export async function createServices(config) {
   const repositories = new RepositoryStore(config);
   // Each listed project's origin remote, read live from its folder.
   const gitRemotes = new GitRemotes();
-  const history = new ProviderHistory({ accounts, home: config.home });
+  const serverState = (id) => tasks.nativeCommands.serverState(id); // Created below.
+  const history = new ProviderHistory({ accounts, home: config.home, serverState });
   const chatEvents = new ChatEvents();
   const bindings = new NativeSessionBinding({
     dataDir: config.dataDir,
     accounts,
     sessions,
     history,
-    serverState: (id) => tasks.nativeCommands.serverState(id), // Created below.
   });
   const chat = new ChatStore({
     dataDir: config.dataDir,

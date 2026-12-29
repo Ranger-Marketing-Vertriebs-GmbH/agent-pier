@@ -85,10 +85,6 @@ for (const language of ["de-DE", "en-GB"]) {
           english ? "Sent to TUI" : "An TUI gesendet",
         );
         queue = [hash];
-        if (tool === "opencode")
-          messages = [
-            { id: "native-user", role: "user", text, timestamp: startedAt + 1 },
-          ];
         await publish();
         const badge = page.locator(".chat-native-delivery");
         await expect(badge).toHaveCount(1);
@@ -120,7 +116,6 @@ for (const language of ["de-DE", "en-GB"]) {
             role: "user",
             text,
             timestamp: startedAt + 1,
-            ...(tool === "opencode" ? { inputConsumed: true } : {}),
           },
         ];
         await publish();

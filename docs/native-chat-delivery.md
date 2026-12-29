@@ -54,10 +54,11 @@ reader retains `task_complete.error` while the native history API catches up; a
 stable per-turn ID prevents duplicate error messages after refresh. Legacy rollout
 normalization retains the same failures. Claude's structured `system/api_error`
 records are also shown, alongside its existing synthetic assistant error messages.
-OpenCode keeps a provider's refusal on the assistant message (`info.error`), often
-without any part; the chat shows it after the reply's parts as an alert ("The model
-provider refused the request") with a link to **Connections › Model access**. A reply
-the owner stopped (`MessageAbortedError`) adds nothing.
+OpenCode keeps a provider's refusal on the reply (`error`), often without any
+content, and repeats it on the end of the turn (`idle`), which alone has it when the
+turn got no reply; the chat shows it once, after the reply's content, as an alert
+("The model provider refused the request") with a link to **Connections › Model
+access**. A reply the owner stopped (error type `aborted`) adds nothing.
 Subagent-side errors and unrelated system metadata remain outside the transcript.
 Provider messages keep their original language and do not trigger retries.
 
@@ -108,7 +109,7 @@ and Claude Code 2.1.x wording; the integration test uses a disposable tmux sessi
 - **Command handed over:** a local CLI command (`!…`, `/cost`, `/status`, `/clear`, `/compact` and similar, per CLI) produces no submit event. Its receipt is confirmed from the screen once the prompt box is empty and no dialog or menu is open, and the notice shows "Command handed over" for about 3 s. Then the outgoing card of a slash command leaves the chat, also after a reload: no native row follows it (Codex `/status`), so the card would otherwise stay below every later reply. The card of a `!` command stays without a notice, like an accepted message, until its native row is matched or a later user row supersedes it: Claude Code writes that row together with the output, once the command ended (see below), so a command that runs for a while would otherwise be missing from the chat meanwhile. A command the screen did not confirm keeps its card and asks after 8 s.
 - **Blocked by a hook:** a hook of the CLI dropped the message. The receipt is `rejected` with `CHAT_HOOK_BLOCKED` (the text is back in the composer) or `CHAT_HOOK_BLOCKED_DRAFT` (the text may still be in the CLI prompt, which AgentPier left unchanged; empty it in the TUI before sending again).
 - **In the CLI queue:** the current native queue region contains one complete matching message in the same launch. Codex's own next-tool-call hint is shown only for Codex.
-- **Accepted by CLI:** shown for every message the CLI confirmed as taken: a receipt in status `accepted` (above), or, for sessions without an acceptance source, a fresh, matching native user record. For OpenCode, an assistant record must additionally name that native user message as its parent. This does not mean the agent finished the requested work.
+- **Accepted by CLI:** shown for every message the CLI confirmed as taken: a receipt in status `accepted` (above), or, for sessions without an acceptance source, a fresh, matching native user record. This does not mean the agent finished the requested work.
 - **Waiting for the open request / a dialog in the TUI / an earlier message:** the message is held (`pending` with `waiting`) until an AgentPier request is answered or a recognized native question or menu is gone, then delivered automatically. It is never refused for terminal state; see `docs/direct-chat-tui-validation.md` ("Chat never blocks on terminal state"). A held message does not lock the composer: later messages queue behind it on the server (per session, first in, first out, across tabs and devices). While its text has not reached the terminal it offers **Cancel sending**, which returns it for editing; pasted text can only be removed in the TUI ("Open TUI").
 - Informational notices on a handoff (sent together with an existing terminal draft, unreadable prompt, a Claude menu closed with Esc, images possibly missing) are shown beneath the status and never block the composer.
 - Existing uncertain/rejected states retain their explicit inspection and guarded recovery actions. A rejected message (nothing reached the terminal) returns its text to the composer. Confirmed queue rows do not invite redelivery.
@@ -143,7 +144,7 @@ What a `!` message does end to end, recorded with Claude Code 2.1.358 (`node scr
 
 A Codex shell command (`!ls`) is not a prompt either. Codex 0.159.2 strips the `!`, trims the command and runs it through `thread/shellCommand` as a turn of its own; it records no user message. The app-server history item is a `commandExecution` with `source: "userShell"` whose `command` is the shell invocation joined by shlex (`/bin/zsh -lc 'ls -la'`); a paginated rollout stores the same item with `source: "user_shell"` and the argument array, which the live rollout tail keeps. `codex-user-shell.js` recognizes exactly `[shell, "-lc", command]` (a linear parser for shlex's bare, single-quoted and double-quoted chunks) and shows the command as a user row `! ls`, dated by the turn's UUIDv7, followed by its combined output as a `shellOutput` row under "Shell output" with the same 16,384-character cap (one `output` stream; Codex history does not keep stdout and stderr apart). Agent commands and unrecognized shapes stay ordinary command rows. Limits: a command run while another turn is still active belongs to that earlier turn and stays unconfirmed; secrets redacted by Codex make the row differ from the sent text; legacy (non-paginated) rollouts persist no history item for the command, so it can disappear from their history and stay unconfirmed. Unverified: whether the Codex queue observer recognizes a `!cmd` that the TUI queues while a turn runs (its queue entry may not match the sent text), so the "In the CLI queue" state may not appear for it; acceptance after the queued command runs is unaffected. Without this, the outgoing card stayed on "awaiting CLI confirmation" and the command appeared only as a generic command row.
 
-OpenCode can persist a user message while it is still queued. A plain history-text match is therefore insufficient. The page/export adapters preserve the native assistant `parentID` relationship; unsupported or incomplete pages remain unconfirmed rather than inferring consumption from message order.
+OpenCode keeps a queued prompt in its session's inbox and adds it to the messages only when the model gets it. The history reads the messages alone, so a queued prompt has no row, and a user row is itself the evidence that OpenCode took it.
 
 ## Streaming and lifecycle
 

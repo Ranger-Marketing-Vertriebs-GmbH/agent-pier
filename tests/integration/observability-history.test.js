@@ -111,18 +111,3 @@ test("Codex reuses already scoped rollout and app-server reads for observability
   // The thread, then its (empty) turn list: nothing is read twice.
   assert.deepEqual(reads, ["thread/read", "thread/turns/list"]);
 });
-test("OpenCode enriches one existing native export and never launches a second observability query", async (t) => {
-  const f = fixture(t, "opencode");
-  let calls = 0;
-  f.history.opencode = async (_session, args) => {
-    calls++;
-    assert.deepEqual(args, ["export", "native-parent"]);
-    const value = records("opencode");
-    value.info.directory = f.cwd;
-    return value;
-  };
-  const result = await f.history.read(f.session, "native-parent");
-  assert.equal(result.observability.context.usedTokens, 6000);
-  assert.equal(result.observability.subagents.length, 2);
-  assert.equal(calls, 1);
-});

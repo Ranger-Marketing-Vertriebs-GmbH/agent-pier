@@ -194,29 +194,25 @@ export function codexTotals(usage, source, observedAt) {
   });
 }
 
-/** OpenCode session row: reasoning and both cache counts are separate, so all add up. */
-export function openCodeTotals(row, observedAt = null) {
-  const value = object(row);
+/** An OpenCode session's own sums: reasoning and both cache counts are separate. */
+export function openCodeTotals(info) {
+  const { cost, tokens: usage, time } = object(info);
+  const { input, output, reasoning, cache } = object(usage);
+  const { read, write } = object(cache);
   // OpenCode counts 0 for a model without a configured price (a provider connection's
   // models): after tokens were used, 0 means "price unknown", not free.
-  const used = [value.tokens_input, value.tokens_output].some((n) => Number(n) > 0);
-  const amount = value.cost === 0 && used ? null : usd(value.cost);
+  const used = [input, output].some((count) => Number(count) > 0);
+  const amount = cost === 0 && used ? null : usd(cost);
   return totalsValue({
-    inputTokens: value.tokens_input,
-    outputTokens: value.tokens_output,
-    reasoningTokens: value.tokens_reasoning,
-    cacheReadTokens: value.tokens_cache_read,
-    cacheWriteTokens: value.tokens_cache_write,
-    totalTokens: addTokens(
-      value.tokens_input,
-      value.tokens_output,
-      value.tokens_reasoning,
-      value.tokens_cache_read,
-      value.tokens_cache_write,
-    ),
+    inputTokens: input,
+    outputTokens: output,
+    reasoningTokens: reasoning,
+    cacheReadTokens: read,
+    cacheWriteTokens: write,
+    totalTokens: addTokens(input, output, reasoning, read, write),
     cost: amount === null ? null : { usd: amount, scope: "session" },
     source: "opencode-session",
-    observedAt,
+    observedAt: object(time).updated ?? null,
   });
 }
 

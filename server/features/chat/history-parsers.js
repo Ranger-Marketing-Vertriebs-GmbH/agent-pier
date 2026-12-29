@@ -5,8 +5,6 @@ import {
 import { codexImageInput } from "./codex-image-input.js";
 import { codexUserShellRows } from "./codex-user-shell.js";
 import { codexInputTime } from "./native-input-time.js";
-import { markOpenCodeInput } from "./opencode-input-state.js";
-import { openCodeErrorMessage } from "./opencode-error-message.js";
 import { toolFileChanges, codexFileChangeRow } from "./tool-file-changes.js";
 import {
   claudeConversationRecord,
@@ -14,18 +12,14 @@ import {
 } from "./claude-conversation-record.js";
 import { createSubagentTracker, isSubagentTool } from "./claude-subagents.js";
 import { claudeNarrationText } from "./claude-narration.js";
-import {
-  attachmentPlaceholders,
-  extractToolImages,
-  imagePlaceholders,
-} from "./tool-images.js";
+import { extractToolImages, imagePlaceholders } from "./tool-images.js";
 import { claudeNotice, codexErrorMessage } from "./limit-notice.js";
 import { createHash } from "node:crypto";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const object = (value) =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
-const string = (value) => (typeof value === "string" ? value : "");
+export const string = (value) => (typeof value === "string" ? value : "");
 const identifier = (value) =>
   typeof value === "string" || typeof value === "number" ? String(value) : "";
 const hash = (value) =>
@@ -44,7 +38,7 @@ const failedOutput = (item) => {
     (typeof output.metadata?.exit_code === "number" && output.metadata.exit_code !== 0)
   );
 };
-const show = (value, images) => {
+export const show = (value, images) => {
   const safe = images ? extractToolImages(value, images) : value;
   return typeof safe === "string"
     ? safe
@@ -52,7 +46,7 @@ const show = (value, images) => {
       ? ""
       : JSON.stringify(safe, null, 2);
 };
-const text = (value) =>
+export const text = (value) =>
   typeof value === "string"
     ? value
     : list(value)
@@ -74,19 +68,19 @@ const body = (value, images) => {
     ? safe.join("\n")
     : show(safe);
 };
-const withImages = (row, images, input) => {
+export const withImages = (row, images, input) => {
   if (!images.length) return row;
   const parsed = object(parse(input));
-  const path = parsed.file_path ?? parsed.filePath;
+  const path = parsed.file_path ?? parsed.path ?? parsed.filePath;
   return {
     ...row,
     toolImages: images,
     ...(typeof path === "string" ? { toolImagePath: path } : {}),
   };
 };
-const join = (...values) =>
+export const join = (...values) =>
   values.filter((value) => typeof value === "string" && value.length).join("\n\n");
-const stamp = (value) =>
+export const stamp = (value) =>
   typeof value === "string" || typeof value === "number" ? { timestamp: value } : {};
 const taskStatus = (value) =>
   value === "inProgress"
@@ -94,14 +88,14 @@ const taskStatus = (value) =>
     : ["pending", "in_progress", "completed"].includes(value)
       ? value
       : undefined;
-const toolStatus = (value, failed = false) =>
+export const toolStatus = (value, failed = false) =>
   failed || ["failed", "error", "declined", "interrupted"].includes(value)
     ? "failed"
     : value === "completed"
       ? "completed"
       : "running";
 
-function taskList(values, prefix) {
+export function taskList(values, prefix) {
   const occurrences = new Map();
   return list(values).flatMap((value) => {
     const entry = object(value);
@@ -525,73 +519,4 @@ export function normalizeCodexRecords(records) {
     }
   });
   return { messages, tasks };
-}
-
-/** OpenCode `export` session envelope. Reasoning and synthetic prompt parts stay internal. */
-export function normalizeOpenCode(exported) {
-  const messages = new Map();
-  let tasks = [];
-  list(exported?.messages).forEach((message, messageIndex) => {
-    const info = object(message?.info);
-    if (!["user", "assistant"].includes(info.role)) return;
-    list(message?.parts).forEach((part, index) => {
-      if (!part) return;
-      const id =
-        identifier(part.id) ||
-        `${identifier(info.id) || `opencode:${messageIndex}`}:${index}`;
-      const timestamp = stamp(info.time?.created);
-      if (part.type === "text" && !part.synthetic && !part.ignored && string(part.text)) {
-        messages.set(id, {
-          id,
-          role: info.role,
-          text: part.text,
-          ...timestamp,
-        });
-      }
-      if (part.type === "tool" && info.role === "assistant") {
-        const state = object(part.state);
-        const status = toolStatus(state.status);
-        const images = [];
-        messages.set(
-          id,
-          withImages(
-            {
-              id,
-              role: "tool",
-              toolName: string(part.tool) || "Tool",
-              ...toolFileChanges(
-                part.tool,
-                state.input,
-                status === "completed" ? state.metadata : {},
-              ),
-              text: join(
-                show(state.input, images),
-                body(state.output, images),
-                attachmentPlaceholders(state.attachments, images),
-                show(state.error, images),
-              ),
-              status,
-              ...timestamp,
-            },
-            images,
-            state.input,
-          ),
-        );
-        const input = object(parse(state.input));
-        if (
-          part.tool === "todowrite" &&
-          status !== "failed" &&
-          Array.isArray(input.todos)
-        )
-          tasks = taskList(input.todos, "opencode-todo");
-      }
-    });
-    const failure = openCodeErrorMessage(info);
-    if (failure) messages.set(failure.id, failure);
-  });
-  if (Array.isArray(exported?.todos)) tasks = taskList(exported.todos, "opencode-todo");
-  return {
-    messages: markOpenCodeInput([...messages.values()], list(exported?.messages)),
-    tasks,
-  };
 }

@@ -11,8 +11,8 @@ import {
   normalizeClaude,
   normalizeCodex,
   normalizeCodexRecords,
-  normalizeOpenCode,
 } from "../../server/features/chat/history-parsers.js";
+import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
 import { changePreview } from "../../web/features/chat/file-change-preview.js";
 const path = "src/example.ts";
 const before = "/* title\n * unchanged */\nconst café = 1;\n";
@@ -57,15 +57,16 @@ const claude = (output) => [
 const opencode = (status, metadata = {}) => ({
   messages: [
     {
-      info: { role: "assistant" },
-      parts: [
+      id: "msg_a",
+      type: "assistant",
+      content: [
         {
           id: "edit",
           type: "tool",
-          tool: "edit",
+          name: "edit",
           state: {
             status,
-            input: { filePath: path, oldString: before, newString: after },
+            input: { path, oldString: before, newString: after },
             metadata,
           },
         },
@@ -107,11 +108,15 @@ test("provider edit records retain equivalent rows and independent completion st
       .map(({ kind, text }) => ({ kind, text })),
     expected.rows,
   );
-  const o = normalizeOpenCode(opencode("completed", { diff: patch })).messages[0];
-  assert.equal(o.fileChanges[0].provenance, "patch");
+  const files = [{ file: path, patch, status: "modified" }];
+  // `diff`: a session that OpenCode 1 recorded.
+  for (const metadata of [{ files }, { diff: patch }]) {
+    const [o] = normalizeOpenCode(opencode("completed", metadata)).messages;
+    assert.equal(o.fileChanges[0].provenance, "patch");
+    assert.equal(o.fileChanges[0].path, path);
+  }
   assert.equal(
-    normalizeOpenCode(opencode("error", { diff: patch })).messages[0].fileChanges[0]
-      .provenance,
+    normalizeOpenCode(opencode("error", { files })).messages[0].fileChanges[0].provenance,
     "excerpt",
   );
 });
@@ -157,12 +162,17 @@ test("patch files cover creations, deletion summaries and renames without invent
   assert.equal(files[1].rows.length, 0);
   assert.equal(files[2].movePath, "to.py");
   assert.equal(files[0].rows[0].newLine, undefined);
+  // OpenCode's result names a moved file by its new path only.
+  const move = command.replace("\n@@", "\n*** Move to: renamed.ts\n@@");
   const native = toolFileChanges(
-    "apply_patch",
-    { patchText: command },
-    { files: [{ filePath: path, type: "move", movePath: "renamed.ts", patch }] },
+    "patch",
+    { patchText: move },
+    { files: [{ file: "renamed.ts", status: "modified", patch }] },
   ).fileChanges[0];
-  assert.equal(native.operation, "rename");
+  assert.deepEqual(
+    [native.operation, native.path, native.movePath],
+    ["rename", path, "renamed.ts"],
+  );
   assert.equal(native.provenance, "patch");
 });
 test("unknown writes remain previews and replacement excerpts never claim full-file positions", () => {

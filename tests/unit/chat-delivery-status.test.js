@@ -242,10 +242,10 @@ test("native text evidence is not used for event-confirmed deliveries", () => {
     observation: { generation: 1, hash: "h", startedAt: 0, baseline: [] },
   };
   const input = { generation: 1, queue: ["h"] };
-  assert.equal(nativeDeliveryStates([item], [], input, "codex").size, 0);
+  assert.equal(nativeDeliveryStates([item], [], input).size, 0);
   const legacy = { ...item, confirmation: "text" };
   assert.equal(
-    nativeDeliveryStates([legacy], [], input, "codex").get("first").state,
+    nativeDeliveryStates([legacy], [], input).get("first").state,
     "nativeQueued",
   );
 });
@@ -261,25 +261,19 @@ test("a server-accepted message always gets the accepted badge", () => {
   };
   const row = { id: "row", role: "user", text: "hello", timestamp: 5 };
   // No native input, a stopped session and no text observation: still accepted.
-  assert.deepEqual(nativeDeliveryStates([item], [], null, "claude", false).get("first"), {
+  assert.deepEqual(nativeDeliveryStates([item], [], null, false).get("first"), {
     state: "nativeAccepted",
     messageId: null,
   });
   // Placed at the matched native row, like the text-based fallback.
-  assert.deepEqual(nativeDeliveryStates([item], [row], null, "codex").get("first"), {
+  assert.deepEqual(nativeDeliveryStates([item], [row], null).get("first"), {
     state: "nativeAccepted",
     messageId: "row",
   });
   const saved = { ...item, matchedMessageId: "row" };
-  assert.equal(
-    nativeDeliveryStates([saved], [], null, "claude").get("first").messageId,
-    "row",
-  );
+  assert.equal(nativeDeliveryStates([saved], [], null).get("first").messageId, "row");
   // A local command keeps its brief notice and gets no badge.
-  assert.equal(
-    nativeDeliveryStates([{ ...item, command: true }], [row], null, "claude").size,
-    0,
-  );
+  assert.equal(nativeDeliveryStates([{ ...item, command: true }], [row], null).size, 0);
 });
 
 test("every shown confirmation view has German and English copy", async () => {

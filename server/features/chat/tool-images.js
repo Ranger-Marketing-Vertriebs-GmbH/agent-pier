@@ -38,16 +38,16 @@ export function imagePlaceholders(value, images) {
   return placeholdersFrom(images, start);
 }
 const dataUrl = /^data:([^;,]+);base64,([A-Za-z0-9+/]+={0,2})$/;
-// OpenCode tools (for example read) report images as file attachments with a
-// base64 data URL beside a plain string output.
+// OpenCode tools (for example read) report images as `file` blocks with a base64 data
+// URL beside the text blocks of their output.
 export function attachmentPlaceholders(attachments, images) {
   if (!Array.isArray(attachments)) return "";
   const start = images.length;
   for (const attachment of attachments) {
     if (!record(attachment) || attachment.type !== "file") continue;
-    if (!TOOL_IMAGE_TYPES.has(attachment.mime) || typeof attachment.url !== "string")
+    if (!TOOL_IMAGE_TYPES.has(attachment.mime) || typeof attachment.uri !== "string")
       continue;
-    const match = dataUrl.exec(attachment.url);
+    const match = dataUrl.exec(attachment.uri);
     if (match && match[1] === attachment.mime)
       images.push({ mime: attachment.mime, data: match[2] });
   }

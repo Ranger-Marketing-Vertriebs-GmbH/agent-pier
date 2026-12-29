@@ -1,0 +1,1438 @@
+[
+  {
+    "id": "msg_2c2bf6e120016L7cjZlMiczbsE",
+    "time": {
+      "created": 1798563655337
+    },
+    "text": "hello",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf6eac001s1hreLeDX2S17M",
+    "time": {
+      "created": 1798563655341,
+      "firstToken": 1798563655352,
+      "streamed": 1798563655354,
+      "completed": 1798563655354
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "SPIKE-OK"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf6ebc0011XdymcGATKLPjO",
+    "time": {
+      "created": 1798563655356
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bf7185001R77gL0c3JGFMiz",
+    "time": {
+      "created": 1798563656077
+    },
+    "text": "TOOL:shell {\"command\":\"echo spike > perm.txt; cat perm.txt\",\"description\":\"write\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf7190001ZKmTKHQQqmZNRV",
+    "time": {
+      "created": 1798563656082,
+      "firstToken": 1798563656085,
+      "streamed": 1798563656088,
+      "completed": 1798563656332
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike1",
+        "name": "shell",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "command": "echo spike > perm.txt; cat perm.txt",
+            "description": "write"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "spike\n"
+            }
+          ],
+          "metadata": {
+            "status": "completed",
+            "truncated": false,
+            "exit": 0
+          }
+        },
+        "time": {
+          "created": 1798563656086,
+          "ran": 1798563656087,
+          "completed": 1798563656331
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf7291001qWCY12tMAV1W8I",
+    "time": {
+      "created": 1798563656339,
+      "firstToken": 1798563656342,
+      "streamed": 1798563656344,
+      "completed": 1798563656345
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "TOOL-DONE"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf729a001HuHdFrGCK30cf7",
+    "time": {
+      "created": 1798563656346
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bf744c001oeQi5zoh5ShhB6",
+    "time": {
+      "created": 1798563656784
+    },
+    "text": "TOOL:write {\"path\":\"a.txt\",\"content\":\"one\\ntwo\\n\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf7451001p6y2QWYWFSf3o4",
+    "time": {
+      "created": 1798563656786,
+      "firstToken": 1798563656788,
+      "streamed": 1798563656790,
+      "completed": 1798563656792
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike2",
+        "name": "write",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "path": "a.txt",
+            "content": "one\ntwo\n"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Created file successfully: a.txt"
+            }
+          ],
+          "metadata": {
+            "files": [
+              {
+                "file": "a.txt",
+                "patch": "Index: a.txt\n===================================================================\n--- a.txt\n+++ a.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n",
+                "status": "added",
+                "additions": 2,
+                "deletions": 0
+              }
+            ],
+            "truncated": false
+          }
+        },
+        "time": {
+          "created": 1798563656789,
+          "ran": 1798563656790,
+          "completed": 1798563656792
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf745b0016Zh2x5U4O7C15K",
+    "time": {
+      "created": 1798563656797,
+      "firstToken": 1798563656800,
+      "streamed": 1798563656801,
+      "completed": 1798563656801
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "TOOL-DONE"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf7463001YHHjRtofd5b7nb",
+    "time": {
+      "created": 1798563656803
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bf7713001YS1Gsn8d4u6ZPk",
+    "time": {
+      "created": 1798563657496
+    },
+    "text": "TOOL:edit {\"path\":\"a.txt\",\"oldString\":\"two\",\"newString\":\"three\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf771a001wZ0vRdzjB0gTpD",
+    "time": {
+      "created": 1798563657500,
+      "firstToken": 1798563657503,
+      "streamed": 1798563657505,
+      "completed": 1798563657508
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike3",
+        "name": "edit",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "path": "a.txt",
+            "oldString": "two",
+            "newString": "three"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Edited a.txt (1 replacement)"
+            }
+          ],
+          "metadata": {
+            "files": [
+              {
+                "file": "a.txt",
+                "patch": "Index: a.txt\n===================================================================\n--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n",
+                "status": "modified",
+                "additions": 1,
+                "deletions": 1
+              }
+            ],
+            "truncated": false
+          }
+        },
+        "time": {
+          "created": 1798563657504,
+          "ran": 1798563657505,
+          "completed": 1798563657507
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf7727001eZ5U3vdZjm4AGr",
+    "time": {
+      "created": 1798563657512,
+      "firstToken": 1798563657515,
+      "streamed": 1798563657516,
+      "completed": 1798563657516
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "TOOL-DONE"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf772e00195nWw7HEN9Sd3g",
+    "time": {
+      "created": 1798563657518
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bf79e3001Py8iNMPn0t2W6E",
+    "time": {
+      "created": 1798563658218
+    },
+    "text": "TOOL:read {\"path\":\"dot.png\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf79ed001VMWfHksNQPx99B",
+    "time": {
+      "created": 1798563658222,
+      "firstToken": 1798563658225,
+      "streamed": 1798563658227,
+      "completed": 1798563658238
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike4",
+        "name": "read",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "path": "dot.png"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Image read successfully: dot.png [image/png]"
+            },
+            {
+              "type": "file",
+              "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+              "mime": "image/png",
+              "name": "dot.png"
+            }
+          ],
+          "metadata": {
+            "truncated": false
+          }
+        },
+        "time": {
+          "created": 1798563658226,
+          "ran": 1798563658227,
+          "completed": 1798563658237
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf7a02001T8OpxZpgw4ZCkW",
+    "time": {
+      "created": 1798563658243,
+      "firstToken": 1798563658246,
+      "streamed": 1798563658247,
+      "completed": 1798563658247
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "SPIKE-OK"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf7a09001630LVyRzywmODc",
+    "time": {
+      "created": 1798563658249
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bf7caf001gX134FO0Cdz2vo",
+    "time": {
+      "created": 1798563658933
+    },
+    "text": "TOOL:shell {\"command\":\"rm perm.txt\",\"description\":\"remove\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf7cb7001rZiha8h5sMzs9B",
+    "time": {
+      "created": 1798563658937,
+      "firstToken": 1798563658940,
+      "streamed": 1798563658942,
+      "completed": 1798563658995
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike5",
+        "name": "shell",
+        "executed": false,
+        "state": {
+          "status": "error",
+          "input": {
+            "command": "rm perm.txt",
+            "description": "remove"
+          },
+          "error": {
+            "type": "aborted",
+            "message": "The user declined this tool call"
+          }
+        },
+        "time": {
+          "created": 1798563658940,
+          "ran": 1798563658942,
+          "completed": 1798563658994
+        }
+      }
+    ],
+    "finish": "error",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "error": {
+      "type": "aborted",
+      "message": "Step interrupted"
+    }
+  },
+  {
+    "id": "msg_2c2bf7cf5001iDhsEDGc7xJ9PA",
+    "time": {
+      "created": 1798563658997
+    },
+    "type": "idle",
+    "outcome": "interrupted"
+  },
+  {
+    "id": "msg_2c2bf7fbf001vYBTCMhMa0sHkq",
+    "time": {
+      "created": 1798563659721
+    },
+    "text": "TOOL:question {\"questions\":[{\"question\":\"Pick one\",\"header\":\"Pick\",\"options\":[{\"label\":\"A\",\"description\":\"a\"},{\"label\":\"B\",\"description\":\"b\"}]}]}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf7fcb001AcjVmFzt301QkT",
+    "time": {
+      "created": 1798563659725,
+      "firstToken": 1798563659729,
+      "streamed": 1798563659731,
+      "completed": 1798563659784
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike6",
+        "name": "question",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "questions": [
+              {
+                "question": "Pick one",
+                "header": "Pick",
+                "options": [
+                  {
+                    "label": "A",
+                    "description": "a"
+                  },
+                  {
+                    "label": "B",
+                    "description": "b"
+                  }
+                ]
+              }
+            ]
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "User has answered your questions: \"Pick one\"=\"A\". You can now continue with the user's answers in mind."
+            }
+          ],
+          "metadata": {
+            "answers": [["A"]],
+            "truncated": false
+          }
+        },
+        "time": {
+          "created": 1798563659729,
+          "ran": 1798563659731,
+          "completed": 1798563659783
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf800d001lTWz77qTadUTFw",
+    "time": {
+      "created": 1798563659790,
+      "firstToken": 1798563659793,
+      "streamed": 1798563659795,
+      "completed": 1798563659795
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "TOOL-DONE"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf8016001dByzzMmrmOrFe7",
+    "time": {
+      "created": 1798563659798
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bf82e30017WUSAPK0UEN5DI",
+    "time": {
+      "created": 1798563660525
+    },
+    "text": "TOOL:subagent {\"agent\":\"general\",\"description\":\"sub task\",\"prompt\":\"SLOW hi\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bf82f0001KLCnBGKLMI3w8V",
+    "time": {
+      "created": 1798563660529,
+      "firstToken": 1798563666534,
+      "streamed": 1798563666537,
+      "completed": 1798563666543
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike7",
+        "name": "subagent",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "agent": "general",
+            "description": "sub task",
+            "prompt": "SLOW hi"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The subagent is working in the background (sessionID: ses_d3d406595ffey01UGuOqXKfEDe). You will receive a <background-result kind=\"subagent\"> message when it goes idle.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."
+            }
+          ],
+          "metadata": {
+            "sessionID": "ses_d3d406595ffey01UGuOqXKfEDe",
+            "status": "running",
+            "truncated": false
+          }
+        },
+        "time": {
+          "created": 1798563666535,
+          "ran": 1798563666536,
+          "completed": 1798563666543
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf9a730012MeZigNpOs9iOL",
+    "time": {
+      "created": 1798563666549,
+      "firstToken": 1798563666557,
+      "streamed": 1798563666558,
+      "completed": 1798563666559
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "TOOL-DONE"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bf9a81001Ba7MQW7z5h89e6",
+    "time": {
+      "created": 1798563666561
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bf9a6e002HF9Ibf0u6BqhQc",
+    "metadata": {
+      "source": "subagent",
+      "childID": "ses_d3d406595ffey01UGuOqXKfEDe",
+      "agent": "General",
+      "state": "completed"
+    },
+    "time": {
+      "created": 1798563672567
+    },
+    "text": "<background-result kind=\"subagent\" sessionID=\"ses_d3d406595ffey01UGuOqXKfEDe\" state=\"completed\" description=\"sub task\">\nSPIKE-OK\n</background-result>",
+    "description": "sub task",
+    "type": "synthetic"
+  },
+  {
+    "id": "msg_2c2bfb1f8001KteS97oeuKobmT",
+    "time": {
+      "created": 1798563672570,
+      "firstToken": 1798563672572,
+      "streamed": 1798563672573,
+      "completed": 1798563672573
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "SPIKE-OK"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfb1fe001nTt3KlNqCdq8qe",
+    "time": {
+      "created": 1798563672574
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bfb3bc001vMEDHFFOhg7hkj",
+    "time": {
+      "created": 1798563673029
+    },
+    "text": "TOOL:subagent {\"agent\":\"general\",\"description\":\"stopped task\",\"prompt\":\"SLOW stop\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bfb3c8001jF71ys1m5Kf5JN",
+    "time": {
+      "created": 1798563673034,
+      "firstToken": 1798563679042,
+      "streamed": 1798563679048,
+      "completed": 1798563679057
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike8",
+        "name": "subagent",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "agent": "general",
+            "description": "stopped task",
+            "prompt": "SLOW stop"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The subagent is working in the background (sessionID: ses_d3d4034b5ffe95gu3p1si33j5l). You will receive a <background-result kind=\"subagent\"> message when it goes idle.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."
+            }
+          ],
+          "metadata": {
+            "sessionID": "ses_d3d4034b5ffe95gu3p1si33j5l",
+            "status": "running",
+            "truncated": false
+          }
+        },
+        "time": {
+          "created": 1798563679044,
+          "ran": 1798563679047,
+          "completed": 1798563679056
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfcb56001sbWps4TbPY9i4r",
+    "time": {
+      "created": 1798563679064,
+      "firstToken": 1798563679077,
+      "streamed": 1798563679078,
+      "completed": 1798563679078
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "TOOL-DONE"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfcb6e001ZlKtaKBT7y8fTm",
+    "time": {
+      "created": 1798563679086
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bfcb4f002KuWH5JvP38GNab",
+    "metadata": {
+      "source": "subagent",
+      "childID": "ses_d3d4034b5ffe95gu3p1si33j5l",
+      "agent": "General",
+      "state": "cancelled"
+    },
+    "time": {
+      "created": 1798563679096
+    },
+    "text": "<background-result kind=\"subagent\" sessionID=\"ses_d3d4034b5ffe95gu3p1si33j5l\" state=\"cancelled\" description=\"stopped task\">\nSubagent cancelled\n</background-result>",
+    "description": "stopped task",
+    "type": "synthetic"
+  },
+  {
+    "id": "msg_2c2bfcb7a001Zdo0HUw69vcCLg",
+    "time": {
+      "created": 1798563679099,
+      "firstToken": 1798563679102,
+      "streamed": 1798563679103,
+      "completed": 1798563679103
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "SPIKE-OK"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfcb81001HrFryWhIT2171v",
+    "time": {
+      "created": 1798563679105
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bfce3b001WBbxd5hoGXvghy",
+    "time": {
+      "created": 1798563679811
+    },
+    "text": "SLOW interrupted",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bfce460014gqeu1fgKYSBjD",
+    "time": {
+      "created": 1798563679816,
+      "completed": 1798563681317
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "spike-model",
+      "providerID": "spike"
+    },
+    "content": [],
+    "finish": "error",
+    "error": {
+      "type": "aborted",
+      "message": "Step interrupted"
+    }
+  },
+  {
+    "id": "msg_2c2bfd427001XqHqwRNKFHdU8E",
+    "time": {
+      "created": 1798563681319
+    },
+    "type": "idle",
+    "outcome": "interrupted"
+  },
+  {
+    "id": "msg_2c2bfd6e9001nVpeMTxzIpd8Tt",
+    "time": {
+      "created": 1798563682025
+    },
+    "type": "model-switched",
+    "model": {
+      "id": "other-model",
+      "providerID": "spike"
+    }
+  },
+  {
+    "id": "msg_2c2bfd6ed001iKa9N3Yx4AJRN6",
+    "time": {
+      "created": 1798563682036
+    },
+    "text": "read the attachment",
+    "files": [
+      {
+        "data": "QVRUQUNIRUQ=",
+        "mime": "text/plain",
+        "source": {
+          "type": "uri",
+          "uri": "file:///work/note.txt"
+        },
+        "name": "note.txt"
+      }
+    ],
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bfd6f6001IIJo0SIdePbOic",
+    "time": {
+      "created": 1798563682040,
+      "firstToken": 1798563682043,
+      "streamed": 1798563682045,
+      "completed": 1798563682045
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "other-model",
+      "providerID": "spike",
+      "variant": "default"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "SPIKE-OK"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfd6ff001b14eqL61wifO0I",
+    "time": {
+      "created": 1798563682047
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bfd9b7001cjUYP27wwMUCiK",
+    "time": {
+      "created": 1798563682743
+    },
+    "type": "model-switched",
+    "model": {
+      "id": "gpt-5.2-codex",
+      "providerID": "spike"
+    },
+    "previous": {
+      "id": "other-model",
+      "providerID": "spike",
+      "variant": "default"
+    }
+  },
+  {
+    "id": "msg_2c2bfd9bb0016SXcTnk6q0UYuv",
+    "time": {
+      "created": 1798563682754
+    },
+    "text": "TOOL:patch {\"patchText\":\"*** Begin Patch\\n*** Add File: p.txt\\n+hi\\n*** Update File: note.txt\\n@@\\n-ATTACHED\\n+CHANGED\\n*** End Patch\"}",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bfd9c5001weUvHTDu8AKGoy",
+    "time": {
+      "created": 1798563682759,
+      "firstToken": 1798563682763,
+      "streamed": 1798563682765,
+      "completed": 1798563682768
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "gpt-5.2-codex",
+      "providerID": "spike",
+      "variant": "default"
+    },
+    "content": [
+      {
+        "type": "tool",
+        "id": "call_spike9",
+        "name": "patch",
+        "executed": false,
+        "state": {
+          "status": "completed",
+          "input": {
+            "patchText": "*** Begin Patch\n*** Add File: p.txt\n+hi\n*** Update File: note.txt\n@@\n-ATTACHED\n+CHANGED\n*** End Patch"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Success. Updated the following files:\nA p.txt\nM note.txt"
+            }
+          ],
+          "metadata": {
+            "files": [
+              {
+                "file": "p.txt",
+                "patch": "Index: /work/p.txt\n===================================================================\n--- /work/p.txt\n+++ /work/p.txt\n@@ -0,0 +1,1 @@\n+hi\n",
+                "status": "added",
+                "additions": 1,
+                "deletions": 0
+              },
+              {
+                "file": "note.txt",
+                "patch": "Index: /work/note.txt\n===================================================================\n--- /work/note.txt\n+++ /work/note.txt\n@@ -1,1 +1,1 @@\n-ATTACHED\n\\ No newline at end of file\n+CHANGED\n",
+                "status": "modified",
+                "additions": 1,
+                "deletions": 1
+              }
+            ],
+            "truncated": false
+          }
+        },
+        "time": {
+          "created": 1798563682764,
+          "ran": 1798563682765,
+          "completed": 1798563682768
+        }
+      }
+    ],
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfd9d30011znS2LHUPBNxcL",
+    "time": {
+      "created": 1798563682773,
+      "firstToken": 1798563682775,
+      "streamed": 1798563682776,
+      "completed": 1798563682777
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "gpt-5.2-codex",
+      "providerID": "spike",
+      "variant": "default"
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "TOOL-DONE"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 12,
+      "output": 3,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfd9da0017057eo2576H3JU",
+    "time": {
+      "created": 1798563682778
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bfdc80001SitW83FwGWjyxy",
+    "time": {
+      "created": 1798563683456
+    },
+    "type": "model-switched",
+    "model": {
+      "id": "mix-model",
+      "providerID": "mix"
+    },
+    "previous": {
+      "id": "gpt-5.2-codex",
+      "providerID": "spike",
+      "variant": "default"
+    }
+  },
+  {
+    "id": "msg_2c2bfdc82001A1XQosPPlk0QnF",
+    "time": {
+      "created": 1798563683463
+    },
+    "text": "reason about it",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bfdc890013EgW9LZdFj9VUr",
+    "time": {
+      "created": 1798563683467,
+      "firstToken": 1798563683470,
+      "streamed": 1798563683472,
+      "completed": 1798563683473
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "mix-model",
+      "providerID": "mix",
+      "variant": "default"
+    },
+    "content": [
+      {
+        "type": "reasoning",
+        "text": "thinking it over",
+        "native": {
+          "reasoningField": "reasoning_content"
+        },
+        "time": {
+          "created": 1798563683470,
+          "completed": 1798563683471
+        }
+      },
+      {
+        "type": "text",
+        "text": "Reasoned answer"
+      }
+    ],
+    "finish": "stop",
+    "rawFinish": "stop",
+    "cost": 0,
+    "tokens": {
+      "input": 40,
+      "output": 20,
+      "reasoning": 10,
+      "cache": {
+        "read": 60,
+        "write": 0
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfdc92001xTLF7pcOjxPVdx",
+    "time": {
+      "created": 1798563683474
+    },
+    "type": "idle",
+    "outcome": "succeeded"
+  },
+  {
+    "id": "msg_2c2bfdf5f002Ve5uih3VS2c66f",
+    "metadata": {
+      "background": true
+    },
+    "time": {
+      "created": 1798563684191,
+      "completed": 1798563684196
+    },
+    "type": "shell",
+    "shellID": "sh_2c2bfdf5a0010o0Ox54HTY8bLu",
+    "command": "echo typed",
+    "status": "exited",
+    "exit": 0,
+    "output": {
+      "output": "typed\n",
+      "cursor": 6,
+      "size": 6,
+      "truncated": false
+    }
+  },
+  {
+    "id": "msg_2c2bfe548001ba2Wp2ybAuJCIi",
+    "time": {
+      "created": 1798563685704
+    },
+    "type": "model-switched",
+    "model": {
+      "id": "bad-model",
+      "providerID": "bad"
+    },
+    "previous": {
+      "id": "mix-model",
+      "providerID": "mix",
+      "variant": "default"
+    }
+  },
+  {
+    "id": "msg_2c2bfdf65001Qj7nnT5DVVigqX",
+    "metadata": {
+      "source": "shell",
+      "shellID": "sh_2c2bfdf5a0010o0Ox54HTY8bLu",
+      "state": "completed",
+      "truncated": false,
+      "exit": 0
+    },
+    "time": {
+      "created": 1798563685716
+    },
+    "text": "The following shell command was executed by the user:\n<background-result kind=\"shell\" id=\"sh_2c2bfdf5a0010o0Ox54HTY8bLu\" state=\"completed\" command=\"echo typed\">\ntyped\n\n</background-result>",
+    "type": "synthetic"
+  },
+  {
+    "id": "msg_2c2bfe54d00131DVtUQ5Ida07O",
+    "time": {
+      "created": 1798563685716
+    },
+    "text": "refused",
+    "type": "user"
+  },
+  {
+    "id": "msg_2c2bfe557001s2zn74kuURAuYs",
+    "time": {
+      "created": 1798563685721,
+      "completed": 1798563685725
+    },
+    "type": "assistant",
+    "agent": "build",
+    "model": {
+      "id": "bad-model",
+      "providerID": "bad",
+      "variant": "default"
+    },
+    "content": [],
+    "finish": "error",
+    "error": {
+      "type": "provider.auth",
+      "message": "Incorrect API key provided.",
+      "status": 401,
+      "response": {
+        "body": "{\"error\":{\"message\":\"Incorrect API key provided.\",\"type\":\"invalid_request_error\",\"code\":\"invalid_api_key\"}}"
+      }
+    }
+  },
+  {
+    "id": "msg_2c2bfe55e0017Qw5fdrQJPPFk4",
+    "time": {
+      "created": 1798563685727
+    },
+    "type": "idle",
+    "outcome": "failed",
+    "error": {
+      "type": "provider.auth",
+      "message": "Incorrect API key provided.",
+      "status": 401,
+      "response": {
+        "body": "{\"error\":{\"message\":\"Incorrect API key provided.\",\"type\":\"invalid_request_error\",\"code\":\"invalid_api_key\"}}"
+      }
+    }
+  }
+]

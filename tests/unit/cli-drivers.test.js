@@ -8,8 +8,8 @@ import { cliDriver } from "../../server/features/clis/drivers.js";
 import {
   normalizeClaude,
   normalizeCodex,
-  normalizeOpenCode,
 } from "../../server/features/chat/history-parsers.js";
+import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
 import {
   observeClaude,
   observeCodex,
@@ -176,9 +176,10 @@ test("history watchRoots name the folders a chat without sources discovers", () 
   assert.deepEqual(cliDriver("claude").history.watchRoots(env, "/h", undefined), [
     "/p/claude/projects",
   ]);
+  // Its server reports changes; an export writes to the data folder itself.
   assert.deepEqual(
     cliDriver("opencode").history.watchRoots({ XDG_DATA_HOME: "/p/data" }, "/h", "/w"),
-    ["/p/data/opencode"],
+    [],
   );
 });
 

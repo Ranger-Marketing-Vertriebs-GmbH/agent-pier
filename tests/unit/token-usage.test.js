@@ -119,33 +119,23 @@ test("Codex totals are taken as reported, reasoning stays a subset of output and
 });
 
 test("OpenCode totals add reasoning and both cache counts and carry real cost", () => {
-  const totals = openCodeTotals(
-    {
-      cost: 0.4321,
-      tokens_input: 100,
-      tokens_output: 50,
-      tokens_reasoning: 25,
-      tokens_cache_read: 400,
-      tokens_cache_write: 10,
-    },
-    1759312800000,
-  );
+  const totals = openCodeTotals({
+    cost: 0.4321,
+    tokens: { input: 100, output: 50, reasoning: 25, cache: { read: 400, write: 10 } },
+    time: { created: 1, updated: 1759312800000 },
+  });
   assert.equal(totals.totalTokens, 585);
   assert.deepEqual(totals.cost, { usd: 0.4321, scope: "session" });
   assert.equal(totals.observedAt, "2025-10-01T10:00:00.000Z");
   const partial = openCodeTotals({
     cost: null,
-    tokens_input: 1,
-    tokens_output: null,
-    tokens_reasoning: 0,
-    tokens_cache_read: 0,
-    tokens_cache_write: 0,
+    tokens: { input: 1, output: null, reasoning: 0, cache: { read: 0, write: 0 } },
   });
   assert.equal(partial.totalTokens, null);
   assert.equal(partial.outputTokens, null);
   assert.equal(partial.cost, null);
   // No price configured: OpenCode reports 0 after real use, which is no known cost.
-  const unpriced = openCodeTotals({ cost: 0, tokens_input: 2000, tokens_output: 300 });
+  const unpriced = openCodeTotals({ cost: 0, tokens: { input: 2000, output: 300 } });
   assert.equal(unpriced.cost, null);
   assert.equal(unpriced.inputTokens, 2000);
 });

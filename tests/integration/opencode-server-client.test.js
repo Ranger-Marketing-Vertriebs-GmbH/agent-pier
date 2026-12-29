@@ -210,6 +210,16 @@ test("a call that never gets an answer ends by timeout or signal", async (t) => 
   assert.deepEqual(timeout.mock.calls[0].arguments, [10000]);
 });
 
+test("an answer over the limit is dropped", async (t) => {
+  const { server, client } = await setup(t);
+  await client.post("/api/session", { id: "ses_one", title: "x".repeat(4096) });
+  await assert.rejects(
+    client.get("/api/session/ses_one", { maxBytes: 4096 }),
+    (error) => error.tooLarge === true && !error.message.includes(server.password),
+  );
+  assert.equal((await client.get("/api/session/ses_one")).data.id, "ses_one");
+});
+
 test("an error carries the server's tag and nothing else of its body", async (t) => {
   const { client } = await setup(t);
   await assert.rejects(client.get("/api/session/ses_missing"), (error) => {

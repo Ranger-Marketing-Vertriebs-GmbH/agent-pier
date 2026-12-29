@@ -4,8 +4,8 @@ import { mockChatStream } from "../helpers/chat-stream-fixture.js";
 import {
   normalizeClaude,
   normalizeCodex,
-  normalizeOpenCode,
 } from "../../server/features/chat/history-parsers.js";
+import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
 const before = "/* multiline\n * comment */\nconst value = 1;\n";
 const after =
   "/* multiline\n * comment */\nconst value = 2;\n" +
@@ -26,15 +26,16 @@ function message(provider) {
     return normalizeOpenCode({
       messages: [
         {
-          info: { role: "assistant" },
-          parts: [
+          id: "msg_a",
+          type: "assistant",
+          content: [
             {
               id: "edit",
               type: "tool",
-              tool: "edit",
+              name: "edit",
               state: {
                 status: "running",
-                input: { filePath: input.file_path, oldString: before, newString: after },
+                input: { path: input.file_path, oldString: before, newString: after },
               },
             },
           ],
