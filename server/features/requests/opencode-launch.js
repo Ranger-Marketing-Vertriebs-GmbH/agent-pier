@@ -9,6 +9,10 @@ import { stripVTControlCharacters } from "node:util";
 import { isMainModule } from "../../lib/is-main-module.js";
 import { closeConnection } from "../../lib/socket-errors.js";
 import { stopOwnedGroup } from "../pipelines/native-owned-group.js";
+import { recordNativeActivity } from "../sessions/native-session-activity.js";
+import { recordNativeSession } from "../sessions/native-session-receipt.js";
+import { NativeRequestChannel } from "./native-channel.js";
+import { followOpenCode } from "./opencode-events.js";
 import { openCodeClient } from "../clis/opencode/server-client.js";
 import {
   removeServerState,
@@ -55,11 +59,10 @@ async function serverInfo(client, { signal, waitMs }) {
  * as it is. The terminal UI would create it with its first prompt only, too late for
  * whoever asks the server about it. A refusal is named and left to the terminal UI.
  */
-async function createSession(client, args, signal) {
-  const at = args.indexOf("--session");
-  if (at < 0) return;
+async function createSession(client, id, signal) {
+  if (!id) return;
   try {
-    await client.post("/api/session", { id: args[at + 1] }, { signal });
+    await client.post("/api/session", { id }, { signal });
   } catch ({ status, tag }) {
     if (signal.aborted) return;
     const reason = [status ?? "no answer", tag].filter(Boolean).join(" ");
@@ -125,6 +128,35 @@ function startServer(launch, { env, port, onGone }) {
   };
 }
 
+/**
+ * Reports what the server says about the session `sessionId` to AgentPier until
+ * `close()` (opencode-events.js). A launch without a binding keeps the terminal
+ * reading and its session.
+ */
+function reportSession({ client, sessionId, env }) {
+  const bound = Boolean(env.AGENTPIER_NATIVE_BINDING_FILE);
+  const channel = new NativeRequestChannel({ env, commands: true });
+  const stop = followOpenCode({
+    client,
+    channel,
+    sessionId,
+    onActivity: (update) => {
+      if (bound) recordNativeActivity(update, env);
+    },
+    // The receipt overrides the session the launch record names (opencode/binding.js).
+    onSession(id) {
+      if (bound) recordNativeSession({ session_id: id }, env, { pid: process.pid });
+      return bound;
+    },
+  });
+  return {
+    close() {
+      stop();
+      channel.close();
+    },
+  };
+}
+
 /** The last lines of a server's output, without control sequences and its password. */
 function outputTail(output, password) {
   const basic = Buffer.from(`opencode:${password}`).toString("base64");
@@ -160,8 +192,11 @@ export async function runOpenCodeLaunch(
   )
     throw Error("Invalid OpenCode launch");
   const stateFile = serverStateFile(file);
+  const at = launch.args.indexOf("--session");
+  const sessionId = at < 0 ? null : launch.args[at + 1];
 
   let server,
+    reports,
     terminal,
     escalation,
     starting = new AbortController(),
@@ -194,7 +229,8 @@ export async function runOpenCodeLaunch(
     // Server and terminal UI read the password here, never from argv.
     const serverEnv = { ...env, OPENCODE_SERVER_PASSWORD: password };
     delete serverEnv.OPENCODE_SERVER_USERNAME;
-    const result = { url, password, env: serverEnv, info: null };
+    const client = openCodeClient({ url, password });
+    const result = { url, password, client, env: serverEnv, info: null };
     if (ending) return result;
     const signals = (starting = new AbortController());
     serverStopped = false;
@@ -208,12 +244,11 @@ export async function runOpenCodeLaunch(
         endTerminal("SIGTERM");
       },
     });
-    const client = openCodeClient({ url, password });
     const info = await serverInfo(client, {
       signal: signals.signal,
       waitMs: deadline - Date.now(),
     });
-    if (info) await createSession(client, launch.args, signals.signal);
+    if (info) await createSession(client, sessionId, signals.signal);
     if (info && !serverStopped) {
       result.info = info;
       server.forget();
@@ -240,8 +275,9 @@ export async function runOpenCodeLaunch(
       process.stderr.write("The OpenCode server did not start.\n");
       return 127;
     }
-    const { url } = started;
+    const { url, client } = started;
     writeServerState(stateFile, { url, password, pid: started.info.pid });
+    if (sessionId) reports = reportSession({ client, sessionId, env });
     terminal = spawn(launch.command, ["--server", url, ...launch.args], {
       cwd: launch.cwd,
       env: started.env,
@@ -257,6 +293,7 @@ export async function runOpenCodeLaunch(
   } finally {
     ending = true;
     clearTimeout(escalation);
+    reports?.close();
     removeServerState(stateFile, password);
     server?.stop();
     await server?.ended();

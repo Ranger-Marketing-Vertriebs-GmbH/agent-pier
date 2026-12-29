@@ -6,7 +6,10 @@ import WebSocket from "ws";
 import { applicationFixture } from "../helpers/application.js";
 import { createCodexProxy } from "../../server/features/requests/codex-proxy.js";
 import { NativeRequestChannel } from "../../server/features/requests/native-channel.js";
-import { streamOpenCodeReplies } from "../../server/features/sessions/opencode-reply-stream.js";
+import { nativePushValue } from "../../server/features/requests/native-push.js";
+import { followOpenCode } from "../../server/features/requests/opencode-events.js";
+import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
+import { fakeOpenCodeServer } from "../helpers/opencode-server-fixture.js";
 import { nextReplies, visibleReplies } from "../../web/features/chat/reply-stream.js";
 
 const sessionId = "reply-stream-fixture";
@@ -143,77 +146,64 @@ test("Codex agent message deltas stream to the chat and give way to the final me
   await until(() => !s.app.chatStreams.replies.runs(sessionId)["item-sub"], "turn end");
 });
 
-test("OpenCode streaming part events reach the chat as stream frames", async (t) => {
+test("OpenCode's reply and the call it writes reach the chat", async (t) => {
   const s = await fixture(t, "opencode");
-  const handlers = new Map();
-  const api = {
-    event: {
-      on: (type, handler) => {
-        handlers.set(type, handler);
-        return () => handlers.delete(type);
-      },
-    },
-    state: {
-      session: { messages: () => [{ id: "msg_1", role: "assistant" }] },
-      part: () => [{ id: "prt_1", type: "text" }],
-    },
-  };
-  const stop = streamOpenCodeReplies(api, s.channel, () => "ses_1");
-  t.after(stop);
+  const server = await fakeOpenCodeServer();
+  const client = openCodeClient(server);
+  await client.post("/api/session", { id: "ses_1" });
+  const stop = followOpenCode({ client, channel: s.channel, sessionId: "ses_1" });
+  t.after(async () => {
+    stop();
+    await server.close();
+  });
   const viewer = connect(t, s.f);
   await until(() => viewer.frames.some((frame) => frame.type === "sync"), "no sync");
-  const emit = (type, properties) => handlers.get(type)({ type, properties });
-  emit("message.updated", {
-    sessionID: "ses_1",
-    info: { id: "msg_1", role: "assistant" },
-  });
-  emit("message.part.updated", {
-    sessionID: "ses_1",
-    part: { id: "prt_1", sessionID: "ses_1", messageID: "msg_1", type: "text", text: "" },
-  });
+  await until(
+    () => server.requests.some(({ path }) => path === "/api/session/active"),
+    "no stream",
+  );
+  const emit = (type, data) =>
+    server.emit(type, { sessionID: "ses_1", assistantMessageID: "msg_1", ...data });
+  const status = () =>
+    viewer.frames.findLast((frame) => frame.type === "live-status")?.status;
+
+  emit("session.tool.input.started", { id: "call_1", name: "edit" });
+  await until(() => status()?.preparing === "edit", "preparing");
+  assert.equal(status().state, "working");
+  emit("session.tool.called", { id: "call_1", input: { path: "secret" } });
+  await until(() => status() === null, "cleared when the call runs");
+  assert.doesNotMatch(JSON.stringify(viewer.frames), /secret/, "name only");
+
+  emit("session.text.started", { ordinal: 0 });
   for (const delta of ["Live ", "Open", "Code"])
-    emit("message.part.delta", {
-      sessionID: "ses_1",
-      messageID: "msg_1",
-      partID: "prt_1",
-      field: "text",
-      delta,
-    });
-  // Reasoning streams a text field too and stays out.
-  emit("message.part.delta", {
-    sessionID: "ses_1",
-    messageID: "msg_1",
-    partID: "prt_reasoning",
-    field: "text",
-    delta: "thinking",
-  });
-  // Another session's parts stay out as well.
-  emit("message.part.delta", {
-    sessionID: "ses_other",
-    messageID: "msg_1",
-    partID: "prt_1",
-    field: "text",
-    delta: "!",
-  });
-  await until(() => viewer.runs().get("prt_1")?.text === "Live OpenCode", "streamed");
-  assert.deepEqual([...viewer.runs().keys()], ["prt_1"]);
-  emit("message.part.updated", {
-    sessionID: "ses_1",
-    part: {
-      id: "prt_1",
-      sessionID: "ses_1",
-      messageID: "msg_1",
-      type: "text",
-      text: "Live OpenCode.",
-      time: { start: 1, end: 2 },
-    },
-  });
+    emit("session.text.delta", { ordinal: 0, delta });
+  // Reasoning and another session's text stay out.
+  emit("session.reasoning.delta", { ordinal: 0, delta: "thinking" });
+  emit("session.text.delta", { sessionID: "ses_other", ordinal: 0, delta: "!" });
+  await until(() => viewer.runs().get("msg_1:0")?.text === "Live OpenCode", "streamed");
+  assert.deepEqual([...viewer.runs().keys()], ["msg_1:0"]);
+  emit("session.text.ended", { ordinal: 0, text: "Live OpenCode." });
   await until(
     () => viewer.frames.some((frame) => frame.type === "stream-end"),
-    "part end",
+    "text end",
   );
-  assert.equal(viewer.runs().get("prt_1").text, "Live OpenCode.");
+  assert.equal(viewer.runs().get("msg_1:0").text, "Live OpenCode.");
   assert.deepEqual(s.app.chatStreams.replies.runs(sessionId), {});
+
+  emit("session.tool.input.started", { id: "call_2", name: "bash" });
+  await until(() => status()?.preparing === "bash", "preparing again");
+  s.channel.close();
+  await until(() => status() === null, "cleared on disconnect");
+});
+
+test("the preparing push is checked", () => {
+  assert.deepEqual(nativePushValue({ type: "preparing", name: "bash" }), {
+    type: "preparing",
+    name: "bash",
+  });
+  assert.deepEqual(nativePushValue({ type: "preparing" }), { type: "preparing" });
+  for (const name of ["", "a\nb", 3, "x".repeat(121)])
+    assert.throws(() => nativePushValue({ type: "preparing", name }));
 });
 
 test("a native owner that disconnects ends its streaming runs", async (t) => {

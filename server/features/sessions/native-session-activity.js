@@ -7,7 +7,7 @@ import { readJson } from "../../../vendor/agentbus/core/fsx.js";
 import { isLaunchFile, launchFile } from "./session-own-folder.js";
 
 // Activity a CLI reports about itself: hooks (Claude Code), the app-server proxy
-// (Codex) or the TUI plugin (OpenCode). "ended" means the CLI said goodbye, so the
+// (Codex) or the server's events (OpenCode). "ended" means the CLI said goodbye, so the
 // reader falls back to the terminal again.
 export const nativeActivityStates = ["working", "idle", "waiting", "ended"];
 const events = new Set([

@@ -106,7 +106,7 @@ export function nativePushValue(message) {
       delta: message.delta,
     };
   }
-  // The tool call the model is writing now (OpenCode plugin), by name; none: over.
+  // The tool call the model is writing now (OpenCode), by name; none: over.
   if (message.type === "preparing") {
     if (
       message.name !== undefined &&

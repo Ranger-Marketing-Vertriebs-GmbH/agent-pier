@@ -17,19 +17,20 @@ export function addHooks({ args }) {
 }
 
 /**
- * The session the launch was started with, and while its server runs that server's
+ * The session the launch was started with, or the one the user opened in the terminal
+ * UI since (its receipt, from requests/opencode-launch.js), and while its server runs that server's
  * `pid` (`starting` until it answers). `forInput` asks for a live one only. Null
  * without a pinned id (a pipeline turn, or a session still running from before
  * OpenCode 2, whose receipt decides).
  */
-export function resolve(ctx, session, { forInput, launch }) {
+export function resolve(ctx, session, { forInput, launch, receipt }) {
   if (!launch?.providerSessionId) return null;
   const running = session.status === "running";
   const server = running ? serverState(sessionServerFile(ctx.dataDir, session.id)) : null;
   if (forInput && !server) return null;
   return {
-    id: launch.providerSessionId,
-    updatedAt: launch.createdAt,
+    id: receipt?.providerSessionId ?? launch.providerSessionId,
+    updatedAt: receipt?.updatedAt ?? launch.createdAt,
     ...(server && { pid: server.pid }),
     ...(running && !server && { starting: true }),
   };
