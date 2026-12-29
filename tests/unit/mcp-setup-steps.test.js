@@ -33,7 +33,9 @@ test("setup steps match the former per-CLI literals", () => {
   const config = JSON.stringify(
     {
       $schema: "https://opencode.ai/config.json",
-      mcp: { agentpier: { type: "remote", url: endpoint, enabled: true } },
+      mcp: {
+        servers: { agentpier: { type: "remote", url: endpoint, disabled: false } },
+      },
     },
     null,
     2,
@@ -41,7 +43,7 @@ test("setup steps match the former per-CLI literals", () => {
   assert.deepEqual(setupSteps("opencode", endpoint), [
     { id: "add", value: config, kind: "config" },
     command("login", "opencode mcp auth agentpier"),
-    command("check", "opencode mcp list\nopencode mcp debug agentpier"),
+    command("check", "opencode mcp list"),
     command("remove", "opencode mcp logout agentpier"),
   ]);
   assert.equal(setupPlan("opencode", endpoint).removeNote, "opencodeRemove");

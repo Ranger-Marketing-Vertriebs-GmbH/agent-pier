@@ -13,7 +13,7 @@
       "XDG_STATE_HOME": "<ROOT>/providers/endpoint/state",
       "XDG_CACHE_HOME": "<ROOT>/providers/endpoint/cache",
       "AGENTPIER_ENDPOINT_API_KEY": "golden-upstream-key-0001",
-      "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"agentpier-endpoint/qwen3\",\"provider\":{\"agentpier-endpoint\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"GPU\",\"options\":{\"baseURL\":\"https://llm.example/v1\",\"headers\":{\"X-Api-Key\":\"{env:AGENTPIER_ENDPOINT_API_KEY}\"}},\"models\":{\"qwen3\":{\"name\":\"Qwen\",\"limit\":{\"context\":65536,\"output\":8192}}}}}}"
+      "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":{\"providerID\":\"agentpier-endpoint\",\"model\":\"qwen3\"},\"providers\":{\"agentpier-endpoint\":{\"name\":\"GPU\",\"package\":\"aisdk:@ai-sdk/openai-compatible\",\"settings\":{\"baseURL\":\"https://llm.example/v1\"},\"headers\":{\"X-Api-Key\":\"{env:AGENTPIER_ENDPOINT_API_KEY}\"},\"models\":{\"qwen3\":{\"name\":\"Qwen\",\"limit\":{\"context\":65536,\"output\":8192}}}}}}"
     },
     "provider": {
       "providerId": "endpoint",
@@ -46,6 +46,6 @@
     "keyVariable": "AGENTPIER_ENDPOINT_API_KEY"
   },
   "files": {
-    "providers/endpoint/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"agentpier-endpoint/qwen3\",\n  \"provider\": {\n    \"agentpier-endpoint\": {\n      \"npm\": \"@ai-sdk/openai-compatible\",\n      \"name\": \"GPU\",\n      \"options\": {\n        \"baseURL\": \"https://llm.example/v1\",\n        \"headers\": {\n          \"X-Api-Key\": \"{env:AGENTPIER_ENDPOINT_API_KEY}\"\n        }\n      },\n      \"models\": {\n        \"qwen3\": {\n          \"name\": \"Qwen\",\n          \"limit\": {\n            \"context\": 65536,\n            \"output\": 8192\n          }\n        }\n      }\n    }\n  }\n}\n"
+    "providers/endpoint/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": {\n    \"providerID\": \"agentpier-endpoint\",\n    \"model\": \"qwen3\"\n  },\n  \"providers\": {\n    \"agentpier-endpoint\": {\n      \"name\": \"GPU\",\n      \"package\": \"aisdk:@ai-sdk/openai-compatible\",\n      \"settings\": {\n        \"baseURL\": \"https://llm.example/v1\"\n      },\n      \"headers\": {\n        \"X-Api-Key\": \"{env:AGENTPIER_ENDPOINT_API_KEY}\"\n      },\n      \"models\": {\n        \"qwen3\": {\n          \"name\": \"Qwen\",\n          \"limit\": {\n            \"context\": 65536,\n            \"output\": 8192\n          }\n        }\n      }\n    }\n  }\n}\n"
   }
 }

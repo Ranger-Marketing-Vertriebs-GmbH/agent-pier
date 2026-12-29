@@ -596,7 +596,7 @@
       "args": [],
       "env": {
         "HOME": "<root>",
-        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"openrouter/anthropic/claude-sonnet-4.6\",\"provider\":{\"openrouter\":{\"options\":{\"apiKey\":\"{env:OPENROUTER_API_KEY}\"},\"models\":{\"anthropic/claude-sonnet-4.6\":{\"name\":\"Claude Sonnet 4.6\",\"limit\":{\"context\":1000000,\"output\":128000}}}}}}",
+        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":{\"providerID\":\"openrouter\",\"model\":\"anthropic/claude-sonnet-4.6\"},\"providers\":{\"openrouter\":{\"settings\":{\"apiKey\":\"{env:OPENROUTER_API_KEY}\"},\"models\":{\"anthropic/claude-sonnet-4.6\":{\"name\":\"Claude Sonnet 4.6\",\"limit\":{\"context\":1000000,\"output\":128000}}}}}}",
         "OPENROUTER_API_KEY": "fixture-provider-key",
         "XDG_CACHE_HOME": "<root>/data/profiles/<account>/providers/openrouter/cache",
         "XDG_CONFIG_HOME": "<root>/data/profiles/<account>/providers/openrouter/config",
@@ -615,7 +615,7 @@
       "args": [],
       "env": {
         "HOME": "<root>",
-        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"zai/glm-5.3\",\"provider\":{\"zai\":{\"options\":{\"apiKey\":\"{env:ZHIPU_API_KEY}\"},\"models\":{\"glm-5.3\":{\"name\":\"GLM-5.3\",\"limit\":{\"context\":1000000,\"output\":131072}}}}}}",
+        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":{\"providerID\":\"zai\",\"model\":\"glm-5.3\"},\"providers\":{\"zai\":{\"settings\":{\"apiKey\":\"{env:ZHIPU_API_KEY}\"},\"models\":{\"glm-5.3\":{\"name\":\"GLM-5.3\",\"limit\":{\"context\":1000000,\"output\":131072}}}}}}",
         "XDG_CACHE_HOME": "<root>/data/profiles/<account>/providers/zai/cache",
         "XDG_CONFIG_HOME": "<root>/data/profiles/<account>/providers/zai/config",
         "XDG_DATA_HOME": "<root>/data/profiles/<account>/providers/zai/data",
@@ -634,7 +634,7 @@
       "args": [],
       "env": {
         "HOME": "<root>",
-        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"zai-coding-plan/glm-5.3\",\"provider\":{\"zai-coding-plan\":{\"options\":{\"apiKey\":\"{env:ZHIPU_API_KEY}\"},\"models\":{\"glm-5.3\":{\"name\":\"GLM-5.3\",\"limit\":{\"context\":1000000,\"output\":131072}}}}}}",
+        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":{\"providerID\":\"zai-coding-plan\",\"model\":\"glm-5.3\"},\"providers\":{\"zai-coding-plan\":{\"settings\":{\"apiKey\":\"{env:ZHIPU_API_KEY}\"},\"models\":{\"glm-5.3\":{\"name\":\"GLM-5.3\",\"limit\":{\"context\":1000000,\"output\":131072}}}}}}",
         "XDG_CACHE_HOME": "<root>/data/profiles/<account>/providers/zai-coding-plan/cache",
         "XDG_CONFIG_HOME": "<root>/data/profiles/<account>/providers/zai-coding-plan/config",
         "XDG_DATA_HOME": "<root>/data/profiles/<account>/providers/zai-coding-plan/data",
@@ -778,7 +778,7 @@
       "env": {
         "AGENTPIER_ENDPOINT_API_KEY": "fixture-endpoint-key",
         "HOME": "<root>",
-        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"agentpier-endpoint/qwen3\",\"provider\":{\"agentpier-endpoint\":{\"npm\":\"@ai-sdk/openai\",\"name\":\"GPU box\",\"options\":{\"baseURL\":\"http://127.0.0.1:11434/v1\",\"apiKey\":\"{env:AGENTPIER_ENDPOINT_API_KEY}\"},\"models\":{\"qwen3\":{\"name\":\"qwen3\",\"limit\":{\"context\":32768,\"output\":8192}}}}}}",
+        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":{\"providerID\":\"agentpier-endpoint\",\"model\":\"qwen3\"},\"providers\":{\"agentpier-endpoint\":{\"name\":\"GPU box\",\"package\":\"aisdk:@ai-sdk/openai\",\"settings\":{\"baseURL\":\"http://127.0.0.1:11434/v1\",\"apiKey\":\"{env:AGENTPIER_ENDPOINT_API_KEY}\"},\"models\":{\"qwen3\":{\"name\":\"qwen3\",\"limit\":{\"context\":32768,\"output\":8192}}}}}}",
         "XDG_CACHE_HOME": "<root>/data/profiles/<account>/providers/endpoint/cache",
         "XDG_CONFIG_HOME": "<root>/data/profiles/<account>/providers/endpoint/config",
         "XDG_DATA_HOME": "<root>/data/profiles/<account>/providers/endpoint/data",
@@ -797,7 +797,7 @@
       "env": {
         "AGENTPIER_ENDPOINT_API_KEY": "fixture-endpoint-key",
         "HOME": "<root>",
-        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"agentpier-endpoint/llama\",\"provider\":{\"agentpier-endpoint\":{\"npm\":\"@ai-sdk/openai\",\"name\":\"GPU box\",\"options\":{\"baseURL\":\"http://127.0.0.1:11434/v1\",\"apiKey\":\"{env:AGENTPIER_ENDPOINT_API_KEY}\"},\"models\":{\"llama\":{\"name\":\"llama\",\"limit\":{\"context\":65536,\"output\":16384}}}}}}",
+        "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":{\"providerID\":\"agentpier-endpoint\",\"model\":\"llama\"},\"providers\":{\"agentpier-endpoint\":{\"name\":\"GPU box\",\"package\":\"aisdk:@ai-sdk/openai\",\"settings\":{\"baseURL\":\"http://127.0.0.1:11434/v1\",\"apiKey\":\"{env:AGENTPIER_ENDPOINT_API_KEY}\"},\"models\":{\"llama\":{\"name\":\"llama\",\"limit\":{\"context\":65536,\"output\":16384}}}}}}",
         "XDG_CACHE_HOME": "<root>/data/profiles/<account>/providers/endpoint/cache",
         "XDG_CONFIG_HOME": "<root>/data/profiles/<account>/providers/endpoint/config",
         "XDG_DATA_HOME": "<root>/data/profiles/<account>/providers/endpoint/data",

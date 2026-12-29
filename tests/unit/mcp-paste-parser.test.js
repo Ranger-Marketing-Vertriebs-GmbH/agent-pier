@@ -109,6 +109,15 @@ test("OpenCode block: command arrays, environment and remote type", () => {
   assert.deepEqual(docs.ignored, [{ key: "oauth", code: "oauth" }]);
 });
 
+test("OpenCode 1 block: the servers directly in `mcp`", () => {
+  const old = JSON.parse(fixture("opencode.json"));
+  const result = parsePaste(JSON.stringify({ mcp: old.mcp.servers }));
+  assert.deepEqual(
+    result.servers.map((server) => server.name),
+    ["local-files", "docs"],
+  );
+});
+
 test("Zed block: command object with path, args and env", () => {
   const server = one(fixture("zed.json"));
   assert.equal(server.draft.registry, "pypi");

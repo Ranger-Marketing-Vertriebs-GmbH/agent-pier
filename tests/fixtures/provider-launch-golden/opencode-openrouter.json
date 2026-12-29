@@ -13,7 +13,7 @@
       "XDG_STATE_HOME": "<ROOT>/providers/openrouter/state",
       "XDG_CACHE_HOME": "<ROOT>/providers/openrouter/cache",
       "OPENROUTER_API_KEY": "golden-upstream-key-0001",
-      "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"openrouter/anthropic/claude-sonnet-4.6\",\"provider\":{\"openrouter\":{\"options\":{\"apiKey\":\"{env:OPENROUTER_API_KEY}\"},\"models\":{\"anthropic/claude-sonnet-4.6\":{\"name\":\"Claude Sonnet 4.6\",\"limit\":{\"context\":1000000,\"output\":128000}}}}}}"
+      "OPENCODE_CONFIG_CONTENT": "{\"$schema\":\"https://opencode.ai/config.json\",\"model\":{\"providerID\":\"openrouter\",\"model\":\"anthropic/claude-sonnet-4.6\"},\"providers\":{\"openrouter\":{\"settings\":{\"apiKey\":\"{env:OPENROUTER_API_KEY}\"},\"models\":{\"anthropic/claude-sonnet-4.6\":{\"name\":\"Claude Sonnet 4.6\",\"limit\":{\"context\":1000000,\"output\":128000}}}}}}"
     },
     "provider": {
       "providerId": "openrouter",
@@ -51,6 +51,6 @@
     "keyVariable": "OPENROUTER_API_KEY"
   },
   "files": {
-    "providers/openrouter/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"openrouter/anthropic/claude-sonnet-4.6\",\n  \"provider\": {\n    \"openrouter\": {\n      \"options\": {\n        \"apiKey\": \"{env:OPENROUTER_API_KEY}\"\n      },\n      \"models\": {\n        \"anthropic/claude-sonnet-4.6\": {\n          \"name\": \"Claude Sonnet 4.6\",\n          \"limit\": {\n            \"context\": 1000000,\n            \"output\": 128000\n          }\n        }\n      }\n    }\n  }\n}\n"
+    "providers/openrouter/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": {\n    \"providerID\": \"openrouter\",\n    \"model\": \"anthropic/claude-sonnet-4.6\"\n  },\n  \"providers\": {\n    \"openrouter\": {\n      \"settings\": {\n        \"apiKey\": \"{env:OPENROUTER_API_KEY}\"\n      },\n      \"models\": {\n        \"anthropic/claude-sonnet-4.6\": {\n          \"name\": \"Claude Sonnet 4.6\",\n          \"limit\": {\n            \"context\": 1000000,\n            \"output\": 128000\n          }\n        }\n      }\n    }\n  }\n}\n"
   }
 }

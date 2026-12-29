@@ -81,7 +81,7 @@ for (const tool of ["claude", "codex", "opencode"])
     } else assert.equal(launch.env.AGENTPIER_ENDPOINT_API_KEY, "endpoint-private-key");
     if (tool === "opencode") {
       const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT);
-      assert.equal(config.provider["agentpier-endpoint"].name, "GPU box");
+      assert.equal(config.providers["agentpier-endpoint"].name, "GPU box");
     }
     if (tool === "codex") {
       const config = parseToml(

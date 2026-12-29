@@ -258,7 +258,7 @@ test("an OAuth server found as header-less in Claude Code and Codex merges and s
   const url = "https://oauth.example.test/mcp";
   f.write("claude", { docs: { type: "http", url } });
   f.write("codex", { docs: { url } });
-  f.write("opencode", { docs: { type: "remote", url, oauth: {}, enabled: true } });
+  f.write("opencode", { docs: { type: "remote", url, oauth: {}, disabled: false } });
   const before = f.text("opencode");
   const found = groups(f).map(publicFind);
   assert.deepEqual(

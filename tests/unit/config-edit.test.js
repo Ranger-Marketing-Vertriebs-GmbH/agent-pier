@@ -40,15 +40,18 @@ const cases = {
   ],
 };
 const keys = { claude: "mcpServers", codex: "mcp_servers", opencode: "mcp" };
+// OpenCode 2 nests the servers one level deeper.
+const servers = (tool, section) => (tool === "opencode" ? section?.servers : section);
 
 for (const [tool, texts] of Object.entries(cases))
   for (const text of texts)
     test(`${tool}: set then remove restores ${JSON.stringify(text)}`, () => {
       const key = keys[tool];
       const set = edit(tool, key, text, "docs", entry);
-      assert.deepEqual(JSON.parse(JSON.stringify(data(tool, set)[key].docs)), entry);
+      const at = (text) => servers(tool, data(tool, text)[key])?.docs;
+      assert.deepEqual(JSON.parse(JSON.stringify(at(set))), entry);
       const replaced = edit(tool, key, set, "docs", { ...entry, url: "https://b.test/" });
-      assert.equal(data(tool, replaced)[key].docs.url, "https://b.test/");
+      assert.equal(at(replaced).url, "https://b.test/");
       const removed = edit(tool, key, replaced, "docs", undefined);
       // A file without the MCP key keeps the emptied MCP object; TOML has none and
       // gains at most a final newline.
@@ -63,7 +66,7 @@ for (const [tool, texts] of Object.entries(cases))
           removed,
           tool === "codex" && !text.endsWith("\n") ? `${text}\n` : text,
         );
-      assert.equal(data(tool, removed)[key]?.docs, undefined);
+      assert.equal(at(removed), undefined);
     });
 
 test("codex: an entry defined inline or by dotted keys is replaced by a table", () => {
@@ -84,4 +87,35 @@ test("a structure that cannot be edited in place is refused", () => {
   assert.throws(() => edit("claude", "mcpServers", '{"mcpServers": []}', "docs", entry), {
     code: CLI_CONFIG_LAYOUT,
   });
+});
+
+test("opencode: a written entry replaces its OpenCode 1 one, the others stay", () => {
+  const text = `{
+  "mcp": {
+    // owner
+    "docs": { "type": "remote", "url": "https://old.test/", "enabled": false },
+    "mine": { "type": "local", "command": ["a"] }
+  }
+}
+`;
+  const set = edit("opencode", "mcp", text, "docs", entry);
+  assert.deepEqual(data("opencode", set).mcp, {
+    mine: { type: "local", command: ["a"] },
+    servers: { docs: entry },
+  });
+  assert.ok(set.includes("// owner"));
+  const removed = edit("opencode", "mcp", text, "docs", undefined);
+  assert.deepEqual(Object.keys(data("opencode", removed).mcp), ["mine"]);
+});
+
+test("opencode: a server named `servers` or `timeout` of an OpenCode 1 file", () => {
+  const server = '{ "type": "local", "command": ["a"] }';
+  const timeout = `{ "mcp": { "timeout": ${server} } }`;
+  const set = edit("opencode", "mcp", timeout, "timeout", entry);
+  assert.deepEqual(data("opencode", set).mcp, { servers: { timeout: entry } });
+  // It occupies the place of the new server map: nothing is written.
+  assert.throws(
+    () => edit("opencode", "mcp", `{ "mcp": { "servers": ${server} } }`, "docs", entry),
+    { code: CLI_CONFIG_LAYOUT },
+  );
 });

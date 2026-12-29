@@ -1,6 +1,7 @@
 import path from "node:path";
-import { problem, readJSON, writePrivate } from "../../lib/storage.js";
+import { problem, writePrivate } from "../../lib/storage.js";
 import { serverMessages } from "../../lib/i18n/de.js";
+import { modelRef, SCHEMA, writeProviderConfig } from "../clis/opencode/config-format.js";
 import { tomlValue } from "../../lib/launch-serialization.js";
 import { ADAPTER_URL_PLACEHOLDER } from "./adapter-launch.js";
 import { adapterReasoning } from "./endpoint-routing.js";
@@ -98,8 +99,8 @@ const SDK = {
 const OPENCODE_OUTPUT_MAX = 32_000;
 
 /**
- * Chat Completions request quirks the connection test found, as OpenCode model options.
- * @ai-sdk/openai-compatible spreads them into the body after its own fields, so a
+ * Chat Completions request quirks the connection test found, as the model's request
+ * body. @ai-sdk/openai-compatible spreads it into the body after its own fields, so a
  * deployment that refuses `max_tokens` (OpenAI and Azure reasoning models) gets
  * `max_completion_tokens` and a null `max_tokens` instead.
  */
@@ -107,7 +108,7 @@ function chatModelOptions(endpoint, model) {
   const chat = endpoint?.adapterCapabilities?.chatCompletions || {};
   if (chat.maxTokensField !== "max_completion_tokens") return {};
   return {
-    options: {
+    body: {
       max_completion_tokens: Math.min(
         model.outputTokens || OPENCODE_OUTPUT_MAX,
         OPENCODE_OUTPUT_MAX,
@@ -135,43 +136,41 @@ export function endpointOpenCodeLaunch(
   // An SDK that requires a key gets a fixed non-secret placeholder when none is sent as
   // such. With a custom header the SDK credential header is blanked, so only the custom
   // header carries the key.
-  const keyOptions = key
-    ? auth.header
-      ? {
-          ...(sdk.requiresKey ? { [sdk.keyOption]: PLACEHOLDER_KEY } : {}),
-          headers: {
-            [auth.header]: reference,
-            ...(sdk.requiresKey && header !== sdk.credentialHeader
-              ? { [sdk.credentialHeader]: "" }
-              : {}),
-          },
-        }
-      : { [sdk.keyOption]: reference }
-    : sdk.requiresKey
-      ? { [sdk.keyOption]: PLACEHOLDER_KEY }
-      : {};
+  let keySettings = sdk.requiresKey ? { [sdk.keyOption]: PLACEHOLDER_KEY } : {};
+  let headers;
+  if (key && auth.header)
+    headers = {
+      [auth.header]: reference,
+      ...(sdk.requiresKey && header !== sdk.credentialHeader
+        ? { [sdk.credentialHeader]: "" }
+        : {}),
+    };
+  else if (key) keySettings = { [sdk.keyOption]: reference };
   // @ai-sdk/anthropic appends /messages itself, so its base ends with /v1 (fact R4b).
   const baseURL =
     source === "messages"
       ? `${description.endpoints.messages}/v1`
       : description.endpoints.responses;
+  // The limits OpenCode's schema takes are integers; an unknown one is left out.
+  const limit = {
+    ...(model.contextTokens ? { context: model.contextTokens } : {}),
+    ...(model.outputTokens ? { output: model.outputTokens } : {}),
+  };
   const config = {
-    $schema: "https://opencode.ai/config.json",
-    model: cliModelId,
-    provider: {
+    $schema: SCHEMA,
+    model: modelRef(cliModelId),
+    providers: {
       [description.providerKey]: {
-        npm: sdk.npm,
         name: connectionName || description.displayName,
-        options: {
-          baseURL,
-          // The key option becomes `Authorization: Bearer`; with a custom header the key is sent
-          // only there, matching the connection test and Codex.
-          ...keyOptions,
-        },
+        package: `aisdk:${sdk.npm}`,
+        // The key setting becomes `Authorization: Bearer`; with a custom header the key
+        // is sent only there, matching the connection test and Codex.
+        settings: { baseURL, ...keySettings },
+        ...(headers ? { headers } : {}),
         models: {
           [model.modelId]: {
             name: model.label,
-            limit: { context: model.contextTokens, output: model.outputTokens },
+            limit,
             ...(source === "chatCompletions" ? chatModelOptions(endpoint, model) : {}),
           },
         },
@@ -179,17 +178,11 @@ export function endpointOpenCodeLaunch(
     },
   };
   const file = path.join(result.env.XDG_CONFIG_HOME, "opencode/opencode.json");
-  let current;
   try {
-    current = readJSON(file, {});
+    writeProviderConfig(file, config);
   } catch {
     throw problem(serverMessages.providers.managedOpenCodeConfigInvalid, 409);
   }
-  writePrivate(file, {
-    ...current,
-    ...config,
-    provider: { ...current.provider, ...config.provider },
-  });
   result.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   return cliModelId;
 }

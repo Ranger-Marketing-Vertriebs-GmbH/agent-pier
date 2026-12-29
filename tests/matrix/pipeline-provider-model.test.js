@@ -45,7 +45,7 @@ for (const [tool, mode] of [
       assert.equal(native.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, "1048576");
     if (tool === "opencode")
       assert.equal(
-        JSON.parse(native.env.OPENCODE_CONFIG_CONTENT).provider.openrouter.models[
+        JSON.parse(native.env.OPENCODE_CONFIG_CONTENT).providers.openrouter.models[
           "z-ai/glm-5.3"
         ].limit.context,
         1048576,

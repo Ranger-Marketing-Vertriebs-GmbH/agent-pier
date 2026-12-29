@@ -332,7 +332,7 @@ async function doorEntries(t, cli) {
       ).mcpServers[name];
     } else if (cli === "opencode") {
       driver.addMcpServer(launch, server);
-      entries[name] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp[name];
+      entries[name] = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.servers[name];
     } else {
       driver.addMcpServer(launch, server);
       entries[name] = parseToml(
@@ -523,7 +523,7 @@ function onlyDoor(cli, prepared, url) {
     launch.args = args;
   } else {
     const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT);
-    delete config.mcp["ap-door-wrong"];
+    delete config.mcp.servers["ap-door-wrong"];
     launch.env.OPENCODE_CONFIG_CONTENT = swap(JSON.stringify(config));
   }
   return { ...prepared, launch };

@@ -33,11 +33,19 @@ function readJson(text) {
   }
 }
 
+/** OpenCode 2 nests its servers in `mcp.servers`; OpenCode 1 had them in `mcp`. */
+function openCodeServers(mcp) {
+  if (!isRecord(mcp.servers) || isEntry(mcp.servers)) return mcp;
+  const { servers, timeout, ...old } = mcp;
+  return { ...old, ...(isEntry(timeout) ? { timeout } : {}), ...servers };
+}
+
 function entriesOf(root) {
   if (!isRecord(root)) return [];
   for (const block of blocks)
     if (isRecord(root[block])) {
-      const list = Object.entries(root[block]).filter(([, value]) => isRecord(value));
+      const section = block === "mcp" ? openCodeServers(root.mcp) : root[block];
+      const list = Object.entries(section).filter(([, value]) => isRecord(value));
       if (list.length) return list;
     }
   if (isEntry(root)) return [["", root]];

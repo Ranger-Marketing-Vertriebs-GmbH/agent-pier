@@ -38,7 +38,7 @@ import { ChatStore } from "../features/chat/chat-store.js";
 import { ChatImages } from "../features/chat/chat-images.js";
 import { ChatSync } from "../features/chat/chat-sync.js";
 import { ChatAttachments } from "../features/chat/chat-attachments.js";
-import { ModelController } from "../features/models/model-controller.js";
+import { createModels } from "../features/models/create-models.js";
 import { requestsChanged } from "../features/requests/live-topics.js";
 import { artifactsChanged } from "../features/artifacts/live-topics.js";
 import { operationJobChanged } from "../features/operations/live-topics.js";
@@ -268,7 +268,7 @@ export async function createServices(config) {
       ),
     pending: (id) => requests?.hasPending(id),
   });
-  const models = new ModelController({ sessions });
+  const models = createModels({ sessions, bindings, serverState, tasks });
   const chatAttachments = new ChatAttachments({ dataDir: config.dataDir, sessions });
   const chatImages = new ChatImages({
     sessions,

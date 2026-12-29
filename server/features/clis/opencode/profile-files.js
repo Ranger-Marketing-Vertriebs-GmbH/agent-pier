@@ -52,7 +52,9 @@ export const configFiles = [
 export const sharedDocuments = (root) =>
   configFiles.map((name) => ({
     file: path.join(root, name),
-    keys: name.startsWith("tui.") ? ["plugin"] : ["mcp", "plugin", "agent"],
+    keys: name.startsWith("tui.")
+      ? ["plugin"]
+      : ["mcp", "plugin", "plugins", "agent", "agents"],
     createIfMissing: ["opencode.jsonc", "tui.jsonc"].includes(name),
   }));
 export const assetDirectories = ["plugin"];

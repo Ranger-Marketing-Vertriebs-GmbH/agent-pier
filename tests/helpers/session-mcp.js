@@ -94,7 +94,7 @@ export async function doorEntry(tool, launch, name = "agentpier_session") {
             "utf8",
           ),
         ).mcpServers[name]
-      : JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp[name];
+      : JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT).mcp.servers[name];
   return {
     entry,
     url: entry.url,

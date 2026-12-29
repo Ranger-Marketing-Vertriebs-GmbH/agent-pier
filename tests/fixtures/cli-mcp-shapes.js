@@ -35,7 +35,7 @@ export const cases = [
         type: "local",
         command: [command, "--flag"],
         environment: { TOKEN: "env-value" },
-        enabled: true,
+        disabled: false,
       },
     },
   },
@@ -50,7 +50,7 @@ export const cases = [
         command: [command, "--flag"],
         environment: {},
         cwd: "/tmp",
-        enabled: true,
+        disabled: false,
       },
     },
     unsupported: { claude: "cwd" },
@@ -62,7 +62,7 @@ export const cases = [
     native: {
       claude: { type: "http", url, headers: header.headers },
       codex: { url, http_headers: header.headers },
-      opencode: { type: "remote", url, headers: header.headers, enabled: true },
+      opencode: { type: "remote", url, headers: header.headers, disabled: false },
     },
   },
   {
@@ -71,7 +71,7 @@ export const cases = [
     secrets: header,
     native: {
       claude: { type: "sse", url, headers: header.headers },
-      opencode: { type: "remote", url, headers: header.headers, enabled: true },
+      opencode: { type: "remote", url, headers: header.headers, disabled: false },
     },
     unsupported: { codex: "transport" },
   },
@@ -94,8 +94,8 @@ export const cases = [
         type: "local",
         command: [command, "--flag"],
         environment: {},
-        enabled: true,
-        timeout: 450000,
+        disabled: false,
+        timeout: { execution: 450000 },
       },
     },
   },
@@ -110,8 +110,8 @@ export const cases = [
         type: "remote",
         url,
         headers: header.headers,
-        enabled: true,
-        timeout: 3600000,
+        disabled: false,
+        timeout: { execution: 3600000 },
       },
     },
   },
@@ -122,7 +122,7 @@ export const cases = [
     native: {
       claude: { type: "http", url },
       codex: { url, scopes: ["read", "write"] },
-      opencode: { type: "remote", url, oauth: { scope: "read write" }, enabled: true },
+      opencode: { type: "remote", url, oauth: { scope: "read write" }, disabled: false },
     },
   },
   {
@@ -131,7 +131,7 @@ export const cases = [
     secrets: none,
     native: {
       claude: { type: "sse", url },
-      opencode: { type: "remote", url, oauth: {}, enabled: true },
+      opencode: { type: "remote", url, oauth: {}, disabled: false },
     },
     unsupported: { codex: "transport" },
   },
@@ -171,12 +171,18 @@ export const sessionShapes = {
     args: [],
     config: {
       mcp: {
-        agentpier_one: { type: "local", command: [command, "--flag"], enabled: true },
-        agentpier_two: {
-          type: "local",
-          command: [command],
-          environment: { TOKEN: "env-value" },
-          enabled: true,
+        servers: {
+          agentpier_one: {
+            type: "local",
+            command: [command, "--flag"],
+            disabled: false,
+          },
+          agentpier_two: {
+            type: "local",
+            command: [command],
+            environment: { TOKEN: "env-value" },
+            disabled: false,
+          },
         },
       },
     },

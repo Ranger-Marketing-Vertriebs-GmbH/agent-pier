@@ -433,7 +433,10 @@ test(
     assert.equal(readJson(app.chat.file(session.id)).providerSessionId, pinned);
     const tui = await until(() => cli.recorded("tui"), "the terminal UI");
     assert.deepEqual(tui.args.slice(2), ["--auto", "--session", pinned]);
-    assert.equal(JSON.parse(tui.config).model, "openai/gpt");
+    assert.deepEqual(JSON.parse(tui.config).model, {
+      providerID: "openai",
+      model: "gpt",
+    });
     const state = await until(
       () => app.requests.commands.serverState(session.id),
       "the server's address",

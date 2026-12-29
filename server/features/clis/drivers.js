@@ -180,7 +180,8 @@ const modelArgument = (launch, modelId) => {
  *   activity({ lines, original, last, tail }): { state, evidence?, animated? } for
  *   the composer region once shared dialog checks found nothing to answer.
  *   composer({ raw, lines, row, line, plain, pane }): { state, text } of the draft.
- *   modelPicker: openKeys (steps of { keys } | { type } | { pauseMs }),
+ *   modelPicker (absent for a CLI whose models come from its server, OpenCode):
+ *   openKeys (steps of { keys } | { type } | { pauseMs }),
  *   parse(raw): the native picker or null, current(raw): the model it shows,
  *   promptReady(raw): whether the picker may be opened, unsupported(raw): a picker
  *   AgentPier must not drive, resolveDisplayed?(displayed, { observed, fallback,

@@ -8,6 +8,8 @@ export const models = Object.freeze({
     "The native model picker could not be recognized. Please check the terminal.",
   pickerChangedReopen: "The CLI selection has changed. Please open it again.",
   invalidSelection: "Invalid model selection.",
+  modelServerUnavailable: "The model list is not available right now. Please try again.",
+  modelSwitchFailed: "The model could not be changed. Please try again.",
   pickerChangedCheckTerminal: "The CLI selection has changed. Please check the terminal.",
   invalidSearch: "Invalid model search.",
   completeSelectionFirst:

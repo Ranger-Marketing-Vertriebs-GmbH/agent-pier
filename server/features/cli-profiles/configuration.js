@@ -6,6 +6,7 @@ import { parseForESLint } from "toml-eslint-parser";
 import { readConfig, atomicText } from "../extensions/mcp-config.js";
 import { cliDriver } from "../clis/drivers.js";
 import { cliDefinition } from "../clis/catalog.js";
+import { mergeMcpSections } from "../extensions/mcp-section.js";
 
 export function profileLocation(accounts, id) {
   const account = accounts.get(id),
@@ -139,6 +140,10 @@ export function applyShared(location, values) {
 export function mergeShared(primary, fallback) {
   const result = { ...fallback };
   for (const [key, value] of Object.entries(primary)) {
+    if (key === "mcp" && value && typeof value === "object") {
+      result[key] = mergeMcpSections(value, fallback[key]);
+      continue;
+    }
     result[key] = Array.isArray(value)
       ? merge(value, fallback[key])
       : value && typeof value === "object"

@@ -153,17 +153,17 @@ test("OpenCode catalog gets options.baseURL through the door; file mode has none
   const vault = launch(t, "opencode", OPENROUTER, {
     door: { port: 4999, token: TOKEN, name: "c-or1" },
   }).result;
-  const options = openCodeConfig(vault).provider.openrouter.options;
+  const options = openCodeConfig(vault).providers.openrouter.settings;
   assert.equal(options.baseURL, "http://127.0.0.1:4999/model/c-or1/main/api/v1");
   assert.equal(options.apiKey, "{env:OPENROUTER_API_KEY}");
   assert.equal(vault.env.OPENROUTER_API_KEY, TOKEN);
   assert.equal(
-    JSON.parse(vault.env.OPENCODE_CONFIG_CONTENT).provider.openrouter.options.baseURL,
+    JSON.parse(vault.env.OPENCODE_CONFIG_CONTENT).providers.openrouter.settings.baseURL,
     options.baseURL,
   );
   const file = launch(t, "opencode", OPENROUTER).result;
   assert.equal(
-    Object.hasOwn(openCodeConfig(file).provider.openrouter.options, "baseURL"),
+    Object.hasOwn(openCodeConfig(file).providers.openrouter.settings, "baseURL"),
     false,
   );
   assert.equal(file.openPorts, undefined);
@@ -175,7 +175,7 @@ test("OpenCode endpoint with own header: no custom header branch", (t) => {
       block: endpoint({ authHeader: "X-Api-Key", routing: { opencode: source } }),
       door: { port: 4999, token: TOKEN, name: "c-ep" },
     });
-    const options = openCodeConfig(result).provider["agentpier-endpoint"].options;
+    const options = openCodeConfig(result).providers["agentpier-endpoint"].settings;
     assert.equal(options.headers, undefined, source);
     const keyOption = source === "messages" ? "authToken" : "apiKey";
     assert.equal(options[keyOption], "{env:AGENTPIER_ENDPOINT_API_KEY}", source);

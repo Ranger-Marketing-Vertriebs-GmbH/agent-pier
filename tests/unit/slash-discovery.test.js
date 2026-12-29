@@ -170,7 +170,11 @@ test("OpenCode commands from Markdown folders and JSON config", async (t) => {
     "config/opencode/opencode.jsonc":
       '{\n  // comment\n  "command": { "component": { "template": "SECRET", "description": "New component" } },\n}',
     "project/.opencode/command/local.md": doc({ description: "Local" }),
-    "project/opencode.json": { command: { review: { description: "Review" } } },
+    // OpenCode 2 names the section `commands`.
+    "project/opencode.json": {
+      command: { review: { description: "Review" } },
+      commands: { ship: { description: "Ship" } },
+    },
   });
   const { commands } = await discoverSlashCommands({
     tool: "opencode",
@@ -183,6 +187,7 @@ test("OpenCode commands from Markdown folders and JSON config", async (t) => {
     "git/commit",
     "local",
     "review",
+    "ship",
     "test",
   ]);
   assert.equal(found.component.description, "New component");

@@ -8,6 +8,9 @@ export const models = Object.freeze({
     "Die native Modellauswahl konnte nicht erkannt werden. Bitte im Terminal prüfen.",
   pickerChangedReopen: "Die CLI-Auswahl hat sich geändert. Bitte erneut öffnen.",
   invalidSelection: "Ungültige Modellauswahl.",
+  modelServerUnavailable:
+    "Die Modellliste ist gerade nicht erreichbar. Bitte erneut versuchen.",
+  modelSwitchFailed: "Das Modell konnte nicht gewechselt werden. Bitte erneut versuchen.",
   pickerChangedCheckTerminal:
     "Die CLI-Auswahl hat sich geändert. Bitte im Terminal prüfen.",
   invalidSearch: "Ungültige Modellsuche.",

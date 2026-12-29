@@ -80,7 +80,7 @@ export function publicMcp(name, entry, source) {
         : 0,
     environmentKeys: Object.keys(entry.env || entry.environment || {}),
     headerKeys: Object.keys(entry.http_headers || entry.headers || {}),
-    enabled: entry.enabled !== false,
+    enabled: entry.enabled !== false && entry.disabled !== true,
   };
 }
 export function safePath(target, boundary) {

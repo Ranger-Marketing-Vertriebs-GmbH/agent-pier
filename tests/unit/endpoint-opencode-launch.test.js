@@ -26,7 +26,7 @@ function launch(t, { source, maxTokensField, outputTokens = null }) {
   };
   endpointOpenCodeLaunch(result, description, { apiKey: "k" }, "Azure", { endpoint });
   const config = JSON.parse(result.env.OPENCODE_CONFIG_CONTENT);
-  return config.provider["agentpier-endpoint"];
+  return config.providers["agentpier-endpoint"];
 }
 
 test("OpenCode on Chat Completions sends the probed max_completion_tokens field", (t) => {
@@ -35,10 +35,10 @@ test("OpenCode on Chat Completions sends the probed max_completion_tokens field"
     maxTokensField: "max_completion_tokens",
     outputTokens: 100000,
   });
-  assert.equal(provider.npm, "@ai-sdk/openai-compatible");
-  // The SDK spreads model options into the body after its own max_tokens: null
+  assert.equal(provider.package, "aisdk:@ai-sdk/openai-compatible");
+  // The SDK spreads the model body into the body after its own max_tokens: null
   // replaces that field, and OpenCode caps its output request at 32,000 tokens.
-  assert.deepEqual(provider.models["o4-mini"].options, {
+  assert.deepEqual(provider.models["o4-mini"].body, {
     max_completion_tokens: 32000,
     max_tokens: null,
   });
@@ -47,16 +47,20 @@ test("OpenCode on Chat Completions sends the probed max_completion_tokens field"
     maxTokensField: "max_completion_tokens",
     outputTokens: 8192,
   });
-  assert.equal(small.models["o4-mini"].options.max_completion_tokens, 8192);
+  assert.equal(small.models["o4-mini"].body.max_completion_tokens, 8192);
+  // The unknown output limit is left out, not written as null.
+  assert.deepEqual(launch(t, { source: "chatCompletions" }).models["o4-mini"].limit, {
+    context: 200000,
+  });
 });
 
 test("OpenCode keeps max_tokens without the probed quirk or on Responses", (t) => {
   const plain = launch(t, { source: "chatCompletions" });
-  assert.equal("options" in plain.models["o4-mini"], false);
+  assert.equal("body" in plain.models["o4-mini"], false);
   const responses = launch(t, {
     source: "responses",
     maxTokensField: "max_completion_tokens",
   });
-  assert.equal(responses.npm, "@ai-sdk/openai");
-  assert.equal("options" in responses.models["o4-mini"], false);
+  assert.equal(responses.package, "aisdk:@ai-sdk/openai");
+  assert.equal("body" in responses.models["o4-mini"], false);
 });

@@ -18,8 +18,13 @@ const selectedOption = (menu) => menu?.options.find((x) => x.id === menu.selecte
 
 /** A control bridge to the existing native picker, never a second model process. */
 export class ModelController {
-  constructor({ sessions, timeout = 2200 }) {
+  /**
+   * `apis`: by tool, the model control of a CLI that is not driven through its
+   * terminal picker (opencode-models.js).
+   */
+  constructor({ sessions, timeout = 2200, apis = {} }) {
     this.sessions = sessions;
+    this.apis = apis;
     this.timeout = timeout;
     this.known = new Map();
     this.pending = new Set();
@@ -80,7 +85,10 @@ export class ModelController {
     return this.sessions.control(
       id,
       async (tx) => {
-        const state = this.state(id, tx.session.tool, await tx.screen());
+        const api = this.apis[tx.session.tool];
+        const state = api
+          ? await api.state(tx.session)
+          : this.state(id, tx.session.tool, await tx.screen());
         if (!tx.session.provider) return state;
         return {
           ...state,
@@ -113,6 +121,7 @@ export class ModelController {
     return this.sessions.control(id, async (tx) => {
       this.assertModelChangeAllowed(tx.session);
       const tool = tx.session.tool;
+      if (this.apis[tool]) return this.apis[tool].open(tx.session);
       const resized = tool === "claude" && (await tx.prepareModelPicker?.());
       const raw = resized
         ? await this.wait(tx, (menu, screen) => !!menu || modelPromptReady(tool, screen))
@@ -208,6 +217,7 @@ export class ModelController {
     return this.sessions.control(id, async (tx) => {
       this.assertModelChangeAllowed(tx.session);
       const tool = tx.session.tool;
+      if (this.apis[tool]) return this.apis[tool].select(tx.session, { token, optionId });
       let raw = await tx.screen();
       let menu = parseModelPicker(tool, raw);
       if (!menu || typeof token !== "string" || menu.signature !== token)
@@ -259,6 +269,8 @@ export class ModelController {
   }
   cancel(id, { token } = {}) {
     return this.sessions.control(id, async (tx) => {
+      const api = this.apis[tx.session.tool];
+      if (api) return api.cancel(tx.session, { token });
       const raw = await tx.screen();
       const menu = parseModelPicker(tx.session.tool, raw);
       if (!menu || menu.signature !== token)
@@ -277,6 +289,8 @@ export class ModelController {
   search(id, { token, query } = {}) {
     return this.sessions.control(id, async (tx) => {
       this.assertModelChangeAllowed(tx.session);
+      const api = this.apis[tx.session.tool];
+      if (api) return api.search(tx.session, { token, query });
       const raw = await tx.screen();
       const menu = parseModelPicker(tx.session.tool, raw);
       if (!menu?.searchable || menu.signature !== token)
@@ -284,7 +298,6 @@ export class ModelController {
       if (typeof query !== "string" || query.length > 80 || /[\x00-\x1f\x7f]/.test(query))
         throw problem(serverMessages.models.invalidSearch);
       this.pending.add(id);
-      // OpenCode's Ctrl+A is a provider action, not an input shortcut.
       await tx.keys(["C-e", "C-u"]);
       if (query) await tx.type(query);
       return this.state(
@@ -310,5 +323,6 @@ export class ModelController {
     this.known.delete(id);
     this.pending.delete(id);
     this.lists.delete(id);
+    for (const api of Object.values(this.apis)) api.remove(id);
   }
 }

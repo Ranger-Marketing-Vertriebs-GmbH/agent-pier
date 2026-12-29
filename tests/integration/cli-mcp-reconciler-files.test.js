@@ -80,7 +80,8 @@ test("opencode: comments and trailing commas around the owner's entry stay", (t)
   const server = f.servers.create(stdio(), { bind: [["cli", "opencode"]] });
   f.reconciler.reconcile("opencode");
   const bound = f.text("opencode");
-  assert.match(inserted(openCodeOwner, bound), /^ {4}"local": \{/);
+  // Beside the owner's OpenCode 1 entry, in the map OpenCode 2 reads.
+  assert.match(inserted(openCodeOwner, bound), /^ {4}"servers": \{/);
   f.servers.update(server.id, { revision: 1, env: { TOKEN: "rotated-secret" } });
   assert.deepEqual(f.reconciler.reconcile("opencode").statuses[server.id], {
     status: "written",
