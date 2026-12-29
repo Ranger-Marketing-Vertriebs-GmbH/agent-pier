@@ -71,14 +71,17 @@ or one that names no conversation, is refused.
 
 An OpenCode session is woken by a prompt that AgentPier hands to its launch over the
 native request channel (`session.prompt`, `agentbus-opencode-prompts.js`) and the launch
-to the session's own server. The prompt is queued: it never interrupts a running turn and
-has a turn of its own after it. The launch refuses it once the terminal shows another
-conversation. As with Codex, one prompt announces a whole unread batch. When the server
-comes up with messages still unread (a reload, a restart of AgentPier), a notice joins
-the session's next turn without starting one, and never repeats a wake that OpenCode
-already took. Without a connection to the launch the session is not reachable:
-`peers_list` names it after the reachable peers, `peer_send` answers `UNKNOWN_PEER` and
-the overview says that the connection to its OpenCode server is missing.
+to the session's own server. The prompt is queued: it never interrupts a running turn
+and has a turn of its own after it. The launch refuses it once the terminal shows
+another conversation. Unlike with Codex, every message has a prompt of its own, so a
+session whose turn ended without reading the inbox is woken by the next one. When the
+server comes up with messages still unread (a reload, a restart of AgentPier), a notice
+joins the session's next turn without starting one. It is not repeated for the same
+unread messages and never replaces a wake; a session that was woken before a reload may
+therefore read of the same message twice. Without a connection to the launch the session
+is not reachable: `peers_list` names it after the reachable peers, `peer_send` answers
+`UNKNOWN_PEER` and the overview says that the connection to its OpenCode server is
+missing.
 
 A headless OpenCode pipeline turn has no such launch. It can list peers, send and read,
 but no peer can reach it.

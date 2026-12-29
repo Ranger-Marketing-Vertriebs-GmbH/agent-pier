@@ -345,7 +345,7 @@ async function openCodePair(t) {
   return { f, sender, recipient, send, read };
 }
 
-test("OpenCode is woken by one queued prompt per unread batch", async (t) => {
+test("OpenCode is woken by a queued prompt for every message", async (t) => {
   const { f, recipient, send, read } = await openCodePair(t);
   const sent = await send("First message");
   const id = sent.match(/\(id ([^)]+)\)/)[1];
@@ -357,12 +357,58 @@ test("OpenCode is woken by one queued prompt per unread batch", async (t) => {
   assert.equal(params.resume, undefined, "An idle session starts a turn");
   assert.ok(params.text.includes(`inbox_read({"messageId":"${id}"})`));
   assert.doesNotMatch(params.text, /First message/);
+  // The first turn may have ended without a read; the session is not left idle.
   await send("Second message");
-  assert.equal(f.prompts.length, 1);
-  assert.match(await read(), /First message[\s\S]*Second message/);
-  await send("Next batch");
   assert.equal(f.prompts.length, 2);
+  assert.equal(f.prompts[1].params.resume, undefined);
   assert.notEqual(f.prompts[1].params.id, params.id);
+  assert.match(await read(), /First message[\s\S]*Second message/);
+});
+
+/**
+ * Stands in for the session's server as OpenCode 2.7.0 behaves: a prompt with a known id
+ * is accepted and ignored, and one with `resume: false` waits for the next turn.
+ */
+function openCodeServer(f) {
+  const known = new Set();
+  const turns = [];
+  let waiting = [];
+  f.commands.send = async (_id, { params }) => {
+    if (known.has(params.id)) return { ok: true };
+    known.add(params.id);
+    waiting.push(params.text);
+    if (params.resume !== false) {
+      turns.push(waiting);
+      waiting = [];
+    }
+    return { ok: true };
+  };
+  return { turns, waiting: () => waiting };
+}
+
+test("a start-up notice that waits never swallows an OpenCode wake", async (t) => {
+  const { f, recipient, send } = await openCodePair(t);
+  const server = openCodeServer(f);
+  const { broker } = f.bus;
+  const wake = broker.wake.bind(broker);
+  // The server comes up between the message's storage and its wake.
+  broker.wake = async (...args) => {
+    broker.wake = wake;
+    await broker.openCode.serverUp(recipient.id);
+    assert.equal(server.waiting().length, 1, "the notice waits");
+    assert.equal(server.turns.length, 0);
+    return wake(...args);
+  };
+  await send("Stored while it starts");
+  assert.equal(server.turns.length, 1, "the wake starts a turn");
+  assert.equal(server.turns[0].length, 2, "which takes the waiting notice along");
+  await send("Later in the same batch");
+  assert.equal(server.turns.length, 2);
+  // A reconnect repeats neither.
+  await broker.openCode.serverUp(recipient.id);
+  await broker.openCode.serverUp(recipient.id);
+  assert.equal(server.turns.length, 2);
+  assert.equal(server.waiting().length, 0);
 });
 
 test("an OpenCode prompt the launch refuses is sent again with the next message", async (t) => {
@@ -389,24 +435,29 @@ test("an OpenCode server that comes up joins the bus and hears of unread message
   const { f, recipient, send, read } = await openCodePair(t);
   await send("Unread over a restart");
   await send("A later one");
-  assert.equal(f.prompts.length, 1);
-  const wake = f.prompts[0].params;
+  const wakes = f.prompts.map(({ params }) => params.id);
+  assert.equal(wakes.length, 2);
   const { h } = f.bus.broker.access.record(recipient.id);
   const [peer] = trustedPeers(h).filter(
     ({ agentpierSessionId }) => agentpierSessionId === recipient.id,
   );
   unregister(h, peer.key);
   f.commands.onServer(recipient.id);
-  await prompted(f, 2);
-  const hint = f.prompts[1].params;
+  await prompted(f, 3);
+  const hint = f.prompts[2].params;
   assert.equal(hint.resume, false, "No turn starts for a reconnect");
   assert.match(hint.text, /\b2\b/);
-  // The oldest message's wake: OpenCode takes a prompt of a known id once.
-  assert.equal(hint.id, wake.id);
+  assert.ok(!wakes.includes(hint.id), "A waiting notice never stands for a wake");
   assert.ok(trustedPeers(h).some(({ key }) => key === peer.key));
+  // Its id is the oldest unread message's, so a newer one does not bring it again:
+  // OpenCode takes a prompt of a known id once.
+  await send("The newest");
+  await f.bus.broker.openCode.serverUp(recipient.id);
+  assert.equal(f.prompts.length, 5);
+  assert.equal(f.prompts[4].params.id, hint.id);
   await read();
   await f.bus.broker.openCode.serverUp(recipient.id);
-  assert.equal(f.prompts.length, 2);
+  assert.equal(f.prompts.length, 5);
 });
 
 test("a lookup from before the OpenCode server answered does not cost its notice", async (t) => {
