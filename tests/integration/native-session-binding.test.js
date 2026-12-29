@@ -8,10 +8,6 @@ import {
   NativeSessionBinding,
   recordNativeSession,
 } from "../../server/features/sessions/native-session-binding.js";
-import {
-  serverStateFile,
-  writeServerState,
-} from "../../server/features/clis/opencode/server-state.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { ChatStore } from "../../server/features/chat/chat-store.js";
 function setup(t) {
@@ -390,12 +386,8 @@ test("an OpenCode session is bound to its pinned id without a receipt, with its 
   assert.equal((await ctx.bindings.resolve(session)).starting, true);
   assert.equal(await ctx.bindings.resolve(session, { forInput: true }), null);
 
-  const requests = path.join(ctx.bindings.dataDir, "requests", session.id);
-  fs.mkdirSync(requests, { recursive: true });
-  const file = path.join(requests, `${session.id}.launch.json`);
-  fs.writeFileSync(file, "{}");
   const state = { url: "http://127.0.0.1:1", password: "secret", pid: process.pid };
-  writeServerState(serverStateFile(file), state);
+  ctx.bindings.serverState = (id) => (id === session.id ? state : null);
   for (const options of [{}, { forInput: true }]) {
     const bound = await ctx.bindings.resolve(session, options);
     assert.equal(bound.id, "ses_pinned");

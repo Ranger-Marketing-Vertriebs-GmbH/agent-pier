@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { messages, send } from "./wire.js";
 import { codexTasksValue } from "./codex-tasks.js";
+import { serverStateValue } from "../clis/opencode/server-state.js";
 
 // Push hints a native owner sends over its authenticated broker channel. They never
 // carry requests: `activity` asks the server to read the session's chat now, the
@@ -136,6 +137,12 @@ export function nativePushValue(message) {
   }
   // The subagent turns and background terminals a Codex launch can stop.
   if (message.type === "tasks") return codexTasksValue(message);
+  // Where an OpenCode launch's private server answers; for the broker alone.
+  if (message.type === "server") {
+    const state = serverStateValue(message);
+    if (!state) invalid();
+    return { type: "server", ...state };
+  }
   // Whether the CLI took a submitted prompt (Codex proxy): confirms chat deliveries.
   if (message.type === "prompt-ready") return { type: "prompt-ready" };
   if (message.type === "prompt") {

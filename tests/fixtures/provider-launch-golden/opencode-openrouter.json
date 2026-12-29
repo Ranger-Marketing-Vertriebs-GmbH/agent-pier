@@ -47,7 +47,8 @@
       "assumedContextTokens": 1000000,
       "contextStatus": "configured",
       "modelChangeRequiresRestart": false
-    }
+    },
+    "keyVariable": "OPENROUTER_API_KEY"
   },
   "files": {
     "providers/openrouter/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"openrouter/anthropic/claude-sonnet-4.6\",\n  \"provider\": {\n    \"openrouter\": {\n      \"options\": {\n        \"apiKey\": \"{env:OPENROUTER_API_KEY}\"\n      },\n      \"models\": {\n        \"anthropic/claude-sonnet-4.6\": {\n          \"name\": \"Claude Sonnet 4.6\",\n          \"limit\": {\n            \"context\": 1000000,\n            \"output\": 128000\n          }\n        }\n      }\n    }\n  }\n}\n"

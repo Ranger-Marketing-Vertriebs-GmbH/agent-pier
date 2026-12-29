@@ -383,9 +383,11 @@ export class RequestBroker {
     if (push.type === "stream-end" && push.runId) socket.runs?.delete(push.runId);
     if (push.type === "preparing") socket.preparing = Boolean(push.name);
     if (push.type === "tasks") return this.commands.tasks(socket, push); // native-commands.js
+    if (push.type === "server") return this.commands.server(socket, push);
     send(socket, (await this.notify(owner.id, push))?.reply); // A claim's result.
   }
   launched(sessionId) {
+    this.commands.forget(sessionId);
     try {
       this.onLaunch(sessionId);
     } catch {

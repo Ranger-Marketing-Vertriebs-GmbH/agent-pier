@@ -11,39 +11,57 @@ import { shellToolName } from "../clis/opencode/requests.js";
 
 // Ends before the broker's 10 s (request-delivery.js).
 const REPLY_TIMEOUT_MS = 8000;
-// Together below the 32000 characters a request's description may have.
-const MAX_RESOURCES = 8000;
-const MAX_INPUT = 16000;
-const MAX_PATTERNS = 4000;
+// The card shows a request without the command once this lookup takes longer.
+const LOOKUP_TIMEOUT_MS = 2000;
+// In Auto mode the terminal UI answers by itself; what it leaves open for longer needs
+// the owner.
+const AUTO_ANSWER_MS = 500;
+// The most characters requestValue leaves in a field; it drops a longer one.
+const MAX_FIELD = 32000;
+// The parts of a description, together below MAX_FIELD with their markers.
+const MAX_RESOURCES = 5000;
+const MAX_FOLDER = 500;
+const MAX_COMMAND = 10000;
+const MAX_INPUT = 12000;
+const MAX_PATTERNS = 3000;
 // The field types a question of the chat can fill.
 const FIELD_TYPES = ["string", "multiselect"];
 // A folder on another machine (`box:/srv`), or one the shell would expand.
 const ELSEWHERE = /^(~|[^/]*:)/;
 
-const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const cut = (text, max) =>
+  text.length > max ? `${text.slice(0, max)}\n${copy.truncated(text.length)}` : text;
+const fits = (text) => text.length <= MAX_FIELD && !text.includes("\0");
 const gone = () => Object.assign(Error("Native request resolved"), { stale: true });
 const at = (sessionID, ...rest) =>
   ["/api/session", ...[sessionID, ...rest].map(encodeURIComponent)].join("/");
 
 /**
- * The card of a permission request; `shell` is its command (shellCall). Without
- * `command` in the subject only the owner answers it (request-approvals.js).
+ * The card of a permission request; `shell` is its command (shellCall). A command too
+ * long for its field, or one for another machine, shows in the description instead.
+ * Without `command` in the subject only the owner answers it (request-approvals.js).
  */
 function permissionView({ action, resources, save = [], metadata = {} }, shell = {}) {
   const { command, cwd, elsewhere } = shell;
+  const whole = command && !elsewhere && fits(command) && fits(cwd ?? "");
   return {
     kind: "permission",
     subject: {
       tool: action,
-      ...(command && !elsewhere ? { command, ...(cwd ? { cwd } : {}) } : {}),
+      ...(whole ? { command, ...(cwd ? { cwd } : {}) } : {}),
       description: [
         cut(resources.join("\n"), MAX_RESOURCES),
-        ...(elsewhere ? [cut(`${elsewhere}\n${command}`, MAX_INPUT)] : []),
+        ...(command && !whole
+          ? [cut(elsewhere ?? cwd ?? "", MAX_FOLDER), cut(command, MAX_COMMAND)]
+          : []),
         ...(Object.keys(metadata).length
           ? [cut(JSON.stringify(metadata, null, 2), MAX_INPUT)]
           : []),
         ...(save.length ? [copy.alwaysRules, cut(save.join("\n"), MAX_PATTERNS)] : []),
-      ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n")
+        .replaceAll("\0", "␀"),
     },
     options: [
       { id: "once", ...optionLabel("once"), scope: "once" },
@@ -93,7 +111,8 @@ function formAnswer(fields, questions, answers) {
  * follower (opencode-events.js) passes each event to `observe` in order and calls
  * `reread(sessionIDs)` with the covered sessions after a (re)connect or a switch, when
  * the pending lists decide. `folderOf(id)` is the folder of a session, `directory` the
- * launch's own. `stop` takes back what is still open; `signal` ends its calls.
+ * launch's own. `unattended`: OpenCode's terminal UI answers permission requests itself
+ * (`--auto`). `stop` takes back what is still open; `signal` ends its calls.
  */
 export function relayOpenCodeRequests({
   client,
@@ -102,13 +121,19 @@ export function relayOpenCodeRequests({
   covers,
   folderOf,
   directory,
+  unattended = false,
 }) {
-  // Requests in the chat by their id, the ids of those that ended, and how often one
-  // was taken back while it was pending.
+  // Permission requests not in the chat yet and requests that are, by their id, the ids
+  // of those that ended, and how often one was taken back while it was pending.
+  const waiting = new Map();
   const open = new Map();
   const ended = new Set();
   const withdrawn = new Map();
 
+  function drop(id) {
+    clearTimeout(waiting.get(id)?.timer);
+    waiting.delete(id);
+  }
   function remove(item) {
     open.delete(item.id);
     channel.resolve(item.key);
@@ -116,6 +141,7 @@ export function relayOpenCodeRequests({
   /** The server ended a request; while its answer is under way that decides. */
   function settle(id) {
     ended.add(id);
+    drop(id);
     const item = open.get(id);
     if (item?.answering) item.settled = true;
     else if (item) remove(item);
@@ -169,11 +195,12 @@ export function relayOpenCodeRequests({
    * `cwd` when that is not the launch's folder, or `elsewhere`, a folder that cannot be
    * placed here. Undefined when there is none to read; the card shows the parts then.
    */
-  async function shellCall({ action, sessionID, source }) {
+  async function shellCall({ action, sessionID, source }, folder) {
     if (action !== shellToolName || !source) return;
     try {
       const { data } = await client.get(at(sessionID, "message", source.messageID), {
         signal,
+        timeoutMs: LOOKUP_TIMEOUT_MS,
       });
       const call = data.content.find(
         ({ type, id }) => type === "tool" && id === source.id,
@@ -181,20 +208,40 @@ export function relayOpenCodeRequests({
       const { command, workdir } = call.state.input;
       if (call.name !== shellToolName || typeof command !== "string") return;
       if (ELSEWHERE.test(workdir ?? "")) return { command, elsewhere: workdir };
-      const cwd = path.resolve(folderOf(sessionID) ?? directory, workdir ?? ".");
+      const cwd = path.resolve(folder, workdir ?? ".");
       return { command, ...(cwd !== directory ? { cwd } : {}) };
     } catch {
-      // No such message or call.
+      // No such message or call, or no answer in time.
     }
   }
-  const known = (id) => open.has(id) || ended.has(id);
-  async function askPermission(request) {
-    if (known(request.id)) return;
-    const view = permissionView(request, await shellCall(request));
-    publish(request, "permission", view, ({ choice, message }) => ({
-      decision: choice,
-      ...(message ? { message } : {}),
-    }));
+  const known = (id) => waiting.has(id) || open.has(id) || ended.has(id);
+  /** Publishes a permission request, in Auto mode only if it stays open. */
+  function askPermission(request) {
+    const { id, sessionID, source } = request;
+    if (known(id)) return;
+    const item = { id, sessionID, call: source?.id };
+    // Read now: the follower forgets the sessions it knows on a reconnect.
+    const folder = folderOf(sessionID) ?? directory;
+    waiting.set(id, item);
+    const show = async () => {
+      const shell = await shellCall(request, folder);
+      // Ended or taken back meanwhile.
+      if (waiting.get(id) !== item) return;
+      waiting.delete(id);
+      publish(
+        request,
+        "permission",
+        permissionView(request, shell),
+        ({ choice, message }) => ({
+          decision: choice,
+          ...(message ? { message } : {}),
+        }),
+      );
+    };
+    // Not awaited: the lookup must not hold back the events that follow.
+    const start = () => void show().catch(() => {});
+    if (unattended) item.timer = setTimeout(start, AUTO_ANSWER_MS);
+    else start();
   }
   function askForm(form) {
     const questions = known(form.id) ? null : formQuestions(form);
@@ -206,16 +253,16 @@ export function relayOpenCodeRequests({
     }));
   }
 
-  async function observe(type, data) {
+  function observe(type, data) {
     if (type === "permission.asked") {
-      if (covers(data.sessionID)) await askPermission(data);
+      if (covers(data.sessionID)) askPermission(data);
     } else if (type === "form.created") {
       if (covers(data.form.sessionID)) askForm(data.form);
     } else if (type === "permission.replied") settle(data.requestID);
     else if (type === "form.replied" || type === "form.cancelled") settle(data.id);
     else if (type === "session.tool.failed")
       // An interrupted call ends its permission request without a word.
-      for (const { id, sessionID, call } of [...open.values()])
+      for (const { id, sessionID, call } of [...waiting.values(), ...open.values()])
         if (call === data.id && sessionID === data.sessionID) settle(id);
   }
 
@@ -229,6 +276,8 @@ export function relayOpenCodeRequests({
     }
   }
   async function reread(sessionIDs) {
+    for (const { id, sessionID } of [...waiting.values()])
+      if (!covers(sessionID)) drop(id);
     for (const item of [...open.values()])
       if (!covers(item.sessionID)) {
         withdrawn.set(item.id, (withdrawn.get(item.id) ?? 0) + 1);
@@ -237,12 +286,13 @@ export function relayOpenCodeRequests({
     const read = (kind) => Promise.all(sessionIDs.map((id) => pending(id, kind)));
     const [permissions, forms] = await Promise.all([read("permission"), read("form")]);
     const listed = new Set([...permissions.flat(), ...forms.flat()].map(({ id }) => id));
-    for (const id of [...open.keys()]) if (!listed.has(id)) settle(id);
-    for (const request of permissions.flat()) await askPermission(request);
+    for (const id of [...waiting.keys(), ...open.keys()]) if (!listed.has(id)) settle(id);
+    for (const request of permissions.flat()) askPermission(request);
     for (const form of forms.flat()) askForm(form);
   }
 
   function stop() {
+    for (const id of [...waiting.keys()]) drop(id);
     for (const item of [...open.values()]) remove(item);
   }
   return { observe, reread, stop };

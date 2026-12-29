@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import { nativePushValue } from "../../server/features/requests/native-push.js";
 import { RequestBroker } from "../../server/features/requests/request-broker.js";
 import { NativeRequestChannel } from "../../server/features/requests/native-channel.js";
 import { followOpenCode } from "../../server/features/requests/opencode-events.js";
@@ -47,6 +50,7 @@ async function fixture(t, ids = ["fixture"]) {
   const open = async (id = ids[0], options = { commands: true }) => {
     const channel = new NativeRequestChannel({ env: launches[id].env, ...options });
     channels.push(channel);
+    channel.env = launches[id].env;
     await channel.ready;
     await until(() => !options.commands || broker.commands.connected(id));
     return channel;
@@ -56,7 +60,17 @@ async function fixture(t, ids = ["fixture"]) {
     await broker.close();
     await fs.rm(root, { recursive: true, force: true });
   });
-  return { broker, open, sessions, changes };
+  /** Another launch of the session, as a reload prepares it. */
+  const relaunch = async (id = ids[0]) => {
+    await fs.rm(broker.file(id), { force: true });
+    launches[id] = await broker.prepare({
+      id,
+      account: { id: "account", tool: "opencode" },
+      cwd: root,
+      launch: { command: "/fixture/cli", args: [], env: {} },
+    });
+  };
+  return { broker, open, relaunch, sessions, changes, root };
 }
 async function until(predicate) {
   const end = Date.now() + 2000;
@@ -99,6 +113,133 @@ test("a command reaches the session's channel and its result comes back", async 
   channel.socket.destroy(); // CLI restarted mid-stop
   await assert.rejects(pending, { code: "TASK_STOP_CHANNEL_DOWN" });
   await until(() => changes.length === 2);
+});
+
+const serverOf = (port, pid = process.pid) => ({
+  url: `http://127.0.0.1:${port}`,
+  password: String(port % 10).repeat(64),
+  pid,
+});
+
+test("the OpenCode server a channel reports is known until the channel ends", async (t) => {
+  const pushes = [];
+  const { broker, open, root } = await fixture(t, ["fixture", "other"]);
+  broker.onNative = (id, push) => pushes.push([id, push]);
+  const channel = await open();
+  const other = await open("other");
+  const sent = [];
+  for (const { socket } of [channel, other])
+    socket.on("data", (chunk) => sent.push(String(chunk)));
+  assert.equal(broker.commands.serverState("fixture"), null);
+  const state = serverOf(4001);
+  channel.server(state);
+  await until(() => broker.commands.serverState("fixture"));
+  assert.deepEqual(broker.commands.serverState("fixture"), state);
+  assert.equal(broker.commands.serverState("other"), null);
+  // Nobody else hears of it, and it is in no file.
+  assert.deepEqual(pushes, []);
+  assert.ok(!sent.join("").includes(state.password));
+  for (const entry of await fs.readdir(root, { recursive: true })) {
+    const file = path.join(root, entry);
+    if ((await fs.lstat(file)).isFile())
+      assert.ok(!(await fs.readFile(file, "utf8")).includes(state.password), entry);
+  }
+
+  // A cut connection (a restarted AgentPier): the reconnect says it again.
+  channel.socket.destroy();
+  await until(() => !broker.commands.serverState("fixture"));
+  await until(() => broker.commands.serverState("fixture"));
+  assert.deepEqual(broker.commands.serverState("fixture"), state);
+
+  // Its process is gone, though the channel is not.
+  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  await once(child, "exit");
+  channel.server(serverOf(4002, child.pid));
+  await until(() => !broker.commands.serverState("fixture"));
+  channel.server(state);
+  await until(() => broker.commands.serverState("fixture"));
+  channel.close();
+  await until(() => !broker.commands.serverState("fixture"));
+});
+
+test("only the session's own commands socket names its server", async (t) => {
+  const { broker, open } = await fixture(t);
+  const channel = await open();
+  const state = serverOf(4001);
+  channel.server(state);
+  await until(() => broker.commands.serverState("fixture"));
+  // Whoever has the launch token can open one more channel.
+  const second = new NativeRequestChannel({ env: channel.env, commands: true });
+  t.after(() => second.close());
+  await second.ready;
+  second.server(serverOf(4002));
+  const plain = new NativeRequestChannel({ env: channel.env });
+  t.after(() => plain.close());
+  await plain.ready;
+  plain.server(serverOf(4003));
+  await delay(50);
+  assert.deepEqual(broker.commands.serverState("fixture"), state);
+  second.close();
+  plain.close();
+  await delay(50);
+  assert.deepEqual(broker.commands.serverState("fixture"), state);
+});
+
+test("a slow old launch neither keeps nor clears the server of the next one", async (t) => {
+  const { broker, open, relaunch } = await fixture(t);
+  const old = await open();
+  old.server(serverOf(4001));
+  await until(() => broker.commands.serverState("fixture"));
+  await relaunch();
+  assert.equal(broker.commands.serverState("fixture"), null);
+  // Its socket is still open and says it again.
+  old.server(serverOf(4001));
+  await delay(30);
+  assert.equal(broker.commands.serverState("fixture"), null);
+  const next = await open();
+  next.server(serverOf(4002));
+  await until(() => broker.commands.serverState("fixture"));
+  old.server(serverOf(4001));
+  old.close();
+  await delay(50);
+  assert.deepEqual(broker.commands.serverState("fixture"), serverOf(4002));
+  assert.equal(broker.commands.connected("fixture"), true);
+});
+
+test("a server push is a loopback address, a password and a process id", () => {
+  const good = serverOf(4001);
+  assert.deepEqual(nativePushValue({ type: "server", ...good, extra: 1 }), {
+    type: "server",
+    ...good,
+  });
+  for (const bad of [
+    { url: "http://127.0.0.1" },
+    { url: "http://127.0.0.1:0" },
+    { url: "http://127.0.0.1:65536" },
+    { url: "http://127.0.0.1:80/x" },
+    { url: "http://127.0.0.1:80@example.com" },
+    { url: "http://127.0.0.1:80\n" },
+    { url: "https://127.0.0.1:80" },
+    { url: "http://localhost:80" },
+    { url: "http://10.0.0.1:80" },
+    { url: ["http://127.0.0.1:80"] },
+    { url: undefined },
+    { password: "" },
+    { password: "a".repeat(63) },
+    { password: "a".repeat(65) },
+    { password: "g".repeat(64) },
+    { password: undefined },
+    { pid: 1 },
+    { pid: -5 },
+    { pid: 1.5 },
+    { pid: "77" },
+    { pid: Number.MAX_SAFE_INTEGER + 1 },
+  ])
+    assert.throws(
+      () => nativePushValue({ type: "server", ...good, ...bad }),
+      /^Error: Invalid native push$/,
+      JSON.stringify(bad),
+    );
 });
 
 test("a channel without commands is not connected and a send is refused", async (t) => {

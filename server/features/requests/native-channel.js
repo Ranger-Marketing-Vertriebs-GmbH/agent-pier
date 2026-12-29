@@ -82,6 +82,7 @@ export class NativeRequestChannel {
         }
         if (this.promptReady) send(socket, { type: "prompt-ready" });
         if (this.taskState) send(socket, { type: "tasks", ...this.taskState });
+        if (this.serverState) send(socket, { type: "server", ...this.serverState });
         if (this.preparingTool)
           send(socket, { type: "preparing", name: this.preparingTool });
       }
@@ -169,6 +170,14 @@ export class NativeRequestChannel {
   tasks(state) {
     this.taskState = state;
     if (this.connected) send(this.socket, { type: "tasks", ...state });
+  }
+  /**
+   * Where an OpenCode launch's private server answers (clis/opencode/server-state.js);
+   * every reconnect repeats it, because AgentPier keeps it in memory only.
+   */
+  server(state) {
+    this.serverState = state;
+    if (this.connected) send(this.socket, { type: "server", ...state });
   }
   /**
    * The tool call the model is writing now (its name only), or null once it runs,

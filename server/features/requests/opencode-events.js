@@ -85,8 +85,8 @@ function liveReply(channel) {
  * does. The session works while it or a subagent below it, at any depth, runs:
  * OpenCode runs them in the background, and their parent's turn ends first. The
  * permission requests and questions of the session and those subagents go to the chat
- * (opencode-requests.js). After every (re)connect the current state is read and reported
- * again, because events sent meanwhile are lost.
+ * (opencode-requests.js, which says what `unattended` means). After every (re)connect the
+ * current state is read and reported again, because events sent meanwhile are lost.
  *
  * The user can open another conversation in the terminal UI. OpenCode has no event
  * for that as such; what shows it is `session.viewed` (the UI showed a session that
@@ -100,6 +100,7 @@ export function followOpenCode({
   channel,
   sessionId,
   directory,
+  unattended,
   onActivity = () => {},
   onSession = () => false,
 }) {
@@ -156,6 +157,7 @@ export function followOpenCode({
     covers: (id) => id === current || isSubagent(id),
     folderOf: (id) => known.get(id)?.directory,
     directory,
+    unattended,
   });
   /** Reads the pending requests of the followed session and its running subagents. */
   const rereadRequests = () =>
@@ -217,7 +219,8 @@ export function followOpenCode({
     followed.add(id);
     failure = undefined;
     reportState();
-    await rereadRequests();
+    // The switch stands, only its requests are missing: read everything again.
+    await rereadRequests().catch(connect);
   }
   async function started(id) {
     running.add(id);
@@ -251,9 +254,18 @@ export function followOpenCode({
   async function observe({ type, data }) {
     const id = data?.sessionID ?? data?.form?.sessionID;
     if (!SESSION.test(id)) return;
-    // Whose request it is must be known.
-    if (type === "permission.asked" || type === "form.created") await trace(id);
-    await requests.observe(type, data);
+    // Whose request it is must be known; the lists have what this event cannot tell.
+    if (type === "permission.asked" || type === "form.created")
+      try {
+        await trace(id);
+      } catch {
+        return connect();
+      }
+    try {
+      requests.observe(type, data);
+    } catch {
+      // The rest of the event still counts.
+    }
     if (type === "session.created") remember(id, data);
     else if (type === "session.viewed") await shown(id);
     else if (type === "session.inbox.enqueued") {
@@ -295,11 +307,19 @@ export function followOpenCode({
     return commands[name](params ?? {});
   };
 
-  client.events({
-    onOpen: () => inOrder(reread),
-    onEvent: (event) => void inOrder(() => observe(event)).catch(() => {}),
-    signal,
-  });
+  /** Follows the events on a new stream, whose opening rereads until it succeeds. */
+  let stream;
+  function connect() {
+    stream?.abort();
+    if (signal.aborted) return;
+    const own = (stream = new AbortController());
+    client.events({
+      onOpen: () => inOrder(reread),
+      onEvent: (event) => void inOrder(() => observe(event)).catch(() => {}),
+      signal: AbortSignal.any([signal, own.signal]),
+    });
+  }
+  connect();
   return function stop() {
     stopped.abort();
     release();

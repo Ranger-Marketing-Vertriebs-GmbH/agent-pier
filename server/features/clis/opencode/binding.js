@@ -1,7 +1,6 @@
 // How the native session binding knows an OpenCode session: AgentPier names it at
 // launch (`--session`, which creates it) and runs its server (server-state.js).
 import { createHash } from "node:crypto";
-import { serverState, sessionServerFile } from "./server-state.js";
 
 /** A missing session id in a hook payload is an error. */
 export const idOptional = false;
@@ -26,7 +25,7 @@ export function addHooks({ args }) {
 export function resolve(ctx, session, { forInput, launch, receipt }) {
   if (!launch?.providerSessionId) return null;
   const running = session.status === "running";
-  const server = running ? serverState(sessionServerFile(ctx.dataDir, session.id)) : null;
+  const server = running ? ctx.serverState(session.id) : null;
   if (forInput && !server) return null;
   return {
     id: receipt?.providerSessionId ?? launch.providerSessionId,

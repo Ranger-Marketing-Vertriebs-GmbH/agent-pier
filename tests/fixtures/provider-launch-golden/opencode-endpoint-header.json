@@ -42,7 +42,8 @@
         "source": "responses"
       },
       "contextSource": "endpoint"
-    }
+    },
+    "keyVariable": "AGENTPIER_ENDPOINT_API_KEY"
   },
   "files": {
     "providers/endpoint/config/opencode/opencode.json": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"agentpier-endpoint/qwen3\",\n  \"provider\": {\n    \"agentpier-endpoint\": {\n      \"npm\": \"@ai-sdk/openai\",\n      \"name\": \"GPU\",\n      \"options\": {\n        \"baseURL\": \"https://llm.example/v1\",\n        \"apiKey\": \"agentpier-endpoint\",\n        \"headers\": {\n          \"X-Api-Key\": \"{env:AGENTPIER_ENDPOINT_API_KEY}\",\n          \"authorization\": \"\"\n        }\n      },\n      \"models\": {\n        \"qwen3\": {\n          \"name\": \"Qwen\",\n          \"limit\": {\n            \"context\": 65536,\n            \"output\": 8192\n          }\n        }\n      }\n    }\n  }\n}\n"

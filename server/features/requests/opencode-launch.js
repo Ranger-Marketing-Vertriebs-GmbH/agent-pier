@@ -14,11 +14,7 @@ import { recordNativeSession } from "../sessions/native-session-receipt.js";
 import { NativeRequestChannel } from "./native-channel.js";
 import { followOpenCode } from "./opencode-events.js";
 import { openCodeClient } from "../clis/opencode/server-client.js";
-import {
-  removeServerState,
-  serverStateFile,
-  writeServerState,
-} from "../clis/opencode/server-state.js";
+import definition from "../clis/opencode/definition.js";
 
 const KEEPER = fileURLToPath(new URL("./opencode-owned-backend.js", import.meta.url));
 const SERVER_WAIT_MS = 20000;
@@ -129,12 +125,12 @@ function startServer(launch, { env, port, onGone }) {
 }
 
 /**
- * Reports what the server says about the session `sessionId` to AgentPier until
- * `close()` (opencode-events.js). A launch without a binding keeps the terminal
+ * Tells AgentPier where the server answers (`state`) and what it says about the session
+ * `sessionId` until `close()` (opencode-events.js). A launch without a binding keeps the terminal
  * reading and its session. Null when AgentPier cannot be told: the terminal UI runs
  * all the same.
  */
-function reportSession({ client, sessionId, cwd, env }) {
+function reportSession({ client, state, sessionId, cwd, args, env }) {
   const bound = Boolean(env.AGENTPIER_NATIVE_BINDING_FILE);
   let channel;
   try {
@@ -143,12 +139,14 @@ function reportSession({ client, sessionId, cwd, env }) {
     process.stderr.write("This session cannot report its activity to AgentPier.\n");
     return null;
   }
+  channel.server(state);
   const stop = followOpenCode({
     client,
     channel,
     sessionId,
     // As the server names it.
     directory: fs.realpathSync(cwd),
+    unattended: definition.unattendedArgs.some((arg) => args.includes(arg)),
     onActivity: (update) => {
       if (bound) recordNativeActivity(update, env);
     },
@@ -185,8 +183,8 @@ function outputTail(output, password) {
 /**
  * Runs the launch in the request file `file` and resolves its exit code: the terminal
  * UI's own, non-zero when the server stopped first, 127 when it did not start within
- * `waitMs`. While the terminal UI runs, `<id>.opencode-server.json` beside `file`
- * names the server (clis/opencode/server-state.js).
+ * `waitMs`. While the terminal UI runs, AgentPier knows the server
+ * (clis/opencode/server-state.js).
  */
 export async function runOpenCodeLaunch(
   file,
@@ -200,7 +198,6 @@ export async function runOpenCodeLaunch(
     !Array.isArray(launch.args)
   )
     throw Error("Invalid OpenCode launch");
-  const stateFile = serverStateFile(file);
   const at = launch.args.indexOf("--session");
   const sessionId = at < 0 ? null : launch.args[at + 1];
 
@@ -268,7 +265,6 @@ export async function runOpenCodeLaunch(
     return result;
   };
 
-  let password;
   try {
     const deadline = Date.now() + waitMs;
     let started;
@@ -278,15 +274,14 @@ export async function runOpenCodeLaunch(
       if (ending || started.info || !PORT_TAKEN.test(server.output())) break;
     }
     if (ending) return 1;
-    password = started.password;
+    const { url, client, password } = started;
     if (!started.info) {
       process.stderr.write(outputTail(server.output(), password));
       process.stderr.write("The OpenCode server did not start.\n");
       return 127;
     }
-    const { url, client } = started;
-    writeServerState(stateFile, { url, password, pid: started.info.pid });
-    if (sessionId) reports = reportSession({ client, sessionId, cwd: launch.cwd, env });
+    const state = { url, password, pid: started.info.pid };
+    if (sessionId) reports = reportSession({ ...launch, client, state, sessionId, env });
     terminal = spawn(launch.command, ["--server", url, ...launch.args], {
       cwd: launch.cwd,
       env: started.env,
@@ -303,7 +298,6 @@ export async function runOpenCodeLaunch(
     ending = true;
     clearTimeout(escalation);
     reports?.close();
-    removeServerState(stateFile, password);
     server?.stop();
     await server?.ended();
     process.removeListener("SIGINT", ignore);

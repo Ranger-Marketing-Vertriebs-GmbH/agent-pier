@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { send as write } from "./wire.js";
 import { taskStopError } from "../chat/task-control.js";
+import { serverRuns } from "../clis/opencode/server-state.js";
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const MAX_REASON = 500;
@@ -15,10 +16,13 @@ const MAX_PENDING = 64;
  * `commands: true`. Every process holding the launch token (the CLI's shells inherit
  * it) can say such a hello, so the first commands socket of a session keeps the
  * commands while it is open: a later one with another epoch is no commands socket,
- * and only a reconnect of the same channel (same epoch) takes over. Once it closed,
- * the next commands hello joins. The server makes every command id, and only the
+ * and only a reconnect of the same channel (same epoch) or a newer launch (another
+ * token) takes over. Once it closed, the next commands hello joins. The server makes every command id, and only the
  * socket a command went to settles it with a result for that id.
- * Held in memory: a closed socket or a timeout ends what it had pending.
+ * Held in memory: a closed socket or a timeout ends what it had pending. So is where
+ * the OpenCode server of the session answers, with its password: only the commands
+ * socket reports it, it goes when that socket closes or the launch is replaced, and
+ * nothing but `serverState` hands it out.
  */
 export class NativeCommands {
   /**
@@ -32,6 +36,8 @@ export class NativeCommands {
     this.onTasks = onTasks;
     // The commands socket of each session.
     this.sockets = new Map();
+    // What each of them reported about its OpenCode server.
+    this.servers = new Map();
     this.pending = new Map();
   }
   /** An authenticated owner socket said hello. */
@@ -43,13 +49,18 @@ export class NativeCommands {
       current &&
       current !== socket &&
       !current.destroyed &&
-      current.owner.epoch !== socket.owner.epoch
+      current.owner.epoch !== socket.owner.epoch &&
+      // The broker checked both tokens against the launch file: this one is newer.
+      current.owner.token === socket.owner.token
     )
       return;
-    // What a replaced socket had pending fails once the broker closes it; the tasks
-    // another launch (another epoch) reported are not this one's.
+    // What a replaced socket had pending fails once the broker closes it; what
+    // another launch (another epoch) reported is not this one's.
     this.sockets.set(id, socket);
-    if (current && current.owner.epoch !== socket.owner.epoch) this.reportTasks(id, null);
+    if (current && current.owner.epoch !== socket.owner.epoch) {
+      this.servers.delete(id);
+      this.reportTasks(id, null);
+    }
     if (!current) this.changed(id);
   }
   /** The socket closed: it takes no commands, and what it had pending fails. */
@@ -59,13 +70,30 @@ export class NativeCommands {
     const id = socket.owner?.id;
     if (this.sockets.get(id) !== socket) return;
     this.sockets.delete(id);
+    this.servers.delete(id);
     this.reportTasks(id, null);
     this.changed(id);
+  }
+  /** The session's launch is over or replaced: its socket, if still open, is nobody's. */
+  forget(sessionId) {
+    const socket = this.sockets.get(sessionId);
+    if (socket) this.left(socket);
   }
   /** A `tasks` push counts only from the session's commands socket. */
   tasks(socket, push) {
     const id = socket.owner?.id;
     if (id && this.sockets.get(id) === socket) this.reportTasks(id, push);
+  }
+  /** A `server` push counts only from the session's commands socket. */
+  server(socket, { url, password, pid }) {
+    const id = socket.owner?.id;
+    if (id && this.sockets.get(id) === socket)
+      this.servers.set(id, { url, password, pid });
+  }
+  /** `{ url, password, pid }` of the session's running OpenCode server, or null. */
+  serverState(sessionId) {
+    const state = this.servers.get(sessionId);
+    return state && serverRuns(state) ? state : null;
   }
   reportTasks(sessionId, push) {
     try {

@@ -10,10 +10,6 @@ import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { applicationFixture } from "../helpers/application.js";
 import { OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
-import {
-  serverState,
-  sessionServerFile,
-} from "../../server/features/clis/opencode/server-state.js";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 
 async function until(check, what, timeout = 40000) {
@@ -63,7 +59,7 @@ test("two accounts run their own OpenCode server; reload resumes; a kill leaves 
     );
   const ready = async (session) => {
     const state = await until(
-      () => serverState(sessionServerFile(f.dataDir, session.id)),
+      () => app.requests.commands.serverState(session.id),
       async () => `the server; the pane shows:\n${await screen(session)}`,
     );
     const { id, pid } = await app.bindings.resolve(session);
@@ -124,6 +120,15 @@ test("two accounts run their own OpenCode server; reload resumes; a kill leaves 
   for (const { password } of [one, two, three, again])
     assert.ok(!processes.includes(password), "no password in any argv");
   assert.ok(!servers().some((line) => line.includes("--service")));
+  // Neither AgentPier nor OpenCode writes one down.
+  for (const folder of [f.dataDir, f.home])
+    for (const entry of fs.readdirSync(folder, { recursive: true })) {
+      const file = path.join(folder, entry);
+      if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+      const content = fs.readFileSync(file);
+      for (const { password } of [one, two, three, again])
+        assert.ok(!content.includes(password), entry);
+    }
   for (const folder of [f.dataDir, f.home])
     assert.deepEqual(
       fs
@@ -138,7 +143,10 @@ test("two accounts run their own OpenCode server; reload resumes; a kill leaves 
     () => servers().length === 0,
     () => `the servers to end:\n${servers().join("\n")}`,
   );
-  assert.equal(serverState(sessionServerFile(f.dataDir, first.id)), null);
+  await until(
+    () => !app.requests.commands.serverState(first.id),
+    () => "the end of the server's report",
+  );
 });
 
 test("a session launched with AgentPier's inline configuration runs its model", async (t) => {
@@ -186,7 +194,7 @@ test("a session launched with AgentPier's inline configuration runs its model", 
     async () => `the terminal UI; the pane shows:\n${await screen()}`,
   );
   const { id } = await app.bindings.resolve(session);
-  const client = openCodeClient(serverState(sessionServerFile(f.dataDir, session.id)));
+  const client = openCodeClient(app.requests.commands.serverState(session.id));
   // What the launch tells AgentPier: live reply text and the reported activity.
   const reported = [];
   const push = app.requests.onNative;
@@ -329,7 +337,7 @@ async function relayApp(t, opencode, userConfig) {
         async () => `the terminal UI; the pane shows:\n${await screen()}`,
       );
       const { id } = await app.bindings.resolve(session);
-      const state = serverState(sessionServerFile(f.dataDir, session.id));
+      const state = app.requests.commands.serverState(session.id);
       const client = openCodeClient(state);
       const list = async () => (await app.requests.list(session.id)).requests;
       return {
@@ -497,7 +505,75 @@ test("the user's own rules decide in the default mode", async (t) => {
   assert.ok(fs.existsSync(file("asked.txt")));
 });
 
-test("in Auto mode no request waits for an answer", async (t) => {
+test("a connection's key reaches the model and not the agent's shell", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await applicationFixture(t);
+  const app = f.application;
+  const command = app.accounts.command.bind(app.accounts);
+  let launched;
+  app.accounts.command = async (id, _binaries, login, mode, options) => {
+    launched = await command(id, { opencode: opencode.bin }, login, mode, {
+      ...options,
+      cliVersion: "2.7.0",
+    });
+    const { PATH, BROWSER } = opencode.env;
+    Object.assign(launched.env, { PATH, BROWSER, OTHER_KEY: "other" });
+    launched.env.OPENCODE_DISABLE_AUTOUPDATE = "true";
+    launched.env.OPENCODE_DISABLE_MODELS_FETCH = "true";
+    return launched;
+  };
+  const source = app.accounts.create({ name: "one", tool: "opencode" });
+  const connection = app.providerConnections.create({
+    name: "Scripted",
+    providerId: "endpoint",
+    endpoint: {
+      preset: "custom",
+      openaiBaseUrl: opencode.provider.url,
+      anthropicBaseUrl: null,
+      protocols: { messages: false, responses: false, chatCompletions: true },
+      authHeader: null,
+      models: [
+        {
+          modelId: "spike-model",
+          label: "Spike",
+          contextTokens: 100000,
+          outputTokens: 4000,
+          source: "manual",
+          contextEdited: false,
+        },
+      ],
+    },
+    apiKey: "connection-key",
+  });
+  const session = await app.launch({
+    accountId: source.id,
+    providerConnectionId: connection.id,
+    providerModelId: "spike-model",
+    cwd: f.project,
+    agentbus: false,
+  });
+  const variable = launched.keyVariable;
+  assert.equal(launched.env[variable], "connection-key");
+  const state = await until(
+    () => app.requests.commands.serverState(session.id),
+    () => "the server",
+  );
+  const { id } = await app.bindings.resolve(session);
+  const script = `for n in ${variable} OTHER_KEY; do printenv $n; done > keys.txt`;
+  await openCodeClient(state).post(`/api/session/${id}/prompt`, {
+    text: `TOOL:shell ${JSON.stringify({ command: script, description: "k" })}`,
+  });
+  const { requests } = opencode.provider;
+  await until(
+    () => requests.some(({ role }) => role === "tool"),
+    () => `the command's result; the model was asked ${requests.length} times`,
+  );
+  assert.ok(requests.every((r) => r.authorization === "Bearer connection-key"));
+  assert.equal(fs.readFileSync(path.join(f.project, "keys.txt"), "utf8"), "other\n");
+});
+
+test("in Auto mode no request reaches the chat", async (t) => {
   const opencode = await realOpenCode(t, { config: { permissions: [ASK] } });
   if (!opencode) return;
   const f = await relayApp(t, opencode);
@@ -518,15 +594,7 @@ test("in Auto mode no request waits for an answer", async (t) => {
   );
   await s.idle();
   assert.match(results()[1], /localhost/);
-  // The server asks; the terminal UI approves, which ends the card as answered there.
-  await until(
-    async () => !(await s.list()).length,
-    () => "the requests' end",
-  );
-  const opened = new Map();
-  for (const { action, resourceId, details } of f.events)
-    if (action === "request.created") opened.set(resourceId, null);
-    else opened.set(resourceId, details.cause);
-  assert.ok(opened.size);
-  assert.deepEqual(new Set(opened.values()), new Set(["native"]));
+  // The server asked for both; the terminal UI approved them at once.
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.deepEqual(f.events, []);
 });

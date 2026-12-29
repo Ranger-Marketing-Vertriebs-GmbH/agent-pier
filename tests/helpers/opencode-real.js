@@ -46,7 +46,8 @@ async function scriptedProvider() {
     const last = body.messages?.at(-1);
     const text = textOf(last);
     const tools = (body.tools ?? []).map((tool) => tool.function?.name);
-    requests.push({ model: body.model, role: last?.role, text, tools });
+    const { authorization } = req.headers;
+    requests.push({ model: body.model, role: last?.role, text, tools, authorization });
     const frame = (value) =>
       res.write(
         `data: ${JSON.stringify({

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import * as provider from "../../server/features/clis/opencode/provider.js";
 import { prepareRequests } from "../../server/features/requests/request-launch.js";
 
 // What an OpenCode launch adds to the inline configuration: the shell that hides the
@@ -35,13 +36,14 @@ function setup(t) {
   return {
     root,
     config,
-    async prepare({ args = [], env = {}, id = "s1" } = {}) {
+    async prepare({ args = [], env = {}, id = "s1", ...extra } = {}) {
       const launch = await prepareRequests(broker, {
         id,
         account: { id: "a", tool: "opencode" },
         cwd: root,
         launch: {
           command: "/opt/opencode",
+          ...extra,
           args,
           env: {
             PATH: "/usr/bin:/bin",
@@ -87,6 +89,45 @@ test("the agent's shell runs the user's own without the launch's secrets", async
     assert.ok(names.includes(name), name);
   // The server and the terminal UI still get theirs.
   assert.ok(launch.env.AGENTPIER_REQUEST_TOKEN);
+});
+
+test("the agent's shell does not get the provider key the launch passes", async (t) => {
+  const f = setup(t);
+  const description = {
+    kind: "endpoint",
+    providerKey: "agentpier-endpoint",
+    endpoints: { responses: "http://127.0.0.1:1/v1" },
+    auth: { keyEnv: "SOME_PROVIDER_KEY" },
+    route: { source: "chatCompletions" },
+    selection: { id: "vendor" },
+    model: { modelId: "m", label: "M" },
+  };
+  const secret = { apiKey: "key-1" };
+  const env = { XDG_CONFIG_HOME: path.join(f.root, "config"), OTHER_KEY: "o" };
+  for (const kind of ["endpointLaunch", "catalogLaunch"]) {
+    const launch = provider[kind](
+      { args: [], env: { ...env, SOME_PROVIDER_KEY: "key-1" } },
+      {
+        description,
+        secret,
+        connectionName: "c",
+        metadata: {},
+        endpoint: {},
+        selection: description.selection,
+        model: description.model,
+        env,
+      },
+    );
+    const { launch: prepared, inline } = await f.prepare({ id: kind, ...launch });
+    // OpenCode itself reads it.
+    assert.equal(prepared.env.SOME_PROVIDER_KEY, "key-1");
+    const output = execFileSync(inline.shell, ["-c", "env"], {
+      env: prepared.env,
+      encoding: "utf8",
+    });
+    assert.ok(!output.includes("key-1"), kind);
+    assert.match(output, /^OTHER_KEY=o$/m);
+  }
 });
 
 test("the shell the user configured for OpenCode is kept", async (t) => {

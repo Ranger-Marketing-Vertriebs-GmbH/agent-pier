@@ -1,17 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
-import {
-  serverState,
-  serverStateFile,
-  sessionServerFile,
-  writeServerState,
-} from "../../server/features/clis/opencode/server-state.js";
+import { nativePushValue } from "../../server/features/requests/native-push.js";
+import { messages, send } from "../../server/features/requests/wire.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 import { runOpenCodeLaunch } from "../../server/features/requests/opencode-launch.js";
@@ -106,6 +103,29 @@ if (serving) {
 }
 `;
 
+/** Stands in for AgentPier's broker: `state()` is what the open channel reported. */
+function listen(t, socketPath) {
+  const reported = [];
+  let current = null;
+  const server = net.createServer((socket) => {
+    let own = null;
+    socket.on("error", () => {});
+    messages(socket, (message) => {
+      if (message.type === "hello") return void send(socket, { type: "ready" });
+      if (message.type !== "server") return;
+      const { type: _type, ...state } = nativePushValue(message);
+      reported.push(state);
+      current = own = state;
+    });
+    socket.once("close", () => {
+      if (current === own) current = null;
+    });
+  });
+  server.listen(socketPath);
+  t.after(() => server.close());
+  return { reported, state: () => current };
+}
+
 function setup(
   t,
   {
@@ -114,6 +134,7 @@ function setup(
     stubborn = false,
     busy = 0,
     log = "private server log\n",
+    listening = true,
   } = {},
 ) {
   const dir = fs.realpathSync(
@@ -126,8 +147,8 @@ function setup(
   fs.writeFileSync(path.join(dir, "busy"), String(busy));
   fs.writeFileSync(path.join(dir, "log"), log);
   const file = path.join(dir, "s1.launch.json");
-  // Nobody listens there: a launch does not wait for AgentPier.
-  const socketPath = path.join(dir, "none.sock");
+  const socketPath = path.join(dir, "s");
+  const broker = listening ? listen(t, socketPath) : { state: () => null };
   const launch = { token: "fixture", command, args, cwd: dir, socketPath };
   fs.writeFileSync(file, JSON.stringify(launch));
   const recorded = (name) => readJson(path.join(dir, `${name}.json`));
@@ -149,7 +170,7 @@ function setup(
     file,
     env,
     recorded,
-    state: serverStateFile(file),
+    ...broker,
     has: (name) => fs.existsSync(path.join(dir, name)),
     /** `[port, password]` of every server started. */
     attempts: () =>
@@ -185,13 +206,11 @@ test(
     const tui = await until(() => f.recorded("tui"), "the terminal UI");
     const server = f.recorded("serve");
 
-    const state = readJson(f.state);
-    assert.equal(fs.statSync(f.state).mode & 0o777, 0o600);
+    const state = await until(f.state, "the server's address");
     assert.deepEqual(Object.keys(state).sort(), ["password", "pid", "url"]);
     assert.match(state.url, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.match(state.password, /^[0-9a-f]{64}$/);
     assert.equal(state.pid, server.pid);
-    assert.deepEqual(serverState(f.state), state);
     const client = openCodeClient(state);
     assert.equal((await client.get("/api/info")).data.pid, server.pid);
     // Exists before the terminal UI's first prompt.
@@ -213,8 +232,11 @@ test(
     assert.equal(code, 0, run.output);
     assert.equal(f.has("serve.term"), true, "the server got SIGTERM");
     assert.equal(alive(server.pid), false);
-    assert.equal(fs.existsSync(f.state), false);
-    assert.equal(serverState(f.state), null);
+    await until(() => !f.state(), "the end of the report");
+    assert.deepEqual(
+      fs.readdirSync(f.dir).filter((name) => name.includes("opencode-server")),
+      [],
+    );
     assert.equal(run.output, "", "server output stays out of the terminal");
   },
 );
@@ -227,7 +249,7 @@ test("a server that stops first ends the terminal UI", caseTimeout, async (t) =>
   const [code] = await run.closed;
   assert.notEqual(code, 0);
   assert.equal(run.output, "TUI closed\nThe OpenCode server stopped unexpectedly.\n");
-  assert.equal(fs.existsSync(f.state), false);
+  await until(() => !f.state(), "the end of the report");
 });
 
 test("a server that never answers ends the launch with 127", caseTimeout, async (t) => {
@@ -245,7 +267,7 @@ test("a server that never answers ends the launch with 127", caseTimeout, async 
   assert.equal(output, `${tail.join("\n")}\nThe OpenCode server did not start.\n`);
   assert.equal(f.attempts().length, 1, "only a taken port is tried again");
   assert.equal(f.recorded("tui"), null, "no terminal UI without a server");
-  assert.equal(fs.existsSync(f.state), false);
+  assert.deepEqual(f.reported, []);
   assert.equal(alive(f.recorded("serve").pid), false);
 });
 
@@ -269,7 +291,8 @@ test("a taken port is tried again with a new password", caseTimeout, async (t) =
   const attempts = f.attempts();
   assert.equal(attempts.length, 3);
   assert.equal(new Set(attempts.map(([, password]) => password)).size, 3);
-  const state = serverState(f.state);
+  const state = await until(f.state, "the server's address");
+  assert.equal(f.reported.length, 1);
   assert.deepEqual([new URL(state.url).port, state.password], attempts[2]);
   f.quit();
   const [code] = await run.closed;
@@ -299,20 +322,14 @@ test("a refused session is named and left to the terminal UI", caseTimeout, asyn
   );
 });
 
-test(
-  "a wrapper that ends late keeps the state of the next launch",
-  caseTimeout,
-  async (t) => {
-    const f = setup(t);
-    const run = f.start();
-    await until(() => f.recorded("tui"), "the terminal UI");
-    const next = { url: "http://127.0.0.1:1", password: "next", pid: process.pid };
-    writeServerState(f.state, next);
-    f.quit();
-    await run.closed;
-    assert.deepEqual(serverState(f.state), next);
-  },
-);
+test("a launch does not wait for AgentPier", caseTimeout, async (t) => {
+  const f = setup(t, { listening: false });
+  const run = f.start();
+  await until(() => f.recorded("tui"), "the terminal UI");
+  f.quit();
+  const [code] = await run.closed;
+  assert.equal(code, 0, run.output);
+});
 
 test("a launch that cannot report runs the terminal UI", caseTimeout, async (t) => {
   const f = setup(t);
@@ -339,7 +356,7 @@ for (const signal of ["SIGTERM", "SIGHUP"])
     const [code] = await run.closed;
     assert.notEqual(code, 0);
     assert.equal(alive(tui.pid), false);
-    assert.equal(fs.existsSync(f.state), false);
+    await until(() => !f.state(), "the end of the report");
   });
 
 test("a wrong token starts nothing", async (t) => {
@@ -363,11 +380,10 @@ for (const signal of ["SIGTERM", "SIGHUP", "SIGKILL"])
     const { pid } = f.recorded("serve");
     run.child.kill(signal);
     await until(() => !alive(pid), "the server's end");
-    assert.equal(serverState(f.state), null);
+    await until(() => !f.state(), "the end of the report");
     if (signal === "SIGKILL") return; // Nobody is left to end the terminal UI.
     await run.closed;
     assert.equal(alive(tui.pid), false);
-    assert.equal(fs.existsSync(f.state), false);
     assert.doesNotMatch(run.output, /unexpectedly/);
   });
 
@@ -381,20 +397,6 @@ test("a stop during the start opens no terminal UI", caseTimeout, async (t) => {
   assert.equal(run.output, "");
   assert.equal(f.recorded("tui"), null);
   assert.equal(alive(pid), false);
-});
-
-test("the server state is null without a file, a valid one or a live process", async (t) => {
-  const f = setup(t);
-  assert.equal(serverState(f.state), null);
-  fs.writeFileSync(f.state, "{");
-  assert.equal(serverState(f.state), null);
-  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-  await once(child, "exit");
-  const state = { url: "http://127.0.0.1:1", password: "p", pid: child.pid };
-  fs.writeFileSync(f.state, JSON.stringify(state));
-  assert.equal(serverState(f.state), null);
-  fs.writeFileSync(f.state, JSON.stringify({ ...state, pid: process.pid }));
-  assert.deepEqual(serverState(f.state), { ...state, pid: process.pid });
 });
 
 test(
@@ -424,9 +426,24 @@ test(
     const tui = await until(() => cli.recorded("tui"), "the terminal UI");
     assert.deepEqual(tui.args.slice(2), ["--auto", "--session", pinned]);
     assert.equal(JSON.parse(tui.config).model, "openai/gpt");
+    const state = await until(
+      () => app.requests.commands.serverState(session.id),
+      "the server's address",
+    );
     const bound = await app.bindings.resolve(session, { forInput: true });
     assert.equal(bound.id, pinned);
     assert.equal(bound.pid, cli.recorded("serve").pid);
+    // AgentPier keeps the password in memory and shows it to nobody.
+    for (const entry of fs.readdirSync(f.dataDir, { recursive: true })) {
+      const file = path.join(f.dataDir, entry);
+      if (fs.lstatSync(file).isFile())
+        assert.ok(!fs.readFileSync(file).includes(state.password), entry);
+    }
+    for (const route of ["/api/state", `/api/sessions/${session.id}/requests`]) {
+      const answer = await f.request(route);
+      assert.equal(answer.status, 200, route);
+      assert.ok(!(await answer.text()).includes(state.password), route);
+    }
     // Chat input can be recovered after a restart without waiting for a receipt.
     const input = await chatInputSnapshot(app.sessions, session);
     assert.equal(input.providerSessionId, pinned);
@@ -472,7 +489,7 @@ test(
     assert.equal(activity().event, "turn/completed");
     await until(() => !replies()["msg_1:0"], "the reply's end");
 
-    const state = serverState(sessionServerFile(f.dataDir, session.id));
+    const state = app.requests.commands.serverState(session.id);
     await openCodeClient(state).post("/api/session", { id: "ses_second" });
     assert.equal((await app.bindings.resolve(session)).id, pinned);
     cli.emit("session.viewed", { sessionID: "ses_second", idle: 1 });
@@ -553,6 +570,10 @@ for (const launchMode of [undefined, "auto"])
       const tui = await until(() => cli.recorded("tui"), "the terminal UI");
       assert.equal(tui.args[0], "--server");
       assert.deepEqual(tui.args.slice(2), args);
+      await until(
+        () => app.requests.commands.serverState(session.id),
+        "the server's address",
+      );
       const bound = await app.bindings.resolve(session, { forInput: true });
       assert.equal(bound.id, pinned);
       await app.sessions.stop(session.id);

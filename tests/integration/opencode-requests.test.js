@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { requestCopy } from "../../server/lib/i18n/de/requests.js";
+import { RequestApprovals } from "../../server/features/requests/request-approvals.js";
 import { followOpenCode } from "../../server/features/requests/opencode-events.js";
 import {
   answerValue,
@@ -15,6 +20,9 @@ const CHILD = "ses_child";
 const OTHER = "ses_other";
 const MESSAGE = "msg_1";
 const CALL = "call_1";
+
+// Still clears where a test counts the calls.
+const realClear = globalThis.clearTimeout;
 
 async function until(check, what) {
   for (const end = Date.now() + 5000; Date.now() < end;) {
@@ -226,6 +234,150 @@ test("another tool's permission shows its action, resources and input", async (t
   const edit = (await f.published("per_2")).view.subject.description;
   assert.match(edit, /^a\.txt\n/);
   assert.match(edit, /echo \*$/);
+});
+
+test("a command too long for the card is cut there and never answered by a rule", async (t) => {
+  const f = await follow(t);
+  const command = `make ${"x".repeat(39995)}`;
+  f.call({ command, workdir: "sub" });
+  f.ask(
+    permission("per_1", {
+      resources: ["r".repeat(50000)],
+      save: ["s".repeat(50000)],
+      metadata: { files: "m".repeat(50000) },
+    }),
+  );
+  const { view } = await f.published("per_1");
+  const { subject } = view;
+  assert.equal(subject.command, undefined);
+  assert.ok(subject.description.length < 32000);
+  assert.ok(subject.description.includes(`/fake/project/sub\n${command.slice(0, 9000)}`));
+  assert.ok(subject.description.includes(requestCopy.truncated(40000)));
+  // Resources, input and patterns say it too.
+  assert.equal(subject.description.split(requestCopy.truncated(50000)).length, 3);
+  assert.ok(view.options.some(({ id }) => id === "always"));
+
+  // One that fits is shown whole; for another machine the description is bounded too.
+  const cases = [
+    ["per_2", "y".repeat(32000), undefined],
+    ["per_3", "z".repeat(50000), `box:/${"d".repeat(5000)}`],
+    ["per_4", "echo a\0b", undefined],
+  ];
+  const views = {};
+  for (const [id, text, workdir] of cases) {
+    f.server.sessions.get(OWN).messages.length = 0;
+    f.call({ command: text, workdir });
+    f.ask(permission(id, { metadata: { files: "m".repeat(50000) } }));
+    views[id] = (await f.published(id)).view.subject;
+  }
+  assert.equal(views.per_2.command.length, 32000);
+  assert.equal(views.per_3.command, undefined);
+  assert.ok(views.per_3.description.includes(requestCopy.truncated(50000)));
+  assert.match(views.per_3.description, /z{9000}/);
+  assert.equal(views.per_4.command, undefined);
+  assert.match(views.per_4.description, /echo a␀b/);
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cut-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const approvals = new RequestApprovals({
+    directory,
+    scope: async () => ({ id: "project-1" }),
+  });
+  const session = { id: "s-1", cwd: "/fake/project" };
+  const asked = (subject) => ({ ...view, source: "opencode", subject });
+  const short = asked({ tool: "shell", command: "make x" });
+  await approvals.prepare(short, session);
+  await approvals.remember(short, "project", session);
+  assert.equal((await approvals.prepare(short, session)).decision, "allow-project");
+  const cut = { ...asked(subject), options: [...view.options] };
+  assert.equal(await approvals.prepare(cut, session), null);
+  assert.equal(cut.options.length, view.options.length, "nor can it be remembered");
+});
+
+test("a lookup that hangs holds nothing back and ends without the command", async (t) => {
+  const f = await follow(t);
+  f.call({ command: "cd sub; echo hi > a.txt" });
+  f.server.stalled.add(`/api/session/${OWN}/message/${MESSAGE}`);
+  const asked = Date.now();
+  f.ask(permission("per_1"));
+  f.ask(form("frm_1", [PICK]));
+  await f.published("frm_1");
+  assert.ok(!f.requests.has("per_1"));
+  assert.ok(Date.now() - asked < 1500);
+  const { view } = await f.published("per_1");
+  assert.ok(Date.now() - asked < 4000);
+  assert.equal(view.subject.command, undefined);
+  assert.match(view.subject.description, /^echo hi > a\.txt\n/);
+});
+
+test("a request that ends or is left during its lookup is not published", async (t) => {
+  const f = await follow(t);
+  f.server.stalled.add(`/api/session/${OWN}/message/${MESSAGE}`);
+  for (const id of ["per_1", "per_2"]) f.ask(permission(id));
+  f.server.emit("permission.replied", {
+    sessionID: OWN,
+    requestID: "per_1",
+    reply: "once",
+  });
+  await f.published("per_2");
+  assert.deepEqual(f.channel.log, [["publish", "per_2"]]);
+  f.ask(permission("per_3"));
+  f.ask(form("frm_1", [PICK]));
+  await f.published("frm_1");
+  f.stop();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(f.requests.size, 0);
+});
+
+test("in Auto mode a permission is published only once it stays open", async (t) => {
+  const set = t.mock.method(globalThis, "setTimeout");
+  const clear = t.mock.method(globalThis, "clearTimeout");
+  const f = await follow(t, { unattended: true });
+  const held = () => set.mock.calls.filter(({ arguments: [, ms] }) => ms === 500);
+  const fire = ({ arguments: [run], result }) => (realClear(result), run());
+  const other = { type: "tool", messageID: MESSAGE, id: "call_2" };
+  f.ask(permission("per_answered"));
+  f.ask(permission("per_failed", { source: other }));
+  f.ask(permission("per_open", { source: undefined }));
+  f.ask(permission("per_last", { source: undefined }));
+  f.server.emit("permission.replied", {
+    sessionID: OWN,
+    requestID: "per_answered",
+    reply: "once",
+  });
+  f.server.emit("session.tool.failed", {
+    sessionID: OWN,
+    assistantMessageID: MESSAGE,
+    id: "call_2",
+    error: { type: "tool.execution", message: "interrupted" },
+  });
+  // A question has nobody else to answer it.
+  f.ask(form("frm_1", [PICK]));
+  await f.published("frm_1");
+  assert.deepEqual([...f.requests.keys()], ["frm_1"]);
+  const timers = held();
+  assert.equal(timers.length, 4);
+  const cleared = (timer) =>
+    clear.mock.calls.some(({ arguments: [id] }) => id === timer.result);
+  assert.deepEqual(timers.map(cleared), [true, true, false, false]);
+  fire(timers[2]);
+  await f.published("per_open");
+  await f.answer("per_open", { choice: "once" });
+  assert.deepEqual(f.replies()[0], [
+    `${OWN}/permission/per_open/reply`,
+    { decision: "once" },
+  ]);
+  f.stop();
+  assert.ok(timers.every((timer) => timer === timers[2] || cleared(timer)));
+  assert.ok(!f.channel.log.some(([, key]) => key === "per_last"));
+});
+
+test("without Auto mode a permission is not held", async (t) => {
+  const set = t.mock.method(globalThis, "setTimeout");
+  const f = await follow(t);
+  f.ask(permission("per_1"));
+  await f.published("per_1");
+  assert.ok(!set.mock.calls.some(({ arguments: [, ms] }) => ms === 500));
 });
 
 test("the chat's decision is the reply; a note goes along with a denial", async (t) => {
@@ -448,6 +600,38 @@ test("the requests follow a switch in the terminal UI, there and back", async (t
   assert.notEqual(key, "per_own");
   await f.answer(key, { choice: "once" });
   assert.equal(f.replies()[0][0], `${OWN}/permission/per_own/reply`);
+});
+
+test("a list that cannot be read after a switch is read again", async (t) => {
+  const f = await follow(t, { onSession: () => true });
+  f.server.sessions
+    .get(OTHER)
+    .permissions.push(permission("per_other", { sessionID: OTHER }));
+  const route = `/api/session/${OTHER}/permission`;
+  f.server.failing.add(route);
+  f.server.emit("session.viewed", { sessionID: OTHER, idle: 1 });
+  const reads = () => f.server.requests.filter(({ path }) => path === route).length;
+  await until(() => reads() > 1, "a second reading");
+  assert.equal(f.requests.size, 0);
+  f.server.failing.clear();
+  await f.published("per_other");
+  // One stream again, and it still reports.
+  await until(() => f.server.openStreams() === 1, "the stream");
+  f.ask(permission("per_next", { sessionID: OTHER }));
+  await f.published("per_next");
+});
+
+test("a request whose session cannot be looked up is found by the next reading", async (t) => {
+  const f = await follow(t);
+  const child = f.server.sessions.get(CHILD);
+  f.server.failing.add(`/api/session/${CHILD}`);
+  child.running = true;
+  f.ask(permission("per_child", { sessionID: CHILD }));
+  const asked = () =>
+    f.server.requests.filter(({ path }) => path === `/api/session/${CHILD}`).length;
+  await until(() => asked() > 1, "another attempt");
+  f.server.failing.clear();
+  await f.published("per_child");
 });
 
 test("a stopped follower takes its requests back", async (t) => {
