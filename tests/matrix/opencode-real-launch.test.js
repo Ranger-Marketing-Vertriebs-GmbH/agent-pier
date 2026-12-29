@@ -173,6 +173,7 @@ test("a session launched with AgentPier's inline configuration runs its model", 
     accountId: account.id,
     cwd: f.project,
     agentbus: false,
+    launchMode: "auto",
     nativeModelId: `${OTHER_MODEL.providerID}/${OTHER_MODEL.id}`,
   });
   const target = `${app.sessions.target(session.id)}:0.0`;
@@ -180,8 +181,9 @@ test("a session launched with AgentPier's inline configuration runs its model", 
     stripVTControlCharacters(
       await app.sessions.tmux(["capture-pane", "-p", "-t", target]),
     );
+  // Its first frame knows no model yet; a prompt sent then opens a sign-in dialog.
   await until(
-    async () => /ctrl\+p|commands/i.test(await screen()),
+    async () => /· Other/.test(await screen()),
     async () => `the terminal UI; the pane shows:\n${await screen()}`,
   );
   const { id } = await app.bindings.resolve(session);
@@ -276,4 +278,190 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   // The parent took the result in between; only the end of that is one.
   const ends = reported.slice(mark).filter(({ state }) => state === "idle");
   assert.equal(ends.length, 1);
+});
+
+/** An app whose OpenCode sessions run the scripted model with AgentPier's own rules. */
+async function relayApp(t, opencode) {
+  const f = await applicationFixture(t);
+  const app = f.application;
+  const command = app.accounts.command.bind(app.accounts);
+  app.accounts.command = async (id, _binaries, login, mode, options) => {
+    const launch = await command(id, { opencode: opencode.bin }, login, mode, {
+      ...options,
+      cliVersion: "2.7.0",
+    });
+    const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
+    Object.assign(launch.env, { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT });
+    launch.env.OPENCODE_DISABLE_AUTOUPDATE = "true";
+    launch.env.OPENCODE_DISABLE_MODELS_FETCH = "true";
+    return launch;
+  };
+  const account = app.accounts.create({ name: "one", tool: "opencode" });
+  const events = [];
+  const onEvent = app.requests.onEvent;
+  app.requests.onEvent = (event) => {
+    events.push(event);
+    return onEvent(event);
+  };
+  return {
+    ...f,
+    app,
+    events,
+    async start(launchMode) {
+      const session = await app.launch({
+        accountId: account.id,
+        cwd: f.project,
+        agentbus: false,
+        launchMode,
+      });
+      const target = `${app.sessions.target(session.id)}:0.0`;
+      const screen = async () =>
+        stripVTControlCharacters(
+          await app.sessions.tmux(["capture-pane", "-p", "-t", target]),
+        );
+      await until(
+        async () => /ctrl\+p|commands/i.test(await screen()),
+        async () => `the terminal UI; the pane shows:\n${await screen()}`,
+      );
+      const { id } = await app.bindings.resolve(session);
+      const state = serverState(sessionServerFile(f.dataDir, session.id));
+      const client = openCodeClient(state);
+      const list = async () => (await app.requests.list(session.id)).requests;
+      return {
+        session,
+        id,
+        client,
+        screen,
+        list,
+        call: (name, input) =>
+          client.post(`/api/session/${id}/prompt`, {
+            text: `TOOL:${name} ${JSON.stringify(input)}`,
+          }),
+        asked: (matches) =>
+          until(
+            async () => (await list()).find(matches),
+            async () => `the request; the pane shows:\n${await screen()}`,
+          ),
+        answer: (request, input) =>
+          app.requests.answer(session.id, request.id, {
+            expectedRevision: request.revision,
+            ...input,
+          }),
+        idle: () =>
+          until(
+            async () =>
+              !Object.keys((await client.get("/api/session/active")).data).length,
+            () => "the turn's end",
+          ),
+      };
+    },
+  };
+}
+const forTool = (tool) => (request) => request.subject?.tool === tool;
+
+test("a permission and a question are answered in the chat", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await relayApp(t, opencode);
+  const s = await f.start("default");
+  const file = (name) => path.join(f.project, name);
+
+  // The whole command, though OpenCode lists its parts only; no secret of the launch.
+  const names = [
+    "OPENCODE_SERVER_PASSWORD",
+    "OPENCODE_CONFIG_CONTENT",
+    "AGENTPIER_REQUEST_TOKEN",
+    "AGENTPIER_NATIVE_BINDING_TOKEN",
+    "SPIKE_KEY",
+  ];
+  const command = `for n in ${names.join(" ")}; do printenv $n >/dev/null && echo "$n"; done > seen.txt`;
+  await s.call("shell", { command, description: "names" });
+  const permission = await s.asked(forTool("shell"));
+  assert.equal(permission.subject.command, command);
+  assert.equal(permission.kind, "permission");
+  assert.equal(fs.existsSync(file("seen.txt")), false);
+  await s.answer(permission, { choice: "once" });
+  await s.idle();
+  assert.equal(fs.readFileSync(file("seen.txt"), "utf8"), "SPIKE_KEY\n");
+  assert.deepEqual(await s.list(), []);
+
+  // The default list answers a reading command itself, and OpenCode runs it.
+  await s.call("shell", { command: "cat seen.txt", description: "read" });
+  await until(
+    () => f.events.some(({ details }) => details.decision === "allow-default"),
+    () => "the automatic answer",
+  );
+  await s.idle();
+  assert.deepEqual(await s.list(), []);
+
+  await s.call("shell", { command: "touch denied.txt", description: "no" });
+  await s.answer(await s.asked(forTool("shell")), { choice: "reject" });
+  await s.idle();
+  assert.equal(fs.existsSync(file("denied.txt")), false);
+
+  const option = (label) => ({ label, description: label.toLowerCase() });
+  const questions = [
+    { question: "Pick one", header: "Pick", options: [option("A"), option("B")] },
+    { question: "Pick many", header: "Many", multiple: true, options: [option("C")] },
+  ];
+  await s.call("question", { questions });
+  // Under the rule that everything asks, the question tool does too.
+  await s.answer(await s.asked(forTool("question")), { choice: "once" });
+  const question = await s.asked(({ kind }) => kind === "question");
+  assert.deepEqual(
+    question.questions.map(({ prompt, multiple }) => [prompt, multiple]),
+    [
+      ["Pick one", false],
+      ["Pick many", true],
+    ],
+  );
+  await s.answer(question, { answers: { q0: ["B"], q1: ["C", "my own"] } });
+  await s.idle();
+  const { text } = opencode.provider.requests.at(-1);
+  assert.match(text, /"Pick one"="B", "Pick many"="C, my own"/);
+
+  // Interrupted while it asks: OpenCode ends the request without an event for it.
+  await s.call("shell", { command: "touch late.txt", description: "late" });
+  await s.asked(forTool("shell"));
+  await s.client.post(`/api/session/${s.id}/interrupt`);
+  await until(
+    async () => !(await s.list()).length,
+    () => "the request's end",
+  );
+
+  // A subagent's request reaches the chat of its session.
+  const prompt = `TOOL:shell ${JSON.stringify({ command: "touch sub.txt", description: "s" })}`;
+  await s.call("subagent", { agent: "general", description: "sub", prompt });
+  await s.answer(await s.asked(forTool("subagent")), { choice: "once" });
+  await s.answer(await s.asked(forTool("shell")), { choice: "once" });
+  await until(
+    () => fs.existsSync(file("sub.txt")),
+    () => "the subagent's file",
+  );
+  await s.idle();
+});
+
+test("in Auto mode no request reaches the chat", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await relayApp(t, opencode);
+  const s = await f.start("auto");
+  const results = () =>
+    opencode.provider.requests.filter(({ role }) => role === "tool").map((r) => r.text);
+  await s.call("shell", { command: "echo ok > auto.txt", description: "w" });
+  await until(
+    () => results().length === 1,
+    () => "the command",
+  );
+  await s.idle();
+  assert.equal(fs.readFileSync(path.join(f.project, "auto.txt"), "utf8"), "ok\n");
+  // Outside the project OpenCode would ask on its own.
+  await s.call("read", { path: "/etc/hosts" });
+  await until(
+    () => results().length === 2,
+    () => "the file",
+  );
+  await s.idle();
+  assert.match(results()[1], /localhost/);
+  assert.deepEqual(f.events, []);
 });

@@ -338,6 +338,25 @@ test("a switch during the grace does not report idle early", async (t) => {
   assert.equal(f.updates.at(-1).state, "idle");
 });
 
+test("a reread during the grace that finds work running reports no end", async (t) => {
+  const f = await follow(t);
+  f.child();
+  f.run(CHILD, "started");
+  await until(() => f.last("tasks")[1].length, "the subagent");
+  f.run(CHILD, "succeeded");
+  await until(() => !f.last("tasks")[1].length, "the subagent's end");
+  // Its parent starts again while the stream is down: that start is never heard.
+  f.server.dropEvents();
+  f.server.sessions.get(OWN).running = true;
+  f.updates.length = 0;
+  await until(() => f.updates.length, "the reread");
+  await new Promise((resolve) => realTimeout(resolve, 350));
+  assert.deepEqual(states(f.updates), [["working", "thread/status/changed"]]);
+  f.run(OWN, "succeeded");
+  await until(() => f.updates.length === 2, "the real end");
+  assert.deepEqual(states(f.updates).at(-1), ["idle", "turn/completed"]);
+});
+
 test("a stop during the grace reports nothing and leaves no timer", async (t) => {
   const set = t.mock.method(globalThis, "setTimeout");
   const clear = t.mock.method(globalThis, "clearTimeout");

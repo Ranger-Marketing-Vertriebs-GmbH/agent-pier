@@ -225,10 +225,8 @@ test(
   },
 );
 
-// The modules a launch names to OpenCode as plugins
-// (tests/unit/opencode-plugin-imports.test.js keeps the list complete).
+// The modules a launch names to OpenCode as plugins.
 const plugins = [
-  "server/features/requests/opencode-plugin.js",
   "server/features/agentbus/agentbus-opencode.js",
   "server/features/memory/memory-opencode.js",
   "server/features/ssh/ssh-opencode.js",

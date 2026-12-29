@@ -3,6 +3,7 @@
 // (codex-activity.js, codex-tasks.js): activity, the live reply, the tool call being
 // written and the subagents that can be stopped.
 import { maxReplyText } from "./native-push.js";
+import { relayOpenCodeRequests } from "./opencode-requests.js";
 
 // Only such an id goes into a route or a `tasks` push.
 const SESSION = /^ses_[A-Za-z0-9]{1,96}$/;
@@ -82,8 +83,10 @@ function liveReply(channel) {
  * `sessionId` and reports to `channel` (NativeRequestChannel) until the returned
  * function is called. `onActivity(update)` hears each activity before the channel
  * does. The session works while it or a subagent below it, at any depth, runs:
- * OpenCode runs them in the background, and their parent's turn ends first. After every (re)connect the current state is read and reported again, because
- * events sent meanwhile are lost.
+ * OpenCode runs them in the background, and their parent's turn ends first. The
+ * permission requests and questions of the session and those subagents go to the chat
+ * (opencode-requests.js). After every (re)connect the current state is read and reported
+ * again, because events sent meanwhile are lost.
  *
  * The user can open another conversation in the terminal UI. OpenCode has no event
  * for that as such; what shows it is `session.viewed` (the UI showed a session that
@@ -146,6 +149,17 @@ export function followOpenCode({
       next = (await lookup(next))?.parentID;
   }
   const isSubagent = (id) => ancestors(id).includes(current);
+  const requests = relayOpenCodeRequests({
+    client,
+    channel,
+    signal,
+    covers: (id) => id === current || isSubagent(id),
+    folderOf: (id) => known.get(id)?.directory,
+    directory,
+  });
+  /** Reads the pending requests of the followed session and its running subagents. */
+  const rereadRequests = () =>
+    requests.reread([current, ...[...running].filter(isSubagent)]);
   const working = () =>
     [...running].some((id) => [id, ...ancestors(id)].some((key) => followed.has(key)));
   function release() {
@@ -177,6 +191,7 @@ export function followOpenCode({
     });
   /** Reports the followed session from what is known, not from an event of its own. */
   function reportState() {
+    if (working()) release();
     reply.end();
     reportActivity("thread/status/changed");
     reportTasks();
@@ -191,6 +206,7 @@ export function followOpenCode({
     running = new Set(Object.keys(active).filter((id) => SESSION.test(id)));
     for (const id of running) await trace(id);
     reportState();
+    await rereadRequests();
   }
   async function shown(id) {
     if (id === current) return;
@@ -201,6 +217,7 @@ export function followOpenCode({
     followed.add(id);
     failure = undefined;
     reportState();
+    await rereadRequests();
   }
   async function started(id) {
     running.add(id);
@@ -232,8 +249,11 @@ export function followOpenCode({
     held = timer;
   }
   async function observe({ type, data }) {
-    const id = data?.sessionID;
+    const id = data?.sessionID ?? data?.form?.sessionID;
     if (!SESSION.test(id)) return;
+    // Whose request it is must be known.
+    if (type === "permission.asked" || type === "form.created") await trace(id);
+    await requests.observe(type, data);
     if (type === "session.created") remember(id, data);
     else if (type === "session.viewed") await shown(id);
     else if (type === "session.inbox.enqueued") {
@@ -284,5 +304,6 @@ export function followOpenCode({
     stopped.abort();
     release();
     reply.end();
+    requests.stop();
   };
 }

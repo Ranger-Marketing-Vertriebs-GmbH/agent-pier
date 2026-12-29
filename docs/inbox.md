@@ -158,6 +158,12 @@ which the CLI asks again. Only you can remember an approval; an agent answering 
 allows the single call. Plans, questions, startup screens and Codex's requests for more
 sandbox permissions are never remembered.
 
+OpenCode's own **Always allow** is another thing: OpenCode saves the patterns the card
+names (`npm *`) in the account for the whole project, also for later sessions, and never
+asks AgentPier about them again. The **Approvals** tab does not list them. An OpenCode
+command that runs in a folder AgentPier cannot place, such as one on another machine,
+always asks.
+
 Codex's approvals stay with you. From 0.175.0 Codex lets a reviewer of its own
 (`approvals_reviewer = "auto_review"`) answer the approval requests of an OpenAI account
 in a workspace-write session, which is how AgentPier starts every Codex session outside
