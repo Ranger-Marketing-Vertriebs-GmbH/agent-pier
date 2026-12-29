@@ -22,7 +22,11 @@ test("all three native MCP adapters share scope, preserve configuration and surv
       assert.ok(config.mcp.existing);
     }
     const connection = client(t, descriptor(tool, prepared));
-    await connection.initialize();
+    const { instructions } = await connection.initialize();
+    // The same text for every CLI; Codex announces a server by its first ~200 characters.
+    assert.match(instructions, /memory_search with a targeted query when prior project/);
+    assert.match(instructions, /Do not automatically load or write memory\./);
+    assert.match(instructions.slice(0, 200), /memory_search[\s\S]*memory_write/);
     clients.push(connection);
   }
   const saved = value(

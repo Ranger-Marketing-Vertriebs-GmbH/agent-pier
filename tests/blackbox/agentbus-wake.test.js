@@ -336,8 +336,12 @@ async function openCodePair(t) {
     return response.result.content[0].text;
   };
   const read = async () =>
-    (await requestBus(recipient.launch.env, "tools/call", { name: "inbox_read" })).result
-      .content[0].text;
+    (
+      await requestBus(recipient.launch.env, "tools/call", {
+        name: "inbox_read",
+        ...recipient.caller,
+      })
+    ).result.content[0].text;
   return { f, sender, recipient, send, read };
 }
 
@@ -373,9 +377,19 @@ test("an OpenCode prompt the launch refuses is sent again with the next message"
   assert.match(await read(), /Kept[\s\S]*Second/);
 });
 
+/** Waits for `count` prompts in all; fails instead of hanging without them. */
+async function prompted(f, count) {
+  for (const end = Date.now() + 5000; f.prompts.length < count;) {
+    assert.ok(Date.now() < end, `${f.prompts.length} of ${count} prompts arrived`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 test("an OpenCode server that comes up joins the bus and hears of unread messages once", async (t) => {
   const { f, recipient, send, read } = await openCodePair(t);
   await send("Unread over a restart");
+  await send("A later one");
+  assert.equal(f.prompts.length, 1);
   const wake = f.prompts[0].params;
   const { h } = f.bus.broker.access.record(recipient.id);
   const [peer] = trustedPeers(h).filter(
@@ -383,13 +397,80 @@ test("an OpenCode server that comes up joins the bus and hears of unread message
   );
   unregister(h, peer.key);
   f.commands.onServer(recipient.id);
-  while (f.prompts.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  await prompted(f, 2);
   const hint = f.prompts[1].params;
   assert.equal(hint.resume, false, "No turn starts for a reconnect");
-  // OpenCode takes a prompt of a known id once.
+  assert.match(hint.text, /\b2\b/);
+  // The oldest message's wake: OpenCode takes a prompt of a known id once.
   assert.equal(hint.id, wake.id);
   assert.ok(trustedPeers(h).some(({ key }) => key === peer.key));
   await read();
   await f.bus.broker.openCode.serverUp(recipient.id);
   assert.equal(f.prompts.length, 2);
+});
+
+test("a lookup from before the OpenCode server answered does not cost its notice", async (t) => {
+  const { f, sender, recipient, send } = await openCodePair(t);
+  await send("Unread over a restart");
+  const { h } = f.bus.broker.access.record(recipient.id);
+  const [peer] = trustedPeers(h).filter(
+    ({ agentpierSessionId }) => agentpierSessionId === recipient.id,
+  );
+  unregister(h, peer.key);
+  const { resolve } = f.bindings;
+  const early = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  t.after(() => early.resolve(null));
+  let lookups = 0;
+  f.bindings.resolve = async (session) => {
+    if (session.id !== recipient.id || ++lookups > 1) return resolve(session);
+    entered.resolve();
+    return early.promise;
+  };
+  const listing = requestBus(sender.launch.env, "tools/call", { name: "peers_list" });
+  await entered.promise;
+  f.commands.onServer(recipient.id);
+  // The server came up while that lookup ran; what it found is out of date.
+  await new Promise((done) => setTimeout(done, 50));
+  early.resolve(null);
+  await listing;
+  await prompted(f, 2);
+  assert.equal(f.prompts[1].params.resume, false);
+  assert.ok(lookups > 1);
+});
+
+test("a notice that fails when the OpenCode server comes up is logged without its contents", async (t) => {
+  const { f, recipient, send } = await openCodePair(t);
+  await send("Private words");
+  const lines = [];
+  f.bus.broker.log = (line) => lines.push(line);
+  const logged = async (count) => {
+    for (const end = Date.now() + 5000; lines.length < count;) {
+      assert.ok(Date.now() < end, "a log line");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  const accept = f.commands.send;
+  f.commands.send = async (_id, { params }) => {
+    throw Object.assign(Error(`refused ${params.text}`), { code: "ECONNRESET" });
+  };
+  f.commands.onServer(recipient.id);
+  await logged(1);
+  f.commands.send = async () => ({ ok: false, reason: "another conversation is open" });
+  f.commands.onServer(recipient.id);
+  await logged(2);
+  assert.equal(lines.length, 2);
+  for (const line of lines) {
+    assert.match(line, /prompt-idle/);
+    assert.doesNotMatch(line, /\n|Private words|new message|refused/);
+  }
+  assert.match(lines[0], /ECONNRESET/);
+  // Without AgentBus, or stopped, there is nothing to join.
+  f.commands.send = accept;
+  const row = f.rows.get(recipient.id);
+  f.rows.set(recipient.id, { ...row, agentbus: { enabled: false } });
+  await f.bus.broker.openCode.serverUp(recipient.id);
+  f.rows.set(recipient.id, { ...row, status: "stopped" });
+  await f.bus.broker.openCode.serverUp(recipient.id);
+  assert.equal(lines.length, 2);
 });

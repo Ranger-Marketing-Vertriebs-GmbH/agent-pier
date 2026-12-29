@@ -68,13 +68,14 @@ export class AgentBusHostRegistration {
     );
   }
   /**
-   * The conversation a tool call names, or undefined where it says nothing about the
-   * peer: another CLI, or a headless turn, whose process is the peer.
+   * The conversation a tool call names, null when an OpenCode call names none, or
+   * undefined where the call says nothing about the peer: another CLI, or a headless
+   * turn, whose process is the peer.
    */
   caller(ctx, params) {
     if (!hostRegistered(ctx.launch.tool) || ctx.session.pipeline?.headless) return;
     const native = params._meta?.[CALLER_META];
-    return typeof native === "string" ? native : undefined;
+    return typeof native === "string" ? native : null;
   }
   /** Peer addresses of the `missing` sessions that join with their next prompt. */
   waiting(ctx, sessions, peers) {
@@ -128,6 +129,17 @@ export class AgentBusHostRegistration {
       }
     }
     await this.settle(entries);
+  }
+  /**
+   * Registers one session whose server just answered. A lookup that began before may
+   * have missed it, so this waits for that one and looks again.
+   */
+  async join(session) {
+    const target = this.broker.access.record(session.id);
+    if (!this.broker.access.matches(session, target)) return;
+    const known = this.attempts.get(session.id);
+    if (known?.pending) await known.promise;
+    await this.attempt({ session, target });
   }
   /** Attempts every entry, waiting at most `wait` ms for the lookups. */
   async settle(entries) {

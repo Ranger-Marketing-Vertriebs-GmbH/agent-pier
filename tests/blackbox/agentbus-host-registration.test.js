@@ -214,6 +214,14 @@ test("an OpenCode subagent does not act as the session's conversation", async (t
   const error = JSON.parse(text(await call(idle, "peers_list", {}, "ses_child")));
   assert.equal(error.code, "NOT_REGISTERED");
   assert.match(error.message, /not to a subagent/);
+  // A call that names no conversation, or names it wrongly, proves nothing.
+  for (const _meta of [undefined, {}, { "ai.opencode/sessionID": 7 }]) {
+    const response = await requestBus(idle.launch.env, "tools/call", {
+      name: "inbox_read",
+      ...(_meta ? { _meta } : {}),
+    });
+    assert.equal(JSON.parse(text(response)).code, "NOT_REGISTERED");
+  }
   assert.equal((await overviewRow(f, idle.id)).registered, true);
 });
 

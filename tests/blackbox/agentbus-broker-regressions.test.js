@@ -6,7 +6,7 @@ function send(session, to, text = "Durable message", extra = {}, native) {
   return requestBus(session.launch.env, "tools/call", {
     name: "peer_send",
     arguments: { to, text, ...extra },
-    ...(native ? { _meta: { "ai.opencode/sessionID": native } } : {}),
+    ...(native ? { _meta: { "ai.opencode/sessionID": native } } : session.caller),
   });
 }
 
@@ -188,6 +188,7 @@ test("invalid inbox references are actionable and leave unread messages untouche
     const response = await requestBus(session.launch.env, "tools/call", {
       name: "inbox_read",
       arguments: { messageId },
+      ...session.caller,
     });
     assert.equal(response.result.isError, true);
     const error = JSON.parse(response.result.content[0].text);

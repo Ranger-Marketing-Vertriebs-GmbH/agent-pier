@@ -110,6 +110,7 @@ export function client(t, config, options = {}) {
       });
       assert.equal(result.error, undefined, JSON.stringify(result));
       assert.equal(result.result.serverInfo.name, "agentpier-memory");
+      return result.result;
     },
     async call(name, args) {
       return request("tools/call", { name, arguments: args });

@@ -64,6 +64,7 @@ const call = (session, name, args = {}) =>
   requestBus(session.launch.env, "tools/call", {
     name,
     arguments: args,
+    ...session.caller,
   });
 
 test("a scripted reply loop stops at the reply depth limit for both peers", async (t) => {

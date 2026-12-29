@@ -12,6 +12,8 @@ const TIMEOUT_MS = 10000;
 const promptId = (id) =>
   `msg_${createHash("sha256").update(id).digest("hex").slice(0, 26)}`;
 
+const failure = (code) => Object.assign(Error("AgentBus notice failed."), { code });
+
 /**
  * The AgentBus notices of OpenCode sessions: prompts for the session's own server, sent
  * through the launch that owns it (`bus.commands`, requests/native-commands.js). A
@@ -40,6 +42,14 @@ export class AgentBusOpenCodePrompts {
   wake(peer, message, text) {
     return this.send(peer, { id: promptId(message.id), text });
   }
+  /** Follows `serverUp` in the background; a failure leaves one line without contents. */
+  serverAnswered(sessionId) {
+    this.serverUp(sessionId).catch((error) =>
+      this.broker.log(
+        `AgentBus: OpenCode session ${sessionId} did not join or take its unread notice (${error?.code || error?.name || "error"}).`,
+      ),
+    );
+  }
   /**
    * The OpenCode server of a session answers (a launch, a reload, a reconnect): the
    * session joins the bus, and with unread messages its next turn carries their notice;
@@ -49,8 +59,13 @@ export class AgentBusOpenCodePrompts {
   async serverUp(sessionId) {
     const { access, bus, hostRegistration } = this.broker;
     const session = await bus.sessions.get(sessionId);
-    if (!hostRegistered(session.tool)) return;
-    await hostRegistration.refresh([session]);
+    if (
+      !hostRegistered(session.tool) ||
+      !session.agentbus?.enabled ||
+      session.status !== "running"
+    )
+      return;
+    await hostRegistration.join(session);
     const { h, record } = access.record(sessionId);
     const peer = trustedPeers(h).find(
       (item) =>
@@ -58,13 +73,14 @@ export class AgentBusOpenCodePrompts {
         item.agentpierSessionId === sessionId &&
         item.brokerGeneration === record.generation,
     );
-    if (!peer) return;
+    if (!peer) throw failure("NOT_REGISTERED");
     const unread = bus.queue(h).rows({ recipient: peer.key, status: "pending" });
     if (!unread.length) return;
-    await this.send(peer, {
+    const taken = await this.send(peer, {
       id: promptId(unread.at(-1).id),
       text: toolReplies.unread(unread.length),
       resume: false,
     });
+    if (!taken) throw failure("PROMPT_REFUSED");
   }
 }

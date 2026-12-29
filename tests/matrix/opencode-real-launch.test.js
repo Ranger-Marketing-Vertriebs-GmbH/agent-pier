@@ -359,6 +359,10 @@ async function relayApp(t, opencode, userConfig) {
         launchMode,
         ...options,
       });
+      return this.attach(session);
+    },
+    /** What the tests use of a running session; again after a reload. */
+    async attach(session) {
       const target = `${app.sessions.target(session.id)}:0.0`;
       const screen = async () =>
         stripVTControlCharacters(
@@ -724,4 +728,95 @@ test("OpenCode sessions list, write to and wake each other over AgentBus", async
   assert.deepEqual(answers.at(-2), ["assistant", "SPIKE-OK"], "the turn was not cut off");
   assert.deepEqual(answers.at(-3), ["user", "SLOW work"]);
   await b.idle();
+});
+
+test("an OpenCode session that starts with an unread message hears of it once", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await relayApp(t, opencode);
+  const { app } = f;
+  const a = await f.start("default", { agentbus: true });
+  let b = await f.start("default", { agentbus: true });
+  const { requests } = opencode.provider;
+  const { broker } = app.agentbus;
+  const { commands } = app.requests;
+  const sent = [];
+  const send = commands.send.bind(commands);
+  // The wake is lost, as when the session's connection breaks.
+  let lost = true;
+  commands.send = async (id, command, options) => {
+    if (command.name !== "session.prompt") return send(id, command, options);
+    const result = lost ? { ok: false } : await send(id, command, options);
+    sent.push({ id, params: command.params, ok: result.ok });
+    return result;
+  };
+  const key = `opencode-${b.session.id}--${b.id}`;
+  await a.call("agentpier_agentbus_peer_send", { to: key, text: "While away" });
+  await until(
+    () => sent.length === 1,
+    () => `the lost wake; the model saw ${requests.at(-1)?.text}`,
+  );
+  await a.idle();
+  lost = false;
+
+  await app.reload.request(b.session.id, {
+    mode: "now",
+    interrupt: true,
+    requestId: randomUUID(),
+  });
+  const state = async () => (await app.reload.status(b.session.id)).state;
+  await until(async () => (await state()) === "completed", state);
+  await until(
+    () => sent.length === 2,
+    () => "the notice of the new server",
+  );
+  b = await f.attach(await app.sessions.get(b.session.id));
+  const hint = sent[1];
+  assert.equal(hint.ok, true, "OpenCode takes the prompt");
+  assert.equal(hint.params.resume, false);
+  assert.equal(hint.params.id, sent[0].params.id);
+  const notices = async () =>
+    (await b.client.get(`/api/session/${b.id}/message`)).data.filter(
+      ({ type, text }) => type === "user" && text === hint.params.text,
+    ).length;
+  const waiting = async () =>
+    (await b.client.get(`/api/session/${b.id}/inbox`)).data.length;
+  // A reconnect sends it again; it waits once, and starts no turn.
+  await broker.openCode.serverUp(b.session.id);
+  assert.equal(sent.at(-1).ok, true);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(await waiting(), 1);
+  assert.equal(await notices(), 0);
+  assert.deepEqual((await b.client.get("/api/session/active")).data, {});
+
+  const mark = requests.length;
+  await b.client.post(`/api/session/${b.id}/prompt`, { text: "go on" });
+  const seen = await until(
+    () =>
+      requests
+        .slice(mark)
+        .find(({ messages }) => messages.some(({ text }) => text === hint.params.text)),
+    async () => `the notice in a turn; the pane shows:\n${await b.screen()}`,
+  );
+  assert.ok(seen);
+  await b.idle();
+  assert.equal(await waiting(), 0);
+  assert.equal(await notices(), 1);
+
+  // The wake of the same message, late: the same id, and no second notice or turn.
+  const asked = requests.length;
+  const { params } = sent[0];
+  const peer = { agentpierSessionId: b.session.id, nativeSessionId: b.id };
+  const wake = { sessionID: params.sessionID, id: params.id, text: params.text };
+  const again = await broker.openCode.send(peer, wake);
+  assert.equal(again, true);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await b.idle();
+  assert.equal(requests.length, asked, "no turn for a notice OpenCode already had");
+  assert.equal(await waiting(), 0);
+  const { data: messages } = await b.client.get(`/api/session/${b.id}/message`);
+  assert.equal(
+    messages.filter(({ type, text }) => type === "user" && /agentbus/i.test(text)).length,
+    1,
+  );
 });
