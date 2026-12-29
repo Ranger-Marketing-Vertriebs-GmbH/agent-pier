@@ -12,7 +12,7 @@ export const toolInstallerCopy = {
     "AgentPier lädt den Browser selbst, prüft Größe und SHA-256 und legt ihn in seinem eigenen Ordner ab. Kein Homebrew, keine Administratorrechte.",
   unsupportedBadge: "Nicht unterstützt",
   unsupportedNotice: (name, found, minimum) =>
-    `${name} ${found} wird noch nicht unterstützt: AgentPier arbeitet mit ${name} ab ${minimum}, aber nicht mit dieser neueren Hauptversion. Installiere eine unterstützte Version, um eine Session zu starten.`,
+    `${name} ${found} ist eine ältere Hauptversion, mit der AgentPier nicht arbeitet. Installiere ${name} ab ${minimum} (offizieller Installer der CLI), um eine Session zu starten.`,
   updateRequiredNotice: (name, found, required) =>
     `${name} ${found} ist älter als die Mindestversion ${required}. Aktualisiere die CLI, um eine Session zu starten.`,
   versionUnknownNotice: (name) =>

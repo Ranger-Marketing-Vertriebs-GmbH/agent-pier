@@ -41,6 +41,7 @@ function recorder() {
     requests,
     log,
     activity: ignore,
+    prompt: ignore,
     streamText: ignore,
     streamEnd: ignore,
     preparing: ignore,

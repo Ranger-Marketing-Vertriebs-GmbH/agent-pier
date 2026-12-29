@@ -221,16 +221,38 @@ test("an outdated CLI that AgentPier did not install only warns and points to it
   ).toBeEnabled();
 });
 
-test("OpenCode 2 shows as not supported and its launch names what AgentPier works with", async ({
+test("a managed OpenCode 1 asks for its update", async ({ page }) => {
+  await fixture(page, (tools) =>
+    Object.assign(tools[2], {
+      version: "1.19.6",
+      minimumVersion: "2.7.0",
+      versionStatus: "update-required",
+      managedInstall: true,
+    }),
+  );
+  await openNewSession(page);
+  const dialog = page.getByRole("dialog");
+  await page.getByLabel("CLI", { exact: true }).selectOption("opencode");
+  await expect(dialog.locator(".cli-version-notice.update-required")).toContainText(
+    "OpenCode 1.19.6 is older than the minimum version 2.7.0",
+  );
+  await expect(dialog.getByRole("button", { name: "Update OpenCode" })).toBeVisible();
+  await expect(page.getByText("Not supported")).toHaveCount(0);
+});
+
+test("an OpenCode 1 AgentPier did not install is not supported and names the installer", async ({
   page,
 }) => {
   const calls = await fixture(page, (tools) =>
     Object.assign(tools[2], {
-      version: "2.4.2",
+      version: "1.19.6",
+      minimumVersion: "2.7.0",
       versionStatus: "unsupported",
       managedInstall: false,
     }),
   );
+  const refusal =
+    "OpenCode version 1.19.6 is installed, but AgentPier needs 2.7.0 or later and does not work with this older major version. Install it with `curl -fsSL https://opencode.ai/v2/install | bash` or `npm install -g @opencode/cli`, then start the session again.";
   // Registered after the fixture's route, so it answers the launch first.
   await page.route("**/api/sessions", (route) =>
     route.request().method() === "POST"
@@ -238,16 +260,16 @@ test("OpenCode 2 shows as not supported and its launch names what AgentPier work
           status: 409,
           json: {
             code: "CLI_VERSION_UNSUPPORTED",
-            versionUnsupported: {
-              tool: "opencode",
-              found: "2.4.2",
-              minimum: "1.19.6",
-              unsupportedFrom: "2.0.0",
-            },
-            error:
-              "OpenCode ist in Version 2.4.2 installiert, AgentPier unterstützt aber nur Versionen ab 1.19.6 und unterhalb von 2.0.0. Bitte eine unterstützte Version installieren und die Session erneut starten.",
+            versionUnsupported: { tool: "opencode", found: "1.19.6", minimum: "2.7.0" },
+            error: "OpenCode 1.19.6 ist installiert.",
             messageKey: "tools.cliVersionUnsupported",
-            messageArgs: ["OpenCode", "2.4.2", "1.19.6", "2.0.0"],
+            messageArgs: [
+              "OpenCode",
+              "1.19.6",
+              "2.7.0",
+              "curl -fsSL https://opencode.ai/v2/install | bash",
+              "npm install -g @opencode/cli",
+            ],
           },
         })
       : route.fallback(),
@@ -257,24 +279,22 @@ test("OpenCode 2 shows as not supported and its launch names what AgentPier work
       .getByRole("region", { name: /Your tools/ })
       .locator(".start-tool")
       .filter({ hasText: "OpenCode" }),
-  ).toContainText("Not supported · 2.4.2");
+  ).toContainText("Not supported · 1.19.6");
   await page.goto(base + "/coding/clis");
   const opencode = card(page, "OpenCode");
   await expect(opencode.locator(".tool-state")).toHaveText("Not supported");
-  await expect(opencode.locator(".tool-version")).toHaveText("Version 2.4.2");
+  await expect(opencode.locator(".tool-version")).toHaveText("Version 1.19.6");
   await page.goto(base);
   await openNewSession(page);
   const dialog = page.getByRole("dialog");
   await page.getByLabel("CLI", { exact: true }).selectOption("opencode");
   const notice = dialog.locator(".cli-version-notice.update-required");
   await expect(notice).toContainText(
-    "OpenCode 2.4.2 is not supported yet: AgentPier works with OpenCode from 1.19.6, but not with this newer major version.",
+    "OpenCode 1.19.6 is an older major version that AgentPier does not work with.",
   );
   await expect(dialog.getByRole("button", { name: "Update OpenCode" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Start session", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(
-    "OpenCode version 2.4.2 is installed, but AgentPier only supports versions from 1.19.6 and below 2.0.0. Install a supported version, then start the session again.",
-  );
+  await expect(dialog.getByRole("alert")).toHaveText(refusal);
   await expect(notice).toBeVisible();
   expect(calls.launches).toHaveLength(0);
 });

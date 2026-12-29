@@ -406,8 +406,8 @@ test("binding to CLIs adds supported ones and names the others", () => {
   assert.deepEqual(
     boundClis({ transport: "sse", clis: ["claude"] }, ["codex", "opencode"]),
     {
-      clis: ["claude", "opencode"],
-      unsupported: ["codex"],
+      clis: ["claude"],
+      unsupported: ["codex", "opencode"],
     },
   );
   assert.deepEqual(

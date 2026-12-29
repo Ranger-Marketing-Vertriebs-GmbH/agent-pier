@@ -505,9 +505,9 @@ test("a control header a caller sends is dropped: the server sees only the vault
 test("a legacy SSE server works through the rewritten endpoint", async () => {
   const names = Object.keys(eventsHeaders);
   assert.equal(cliEntry("codex", "events"), null);
+  assert.equal(cliEntry("opencode", "events"), null);
   const callers = [
     ["claude", cliEntry("claude", "events")],
-    ["opencode", cliEntry("opencode", "events")],
     ["openclaw", gatewayEntry(w.compiled.config, "events")],
     ["hermes", hermesEntry(w.compiled.home, w.events.id)],
   ];

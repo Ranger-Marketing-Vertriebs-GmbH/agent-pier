@@ -1,3 +1,4 @@
+import { promptTextHash } from "../../server/features/chat/delivery-acceptance.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { followOpenCode } from "../../server/features/requests/opencode-events.js";
@@ -38,6 +39,10 @@ function recorder() {
       calls.push(["streamText", id, text, meta]);
     },
     streamEnd: record("streamEnd"),
+    prompt(event) {
+      assert.ok(nativePushValue(event));
+      calls.push(["prompt", event]);
+    },
     preparing(name) {
       nativePushValue({ type: "preparing", ...(name ? { name } : {}) });
       calls.push(["preparing", name]);
@@ -698,6 +703,34 @@ test("session.model switches the followed session's model", async (t) => {
     providerID: "a",
     id: "b/c",
   });
+});
+
+test("a prompt the server takes for the session is reported as accepted", async (t) => {
+  const f = await follow(t);
+  const reported = () =>
+    f.calls.filter(([name]) => name === "prompt").map(([, event]) => event);
+  assert.deepEqual(reported(), [{ type: "prompt-ready" }]);
+  const enqueue = (inboxID, item, sessionID = OWN) =>
+    f.server.emit("session.inbox.enqueued", { sessionID, inboxID, item });
+  const user = (text, files = []) => ({ type: "user", payload: { text, files } });
+  await f.channel.onCommand("session.prompt", {
+    sessionID: OWN,
+    id: "msg_wake",
+    text: "New message",
+  });
+  enqueue("msg_other", user("elsewhere"), OTHER);
+  enqueue("msg_synthetic", { type: "synthetic", payload: { text: "note" } });
+  const files = [{ mime: "image/png" }, { mime: "text/plain" }];
+  enqueue("msg_one", user("[Image 1]  describe", files));
+  await f.settled();
+  assert.deepEqual(reported().slice(1), [
+    {
+      type: "prompt",
+      kind: "accepted",
+      imageCount: 1,
+      textHash: promptTextHash("[Image 1] describe"),
+    },
+  ]);
 });
 
 test("session.prompt reaches only the conversation it names", async (t) => {

@@ -616,9 +616,10 @@ test("OpenCode recovery cannot ignore a styled suffix after the original draft",
     ),
   );
   const altered = raw.replace(
-    "SYNTHETIC draft ünicode\x1b[38;2;255;255;255m",
-    "SYNTHETIC draft ünicode\x1b[38;2;255;255;255m\x1b[38;2;100;100;100m EXTRA\x1b[38;2;255;255;255m",
+    "SYNTHETIC draft ünicode",
+    "SYNTHETIC draft ünicode\x1b[38;2;100;100;100m EXTRA\x1b[38;2;255;255;255m",
   );
+  assert.notEqual(altered, raw);
   assert.equal(chat.inspectChatComposer("opencode", altered, pane).state, "unknown");
 });
 

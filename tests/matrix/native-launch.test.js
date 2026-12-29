@@ -14,7 +14,7 @@ const nativeArguments = {
     bypass: ["--dangerously-skip-permissions"],
     login: [],
   },
-  opencode: { default: [], auto: ["--auto"], login: ["auth", "login"] },
+  opencode: { default: [], auto: ["--auto"], login: ["--standalone", "auth", "login"] },
 };
 const codexStores = [
   "-c",

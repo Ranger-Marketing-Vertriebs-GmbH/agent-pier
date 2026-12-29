@@ -14,7 +14,7 @@ export function nativePromptRenderer(tool) {
     cursorX = 2 + lines.at(-1).length;
   } else {
     rows[top - 1] = "┃";
-    lines.forEach((line, i) => rows[top + i] = "┃  " + (state.draft ? "\\x1b[38;2;238;238;238m" + line + "\\x1b[38;2;255;255;255m " : "\\x1b[38;2;128;128;128mAsk anything… test\\x1b[38;2;255;255;255m"));
+    lines.forEach((line, i) => rows[top + i] = "┃  " + (state.draft ? line + " " : "\\x1b[38;2;128;128;128mAsk anything… test\\x1b[38;2;255;255;255m"));
     rows[top + lines.length] = "┃";
     rows[top + lines.length + 1] = "┃  Build · Probe";
     rows[top + lines.length + 2] = "╹▀▀▀▀▀▀▀▀▀▀▀▀▀";

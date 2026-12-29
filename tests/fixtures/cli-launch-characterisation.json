@@ -344,7 +344,7 @@
     },
     "opencode/managed/login": {
       "command": "<root>/fixture-bin/opencode",
-      "args": ["auth", "login"],
+      "args": ["--standalone", "auth", "login"],
       "env": {
         "HOME": "<root>",
         "XDG_CACHE_HOME": "<root>/data/profiles/<account>/cache",
@@ -848,6 +848,6 @@
   "authStatusArgs": {
     "claude": ["auth", "status", "--json"],
     "codex": ["login", "status"],
-    "opencode": ["auth", "list"]
+    "opencode": ["--standalone", "auth", "list", "--format", "json"]
   }
 }

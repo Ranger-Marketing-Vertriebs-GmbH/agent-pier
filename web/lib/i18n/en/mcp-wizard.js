@@ -45,7 +45,7 @@ export const mcpWizardCopy = {
     title: "Where is the server?",
     connection: (kind) => `Connection: ${kind}`,
     change: "Change",
-    sseNote: "SSE is an older kind; Codex cannot use it.",
+    sseNote: "SSE is an older kind; Codex and OpenCode cannot use it.",
     guessed: "Guessed from the address; change it if needed.",
     signIn: "Sign-in",
     signIns: { oauth: "OAuth", headers: "API key or token", none: "No sign-in" },

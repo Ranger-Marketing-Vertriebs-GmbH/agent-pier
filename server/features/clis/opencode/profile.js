@@ -1,5 +1,4 @@
 import path from "node:path";
-import { stripVTControlCharacters } from "node:util";
 import { privateDirectory } from "../../../lib/storage.js";
 
 const FOLDERS = {
@@ -31,10 +30,21 @@ export function dataRoot(env, home) {
   );
 }
 
-export function parseAuthStatus(stdout, stderr, exitCode) {
-  const output = stripVTControlCharacters(`${stdout || ""}\n${stderr || ""}`);
+/**
+ * Reads `auth list --format json`: one entry per integration with its connections.
+ * A connection of an environment variable is not a sign-in of this account.
+ */
+export function parseAuthStatus(stdout, _stderr, exitCode) {
   if (exitCode !== 0) return "unknown";
-  const count = output.match(/^\s*└\s+(\d+) credentials?\s*$/m);
-  if (!count) return "unknown";
-  return Number(count[1]) > 0 ? "authenticated" : "unauthenticated";
+  let integrations;
+  try {
+    integrations = JSON.parse(stdout);
+  } catch {
+    return "unknown";
+  }
+  if (!Array.isArray(integrations)) return "unknown";
+  const stored = integrations.some((item) =>
+    item?.connections?.some((connection) => connection?.type !== "env"),
+  );
+  return stored ? "authenticated" : "unauthenticated";
 }

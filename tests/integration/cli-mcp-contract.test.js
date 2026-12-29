@@ -11,6 +11,7 @@ import {
   codexArgs,
   installedClis,
   isolatedHome,
+  openCodeServer,
   run,
 } from "../helpers/cli-contract.js";
 import { httpMcpServer } from "../helpers/mcp-test-servers.js";
@@ -198,7 +199,7 @@ test(
 );
 
 test(
-  "OpenCode lists every written entry, keeps cwd, and reaches SSE through remote",
+  "OpenCode lists every written entry and keeps cwd; remote is Streamable HTTP only",
   options("opencode"),
   async (t) => {
     const isolated = isolatedHome(t);
@@ -206,6 +207,8 @@ test(
     const servers = await liveServers(t);
     const entries = live("opencode", servers);
     entries["ap-proxy"] = proxyEntry(t, "opencode", servers);
+    // AgentPier writes none for an SSE server (`mcpSse`): this shows why.
+    entries["ap-sse-as-remote"] = { type: "remote", url: servers.sse, disabled: false };
     const marker = path.join(home, "cwd-marker");
     // A dedicated directory, compared by real path (on macOS /tmp is /private/tmp).
     const cwd = path.join(home, "cwd-target");
@@ -220,21 +223,36 @@ test(
         marker,
       ],
       cwd,
-      enabled: true,
+      disabled: false,
     };
     const file = path.join(home, ".config/opencode/opencode.jsonc");
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     fs.writeFileSync(
       file,
-      JSON.stringify({ mcp: { ...entries, "ap-cwd-probe": probe } }, null, 2),
+      JSON.stringify(
+        { mcp: { servers: { ...entries, "ap-cwd-probe": probe } } },
+        null,
+        2,
+      ),
       { mode: 0o600 },
     );
-    const list = await run(bins.opencode, ["mcp", "list"], env);
+    const server = await openCodeServer(t, bins.opencode, env);
+    const list = await server.list(
+      ["mcp", "list"],
+      (text) =>
+        ["ap-http", "ap-proxy"].every((name) =>
+          /connected/.test(lineOf(text, name) ?? ""),
+        ) &&
+        /failed/.test(lineOf(text, "ap-sse-as-remote") ?? "") &&
+        /needs authentication/.test(lineOf(text, "ap-http-oauth") ?? ""),
+    );
     t.diagnostic(list.text);
     for (const name of Object.keys(entries))
       assert.ok(lineOf(list.text, name), `${name}:\n${list.text}`);
-    for (const name of ["ap-http", "ap-sse", "ap-proxy"])
+    for (const name of ["ap-http", "ap-proxy"])
       assert.match(lineOf(list.text, name), /connected/);
+    // No fallback to SSE: the endpoint is only sent Streamable HTTP's POST.
+    assert.match(lineOf(list.text, "ap-sse-as-remote"), /failed/);
     // The marker proves OpenCode started the command, in the configured `cwd`.
     assert.ok(
       fs.existsSync(marker),
@@ -243,10 +261,9 @@ test(
     const started = fs.realpathSync(fs.readFileSync(marker, "utf8"));
     t.diagnostic(`cwd probe started in ${started}`);
     assert.equal(started, fs.realpathSync(cwd));
-    const auth = await run(bins.opencode, ["mcp", "auth", "list"], env);
-    t.diagnostic(auth.text);
-    assert.match(auth.text, /ap-http-oauth[\s\S]*?not authenticated/);
-    const after = JSON.parse(fs.readFileSync(file, "utf8")).mcp;
+    // 2.7.0 has no `mcp auth list`: `mcp list` says which server wants a login.
+    assert.match(lineOf(list.text, "ap-http-oauth"), /needs authentication/);
+    const after = JSON.parse(fs.readFileSync(file, "utf8")).mcp.servers;
     delete after["ap-cwd-probe"];
     assert.deepEqual(after, entries);
     assert.deepEqual(browserAttempts(isolated), []);
@@ -369,11 +386,16 @@ test(
     const { entries, env } = await doorEntries(t, "opencode");
     const file = path.join(isolated.home, ".config/opencode/opencode.jsonc");
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(file, JSON.stringify({ mcp: entries }), { mode: 0o600 });
-    const list = await run(bins.opencode, ["mcp", "list"], {
+    fs.writeFileSync(file, JSON.stringify({ mcp: { servers: entries } }), {
+      mode: 0o600,
+    });
+    const server = await openCodeServer(t, bins.opencode, {
       ...isolated.env,
       NODE_EXTRA_CA_CERTS: env.NODE_EXTRA_CA_CERTS,
     });
+    const list = await server.list(["mcp", "list"], (text) =>
+      /connected/.test(lineOf(text, "ap-door") ?? ""),
+    );
     t.diagnostic(list.text);
     assert.match(lineOf(list.text, "ap-door"), /connected/);
     assert.doesNotMatch(lineOf(list.text, "ap-door-wrong"), /\bconnected/);
@@ -493,7 +515,7 @@ async function toolTurn(t, cli, { launch }, model) {
       },
       permission: { "*": "allow" },
     });
-    args = ["run", "-m", "contract/m", "Call the ping tool."];
+    args = ["run", "--standalone", "-m", "contract/m", "Call the ping tool."];
   }
   const turn = await run(bins[cli], args, env, { timeout: 120000 });
   t.diagnostic(turn.text.slice(-2000));

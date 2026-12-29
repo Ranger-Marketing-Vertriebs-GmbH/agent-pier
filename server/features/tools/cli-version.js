@@ -20,13 +20,13 @@ export const MINIMUM_CLI_VERSIONS = Object.freeze(
 );
 const CLI_NAMES = Object.fromEntries(codingCliIds().map((id) => [id, cliName(id)]));
 /**
- * The first release of a CLI that AgentPier does not work with (the definition
- * record's `unsupportedFrom`, today of no CLI), or nothing for a CLI without one.
+ * The first release of a CLI that AgentPier works with at all (the definition
+ * record's `unsupportedBelow`), or nothing for a CLI without one.
  */
-const UNSUPPORTED_FROM = Object.freeze(
+const UNSUPPORTED_BELOW = Object.freeze(
   Object.fromEntries(
     codingCliIds()
-      .map((id) => [id, cliDefinition(id).unsupportedFrom])
+      .map((id) => [id, cliDefinition(id).unsupportedBelow])
       .filter(([, version]) => version),
   ),
 );
@@ -137,14 +137,14 @@ export function createCliVersionProbe({ run = runVersion, timeout = 5000 } = {})
 export const cliVersions = createCliVersionProbe();
 
 /**
- * Version, minimum and state of one CLI: `ok`, `update-required`, `unsupported`
- * (a release line AgentPier does not work with), `unknown`, or `checking` while its
- * first probe still runs.
+ * Version, minimum and state of one CLI: `ok`, `update-required`, `unsupported` (older
+ * than the CLI works with at all, and not managed by AgentPier), `unknown`, or
+ * `checking` while its first probe still runs.
  */
 export function cliVersionStatus(
   tool,
   version,
-  { checking = false, unsupportedFrom = UNSUPPORTED_FROM[tool] } = {},
+  { checking = false, managed = true, unsupportedBelow = UNSUPPORTED_BELOW[tool] } = {},
 ) {
   const minimumVersion = MINIMUM_CLI_VERSIONS[tool] || null;
   const found = isCliVersion(version) ? version : null;
@@ -155,7 +155,7 @@ export function cliVersionStatus(
       ? "checking"
       : !found
         ? "unknown"
-        : unsupportedFrom && atLeast(found, unsupportedFrom)
+        : !managed && unsupportedBelow && !atLeast(found, unsupportedBelow)
           ? "unsupported"
           : minimumVersion && !atLeast(found, minimumVersion)
             ? "update-required"
@@ -183,9 +183,9 @@ export function isManagedInstall(tool, command, { home, dataDir }) {
  * Refuses a launch of a managed CLI older than its minimum. An external CLI below
  * its minimum and an unknown version only warn (the browser shows both from the
  * tool list): AgentPier cannot update them, so blocking would leave no way out.
- * A release line AgentPier does not work with is refused however it was installed:
- * its launch flags, plugins and history differ, and a start would migrate the
- * account's data to it. `version` skips the probe when the caller already knows it.
+ * A release older than the CLI works with at all is refused however it was installed,
+ * and an installation AgentPier does not manage is told how to get a newer one.
+ * `version` skips the probe when the caller already knows it.
  */
 export async function requireCliVersion(
   tool,
@@ -194,28 +194,31 @@ export async function requireCliVersion(
     probe = cliVersions,
     version,
     managed = true,
-    unsupportedFrom = UNSUPPORTED_FROM[tool],
+    unsupportedBelow = UNSUPPORTED_BELOW[tool],
   } = {},
 ) {
   const status = cliVersionStatus(
     tool,
     version !== undefined ? version : await probe.read(command),
-    { unsupportedFrom },
+    { managed, unsupportedBelow },
   );
   if (status.versionStatus === "unsupported") {
     const versionUnsupported = {
       tool,
       found: status.version,
       minimum: status.minimumVersion,
-      unsupportedFrom,
     };
+    const { nativeInstaller, npmPackage } = cliDefinition(tool);
+    const script = `curl -fsSL ${nativeInstaller.url} | bash`;
+    const npm = `npm install -g ${npmPackage}`;
     throw Object.assign(
       problem(
         serverMessages.tools.cliVersionUnsupported(
           CLI_NAMES[tool] || tool,
           versionUnsupported.found,
           versionUnsupported.minimum,
-          versionUnsupported.unsupportedFrom,
+          script,
+          npm,
         ),
         409,
       ),
@@ -269,7 +272,10 @@ export async function withCliVersions(
       const install = managedInstall ? null : method(tool.path);
       return {
         ...tool,
-        ...cliVersionStatus(tool.id, version, { checking: !settled }),
+        ...cliVersionStatus(tool.id, version, {
+          checking: !settled,
+          managed: managedInstall,
+        }),
         managedInstall,
         ...(install && { installMethod: install.method }),
         ...(install?.command && { updateCommand: install.command }),

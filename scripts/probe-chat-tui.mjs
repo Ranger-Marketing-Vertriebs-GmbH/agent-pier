@@ -43,12 +43,13 @@ if (clearOnly)
   );
 if (!options.includes("--synthetic") && !native) {
   throw new Error(
-    "Use --synthetic or --native --tool codex|claude|opencode --local-mock",
+    "Use --synthetic or --native --tool codex|claude --local-mock " +
+      "(OpenCode: scripts/probe-chat-tui-opencode.mjs)",
   );
 }
 if (
   native &&
-  (!options.includes("--local-mock") || !["codex", "claude", "opencode"].includes(tool))
+  (!options.includes("--local-mock") || !["codex", "claude"].includes(tool))
 ) {
   console.log(
     JSON.stringify({
@@ -159,15 +160,6 @@ async function probeNative(fixture, cleanup) {
       DISABLE_TELEMETRY: "1",
       DISABLE_ERROR_REPORTING: "1",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-      OPENCODE_DISABLE_MODELS_FETCH: "true",
-      OPENCODE_CONFIG_CONTENT: JSON.stringify({
-        ...(options.includes("--prompt-spike") ? { permission: { bash: "ask" } } : {}),
-        provider: {
-          anthropic: {
-            options: { baseURL: `${provider.url}/v1`, apiKey: "synthetic-probe-key" },
-          },
-        },
-      }),
     };
     // Colorless screens; Claude without its own cursor cell (native cursor).
     if (options.includes("--no-color")) env.NO_COLOR = "1";
@@ -187,11 +179,6 @@ async function probeNative(fixture, cleanup) {
     const version = (
       await execute(binary, ["--version"], { env, cwd: project })
     ).stdout.trim();
-    // OpenCode 1.19.6 sets up its data folder on first use and drops an answer that
-    // is still streaming when that finishes (about 3 s after its first start): the
-    // held response never completed in a fresh profile. The probe sends its first
-    // message at once, so it lets OpenCode set the profile up beforehand.
-    if (tool === "opencode") await execute(binary, ["models"], { env, cwd: project });
     const args =
       tool === "codex"
         ? [
@@ -206,9 +193,7 @@ async function probeNative(fixture, cleanup) {
               ? ["-c", 'approval_policy="on-request"']
               : []),
           ]
-        : tool === "claude"
-          ? [...(bound ? [] : ["--bare"]), "--model", "claude-sonnet-4-6"]
-          : ["--model", "anthropic/claude-sonnet-4-6"];
+        : [...(bound ? [] : ["--bare"]), "--model", "claude-sonnet-4-6"];
     const account = fixture.application.accounts.create({
       name: "Disposable native probe",
       tool,
@@ -378,9 +363,8 @@ async function probeNative(fixture, cleanup) {
         );
         throw error;
       });
-    } else if (tool === "claude") {
+    } else
       await claude.prepareClaude({ fixture, session, capture, keys, options, waitFor });
-    } else await waitFor(capture, (screen) => screen.includes("Ask anything"));
     const promptReadableMs =
       httpMode && tool === "codex"
         ? await waitForReadablePrompt({ manager, session })
@@ -445,13 +429,6 @@ async function probeNative(fixture, cleanup) {
     cleanup.push(() => queueProbe?.close());
     const idle = await capture();
     snapshots.idle = await snapshot();
-    if (tool === "opencode") {
-      await keys("Tab");
-      await waitFor(capture, (screen) => screen.includes("Plan · "));
-      snapshots.plan = await snapshot();
-      await keys("Tab");
-      await waitFor(capture, (screen) => screen.includes("Build · "));
-    }
     if (clearOnly)
       return await probeNativeClear({
         fixture,
@@ -481,9 +458,7 @@ async function probeNative(fixture, cleanup) {
         screen.includes("AP_PROBE_SECOND") &&
         (tool === "codex"
           ? screen.includes("Messages to be submitted")
-          : tool === "claude"
-            ? /Press up to edit queu|ctrl\+x ctrl\+s to send/.test(screen)
-            : screen.includes("QUEUED")),
+          : /Press up to edit queu|ctrl\+x ctrl\+s to send/.test(screen)),
     ).catch(async (error) => {
       // What the provider was asked and the screen before the second message.
       console.error(

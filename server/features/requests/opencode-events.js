@@ -2,6 +2,7 @@
 // the launch's native request channel in the terms the Codex proxy uses there
 // (codex-activity.js, codex-tasks.js): activity, the live reply, the tool call being
 // written and the subagents that can be stopped.
+import { promptTextHash } from "../chat/delivery-acceptance.js";
 import { maxReplyText } from "./native-push.js";
 import { relayOpenCodeRequests } from "./opencode-requests.js";
 
@@ -15,6 +16,8 @@ const MAX_DETAIL = 500;
 // OpenCode starts a parent again within milliseconds of its last subagent's end, to
 // take the result; only an end that lasts longer is the end of the work.
 const GRACE_MS = 300;
+// Prompts AgentPier gave the session itself that are remembered; the oldest go first.
+const MAX_OWN_PROMPTS = 64;
 // Ends before the stop service's 10 s (chat/task-control.js).
 const COMMAND_TIMEOUT_MS = 8000;
 // The errors of a turn that the account's quota or rate limit ended.
@@ -109,6 +112,8 @@ export function followOpenCode({
   const reply = liveReply(channel);
   // Every session seen, as `{ parentID, directory }`, and those running now.
   const known = new Map();
+  // Prompts AgentPier sent over the API (AgentBus wakes): no one typed them.
+  const own = new Set();
   let running = new Set();
   let current = sessionId;
   let state = null;
@@ -222,6 +227,22 @@ export function followOpenCode({
     // The switch stands, only its requests are missing: read everything again.
     await rereadRequests().catch(connect);
   }
+  /**
+   * The server took a prompt into the session's inbox: what confirms a chat message
+   * typed into the terminal UI. The text is as the TUI sent it, with each image as a
+   * placeholder.
+   */
+  function accepted({ inboxID, item }) {
+    if (own.delete(inboxID)) return;
+    const { text, files } = item.payload ?? {};
+    channel.prompt({
+      type: "prompt",
+      kind: "accepted",
+      // A file the prompt mentions is attached too; only images count as sent ones.
+      imageCount: (files ?? []).filter((file) => file.mime?.startsWith("image/")).length,
+      ...(typeof text === "string" ? { textHash: promptTextHash(text) } : {}),
+    });
+  }
   async function started(id) {
     running.add(id);
     if (id === current) failure = undefined;
@@ -269,7 +290,9 @@ export function followOpenCode({
     if (type === "session.created") remember(id, data);
     else if (type === "session.viewed") await shown(id);
     else if (type === "session.inbox.enqueued") {
-      if (data.item?.type === "user") await shown(id);
+      if (data.item?.type !== "user") return;
+      await shown(id);
+      if (id === current) accepted(data);
     } else if (type === "session.execution.started") await started(id);
     else if (type === "session.execution.failed") ended(id, turnFailure(data.error));
     else if (
@@ -319,6 +342,10 @@ export function followOpenCode({
     async "session.prompt"({ sessionID, id, text, delivery, resume }) {
       if (typeof text !== "string" || !text) throw Error("invalid prompt");
       if (sessionID !== current) throw Error("another conversation is open");
+      if (id !== undefined) {
+        own.add(id);
+        if (own.size > MAX_OWN_PROMPTS) own.delete(own.values().next().value);
+      }
       await client.post(
         `/api/session/${current}/prompt`,
         { id, text, delivery, resume },
@@ -326,6 +353,8 @@ export function followOpenCode({
       );
     },
   };
+  // From here on the chat can wait for the server to take a typed prompt.
+  channel.prompt({ type: "prompt-ready" });
   channel.onCommand = async (name, params) => {
     if (!Object.hasOwn(commands, name)) throw Error("unknown command");
     return commands[name](params ?? {});

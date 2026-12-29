@@ -136,7 +136,7 @@ test("OpenCode prefers an active composer to earlier permission output", async (
   rows[frames.idle.pane.cursorY - 5] = "  ┃  △ Permission required";
   const frame = {
     ...frames.idle,
-    pane: { ...frames.idle.pane, height: 24 },
+    pane: { ...frames.idle.pane, height: frames.idle.pane.cursorY + 5 },
     raw: rows.join("\n"),
   };
   assert.equal(nativePromptState("opencode", frame).state, "empty");

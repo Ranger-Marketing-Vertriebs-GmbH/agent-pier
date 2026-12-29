@@ -51,7 +51,10 @@ test("the wizard offers coding CLIs, explains a disabled one and saves the choic
   await wizard.getByRole("button", { name: "Save server" }).click();
   const codex = wizard.getByRole("switch", { name: "Codex" });
   await expect(codex).toBeDisabled();
-  await expect(wizard.getByText("Codex does not support SSE servers.")).toBeVisible();
+  await expect(wizard.getByRole("switch", { name: "OpenCode" })).toBeDisabled();
+  await expect(
+    wizard.getByText("Codex and OpenCode do not support SSE servers."),
+  ).toHaveCount(2);
   await wizard.getByRole("switch", { name: "Claude Code" }).check();
   await expect(primary(wizard)).toHaveText("Save and connect");
   await primary(wizard).click();

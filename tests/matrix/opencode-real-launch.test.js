@@ -229,6 +229,35 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   assert.ok(reported.some(({ event }) => event === "turn/started"));
   assert.equal(app.bindings.activity(session).state, "idle");
 
+  // A chat message is confirmed by the server taking it, not by reading the screen.
+  const delivery = randomUUID();
+  const scope = JSON.stringify([
+    session.id,
+    session.accountId,
+    session.tool,
+    session.createdAt || null,
+  ]);
+  const endpoint = `/api/sessions/${session.id}/input`;
+  const sent = await f.request(endpoint, {
+    method: "POST",
+    body: {
+      deliveryId: delivery,
+      deliveryScope: scope,
+      text: "from the chat",
+      submit: true,
+    },
+  });
+  assert.equal(sent.status, 200, await sent.clone().text());
+  const status = `${endpoint}/${delivery}?scope=${encodeURIComponent(scope)}`;
+  await until(
+    async () => (await (await f.request(status)).json()).status === "accepted",
+    async () => `acceptance; ${await (await f.request(status)).text()}`,
+  );
+  await until(
+    () => app.bindings.activity(session).state === "idle",
+    () => "the chat message's turn",
+  );
+
   // The chat's model control lists the server's models and switches the running one.
   assert.equal(
     (await app.models.read(session.id)).currentModel,

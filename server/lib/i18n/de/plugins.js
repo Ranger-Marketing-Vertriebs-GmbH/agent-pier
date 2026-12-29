@@ -36,8 +36,6 @@ export const plugins = Object.freeze({
   externalSourceScope: "Externe Quelle · nur im nativen Profil verwaltbar",
   openCodeConfigurationNotice:
     "OpenCode verwendet npm-Pakete und lokale Plugins, keine verwalteten Marketplaces. Server- und TUI-Konfiguration werden berücksichtigt. Änderungen werden in neuen CLI-Sessions geladen.",
-  openCodeInstallerUnavailable:
-    "Diese OpenCode-Version unterstützt noch keinen nativen Plugin-Installationsbefehl.",
   unsupportedPluginList: "Dieses native Plugin-Listenformat wird noch nicht unterstützt.",
   unsupportedMarketplaceList:
     "Dieses native Marketplace-Listenformat wird noch nicht unterstützt.",

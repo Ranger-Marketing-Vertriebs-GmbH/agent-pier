@@ -11,7 +11,7 @@ import { NativeRequestChannel } from "../../server/features/requests/native-chan
 import { nativePushValue } from "../../server/features/requests/native-push.js";
 import { createCodexProxy } from "../../server/features/requests/codex-proxy.js";
 import { DeliveryAcceptance } from "../../server/features/chat/delivery-acceptance.js";
-import { codexProxyAcceptance } from "../../server/application/chat-delivery-wiring.js";
+import { nativeChannelAcceptance } from "../../server/application/chat-delivery-wiring.js";
 import { until } from "../helpers/adapter-process.js";
 
 /** A broker wired like services.js: prompt pushes reach a real acceptance matcher. */
@@ -37,7 +37,7 @@ async function fixture(t) {
     sessions: { get: async (id) => session(id) },
     onNative: (sessionId, push) => {
       pushes.push({ sessionId, ...push });
-      codexProxyAcceptance(sessionId, push, () => ({ acceptance }));
+      nativeChannelAcceptance(sessionId, push, () => ({ acceptance }));
     },
   });
   await broker.ready;
@@ -103,7 +103,7 @@ test("a Codex prompt push never throws into the rest of the push handling", () =
     throw new ReferenceError("Cannot access 'chatDelivery' before initialization");
   };
   for (const push of [{ type: "prompt-ready" }, { type: "prompt", kind: "accepted" }])
-    assert.doesNotThrow(() => codexProxyAcceptance("s1", push, early));
+    assert.doesNotThrow(() => nativeChannelAcceptance("s1", push, early));
   const failing = {
     acceptance: {
       ready() {},
@@ -113,7 +113,7 @@ test("a Codex prompt push never throws into the rest of the push handling", () =
     },
   };
   assert.doesNotThrow(() =>
-    codexProxyAcceptance("s1", { type: "prompt", kind: "accepted" }, () => failing),
+    nativeChannelAcceptance("s1", { type: "prompt", kind: "accepted" }, () => failing),
   );
 });
 
@@ -226,7 +226,7 @@ test("two quick steers to a busy Codex session each confirm their own delivery",
     publish() {},
     resolve() {},
     prompt: (event) =>
-      codexProxyAcceptance(
+      nativeChannelAcceptance(
         "s1",
         nativePushValue(JSON.parse(JSON.stringify(event))),
         () => ({

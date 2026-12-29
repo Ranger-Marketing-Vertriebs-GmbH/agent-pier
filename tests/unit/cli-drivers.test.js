@@ -104,9 +104,19 @@ test("parseAuthStatus reads each CLI's status output", () => {
   assert.equal(parse("codex", "Logged in using ChatGPT\n", 0).signedIn, true);
   assert.equal(parse("codex", "Not logged in\n", 1).state, "unauthenticated");
   assert.equal(parse("codex", "Not logged in\n", 0).state, "unknown");
-  assert.equal(parse("opencode", "└  2 credentials\n", 0).signedIn, true);
-  assert.equal(parse("opencode", "└  0 credentials\n", 0).state, "unauthenticated");
-  assert.equal(parse("opencode", "└  1 credential\n", 1).state, "unknown");
+  // `auth list --format json` of OpenCode 2.7.0 with two API-key logins.
+  const stored = JSON.stringify(
+    ["anthropic", "openrouter"].map((id) => ({
+      id,
+      connections: [{ type: "credential", method: "key" }],
+    })),
+  );
+  assert.equal(parse("opencode", stored, 0).signedIn, true);
+  assert.equal(parse("opencode", "[]\n", 0).state, "unauthenticated");
+  assert.equal(parse("opencode", stored, 1).state, "unknown");
+  assert.equal(parse("opencode", "No authenticated integrations\n", 0).state, "unknown");
+  // A connection type a later release adds still counts as signed in.
+  assert.equal(parse("opencode", '[{"connections":[{"type":"new"}]}]', 0).signedIn, true);
 });
 
 test("every driver provides prepareRequests, shellToolName and startupDialogs", () => {
@@ -258,8 +268,8 @@ test("every driver provides pipeline, plugins and profileFiles", () => {
   ]);
   assert.deepEqual(args("opencode", "install", { source: "pkg@1" }), [
     "plugin",
+    "add",
     "pkg@1",
-    "--global",
   ]);
   const prompt = (id) => cliDriver(id).pipeline.promptArgs("hi");
   assert.deepEqual(prompt("opencode"), ["--prompt", "hi"]);

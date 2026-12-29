@@ -192,7 +192,7 @@ test("login commands reject selected launch modes without adding permission flag
     { tool: "codex", mode: "yolo", args: ["login", "--device-auth", ...CODEX_STORES] },
     { tool: "claude", mode: "auto", args: [] },
     { tool: "claude", mode: "bypass", args: [] },
-    { tool: "opencode", mode: "auto", args: ["auth", "login"] },
+    { tool: "opencode", mode: "auto", args: ["--standalone", "auth", "login"] },
   ]) {
     const account = store.create({ tool, name: tool });
     await assert.rejects(

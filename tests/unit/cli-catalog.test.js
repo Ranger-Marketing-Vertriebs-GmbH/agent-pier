@@ -156,7 +156,7 @@ test("MCP transport capabilities and login commands per CLI", () => {
     [
       [false, true],
       [true, false],
-      [true, true],
+      [false, true],
     ],
   );
   assert.deepEqual(

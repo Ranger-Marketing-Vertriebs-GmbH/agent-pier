@@ -31,7 +31,7 @@ import { ProviderCatalog } from "../features/providers/provider-catalog.js";
 import { RepositoryStore } from "../features/repositories/repository-store.js";
 import { GitRemotes } from "../features/repositories/git-remote.js";
 import { ProviderHistory } from "../features/chat/provider-history.js";
-import { claudeModAcceptance, codexProxyAcceptance } from "./chat-delivery-wiring.js";
+import { claudeModAcceptance, nativeChannelAcceptance } from "./chat-delivery-wiring.js";
 import { createChatDelivery } from "./chat-delivery-wiring.js";
 import { createTaskServices } from "./task-services.js";
 import { ChatStore } from "../features/chat/chat-store.js";
@@ -423,7 +423,7 @@ export async function createServices(config) {
     onNative: (sessionId, push) => {
       if (push.type === "binding") return bindings.claim(sessionId, push);
       if (push.type === "activity") chatEvents.publish(sessionId, "native-activity");
-      codexProxyAcceptance(sessionId, push, () => chatDelivery); // Prompts it took.
+      nativeChannelAcceptance(sessionId, push, () => chatDelivery); // Prompts it took.
       // Reply text and tool calls as the CLI writes them (Codex proxy, OpenCode).
       chatStreams.nativePush(sessionId, push);
       if (push.type === "claude-display" && !claudeMod.active(sessionId))

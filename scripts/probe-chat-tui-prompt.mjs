@@ -49,11 +49,6 @@ export async function probePromptSpike({
   await record("model");
   await keys("Escape");
   await record("model-closed");
-  if (session.tool === "opencode") {
-    await keys("C-p");
-    await record("commands");
-    await keys("Escape");
-  }
   const scope = JSON.stringify([
     session.id,
     session.accountId,
@@ -110,7 +105,7 @@ export async function probePromptSpike({
       "-y",
       String(height),
     ]);
-    await paste(session.tool === "opencode" ? "/models" : "/model");
+    await paste("/model");
     await keys("Enter");
     await sleep(400);
     const menu = await snapshot();

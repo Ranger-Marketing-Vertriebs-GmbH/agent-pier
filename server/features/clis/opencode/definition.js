@@ -1,4 +1,18 @@
 // Pure data: this file is bundled into the web app, so it imports nothing.
+
+// How each one-shot command AgentPier runs avoids OpenCode's per-user background
+// service: a command that talks to a server gets a private one with `--standalone`.
+// `plugin add` and `upgrade` talk to none and refuse the flag (docs/cli-updates.md).
+export const oneShot = {
+  authStatus: ["--standalone", "auth", "list", "--format", "json"],
+  login: ["--standalone", "auth", "login"],
+  sessionList: ["--standalone", "session", "list", "--format", "json"],
+  sessionExport: (id) => ["--standalone", "session", "export", id],
+  run: (args) => ["run", "--standalone", "--format", "json", ...args],
+  pluginAdd: (source) => ["plugin", "add", source],
+  upgrade: ["upgrade", "--method", "curl"],
+};
+
 const definition = {
   id: "opencode",
   name: "OpenCode",
@@ -11,15 +25,18 @@ const definition = {
     args: ["--no-modify-path"],
     directory: ".opencode/bin",
   },
-  updateArgs: ["upgrade", "--method", "curl"],
+  updateArgs: oneShot.upgrade,
   minVersion: "2.7.0",
+  // OpenCode 1 is not started at all, also when AgentPier did not install it. A
+  // managed one is updated by rerunning the installer, as its `upgrade` stays on 1.x.
+  unsupportedBelow: "2.0.0",
   launchModes: { default: [], auto: ["--auto"] },
   defaultLaunchMode: "auto",
   unattendedModes: ["auto"],
   unattendedArgs: ["--auto"],
   accountArgs: [],
-  loginArgs: ["auth", "login"],
-  authStatusArgs: ["auth", "list"],
+  loginArgs: oneShot.login,
+  authStatusArgs: oneShot.authStatus,
   apiKeyEnv: "OPENAI_API_KEY",
   resumeArgs: (sessionId) => ["--session", sessionId],
   // Arguments that pin the native session id at launch (binding.js `pinnedId`), or null.
@@ -46,7 +63,7 @@ const definition = {
     storageCleanup: false,
     mcpOAuth: false,
     imagePaste: false,
-    mcpSse: true,
+    mcpSse: false,
     endpointSdkRouting: true,
     endpointToolSearch: false,
     mcpStdioCwd: true,

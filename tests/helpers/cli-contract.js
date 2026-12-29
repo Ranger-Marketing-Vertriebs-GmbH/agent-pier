@@ -1,10 +1,13 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { detectTools } from "../../server/features/accounts/account-store.js";
 import { toolBinDirectories } from "../../server/features/tools/tool-paths.js";
+import { guardProcess } from "./process-guard.js";
+import { freePort } from "./ssh-openssh-fixture.js";
 
 const execute = promisify(execFile);
 
@@ -119,3 +122,35 @@ export const codexArgs = (...args) => [
   'cli_auth_credentials_store="file"',
   ...args,
 ];
+
+/**
+ * A private OpenCode server, as a session of AgentPier has one. Its `mcp` commands
+ * are asked against it: a one-shot with `--standalone` asks before its own server has
+ * connected any MCP server and lists none. `command(args)` adds what reaches it;
+ * `list(args, ready)` repeats until the output satisfies `ready`.
+ */
+export async function openCodeServer(t, bin, env) {
+  const url = `http://127.0.0.1:${await freePort()}`;
+  const serverEnv = {
+    ...env,
+    OPENCODE_SERVER_PASSWORD: randomBytes(18).toString("base64url"),
+    OPENCODE_DISABLE_AUTOUPDATE: "true",
+  };
+  const child = spawn(
+    bin,
+    ["serve", "--hostname", "127.0.0.1", "--port", new URL(url).port],
+    { env: serverEnv, cwd: env.HOME, stdio: "ignore", detached: true },
+  );
+  guardProcess(t, child, { group: true });
+  const command = (args) => ["--server", url, ...args];
+  const list = async (args, ready, timeout = 60000) => {
+    let result;
+    for (const deadline = Date.now() + timeout; Date.now() < deadline;) {
+      result = await run(bin, command(args), serverEnv);
+      if (result.code === 0 && ready(result.text)) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return result;
+  };
+  return { env: serverEnv, command, list };
+}

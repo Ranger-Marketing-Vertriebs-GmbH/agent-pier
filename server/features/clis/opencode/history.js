@@ -12,6 +12,7 @@ import {
 import { normalizeOpenCode } from "../../chat/opencode-rows.js";
 import { discoverOpenCode } from "../../chat/slash-discovery-others.js";
 import { configRoot } from "./profile.js";
+import { oneShot } from "./definition.js";
 
 // OpenCode history: from the session's own server while it runs, else from
 // `opencode session export`. `history` is the ProviderHistory instance that knows the
@@ -20,11 +21,8 @@ import { configRoot } from "./profile.js";
 export const normalize = normalizeOpenCode;
 export const observe = observeOpenCode;
 
-// Without `--standalone` a one-shot command starts OpenCode's background service.
-const run = (history, session, args) =>
-  history.opencode(session, ["--standalone", "session", ...args]);
 const exported = async (history, session, id) =>
-  openCodeExport(await run(history, session, ["export", id]), id);
+  openCodeExport(await history.opencode(session, oneShot.sessionExport(id)), id);
 
 /** The rows of a subagent whose parent is the session's own OpenCode session. */
 export async function readSubagent(history, session, parentId, childId) {
@@ -36,7 +34,7 @@ export async function readSubagent(history, session, parentId, childId) {
 }
 
 export async function list(history, session) {
-  const result = await run(history, session, ["list", "--format", "json"]);
+  const result = await history.opencode(session, oneShot.sessionList);
   return (Array.isArray(result) ? result : [])
     .filter((entry) => entry?.directory === session.cwd)
     .map(({ id, title, updated }) => ({

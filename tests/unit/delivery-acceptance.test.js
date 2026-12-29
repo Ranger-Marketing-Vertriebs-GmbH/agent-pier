@@ -259,7 +259,7 @@ test("dropped outcome carries reason", () => {
 
 test("forget clears state", () => {
   const { matches, acceptance } = setup();
-  acceptance.ready("s1", "codex-proxy");
+  acceptance.ready("s1", "native-channel");
   acceptance.expect("s1", { deliveryId: "d1", since: 1000, imageNames: [] });
   acceptance.report("s2", accepted(1005));
   acceptance.forget("s1");
