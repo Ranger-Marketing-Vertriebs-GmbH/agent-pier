@@ -12,10 +12,13 @@ const CHILD = "ses_child";
 const OTHER = "ses_other";
 const MESSAGE = "msg_1";
 
+// Still runs where a test mocks the timers.
+const realTimeout = globalThis.setTimeout;
+
 async function until(check, what) {
   for (const end = Date.now() + 5000; Date.now() < end;) {
     if (check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => realTimeout(resolve, 5));
   }
   assert.fail(`timed out waiting for ${what}`);
 }
@@ -272,6 +275,112 @@ test("the session works until its last subagent ends", async (t) => {
   await until(() => f.updates.length === 2, "the end of all work");
   await f.settled();
   assert.deepEqual(states(f.updates).slice(1), [["idle", "turn/completed"]]);
+});
+
+/** A follower on mocked timers whose last subagent just ended, its parent before it. */
+async function afterLastChild(t) {
+  const f = await follow(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  f.updates.length = 0;
+  f.child();
+  f.run(OWN, "started");
+  f.run(CHILD, "started");
+  f.run(OWN, "succeeded");
+  f.run(CHILD, "succeeded");
+  await f.settled();
+  assert.deepEqual(states(f.updates), [["working", "turn/started"]]);
+  return f;
+}
+
+test("a parent that takes its subagent's result at once stays working", async (t) => {
+  const f = await afterLastChild(t);
+  t.mock.timers.tick(299);
+  f.run(OWN, "started");
+  await f.settled();
+  t.mock.timers.tick(1000);
+  await f.settled();
+  assert.equal(f.updates.length, 1);
+  // No subagent is involved in this end: it is reported without a wait.
+  f.run(OWN, "succeeded");
+  await f.settled();
+  assert.deepEqual(states(f.updates).slice(1), [["idle", "turn/completed"]]);
+});
+
+test("the last subagent's end completes the work once the grace is over", async (t) => {
+  const f = await afterLastChild(t);
+  // Another session's turn is not the parent's.
+  f.run(OTHER, "started");
+  await f.settled();
+  t.mock.timers.tick(299);
+  await f.settled();
+  assert.equal(f.updates.length, 1);
+  t.mock.timers.tick(1);
+  await f.settled();
+  t.mock.timers.tick(1000);
+  await f.settled();
+  assert.deepEqual(states(f.updates).slice(1), [["idle", "turn/completed"]]);
+});
+
+test("a switch during the grace does not report idle early", async (t) => {
+  const f = await follow(t, { onSession: () => true });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  f.child();
+  f.run(CHILD, "started");
+  f.run(CHILD, "succeeded");
+  f.server.emit("session.viewed", { sessionID: OTHER, idle: 1 });
+  await f.settled(OTHER);
+  assert.deepEqual(states(f.updates).slice(1), [
+    ["working", "turn/started"],
+    ["working", "thread/status/changed"],
+  ]);
+  t.mock.timers.tick(300);
+  await f.settled(OTHER);
+  assert.equal(f.updates.at(-1).state, "idle");
+});
+
+test("a stop during the grace reports nothing and leaves no timer", async (t) => {
+  const set = t.mock.method(globalThis, "setTimeout");
+  const clear = t.mock.method(globalThis, "clearTimeout");
+  const f = await follow(t);
+  f.child();
+  f.run(CHILD, "started");
+  f.run(CHILD, "succeeded");
+  const grace = () => set.mock.calls.find((call) => call.arguments[1] === 300)?.result;
+  await until(grace, "the grace period");
+  f.stop();
+  assert.ok(clear.mock.calls.some((call) => call.arguments[0] === grace()));
+  await new Promise((resolve) => realTimeout(resolve, 350));
+  assert.equal(f.updates.at(-1).state, "working");
+});
+
+test("a subagent's own subagent counts and can be stopped", async (t) => {
+  const nested = "ses_nested";
+  const f = await follow(t, {
+    prepare: async (_server, client) => {
+      await client.post("/api/session", { id: CHILD, parentID: OWN });
+      await client.post("/api/session", { id: nested, parentID: CHILD });
+    },
+  });
+  f.server.sessions.get(nested).running = true;
+  f.updates.length = 0;
+  f.run(OWN, "started");
+  f.run(CHILD, "started");
+  f.run(nested, "started");
+  f.run(OWN, "succeeded");
+  f.run(CHILD, "succeeded");
+  await f.settled();
+  assert.deepEqual(states(f.updates), [["working", "turn/started"]]);
+  const task = [{ threadId: nested, turnId: nested }];
+  assert.deepEqual(f.last("tasks")[1], task);
+  // Its parent no longer runs, so a reread has to ask for the link.
+  f.calls.length = 0;
+  f.server.dropEvents();
+  await until(() => f.count("tasks"), "the reread");
+  assert.deepEqual(f.last("tasks")[1], task);
+  assert.equal(f.updates.at(-1).state, "working");
+  await f.channel.onCommand("session.abort", { sessionID: nested });
+  assert.equal(f.server.sessions.get(nested).running, false);
+  await until(() => f.updates.at(-1).state === "idle", "the end of all work");
 });
 
 test("a turn that fails while a subagent runs is reported at once and at the end", async (t) => {

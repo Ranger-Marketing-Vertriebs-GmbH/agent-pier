@@ -9,7 +9,11 @@ const SESSION = /^ses_[A-Za-z0-9]{1,96}$/;
 // The most a `tasks` push may carry (codex-tasks.js).
 const MAX_TASKS = 64;
 const MAX_KNOWN = 256;
+const MAX_DEPTH = 16;
 const MAX_DETAIL = 500;
+// OpenCode starts a parent again within milliseconds of its last subagent's end, to
+// take the result; only an end that lasts longer is the end of the work.
+const GRACE_MS = 300;
 // Ends before the stop service's 10 s (chat/task-control.js).
 const COMMAND_TIMEOUT_MS = 8000;
 // The errors of a turn that the account's quota or rate limit ended.
@@ -77,8 +81,8 @@ function liveReply(channel) {
  * Follows the server behind `client` (clis/opencode/server-client.js) for the session
  * `sessionId` and reports to `channel` (NativeRequestChannel) until the returned
  * function is called. `onActivity(update)` hears each activity before the channel
- * does. The session works while it or one of its subagents runs: OpenCode runs them in
- * the background, and their parent's turn ends first. After every (re)connect the current state is read and reported again, because
+ * does. The session works while it or a subagent below it, at any depth, runs:
+ * OpenCode runs them in the background, and their parent's turn ends first. After every (re)connect the current state is read and reported again, because
  * events sent meanwhile are lost.
  *
  * The user can open another conversation in the terminal UI. OpenCode has no event
@@ -107,12 +111,22 @@ export function followOpenCode({
   // Every session followed so far, and how the current one's last turn failed.
   const followed = new Set([sessionId]);
   let failure;
+  // The timer of a completion held for `GRACE_MS`; the session works until then.
+  let held = null;
 
   function remember(id, { parentID, location }) {
     known.set(id, { parentID, directory: location?.directory });
     if (known.size <= MAX_KNOWN) return;
-    const old = [...known.keys()].find((key) => key !== current && !running.has(key));
-    known.delete(old);
+    const needed = new Set([...followed, ...running, ...[...running].flatMap(ancestors)]);
+    known.delete([...known.keys()].find((key) => key !== id && !needed.has(key)));
+  }
+  /** The parents of a session as far as they are known, nearest first. */
+  function ancestors(id) {
+    const found = [];
+    let parent = known.get(id)?.parentID;
+    for (; parent && found.length < MAX_DEPTH; parent = known.get(parent)?.parentID)
+      found.push(parent);
+    return found;
   }
   /** What is known about a session, asked once; null when the server has none. */
   async function lookup(id) {
@@ -125,12 +139,22 @@ export function followOpenCode({
       }
     return known.get(id) ?? null;
   }
-  const isChild = (id) => known.get(id)?.parentID === current;
+  /** Looks up a session and every parent above it. */
+  async function trace(id) {
+    let next = id;
+    for (let depth = 0; next && depth < MAX_DEPTH; depth++)
+      next = (await lookup(next))?.parentID;
+  }
+  const isSubagent = (id) => ancestors(id).includes(current);
   const working = () =>
-    [...running].some((id) => followed.has(id) || followed.has(known.get(id)?.parentID));
+    [...running].some((id) => [id, ...ancestors(id)].some((key) => followed.has(key)));
+  function release() {
+    clearTimeout(held);
+    held = null;
+  }
 
   function reportActivity(event) {
-    state = working() ? "working" : "idle";
+    state = held || working() ? "working" : "idle";
     const update = { state, event, at: Date.now() };
     // Also at the end of the last subagent, which must not read as a turn that worked.
     if (event === "turn/completed") Object.assign(update, failure);
@@ -145,7 +169,7 @@ export function followOpenCode({
   const reportTasks = () =>
     channel.tasks({
       turns: [...running]
-        .filter(isChild)
+        .filter(isSubagent)
         .slice(-MAX_TASKS)
         .map((id) => ({ threadId: id, turnId: id })),
       terminals: [],
@@ -165,7 +189,7 @@ export function followOpenCode({
       lookup(current),
     ]);
     running = new Set(Object.keys(active).filter((id) => SESSION.test(id)));
-    for (const id of running) await lookup(id);
+    for (const id of running) await trace(id);
     reportState();
   }
   async function shown(id) {
@@ -181,9 +205,10 @@ export function followOpenCode({
   async function started(id) {
     running.add(id);
     if (id === current) failure = undefined;
-    else await lookup(id);
+    else await trace(id);
+    if (working()) release();
     if (state !== "working" && working()) reportActivity("turn/started");
-    if (isChild(id)) reportTasks();
+    if (isSubagent(id)) reportTasks();
   }
   function ended(id, failed) {
     running.delete(id);
@@ -191,9 +216,20 @@ export function followOpenCode({
       reply.end();
       failure = failed;
     }
-    if ((id === current && failed) || (state !== "idle" && !working()))
-      reportActivity("turn/completed");
-    if (isChild(id)) reportTasks();
+    const over = state !== "idle" && !held && !working();
+    if (over && !followed.has(id)) holdCompletion();
+    else if (over || (id === current && failed)) reportActivity("turn/completed");
+    if (isSubagent(id)) reportTasks();
+  }
+  function holdCompletion() {
+    const timer = setTimeout(() => {
+      inOrder(() => {
+        if (held !== timer) return;
+        held = null;
+        reportActivity("turn/completed");
+      }).catch(() => {});
+    }, GRACE_MS);
+    held = timer;
   }
   async function observe({ type, data }) {
     const id = data?.sessionID;
@@ -222,10 +258,10 @@ export function followOpenCode({
 
   /** The commands AgentPier may send (native-commands.js), a closed set. */
   const commands = {
-    /** Stops a subagent of the followed session. */
+    /** Stops a subagent below the followed session. */
     async "session.abort"({ sessionID }) {
-      await lookup(sessionID);
-      if (!isChild(sessionID)) throw Error("not a child");
+      await trace(sessionID);
+      if (!isSubagent(sessionID)) throw Error("not a child");
       const { data } = await client.post(
         `/api/session/${sessionID}/interrupt`,
         undefined,
@@ -246,6 +282,7 @@ export function followOpenCode({
   });
   return function stop() {
     stopped.abort();
+    release();
     reply.end();
   };
 }
