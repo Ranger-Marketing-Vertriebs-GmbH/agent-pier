@@ -135,6 +135,9 @@ const modelArgument = (launch, modelId) => {
  *   HTTPS (the session tools door hands it its certificate there).
  * ownCaVariables: the variables in which a launch names a CA of the operator's for the
  *   CLI; one already set keeps the session tools door's stdio relays.
+ * prepareData?(env, command, { home, versions, boundary }): what must happen before the
+ *   binary `command` touches the data `env` names (OpenCode copies OpenCode 1 data
+ *   once); throws when it failed. AccountStore.prepareData calls it for every run.
  * runtimeInterpreter?(command, env): the Node interpreter behind an installed JavaScript
  *   entrypoint (Claude Code), or null; absent for CLIs that run natively.
  * inlineMcpNames(env): the MCP server names the launch environment already holds
@@ -268,6 +271,7 @@ export function cliDriver(id) {
       runtimeInterpreter: sessions[id].runtimeInterpreter,
       inlineMcpNames: sessions[id].inlineMcpNames,
       grantDirectory: sessions[id].grantDirectory,
+      prepareData: sessions[id].prepareData,
       sandboxLaunch: sandboxes[id]?.sandboxLaunch,
       loginStore: loginStores[id] ? { ...loginStores[id] } : null,
       prepareRequests: requests[id].prepareRequests,

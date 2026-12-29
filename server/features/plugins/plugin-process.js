@@ -13,6 +13,7 @@ export async function executePluginCommand(
 ) {
   if (closed) throw problem(serverMessages.plugins.serviceStopping, 503);
   accounts.get(ctx.id);
+  await accounts.prepareData(ctx.id, ctx.command, ctx.env);
   // Global overrides precede the subcommand; non-Codex contexts carry none.
   args = [...(ctx.configArgs || []), ...args];
   if (runner)

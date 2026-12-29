@@ -36,12 +36,16 @@ import {
   resolveCliAccount,
 } from "./cli-accounts.js";
 import NativeAccountDetail from "./NativeAccountDetail.jsx";
+import { openCodeCopiesTopicId } from "./OpenCodeDataCopies.jsx";
+import useLiveTopic from "../../../lib/live/useLiveTopic.js";
 import useAccountAuthStates, { authOf } from "./useAccountAuthStates.js";
 import "../../accounts/accounts-page.css";
 
+const LOCAL_OPENCODE = "local-opencode";
 const ids = (list) => (list || []).map((item) => item.id);
 
-// A local profile appears once its CLI login is confirmed (polled every 10 s).
+// A local profile appears once its CLI login is confirmed (polled every 10 s), or
+// while it has data copies to delete.
 function NativeAccountRow({
   account,
   auth,
@@ -50,8 +54,9 @@ function NativeAccountRow({
   selected,
   navigate,
   vaultMode,
+  hasCopies,
 }) {
-  if (account.kind === "local" && auth !== "authenticated") return null;
+  if (account.kind === "local" && auth !== "authenticated" && !hasCopies) return null;
   // An account with its own key names where the key is kept.
   const storage = keyStorage(vaultMode, account.keyStorage, account.keyFileReason);
   const route = cliAccountRoute(account.id);
@@ -137,6 +142,11 @@ export default function CliAccountsTab({
   const usage = useAccountUsage(JSON.stringify([agentsEnabled, ids(state.accounts)]));
   const authStates = useAccountAuthStates(state.accounts);
   const entry = resolveCliAccount(route.item, accounts);
+  const localCopies = useLiveTopic(
+    accounts?.some((account) => account.id === LOCAL_OPENCODE)
+      ? openCodeCopiesTopicId(LOCAL_OPENCODE)
+      : null,
+  ).data?.copies;
   const narrow = useNarrowViewport();
   const { vaultMode } = useSshVault();
   const info = useInfoHint();
@@ -215,6 +225,9 @@ export default function CliAccountsTab({
                     selected={entry}
                     navigate={navigate}
                     vaultMode={vaultMode}
+                    hasCopies={
+                      account.id === LOCAL_OPENCODE && Boolean(localCopies?.length)
+                    }
                   />
                 ))}
               </ListCard>

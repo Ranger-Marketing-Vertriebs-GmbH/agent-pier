@@ -1,3 +1,4 @@
+import { cliVersions } from "./cli-version.js";
 import {
   nativeInstallers,
   nativeDestination,
@@ -414,6 +415,7 @@ export class ToolInstaller {
           timeout: this.timeout,
           fetchImpl: this.nativeFetch,
           run,
+          versions: cliVersions,
         });
         finalStatus = "succeeded";
         job.message = serverMessages.tools.cliUpdated;

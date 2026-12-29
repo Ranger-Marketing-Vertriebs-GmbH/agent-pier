@@ -554,6 +554,15 @@ and `.tmp` files are always skipped. Never captured at all: Codex `log/`,
 `plugins/marketplaces/`; OpenCode `cache/`, `state/`, `data/opencode/log/` and
 `snapshot/`; installed CLIs (`<data>/clis/`), agent runtimes and recovery data.
 
+The [OpenCode 1 data copies](cli-updates.md#opencode-1-data-copies)
+(`data/opencode.opencode1-<date>/`) lie outside the captured folders and are not
+backed up: they are large, and the owner deletes them when no longer needed. A
+restored profile has none.
+
+OpenCode 2 keeps API-key logins in `opencode.db`, the file that also holds its
+history, not in `auth.json`. A backup without history leaves that file out, so after
+a restore such a login must be entered again.
+
 Plugins installed from a marketplace are recorded, not copied: Claude Code fetches
 the marketplace again, and a plugin may need to be installed again after a restore.
 

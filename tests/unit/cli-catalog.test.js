@@ -64,6 +64,7 @@ test("definitions carry every required field", () => {
       "requestHandoff",
       "hookTrust",
       "keychainCredentials",
+      "dataCopies",
       "transcriptIndex",
       "npmPlugins",
       "hostRegistration",
@@ -123,6 +124,7 @@ test("hook trust, keychain, transcript index, npm plugin and clear flags", () =>
     CODING_CLI_IDS.filter((id) => cliDefinition(id).capabilities[key]);
   assert.deepEqual(flag("hookTrust"), ["codex"]);
   assert.deepEqual(flag("keychainCredentials"), ["claude"]);
+  assert.deepEqual(flag("dataCopies"), ["opencode"]);
   assert.deepEqual(flag("transcriptIndex"), ["codex"]);
   assert.deepEqual(flag("npmPlugins"), ["opencode"]);
   assert.deepEqual(flag("clearResetsBinding"), ["codex"]);

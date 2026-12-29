@@ -374,6 +374,22 @@ export class AccountStore {
     if (secret?.apiKey) env[cliDefinition(account.tool).apiKeyEnv] = secret.apiKey;
     return env;
   }
+  /** The environment to run `command` in: never `environment()` alone for a run. */
+  async runEnvironment(id, command, options) {
+    const env = this.environment(id, options);
+    await this.prepareData(id, command, env);
+    return env;
+  }
+  /** Before `command` touches the data of `env` (driver `prepareData`); may refuse. */
+  async prepareData(id, command, env) {
+    const account = this.find(id);
+    if (!isCodingCli(account.tool)) return;
+    await cliDriver(account.tool).prepareData?.(env, command, {
+      home: this.home,
+      versions: this.versions,
+      boundary: account.kind === "managed" ? this.profile(id) : undefined,
+    });
+  }
   /**
    * Moves a managed account's login from the keychain to its folder when that is safe
    * now (managed-logins.js); called before its processes read their environment.
@@ -454,7 +470,14 @@ export class AccountStore {
     executables,
     login = false,
     launchMode = "default",
-    { modelId, cliVersion, ownSshAgent = true, modelHolder = null } = {},
+    {
+      modelId,
+      cliVersion,
+      ownSshAgent = true,
+      modelHolder = null,
+      // A reload prepares the data itself, once the session's old CLI has ended.
+      dataLater = false,
+    } = {},
   ) {
     let account = this.get(id);
     const endpoint = this.endpointFor(account);
@@ -507,11 +530,13 @@ export class AccountStore {
     const args = login
       ? [...cliDefinition(account.tool).loginArgs]
       : [...launchModes(account.tool)[launchMode]];
+    const env = this.environment(id, { ownSshAgent });
+    if (!dataLater) await this.prepareData(id, command, env);
     let launch = {
       command,
       args,
       env: {
-        ...this.environment(id, { ownSshAgent }),
+        ...env,
         ...(account.tool === "shell" ? { SHELL: command } : {}),
       },
       launchMode,

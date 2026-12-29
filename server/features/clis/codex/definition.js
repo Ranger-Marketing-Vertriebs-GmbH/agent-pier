@@ -54,6 +54,8 @@ const definition = {
     requestHandoff: false,
     hookTrust: true,
     keychainCredentials: false,
+    // AgentPier keeps copies of its data the owner can delete (OpenCode 1 data).
+    dataCopies: false,
     transcriptIndex: true,
     npmPlugins: false,
     hostRegistration: false,

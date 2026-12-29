@@ -111,9 +111,13 @@ export class ProviderHistory {
   }
   async opencode(session, args) {
     const env = this.environment(session);
+    const command = this.executable("opencode");
+    // Its refusal is the answer, not an unavailable history.
+    await this.accounts.prepareData(session.accountId, command, env);
+    if (this.closed) throw problem(serverMessages.chat.serviceStopping, 503);
     let job;
     try {
-      const operation = execute(this.executable("opencode"), args, {
+      const operation = execute(command, args, {
         env,
         cwd: session.cwd,
         timeout: 15000,

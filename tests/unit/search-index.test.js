@@ -1515,3 +1515,15 @@ test("a failing failure recorder does not escape a command either", async () => 
   );
   await entry.target.run();
 });
+
+test("the OpenCode 1 data copies are found in both languages on the local profile", () => {
+  const entry = index.find((item) => item.id === "page:opencode-data-copies");
+  assert.equal(entry.label.de, "OpenCode-1-Datenkopien");
+  assert.equal(entry.label.en, "OpenCode 1 data copies");
+  for (const query of ["OpenCode-1-Datenkopien", "OpenCode 1 data copies"])
+    assert.equal(
+      pathOf(first(query)),
+      "/coding/clis?tab=accounts&item=local-opencode",
+      query,
+    );
+});

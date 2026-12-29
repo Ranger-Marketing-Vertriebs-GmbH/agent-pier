@@ -70,3 +70,16 @@ export const accountsHubCopy = {
   cliFindsSub: "Einträge aus Claude Code, Codex und OpenCode übernehmen",
   accountActions: "Anmeldung und Standard",
 };
+
+export const openCodeCopiesCopy = {
+  title: "OpenCode-1-Datenkopien",
+  description:
+    "Vor dem ersten Start von OpenCode 2 kopiert AgentPier die Daten von OpenCode 1. Eine Kopie enthält Verlauf und Anmeldedaten.",
+  empty: "Keine Datenkopien.",
+  copiedAt: (date) => `Kopie vom ${date}`,
+  deleteLabel: (date) => `Kopie vom ${date} löschen`,
+  deleteTitle: (date) => `Kopie vom ${date} löschen?`,
+  deleteBody: (account, size) =>
+    `Die Datenkopie von „${account}“ (${size}) wird endgültig gelöscht. Ohne sie lässt sich der Stand von OpenCode 1 nicht wiederherstellen.`,
+  loadFailed: "Die Datenkopien konnten nicht geladen werden.",
+};

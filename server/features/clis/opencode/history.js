@@ -88,7 +88,9 @@ export async function readReloadContext(history, session, id) {
     const { modelId } = content.observability.context;
     return { observability: { context: { modelId: launchModel(session, modelId) } } };
   } catch (error) {
-    if (error.status !== 404) throw error;
+    // `inUse`: the session being reloaded still runs OpenCode 1 on its data, which is
+    // copied once it ended (session-reload-lifecycle.js).
+    if (error.status !== 404 && !error.inUse) throw error;
     return {};
   }
 }

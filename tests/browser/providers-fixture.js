@@ -292,6 +292,7 @@ export async function fixture(page, { account, session } = {}) {
     if (path === "/api/assistant-runtime")
       return route.fulfill({ json: { availability: "disabled", sync: "stale" } });
     if (path === "/api/state") return route.fulfill({ json: state });
+    if (path.endsWith("/opencode-copies")) return route.fulfill({ json: { copies: [] } });
     if (path === "/api/accounts/usage")
       return route.fulfill({ json: controls.usage ?? emptyUsage });
     if (path === "/api/pipeline-profiles")

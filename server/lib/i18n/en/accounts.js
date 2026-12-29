@@ -3,6 +3,11 @@ export const accounts = Object.freeze({
   waitForPluginOperation: "Please wait for the running plugin operation to finish.",
   stopBeforeKeyChange: "Please stop this account's sessions before changing the key.",
   stopBeforeDelete: "Please stop this account's sessions first.",
+  openCodeDataInUse:
+    "OpenCode is still running on this data. Before OpenCode 2 starts for the first time, AgentPier copies the OpenCode 1 data; please stop all OpenCode 1 sessions of this account first.",
+  openCodeDataCopyFailed: (reason) =>
+    `The OpenCode 1 data could not be copied (${reason}). OpenCode 2 was not started and the data is unchanged.`,
+  openCodeDataCopyNotFound: "This data copy does not exist.",
   localAccountName: (toolName) => `${toolName} · Local`,
   notFound: "Account not found.",
   localProfileReadOnly: "The local profile is not modified here.",

@@ -2,6 +2,10 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { Router } from "express";
 import { problem } from "../../lib/storage.js";
 import { accountUsage } from "../../features/accounts/account-usage.js";
+import {
+  deleteOpenCodeCopy,
+  openCodeCopies,
+} from "../../features/clis/opencode/account-copies.js";
 import { publicSession } from "../../features/sessions/session-public.js";
 export function accountsRoutes(services) {
   const { accounts, plugins, activeFor, launch, mutateAccount } = services;
@@ -14,6 +18,13 @@ export function accountsRoutes(services) {
   router.get("/accounts/:id/auth-status", async (req, res) =>
     res.json(await services.accountAuthStatus.get(req.params.id)),
   );
+  router.get("/accounts/:id/opencode-copies", (req, res) =>
+    res.json(openCodeCopies(accounts, req.params.id)),
+  );
+  router.delete("/accounts/:id/opencode-copies/:copy", async (req, res) => {
+    await deleteOpenCodeCopy(accounts, req.params.id, req.params.copy);
+    res.status(204).end();
+  });
   // The model key vault saves catalog-provider keys (vault mode); resolve it per request.
   router.post("/accounts", async (req, res) =>
     res

@@ -71,6 +71,8 @@ export function createReloadLifecycle(services) {
       modelId,
       ownSshAgent: services.preferences?.get().sessionsUseOwnSshAgent !== false,
       modelHolder: sessionHolder(session.id),
+      // The session's old CLI may still hold the data open: prepared once it ended.
+      dataLater: true,
     });
     // A task profile session keeps the permission settings it was launched with;
     // records from before these were stored fall back to the launch mode alone.
@@ -162,6 +164,7 @@ export function createReloadLifecycle(services) {
           const account = accounts.get(plan.account.id);
           if (account.tool !== session.tool)
             throw problem(serverMessages.common.profileChanged, 409);
+          await accounts.prepareData(account.id, plan.launch.command, plan.launch.env);
           if (plan.transfer) await plan.transfer.commit();
           let launch = services.cliMcp
             ? await services.cliMcp.prepare({
