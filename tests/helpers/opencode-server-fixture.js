@@ -80,6 +80,8 @@ export async function fakeOpenCodeServer({
     if (method === "GET" && path === "/api/info")
       return [200, { version: "2.7.0", pid: process.pid, urls: [url], paths: {} }];
     if (path === "/api/session") {
+      if (method === "POST" && body.id && !body.id.startsWith("ses"))
+        return [400, { _tag: "InvalidRequestError", message: "Expected a session id" }];
       if (method === "POST") return data(createSession(body));
       return data(
         [...sessions.values()].map((session) => session.info),

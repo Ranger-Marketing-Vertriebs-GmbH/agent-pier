@@ -5,13 +5,24 @@ import net from "node:net";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { isMainModule } from "../../lib/is-main-module.js";
 import { closeConnection } from "../../lib/socket-errors.js";
 import { stopOwnedGroup } from "../pipelines/native-owned-group.js";
 import { openCodeClient } from "../clis/opencode/server-client.js";
-import { serverStateFile, writeServerState } from "../clis/opencode/server-state.js";
+import {
+  removeServerState,
+  serverStateFile,
+  writeServerState,
+} from "../clis/opencode/server-state.js";
 
+const KEEPER = fileURLToPath(new URL("./opencode-owned-backend.js", import.meta.url));
 const SERVER_WAIT_MS = 20000;
+const TERMINAL_GRACE_MS = 1000;
+const ATTEMPTS = 3;
+const PORT_TAKEN = /EADDRINUSE|address already in use|is port \d+ in use/i;
+const OUTPUT_LIMIT = 64 * 1024;
+const TAIL_LINES = 20;
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -42,13 +53,92 @@ async function serverInfo(client, { signal, waitMs }) {
 /**
  * Creates the session the launch names, in the server's folder; one that exists stays
  * as it is. The terminal UI would create it with its first prompt only, too late for
- * whoever asks the server about it.
+ * whoever asks the server about it. A refusal is named and left to the terminal UI.
  */
 async function createSession(client, args, signal) {
   const at = args.indexOf("--session");
   if (at < 0) return;
-  // A server that refuses it leaves the explanation to the terminal UI.
-  await client.post("/api/session", { id: args[at + 1] }, { signal }).catch(() => {});
+  try {
+    await client.post("/api/session", { id: args[at + 1] }, { signal });
+  } catch ({ status, tag }) {
+    if (signal.aborted) return;
+    const reason = [status ?? "no answer", tag].filter(Boolean).join(" ");
+    process.stderr.write(`OpenCode did not create the session (${reason}).\n`);
+  }
+}
+
+/**
+ * Starts `opencode serve` in a process group of its own; `onGone` runs when it stopped
+ * or could not run. `output()` is what it printed until `forget()`: it can contain
+ * private tool arguments, so it is only shown when the server does not start.
+ */
+function startServer(launch, { env, port, onGone }) {
+  const child = spawn(process.execPath, [KEEPER], {
+    cwd: launch.cwd,
+    env,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+    detached: process.platform !== "win32",
+  });
+  let output = "",
+    keep = true;
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk) => {
+      if (keep) output = (output + chunk).slice(-OUTPUT_LIMIT);
+    });
+  }
+  // Not `close`: a process the server left behind may hold its output open.
+  const ended = new Promise((resolve) => {
+    child.once("exit", resolve);
+    child.once("error", resolve);
+  });
+  ended.then(onGone);
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  child.on("message", (message) => {
+    if (message.type === "backend-exit") onGone();
+  });
+  child.send(
+    {
+      command: launch.command,
+      args: ["serve", "--hostname", "127.0.0.1", "--port", String(port)],
+      cwd: launch.cwd,
+    },
+    () => {},
+  );
+  return {
+    output: () => output,
+    forget() {
+      keep = false;
+      output = "";
+    },
+    stop: () => stopOwnedGroup(child),
+    /** Resolves once the group has ended and its output, if it closes, is read. */
+    async ended() {
+      await ended;
+      let timer;
+      const cap = new Promise((resolve) => (timer = setTimeout(resolve, 500)));
+      await Promise.race([closed, cap]);
+      clearTimeout(timer);
+      child.stdout.destroy();
+      child.stderr.destroy();
+    },
+  };
+}
+
+/** The last lines of a server's output, without control sequences and its password. */
+function outputTail(output, password) {
+  const basic = Buffer.from(`opencode:${password}`).toString("base64");
+  const lines = stripVTControlCharacters(output)
+    .replaceAll(password, "[password]")
+    .replaceAll(basic, "[password]")
+    .split(/\r?\n/);
+  // A cut-off first line may hold a part of the password.
+  if (output.length >= OUTPUT_LIMIT) lines.shift();
+  return lines
+    .filter((line) => line.trim())
+    .slice(-TAIL_LINES)
+    .map((line) => `${line}\n`)
+    .join("");
 }
 
 /**
@@ -70,22 +160,25 @@ export async function runOpenCodeLaunch(
   )
     throw Error("Invalid OpenCode launch");
   const stateFile = serverStateFile(file);
-  const port = await freePort();
-  const url = `http://127.0.0.1:${port}`;
-  const password = randomBytes(32).toString("hex");
-  // Server and terminal UI read the password here, never from argv.
-  const serverEnv = { ...env, OPENCODE_SERVER_PASSWORD: password };
-  delete serverEnv.OPENCODE_SERVER_USERNAME;
 
-  let terminal,
+  let server,
+    terminal,
+    escalation,
+    starting = new AbortController(),
     ending = false,
     serverStopped = false;
-  const starting = new AbortController();
+  // A terminal UI that ignores the signal is killed, as the server's group is.
+  const endTerminal = (signal) => {
+    if (!terminal) return;
+    terminal.kill(signal);
+    escalation ??= setTimeout(() => terminal.kill("SIGKILL"), TERMINAL_GRACE_MS);
+  };
   const stop = (signal) => {
     if (ending) return;
     ending = true;
     starting.abort();
-    terminal?.kill(signal);
+    endTerminal(signal);
+    server?.stop();
   };
   // Interactive cancellation goes to the terminal UI; the server has its own group.
   const ignore = () => {};
@@ -94,51 +187,64 @@ export async function runOpenCodeLaunch(
   process.on("SIGTERM", stop);
   process.on("SIGHUP", stop);
 
-  const keeper = fileURLToPath(new URL("./opencode-owned-backend.js", import.meta.url));
-  const backend = spawn(process.execPath, [keeper], {
-    cwd: launch.cwd,
-    env: serverEnv,
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
-    detached: process.platform !== "win32",
-  });
-  const serverGone = () => {
-    if (ending) return;
-    serverStopped = true;
-    starting.abort();
-    terminal?.kill("SIGTERM");
-  };
-  const backendClosed = new Promise((resolve) => {
-    for (const event of ["close", "error"])
-      backend.once(event, () => {
-        serverGone();
-        resolve();
-      });
-  });
-  backend.on("message", (message) => {
-    if (message.type === "backend-exit") serverGone();
-  });
-  backend.send(
-    {
-      command: launch.command,
-      args: ["serve", "--hostname", "127.0.0.1", "--port", String(port)],
-      cwd: launch.cwd,
-    },
-    () => {},
-  );
-
-  try {
+  /** One attempt on a new port with a new password; `info` is null when it failed. */
+  const attempt = async (deadline) => {
+    const url = `http://127.0.0.1:${await freePort()}`;
+    const password = randomBytes(32).toString("hex");
+    // Server and terminal UI read the password here, never from argv.
+    const serverEnv = { ...env, OPENCODE_SERVER_PASSWORD: password };
+    delete serverEnv.OPENCODE_SERVER_USERNAME;
+    const result = { url, password, env: serverEnv, info: null };
+    if (ending) return result;
+    const signals = (starting = new AbortController());
+    serverStopped = false;
+    server = startServer(launch, {
+      env: serverEnv,
+      port: new URL(url).port,
+      onGone() {
+        if (ending || signals !== starting) return;
+        serverStopped = true;
+        signals.abort();
+        endTerminal("SIGTERM");
+      },
+    });
     const client = openCodeClient({ url, password });
-    const info = await serverInfo(client, { signal: starting.signal, waitMs });
-    if (info) await createSession(client, launch.args, starting.signal);
+    const info = await serverInfo(client, {
+      signal: signals.signal,
+      waitMs: deadline - Date.now(),
+    });
+    if (info) await createSession(client, launch.args, signals.signal);
+    if (info && !serverStopped) {
+      result.info = info;
+      server.forget();
+    } else {
+      server.stop();
+      await server.ended();
+    }
+    return result;
+  };
+
+  let password;
+  try {
+    const deadline = Date.now() + waitMs;
+    let started;
+    for (let left = ATTEMPTS; left > 0; left--) {
+      started = await attempt(deadline);
+      // Another process can take the port before the server listens on it.
+      if (ending || started.info || !PORT_TAKEN.test(server.output())) break;
+    }
     if (ending) return 1;
-    if (!info || serverStopped) {
+    password = started.password;
+    if (!started.info) {
+      process.stderr.write(outputTail(server.output(), password));
       process.stderr.write("The OpenCode server did not start.\n");
       return 127;
     }
-    writeServerState(stateFile, { url, password, pid: info.pid });
+    const { url } = started;
+    writeServerState(stateFile, { url, password, pid: started.info.pid });
     terminal = spawn(launch.command, ["--server", url, ...launch.args], {
       cwd: launch.cwd,
-      env: serverEnv,
+      env: started.env,
       stdio: "inherit",
     });
     const code = await new Promise((resolve) => {
@@ -150,9 +256,10 @@ export async function runOpenCodeLaunch(
     return serverStopped && code === 0 ? 1 : code;
   } finally {
     ending = true;
-    fs.rmSync(stateFile, { force: true });
-    stopOwnedGroup(backend);
-    await backendClosed;
+    clearTimeout(escalation);
+    removeServerState(stateFile, password);
+    server?.stop();
+    await server?.ended();
     process.removeListener("SIGINT", ignore);
     process.removeListener("SIGQUIT", ignore);
     process.removeListener("SIGTERM", stop);

@@ -7,8 +7,12 @@ import { guardProcessGroup } from "../../lib/process-group-guard.js";
 const ready = guardProcessGroup();
 process.once("message", async ({ command, args, cwd }) => {
   await ready;
-  // The server's output is not terminal UI and can contain private tool arguments.
-  const child = spawn(command, args, { cwd, env: process.env, stdio: "ignore" });
+  // The wrapper reads the output; none of it reaches the terminal of a running server.
+  const child = spawn(command, args, {
+    cwd,
+    env: process.env,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
   const report = () => {
     if (process.connected) process.send({ type: "backend-exit" });
   };
