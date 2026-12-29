@@ -151,6 +151,7 @@ test("inbox batching does not acknowledge messages beyond the response budget", 
             to: key,
             text: `message-${i}:` + "x".repeat(15000),
           },
+          ...a.caller,
         },
       }),
     );

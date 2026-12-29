@@ -61,8 +61,7 @@ export class AgentBus {
     this.queues = new Map();
     this.broker = new AgentBusBroker(this);
     // An OpenCode session joins once its server answers; a peer lookup retries.
-    if (commands)
-      commands.onServer = (id) => void this.broker.openCode.serverUp(id).catch(() => {});
+    if (commands) commands.onServer = (id) => this.broker.openCode.serverAnswered(id);
     this.ready = this.broker.ready;
   }
 

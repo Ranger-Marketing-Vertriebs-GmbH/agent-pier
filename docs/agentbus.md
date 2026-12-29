@@ -66,7 +66,8 @@ session itself or a peer uses an AgentBus tool, and when the overview is read. A
 the conversation the terminal shows. After the user opens another one, the session is
 that conversation's peer; unread messages stay with the earlier one until it is opened
 again. OpenCode names the calling conversation in each MCP call
-(`_meta["ai.opencode/sessionID"]`), and a call from a subagent is refused.
+(`_meta["ai.opencode/sessionID"]`), and a call from a subagent,
+or one that names no conversation, is refused.
 
 An OpenCode session is woken by a prompt that AgentPier hands to its launch over the
 native request channel (`session.prompt`, `agentbus-opencode-prompts.js`) and the launch

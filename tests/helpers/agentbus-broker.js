@@ -101,7 +101,17 @@ export async function busFixture(t) {
       agentbus: launch.agentbus,
       pid: native.pid,
     });
-    return { launch, native, id };
+    return {
+      launch,
+      native,
+      id,
+      /** Names the conversation in a tool call, as OpenCode does; empty for others. */
+      get caller() {
+        return tool === "opencode"
+          ? { _meta: { "ai.opencode/sessionID": natives.get(id) } }
+          : {};
+      },
+    };
   };
   return f;
 }

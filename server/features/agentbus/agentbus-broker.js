@@ -150,7 +150,10 @@ export class AgentBusBroker {
       }
     });
   }
-  /** The caller's own peer; `native` is the conversation the call names, if it does. */
+  /**
+   * The caller's own peer. `native` is the conversation the call names; undefined skips
+   * the check, null (an OpenCode call that names none) never matches.
+   */
   self(ctx, peers, native) {
     const hits = peers.filter((peer) => peer.agentpierSessionId === ctx.launch.id);
     if (hits.length !== 1)
