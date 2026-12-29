@@ -1,10 +1,12 @@
 // test-runner-timeout-ms: 300000
 // A real OpenCode 2 session as the chat reads it: over its server, and with
-// `session export` once that is gone. Skipped without AGENTPIER_TEST_OPENCODE.
+// `session export` once that is gone. Skipped without AGENTPIER_TEST_OPENCODE; the
+// migration also needs an OpenCode 1.19.6 in AGENTPIER_TEST_OPENCODE1.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { execFile } from "node:child_process";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import { MODEL, OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
@@ -114,4 +116,61 @@ test("a real session reads the same over its server and from an export", async (
   assert.deepEqual(stopped.messages, child.messages);
   assert.ok((await history.list(session)).some((entry) => entry.id === NATIVE));
   assert.ok(!fs.existsSync(path.join(cwd, "service.json")));
+});
+
+test("a session OpenCode 1 made keeps its history and its context", async (t) => {
+  if (!process.env.AGENTPIER_TEST_OPENCODE1)
+    return t.skip("AGENTPIER_TEST_OPENCODE1 names no OpenCode 1 binary");
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const cwd = fs.realpathSync(opencode.work);
+  // OpenCode 1 quotes a prompt given as an argument, so it comes on stdin.
+  const old = (prompt, ...args) =>
+    new Promise((resolve, reject) => {
+      const child = execFile(
+        path.resolve(process.env.AGENTPIER_TEST_OPENCODE1),
+        ["run", "--format", "json", ...args],
+        { env: opencode.env, cwd, timeout: 90_000 },
+        (error, stdout) => (error ? reject(error) : resolve(stdout)),
+      );
+      child.stdin.end(prompt);
+    });
+  const { sessionID } = JSON.parse((await old("first old prompt")).split("\n")[0]);
+  await old("second old prompt", "--session", sessionID);
+
+  const server = await opencode.serve();
+  const at = `/api/session/${sessionID}`;
+  // As the launch does: an existing session is returned.
+  assert.equal((await server.client.post("/api/session", { id: sessionID })).status, 200);
+  const before = opencode.provider.requests.length;
+  await server.client.post(`${at}/prompt`, { text: "new prompt" });
+  let asked;
+  for (const end = Date.now() + 60_000; !asked && Date.now() < end;) {
+    asked = opencode.provider.requests
+      .slice(before)
+      .find((request) => request.tools.length && request.text.includes("new prompt"));
+    if (!asked) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(asked, "the model was asked");
+  const turns = asked.messages
+    .filter(({ role }) => role !== "system")
+    .map(({ role, text }) => [role, text.trim()]);
+  t.diagnostic(JSON.stringify(turns));
+  assert.deepEqual(turns, [
+    ["user", "first old prompt"],
+    ["assistant", "SPIKE-OK"],
+    ["user", "second old prompt"],
+    ["assistant", "SPIKE-OK"],
+    ["user", "new prompt"],
+  ]);
+
+  const history = new ProviderHistory({ home: cwd, serverState: () => server });
+  history.environment = () => opencode.env;
+  t.after(() => history.close());
+  const session = { id: "local", tool: "opencode", accountId: "one", cwd };
+  const { messages } = await history.readPage(session, sessionID);
+  assert.deepEqual(
+    messages.slice(0, 4).map(({ role, text }) => [role, text]),
+    turns.slice(0, 4),
+  );
 });

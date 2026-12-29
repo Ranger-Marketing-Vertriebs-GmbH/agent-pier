@@ -35,6 +35,10 @@ const tooLarge = () => problem(serverMessages.chat.historyTooLarge, 413);
 /** The server gave no usable answer; the export can still tell. */
 class ServerUnusable extends Error {}
 
+const hasId = (value, shape) => {
+  const { id } = object(value);
+  return typeof id === "string" && shape.test(id);
+};
 const isTime = (time) => Number.isFinite(object(time).created);
 
 /** The session `id` as the server or the export describes it, or null. */
@@ -44,9 +48,7 @@ function sessionInfo(value, id) {
   return typeof object(info.location).directory === "string" ? info : null;
 }
 const isMessage = (value) =>
-  MESSAGE_ID.test(object(value).id) &&
-  typeof value.type === "string" &&
-  isTime(value.time);
+  hasId(value, MESSAGE_ID) && typeof value.type === "string" && isTime(value.time);
 
 /** An export with only the messages the chat can read; throws for another session. */
 export function openCodeExport(value, id) {
@@ -85,6 +87,11 @@ function serverReader(history, session) {
     }
   };
 }
+
+const ownProject = (session, info) => {
+  if (info.location.directory !== session.cwd)
+    throw problem(serverMessages.chat.historyProjectMismatch, 409);
+};
 
 async function readInfo(get, id) {
   const { data } = await get(`/api/session/${id}`, { 404: pending });
@@ -151,9 +158,7 @@ async function readSubagents(get, id) {
     ]);
     const infos = list(children.data).filter(
       (child) =>
-        SESSION_ID.test(object(child).id) &&
-        child.parentID === id &&
-        sessionInfo(child, child.id),
+        hasId(child, SESSION_ID) && child.parentID === id && sessionInfo(child, child.id),
     );
     return {
       children: infos.slice(0, MAX_CHILDREN),
@@ -167,8 +172,7 @@ async function readSubagents(get, id) {
 
 async function serverPage(get, history, session, id, before) {
   const info = await readInfo(get, id);
-  if (info.location.directory !== session.cwd)
-    throw problem(serverMessages.chat.historyProjectMismatch, 409);
+  ownProject(session, info);
   const scope = scopeOf(session, info);
   if (before && before.scope !== scope) throw mismatch();
   const { messages, next } = await readBatch(get, info, { cursor: before?.cursor });
@@ -213,6 +217,7 @@ export async function readOpenCodePage(history, session, id, state, readExport) 
     }
   if (!before) return null;
   const exported = await readExport();
+  ownProject(session, exported.info);
   const { messages } = activeOpenCodeExport(exported);
   const end = messages.findIndex((message) => message.id === before.id);
   if (end < 0 || scopeOf(session, exported.info) !== before.scope) throw mismatch();

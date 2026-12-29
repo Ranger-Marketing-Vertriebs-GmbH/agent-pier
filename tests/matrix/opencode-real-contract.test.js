@@ -155,6 +155,13 @@ test("a queued prompt waits in the inbox", async (t) => {
     "the inbox",
   );
   assert.equal(queued.delivery, "queue");
+  // The history reads the messages alone: a prompt is one only once it was delivered.
+  const delivered = async () =>
+    (await chat.get("/message")).some((message) => message.text === "second while busy");
+  assert.equal(await delivered(), false);
+  assert.equal((await chat.get("/inbox")).length, 1, "still queued");
+  await until(delivered, "the delivery");
+  assert.deepEqual(await chat.get("/inbox"), []);
 });
 
 test("permission and question requests are answered over the API", async (t) => {
