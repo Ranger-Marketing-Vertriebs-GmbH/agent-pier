@@ -178,8 +178,12 @@ OpenCode 2 as expected, this section comes back to the owner.
   OpenCode data folder aside once (name carries the date), also for the owner's
   built-in local profile (`~/.local/share/opencode`). "First start" means a database
   that OpenCode 2 has not migrated yet; one already migrated outside AgentPier is not
-  copied. A copy that fails refuses the start and says why. The copy is never deleted
-  by AgentPier; the start message and `docs/cli-updates.md` name its path. Only the
+  copied. A copy that fails refuses the start and says why. AgentPier never
+  deletes the copy by itself, and the owner can delete it (owner's decision,
+  2026-12-29): the account's OpenCode entry lists each copy with its date, size and
+  path and offers **Delete** behind the usual confirmation. Where exactly the list
+  sits is the builder's call (existing components, both languages, search index). The
+  start message and `docs/cli-updates.md` name the path too. Only the
   data folder is copied, unless the probes show the migration rewriting config or
   state.
 - Existing AgentPier sessions keep their stored native session id: the migration keeps
