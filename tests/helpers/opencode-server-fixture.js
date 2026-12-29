@@ -4,7 +4,8 @@
 // server-sent events `{ id, created, type, location, data }` on `/api/event`.
 // Messages are served newest first, as 2.7.0 does without `?order=asc`.
 // `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
-// running }` for a test to fill; `requests` records every call.
+// running }` for a test to fill; `requests` records every call. A pathname in
+// `stalled` is never answered.
 import http from "node:http";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -17,6 +18,7 @@ export async function fakeOpenCodeServer({ directory = "/fake/project" } = {}) {
   const sessions = new Map();
   const requests = [];
   const streams = new Set();
+  const stalled = new Set();
   let url;
 
   const frame = (type, data) =>
@@ -162,6 +164,7 @@ export async function fakeOpenCodeServer({ directory = "/fake/project" } = {}) {
         _tag: "UnauthorizedError",
         message: "Authentication required",
       });
+    if (stalled.has(pathname)) return;
     if (req.method === "GET" && pathname === "/api/event") {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.flushHeaders();
@@ -180,7 +183,9 @@ export async function fakeOpenCodeServer({ directory = "/fake/project" } = {}) {
     password,
     sessions,
     requests,
+    stalled,
     emit,
+    openStreams: () => streams.size,
     /** Cuts every event stream, as the server does with a slow consumer. */
     dropEvents() {
       for (const stream of streams) stream.destroy();
