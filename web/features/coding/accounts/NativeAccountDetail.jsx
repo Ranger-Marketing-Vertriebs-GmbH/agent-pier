@@ -5,6 +5,7 @@ import Icon from "../../../components/Icon.jsx";
 import ListCard from "../../../components/ListCard.jsx";
 import ListRow, { CheckboxRow } from "../../../components/ListRow.jsx";
 import { names } from "../../../lib/providers.js";
+import { cliDefinition } from "../../../../server/features/clis/catalog.js";
 import { sameValue } from "../../../lib/settings/draft-state.js";
 import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import { connectionCopy } from "../../../lib/i18n/messages/connections.js";
@@ -20,6 +21,7 @@ import FieldRow from "../../accounts/FieldRow.jsx";
 import LegacyProviderEditor from "./LegacyProviderEditor.jsx";
 import { shouldSubmitOnEnter } from "../../chat/enter-submit.js";
 import NativeAccountActions from "./NativeAccountActions.jsx";
+import OpenCodeDataCopies from "./OpenCodeDataCopies.jsx";
 import UsedByGroup from "../../accounts/UsedByGroup.jsx";
 import { authOf } from "./useAccountAuthStates.js";
 import useAccountDraft from "../../accounts/useAccountDraft.js";
@@ -272,6 +274,9 @@ export default function NativeAccountDetail({
             </div>
           </fieldset>
         </form>
+      )}
+      {account && cliDefinition(account.tool).capabilities.dataCopies && (
+        <OpenCodeDataCopies account={account} always={account.kind === "local"} />
       )}
       {account && (
         <UsedByGroup usage={usage} agentsEnabled={agentsEnabled} navigate={navigate} />

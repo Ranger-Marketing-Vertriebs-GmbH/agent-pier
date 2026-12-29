@@ -4,6 +4,11 @@ export const accounts = Object.freeze({
   stopBeforeKeyChange:
     "Bitte vor einem Key-Wechsel die Sessions dieses Accounts beenden.",
   stopBeforeDelete: "Bitte zuerst die Sessions dieses Accounts beenden.",
+  openCodeDataInUse:
+    "OpenCode läuft noch mit diesen Daten. Vor dem ersten Start von OpenCode 2 kopiert AgentPier die Daten von OpenCode 1; bitte zuerst alle OpenCode-1-Sessions dieses Accounts beenden.",
+  openCodeDataCopyFailed: (reason) =>
+    `Die Daten von OpenCode 1 konnten nicht kopiert werden (${reason}). OpenCode 2 wurde nicht gestartet, die Daten sind unverändert.`,
+  openCodeDataCopyNotFound: "Diese Datenkopie gibt es nicht.",
   localAccountName: (toolName) => `${toolName} · Lokal`,
   notFound: "Account nicht gefunden.",
   localProfileReadOnly: "Das lokale Profil wird hier nicht verändert.",

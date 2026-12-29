@@ -80,7 +80,7 @@ export class AccountAuthStatus {
           ...statusArgs[account.tool],
         ];
         ({ stdout, stderr } = await execute(tool.path, args, {
-          env: this.accounts.environment(account.id),
+          env: await this.accounts.runEnvironment(account.id, tool.path),
           cwd: this.home,
           timeout: 6000,
           maxBuffer: 32768,

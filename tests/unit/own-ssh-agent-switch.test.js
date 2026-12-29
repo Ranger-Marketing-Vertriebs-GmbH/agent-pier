@@ -49,6 +49,7 @@ function launchFixture({ own, withAgent }) {
     config: { home: "/tmp", dataDir: "/tmp" },
     accounts: {
       verifyEndpointTarget: async () => {},
+      prepareData: async () => {},
       command: (_id, _tools, _login, _mode, options) => {
         commandOptions.push(options);
         return options.ownSshAgent === false ? base() : ownerLaunch();
@@ -192,6 +193,7 @@ function reloadFixture({ own, withAgent }) {
     accounts: {
       get: () => account,
       verifyEndpointTarget: async () => {},
+      prepareData: async () => {},
       command: (_id, _tools, _login, _mode, options) => {
         commandOptions.push(options);
         return options.ownSshAgent === false ? base() : ownerLaunch();

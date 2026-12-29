@@ -6,6 +6,7 @@
 import { agentGroupsCopy } from "../lib/i18n/messages/agent-groups.js";
 import { agentSkillCatalogCopy } from "../lib/i18n/messages/agent-skill-catalog.js";
 import { agentsHubCopy } from "../lib/i18n/messages/agents-hub.js";
+import { openCodeCopiesCopy } from "../lib/i18n/messages/accounts.js";
 import { artifactCopy } from "../lib/i18n/messages/artifacts.js";
 import { assistantAdvancedCopy } from "../lib/i18n/messages/assistant-advanced.js";
 import { assistantCopy } from "../lib/i18n/messages/assistants.js";
@@ -105,6 +106,13 @@ export function areaPageEntries() {
     bilingual(() => connectionsAreaCopy.sections.models),
   ];
   return [
+    // The group on the local OpenCode profile (CLIs & extensions › Accounts).
+    pageEntry(
+      "opencode-data-copies",
+      () => openCodeCopiesCopy.title,
+      [bilingual(text.clis), bilingual(() => codingPageCopy.tabs.accounts)],
+      { route: codingRoute("accounts", { item: "local-opencode" }) },
+    ),
     // Menu › Set up › Mods, beside CLIs and extensions; owner only (the user app has
     // no mods). The words people type for it are no old names, so they are extra words.
     pageEntry(

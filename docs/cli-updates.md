@@ -79,4 +79,21 @@ An installed OpenCode 2 is therefore shown as **Not supported** with its version
 
 AgentPier's own installation and **Update CLI** stay on OpenCode 1: the official installer AgentPier uses installs only OpenCode 1, and OpenCode 1 never moves to OpenCode 2 through a regular update. OpenCode 2 arrives only through an explicit step, such as `opencode upgrade --major`, the OpenCode 2 installer, or a package manager whose `opencode` package is OpenCode 2 already (Homebrew, current mise). To use OpenCode in AgentPier again, install OpenCode 1 with its official installer (`curl -fsSL https://opencode.ai/install | bash`), which writes `~/.opencode/bin/opencode`, or remove the OpenCode 2 package and install OpenCode through **CLIs & extensions › Installation**. Both release lines share the configuration and data folders, and OpenCode documents no downgrade: keep a copy of `~/.local/share/opencode` before trying OpenCode 2 outside AgentPier.
 
+### OpenCode 1 data copies
+
+OpenCode 2 migrates an OpenCode 1 database (`opencode.db`) in place on its first use by any command, and OpenCode offers no way back. Before AgentPier runs an OpenCode 2 binary on data that is not migrated yet, it copies the account's whole OpenCode data folder once: a session start or reload, a sign-in, the sign-in status check, the history export of a stopped session, a plugin command and **Update CLI** all pass the same guard. A database counts as not migrated while it has no `session_v2` table; an account without data needs no copy. If OpenCode 1 wrote to the database after a copy was made, the next OpenCode 2 run makes a further one.
+
+The copy lies beside the data folder and is named after it with the date (`-2`, `-3`, … for further copies of the same day):
+
+| Account        | Copy                                                                        |
+| -------------- | --------------------------------------------------------------------------- |
+| Built-in local | `~/.local/share/opencode.opencode1-<YYYY-MM-DD>` (or below `XDG_DATA_HOME`) |
+| Managed        | `<data>/profiles/<account>/data/opencode.opencode1-<YYYY-MM-DD>`            |
+
+It holds history and sign-in data, with owner-only file modes. The database is copied through SQLite's backup, so it needs no `-wal` or `-shm` file. The copy is refused, and OpenCode 2 is not started, while another process (an OpenCode 1 session, or one you started yourself) has the database open, and when the copy cannot be written, for example on a full disk (problem code `OPENCODE_DATA_COPY_FAILED`). Stop the OpenCode 1 sessions of the account and try again. A reload of a running OpenCode 1 session copies after that session's process has ended.
+
+AgentPier never deletes a copy by itself; deleting the account removes its profile folder with the copies in it. Delete a copy under **CLIs & extensions › Accounts**, on the OpenCode account, in **OpenCode 1 data copies** (copies of a generated provider profile are listed with the account it came from, else with the local profile). Host backups do not hold the copies.
+
+To go back to OpenCode 1, stop all OpenCode sessions of the account, move the data folder aside and copy the data copy to its place (`cp -Rp <copy> <data folder>`). What happened in OpenCode 2 since is not in it.
+
 If the version cannot be read (no `--version` output, a timeout or an unknown format), the dialog shows a warning and the session starts anyway. One exception: Claude Code with a custom model or endpoint needs a verified version for its context configuration. AgentPier then reads the version once more with a longer timeout and, if that also fails, refuses the launch with "The Claude Code version could not be verified". Each new or reloaded session records the CLI version it started with as `cliVersion` in its session record.

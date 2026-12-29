@@ -65,5 +65,6 @@ export function followAccountWrites(services, hub) {
   after(services.accounts, "save", () => {
     services.accountAuthStatus.forget?.();
     hub.invalidate("account.auth");
+    hub.invalidate("account.opencodeCopies");
   });
 }

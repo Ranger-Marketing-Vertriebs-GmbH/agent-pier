@@ -35,6 +35,7 @@ coding CLIs. They stay outside the catalog; tables that also cover them, such as
 | `codex/history-client.js` | Node          | Codex's read-only app-server client for its history                                                                                                                             |
 | `codex/turn-items.js`     | Node          | Reads a Codex turn's items in small pages                                                                                                                                       |
 | `opencode/attachments.js` | Node          | OpenCode's attachment `references` entry (`grantDirectory`)                                                                                                                     |
+| `opencode/data-copy.js`   | Node          | `prepareData`: the copy of OpenCode 1 data before OpenCode 2 first touches it (through `session-config.js`)                                                                     |
 
 `catalog.js` imports only the definitions, and neither imports Node modules or anything
 outside `clis/`: the web app bundles them (`web/features/**` imports
@@ -220,6 +221,7 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
 - `prepareRequests({ broker, id, file, args, env, grants }, launch)`: starts the
   approval relay, changing `args`, `env` and `grants` in place; may return a replacement
   launch (Codex's wrapper).
+- `prepareData?(env, command, { home, versions, boundary })`: what must happen before the binary `command` touches the data `env` names; it throws when the CLI must not run. Every run on an account's data passes `AccountStore.runEnvironment` or `prepareData`, which call it (`tests/unit/opencode-run-guard.test.js`).
 - `grantDirectory(launch, directory, { reload, ensure, profile, accountDirectory })`:
   grants the session's chat attachment folder and returns whether it did. Claude Code and
   Codex call `ensure()` on first launch and reuse the folder on reload. Claude Code gets

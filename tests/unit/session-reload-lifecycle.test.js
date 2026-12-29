@@ -33,6 +33,7 @@ function fixture() {
     accounts: {
       get: () => account,
       verifyEndpointTarget: async () => {},
+      prepareData: async (id) => calls.push(["prepareData", id]),
       command: (_id, _tools, _login, _mode, opts) => {
         calls.push(["command", opts]);
         return { command: "/bin/sh", args: ["--model", opts.modelId], env: {} };
@@ -101,6 +102,12 @@ test("reload preflight verifies exact native history and keeps current model; re
     f.calls.findIndex(([key]) => key === "stop") <
       f.calls.findIndex(([key]) => key === "sshIntegration"),
   );
+  // The data is prepared once the old CLI has ended, not with the launch.
+  assert.equal(f.calls.find(([key]) => key === "command")[1].dataLater, true);
+  assert.ok(
+    f.calls.findIndex(([key]) => key === "stop") <
+      f.calls.findIndex(([key]) => key === "prepareData"),
+  );
 });
 test("history failure cannot stop a running process", async () => {
   const f = fixture();
@@ -138,6 +145,7 @@ test("a live model display name is launched, not the older model of the last res
     modelId: "claude-opus-4-6",
     ownSshAgent: true,
     modelHolder: "model:session:session",
+    dataLater: true,
   });
   assert.equal(plan.modelFallback, null);
   assert.equal(plan.launch.nativeModelId, "claude-opus-4-6");
@@ -160,6 +168,7 @@ test("Claude Code 2.1.322's own names reload: Fable 5.2, and Sonnet 5.5 right af
       modelId: expected,
       ownSshAgent: true,
       modelHolder: "model:session:session",
+      dataLater: true,
     });
     assert.equal(plan.modelFallback, null);
   }
@@ -174,6 +183,7 @@ test("a model name that cannot be mapped reloads with the launch model and says 
     modelId: "claude-sonnet-4-6",
     ownSshAgent: true,
     modelHolder: "model:session:session",
+    dataLater: true,
   });
   assert.deepEqual(plan.modelFallback, {
     displayed: "Mythos Preview",
@@ -188,6 +198,7 @@ test("a model name that cannot be mapped reloads with the launch model and says 
     modelId: undefined,
     ownSshAgent: true,
     modelHolder: "model:session:session",
+    dataLater: true,
   });
   assert.deepEqual(defaulted.modelFallback, {
     displayed: "Mythos Preview",

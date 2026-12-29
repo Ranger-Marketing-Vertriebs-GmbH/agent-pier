@@ -488,6 +488,13 @@ export const liveTopics = Object.freeze({
     interval: 30000,
     sampled: true,
   }),
+  // The OpenCode 1 data copies listed with an account; pushed when one is made or
+  // deleted.
+  "account.opencodeCopies": Object.freeze({
+    mode: "state",
+    path: (id) => `/accounts/${encodeURIComponent(id)}/opencode-copies`,
+    interval: 30000,
+  }),
   // A restricted user's app (server live-me-topics.js): each value is what her own
   // /api/me route answers.
   "me.agents": Object.freeze({ mode: "state", path: () => "/me/agents", interval: 5000 }),

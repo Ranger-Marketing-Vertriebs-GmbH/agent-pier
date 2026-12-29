@@ -16,3 +16,8 @@ export const accountsHubCopy = localizedCopy(
   en.accountsHubCopy,
   "accountsHubCopy",
 );
+export const openCodeCopiesCopy = localizedCopy(
+  de.openCodeCopiesCopy,
+  en.openCodeCopiesCopy,
+  "openCodeCopiesCopy",
+);

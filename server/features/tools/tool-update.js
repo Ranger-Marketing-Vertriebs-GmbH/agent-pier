@@ -5,6 +5,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { stripVTControlCharacters } from "node:util";
 import { problem } from "../../lib/storage.js";
 import { cliDefinition, codingCliIds } from "../clis/catalog.js";
+import { prepareData } from "../clis/opencode/data-copy.js";
 import {
   nativeDestination,
   nativeInstallers,
@@ -22,6 +23,8 @@ export const updateCommands = {
   ),
   nono: null,
 };
+// CLIs whose update must prepare the data it runs on (driver `prepareData`).
+const dataGuards = { opencode: prepareData };
 const unmanaged = () => problem(serverMessages.tools.nativeUpdateRequired, 409);
 
 export function planToolUpdate(tool, home, root, detected) {
@@ -67,6 +70,8 @@ export async function updateTool({
   timeout,
   fetchImpl,
   run,
+  // Reads the binary's version for its data guard (cli-version.js imports this module).
+  versions,
 }) {
   const nativeEnv = {
     ...env,
@@ -88,6 +93,8 @@ export async function updateTool({
       run,
     });
   } else {
+    // An update runs the installed CLI on the owner's own data, without an account.
+    await dataGuards[tool]?.(nativeEnv, plan.binary, { home, versions });
     await run(plan.binary, updateCommands[tool], nativeEnv, work, signal, timeout);
     version = stripVTControlCharacters(
       await run(plan.binary, ["--version"], nativeEnv, work, signal, 15000),

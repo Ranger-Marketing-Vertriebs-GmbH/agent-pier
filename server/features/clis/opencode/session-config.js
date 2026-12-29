@@ -4,6 +4,9 @@ import { mcpEntries } from "../../extensions/mcp-section.js";
 import { grantOpenCode } from "./attachments.js";
 import { modelRef } from "./config-format.js";
 
+// The guard every run of the CLI passes (AccountStore.prepareData).
+export { prepareData } from "./data-copy.js";
+
 /** The variable naming one more CA file OpenCode (Bun) trusts for HTTPS. */
 export const extraCaVariable = "NODE_EXTRA_CA_CERTS";
 /** The variables in which a launch names a CA of the operator's for OpenCode. */
