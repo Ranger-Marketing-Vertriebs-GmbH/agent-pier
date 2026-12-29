@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { LocalRpcBroker } from "../../lib/local-rpc-broker.js";
 import { AgentBusAccess } from "./agentbus-access.js";
 import { AgentBusNotices } from "./agentbus-notices.js";
+import { AgentBusHostRegistration } from "./agentbus-host-registration.js";
 import {
   SEND_BUDGET,
   refusalLogLine,
@@ -107,6 +108,7 @@ export class AgentBusBroker {
     this.bus = bus;
     this.access = new AgentBusAccess(bus);
     this.notices = new AgentBusNotices();
+    this.hostRegistration = new AgentBusHostRegistration(this);
     this.wakes = new Map();
     // Injectable for tests; send budgets use the stored message timestamps.
     this.now = Date.now;
@@ -129,8 +131,7 @@ export class AgentBusBroker {
     if (this.closed) throw Error("AgentBus unavailable.");
     return ctx;
   }
-  async peers(ctx) {
-    const sessions = await this.bus.sessions.list();
+  async peers(ctx, sessions) {
     if (this.closed) throw Error("AgentBus unavailable.");
     return trustedPeers(ctx.h).filter((peer) => {
       try {
@@ -176,6 +177,7 @@ export class AgentBusBroker {
     const ctx = await this.authorize(credential);
     if (ctx.record.generation !== before.record.generation)
       throw Error("AgentBus registration expired.");
+    this.hostRegistration.yield(ctx, proof.pid);
     const peer = registerPeer(ctx, params.nativeSessionId, { pid: proof.pid });
     if (peer.pidStart !== proof.pidStart) {
       unregister(ctx.h, peer.key);
@@ -294,7 +296,15 @@ export class AgentBusBroker {
       );
     fields(args, [...allowed, "__agentpierSession"]);
     const before = await this.authorize(credential);
-    const candidates = await this.peers(before);
+    const sessions = await this.bus.sessions.list();
+    // Reading the inbox needs no other peer; listing and sending look for them.
+    if (name !== "inbox_read")
+      await this.hostRegistration.run(
+        before,
+        sessions,
+        await this.peers(before, sessions),
+      );
+    const candidates = await this.peers(before, sessions);
     const ctx = await this.authorize(credential);
     if (ctx.record.generation !== before.record.generation)
       throw Error("AgentBus access expired.");
@@ -304,7 +314,10 @@ export class AgentBusBroker {
     );
     const self = this.self(ctx, peers, args.__agentpierSession);
     if (name === "peers_list")
-      return formatPeers(peers.filter((peer) => peer.key !== self.key));
+      return formatPeers(
+        peers.filter((peer) => peer.key !== self.key),
+        this.hostRegistration.waiting(ctx, sessions, peers),
+      );
     const queue = this.bus.queue(ctx.h);
     if (name === "peer_send") {
       if (typeof args.to !== "string" || !args.to || args.to.length > 240)

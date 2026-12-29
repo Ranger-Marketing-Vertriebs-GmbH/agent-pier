@@ -37,11 +37,24 @@ export function englishTool({ name, description, inputSchema }) {
   };
 }
 
-export function formatPeers(peers) {
-  if (!peers.length) return "No other AgentBus peers are reachable.";
+/**
+ * `waiting` names running sessions of the project that have not joined the bus, so
+ * an agent can tell "not there" from "there, but not reachable yet".
+ */
+export function formatPeers(peers, waiting = []) {
+  const reachable = peers.length
+    ? [
+        `${peers.length} peer(s) reachable:`,
+        ...peers.map((p) => `- ${p.runtime}:${p.name}  cwd=${p.cwd}  (key ${p.key})`),
+      ]
+    : ["No other AgentBus peers are reachable."];
+  if (!waiting.length) return reachable.join("\n");
   return [
-    `${peers.length} peer(s) reachable:`,
-    ...peers.map((p) => `- ${p.runtime}:${p.name}  cwd=${p.cwd}  (key ${p.key})`),
+    ...reachable,
+    "",
+    `${waiting.length} other session(s) in this project are running but have not joined AgentBus yet and cannot receive messages:`,
+    ...waiting.map((name) => `- ${name}`),
+    "A session joins with its next prompt. If you need one of them, tell the user to send it a prompt, then call peers_list again.",
   ].join("\n");
 }
 

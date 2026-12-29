@@ -44,6 +44,21 @@ retry, and wakes still awaiting native proof are cancelled when the batch is rea
 A wake already accepted by Codex cannot be withdrawn; delayed hints remain safe
 to consume without replaying acknowledged message bodies.
 
+Codex runs its SessionStart hook with the first prompt, not at launch. A Codex
+session that was started or resumed and then left waiting has therefore not
+registered itself. When another session calls `peers_list` or `peer_send`, the
+broker registers such a session itself (`agentbus-host-registration.js`): it takes
+the thread and the process from the session's native binding, which the server reads
+from the session's own pane, the open rollout and the held writer lock, never from
+the session. The lookup waits at most 4 s for the caller, runs once per launch at a
+time and rests 10 s after a failure. A hook registration that proves another process
+replaces the host's entry. A binding that names no process registers nothing: a new
+Codex session without a thread, or one whose hooks await review, joins with its next
+prompt as before. `peers_list` names such running sessions after the reachable
+peers, as running but not joined yet, so an agent can tell the user to send that
+session a prompt instead of concluding that it does not exist. `inbox_read` starts
+no lookup.
+
 OpenCode uses an outgoing, authenticated long poll for notices; it exposes no
 inbound AgentBus socket. The plugin registers root conversations and attaches the
 exact native conversation ID to MCP calls. Notices target that conversation only;

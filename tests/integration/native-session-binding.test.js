@@ -222,7 +222,11 @@ test("runtime Codex binding uses only the exact child with its own writer lock a
     probe,
     sessions: { target: (id) => "=" + id, tmux: async () => "101" },
   };
-  assert.equal((await resolveCodexProcess(session, options))?.id, "native-exact");
+  assert.deepEqual(await resolveCodexProcess(session, options), {
+    id: "native-exact",
+    source: "native-process",
+    pid: 102,
+  });
   const remote = {
     ...options,
     probe: {
@@ -232,9 +236,9 @@ test("runtime Codex binding uses only the exact child with its own writer lock a
       files: async (pid) => (pid === 104 ? files : []),
     },
   };
-  assert.equal(
-    (await resolveCodexProcess(session, remote))?.id,
-    "native-exact",
+  assert.deepEqual(
+    await resolveCodexProcess(session, remote),
+    { id: "native-exact", source: "native-process", pid: 104 },
     "the remote TUI has no rollout; its deeper owned app-server holds the writer lock",
   );
   const remoteBindings = new NativeSessionBinding({

@@ -249,5 +249,6 @@ export async function resolveCodexProcess(
     (verifyRuntime && !verifyRuntime(match.pid))
   )
     return null;
-  return { id: match.id, source: "native-process" };
+  // The process is what AgentBus registers for a session that has not run a hook yet.
+  return { id: match.id, source: "native-process", pid: match.pid };
 }
