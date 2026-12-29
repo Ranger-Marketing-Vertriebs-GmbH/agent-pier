@@ -186,7 +186,11 @@ trust_level="trusted"
       });
       assert.equal(resumed.id, session.id);
       await waitForScreen("Synthetic response complete: AP_PROBE_BEFORE_RELOAD");
-      assert.equal((await bindings.resolve(resumed, { forInput: true }))?.id, nativeId);
+      // Resumed and not prompted yet: the thread and its process are already known,
+      // which is what lets AgentBus register a waiting session for its peers.
+      const bound = await bindings.resolve(resumed, { forInput: true });
+      assert.equal(bound?.id, nativeId);
+      assert.ok(Number.isSafeInteger(bound.pid) && bound.pid > 1);
       await sessions.updateReload(id, { ...resumed.reload, state: "completed" });
       const delivery = await fixture.request(`/api/sessions/${id}/input`, {
         method: "POST",
