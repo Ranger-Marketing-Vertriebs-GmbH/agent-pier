@@ -66,3 +66,23 @@ test("commands the terminal runs itself are confirmed by the screen", () => {
   for (const text of ["/init", "/review main", "hello /new"])
     assert.equal(unconfirmedCommand("opencode", text), false, text);
 });
+
+test("coloured themes: dialogs hold typed input, an unreadable composer is not ready", () => {
+  const themed = read("tui-input/opencode-themes.json").frames;
+  const state = (name) => nativePromptState("opencode", themed[name]).state;
+  assert.equal(state("gruvbox-idle"), "empty");
+  for (const name of ["gruvbox-model", "tokyonight-model"]) {
+    assert.equal(state(name), "dialog", name);
+    assert.equal(activity(themed[name]), "unknown", name);
+  }
+  // A coloured border cannot be told from an agent's colour: nothing reads as queued.
+  const { raw, pane } = themed["gruvbox-queued"];
+  assert.deepEqual(nativeInputQueue("opencode", raw, pane), []);
+  // A dim grey border in a theme that colours its text still reads as queued.
+  const grey = themed["cursor-queued"];
+  assert.deepEqual(nativeInputQueue("opencode", grey.raw, grey.pane), [
+    inputHash("AP_PROBE_SECOND"),
+  ]);
+  // The transparent theme draws no edge below the prompt box.
+  assert.equal(state("lucent-orng-idle"), "unknown");
+});

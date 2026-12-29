@@ -122,7 +122,7 @@ test("a slow Codex never holds up a caller and runs once for concurrent calls", 
 test("each CLI's own login command", () => {
   assert.equal(loginCommand("claude", "docs"), "/mcp");
   assert.equal(loginCommand("codex", "docs"), "codex mcp login docs");
-  assert.equal(loginCommand("opencode", "docs"), "opencode mcp auth docs");
+  assert.equal(loginCommand("opencode", "docs"), "opencode mcp auth docs --standalone");
 });
 
 const managed = {

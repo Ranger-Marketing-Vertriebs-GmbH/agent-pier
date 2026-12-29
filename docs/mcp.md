@@ -75,9 +75,11 @@ Merge the following entry into `mcp.servers` in your existing `opencode.json`, r
 ```
 
 ```sh
-opencode mcp auth agentpier
+opencode mcp auth agentpier --standalone
 opencode mcp list
 ```
+
+`opencode mcp list` and `opencode mcp logout` start OpenCode's own background service: with `--standalone` they ask their private server before it has read the configuration. Right after the service starts, `list` can report no servers and `logout` answer `MCP server not found`; run the command again (for `logout`, run `list` first).
 
 To remove credentials, run `opencode mcp logout agentpier`, then remove `mcp.servers.agentpier` from the configuration. See the [official OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/). The commands and the configuration format were checked against OpenCode 2.7.0. OpenCode 2 also still reads the OpenCode 1 form (`mcp.<name>`, `enabled`).
 
@@ -712,7 +714,7 @@ command is such a runner.
   server without the vault, has no mark ([storage marks](ssh-access.md#storage-marks)).
 - **OAuth.** AgentPier writes each CLI's OAuth form without static headers. Only Codex
   has a reliable login state (`codex mcp list --json`); for Claude Code (`/mcp` in a
-  session) and OpenCode (`opencode mcp auth <name>`) AgentPier shows the login command.
+  session) and OpenCode (`opencode mcp auth <name> --standalone`) AgentPier shows the login command.
   Login states and commands are shown only while AgentPier's entry is in effect in
   that CLI (_written_): the CLIs log in by name, so for a taken name the state would be
   the owner's other entry's, and **Log in** for Codex is refused with

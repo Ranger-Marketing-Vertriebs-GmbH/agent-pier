@@ -161,7 +161,7 @@ test("MCP transport capabilities and login commands per CLI", () => {
   );
   assert.deepEqual(
     CODING_CLI_IDS.map((id) => cliDefinition(id).mcpLoginCommand("x")),
-    ["codex mcp login x", "/mcp", "opencode mcp auth x"],
+    ["codex mcp login x", "/mcp", "opencode mcp auth x --standalone"],
   );
 });
 

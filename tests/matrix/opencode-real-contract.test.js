@@ -167,6 +167,19 @@ test("a queued prompt waits in the inbox", async (t) => {
   assert.deepEqual(await chat.get("/inbox"), []);
 });
 
+// AgentPier tells its own wakes from typed prompts by the id it gave them.
+test("a prompt posted with an id enters the inbox under that id", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const server = await opencode.serve();
+  const stream = await follow(t, server);
+  const chat = await session(server);
+  const id = "msg_0000000000000000agentpierwake";
+  await server.client.post(`${chat.at}/prompt`, { id, text: "hi" });
+  const enqueued = await stream.of("session.inbox.enqueued", chat.id);
+  assert.equal(enqueued.data.inboxID, id);
+});
+
 test("permission and question requests are answered over the API", async (t) => {
   const opencode = await realOpenCode(t, {
     config: { permissions: [{ action: "*", resource: "*", effect: "ask" }] },

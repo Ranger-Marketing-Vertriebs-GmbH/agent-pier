@@ -123,7 +123,7 @@ test("no route shows, audits or logs a header, environment or query value", asyn
   assert.deepEqual(oauth.claude.oauth, { state: "unknown", command: "/mcp" });
   assert.deepEqual(oauth.opencode.oauth, {
     state: "unknown",
-    command: "opencode mcp auth login",
+    command: "opencode mcp auth login --standalone",
   });
   assert.equal(fs.readFileSync(marker, "utf8"), f.home);
   assert.equal(

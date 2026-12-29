@@ -8,6 +8,11 @@ import {
   detectTools,
   detectUtilities,
 } from "../../server/features/accounts/account-store.js";
+import {
+  toolInstallations,
+  versionsSettled,
+} from "../../server/features/tools/tool-installation-list.js";
+import { cliDefinition } from "../../server/features/clis/catalog.js";
 
 async function fixture(t, tool, { legacy = false, fail = false, installed } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ap-tool-update-"));
@@ -148,6 +153,20 @@ test("an OpenCode 1 is updated by rerunning the installer, not by its own upgrad
   assert.equal(f.downloads(), 1);
   // Neither binary was asked to upgrade itself.
   await assert.rejects(fs.stat(path.join(f.root, "args")), { code: "ENOENT" });
+});
+
+test("the tool list names the installer, not `upgrade`, for an OpenCode 1", async (t) => {
+  const listed = async (installed) => {
+    const f = await fixture(t, "opencode", { installed });
+    // The list never waits for a version probe; ask again once it is known.
+    await versionsSettled(f.installer, "opencode");
+    const { installations } = await toolInstallations(f.installer, "opencode");
+    return installations[0];
+  };
+  const old = await listed("1.19.6");
+  assert.equal(old.installedVersion, "1.19.6");
+  assert.equal(old.updateCommand, cliDefinition("opencode").nativeInstaller.url);
+  assert.equal((await listed("2.7.0")).updateCommand, "opencode upgrade --method curl");
 });
 
 test("failed native migration preserves the old executable and activation", async (t) => {

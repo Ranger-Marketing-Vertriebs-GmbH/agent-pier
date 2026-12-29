@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import { applicationFixture } from "../helpers/application.js";
 import { MODEL, OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
+import { promptTextHash } from "../../server/features/chat/delivery-acceptance.js";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 
 async function until(check, what, timeout = 40000) {
@@ -230,7 +231,8 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   assert.equal(app.bindings.activity(session).state, "idle");
 
   // A chat message is confirmed by the server taking it, not by reading the screen.
-  const delivery = randomUUID();
+  // Long and multi-line ones collapse to a "[Pasted ~N lines]" chip in the prompt box,
+  // and the server still gets the text itself.
   const scope = JSON.stringify([
     session.id,
     session.accountId,
@@ -238,25 +240,32 @@ test("a session launched with AgentPier's inline configuration runs its model", 
     session.createdAt || null,
   ]);
   const endpoint = `/api/sessions/${session.id}/input`;
-  const sent = await f.request(endpoint, {
-    method: "POST",
-    body: {
-      deliveryId: delivery,
-      deliveryScope: scope,
-      text: "from the chat",
-      submit: true,
-    },
-  });
-  assert.equal(sent.status, 200, await sent.clone().text());
-  const status = `${endpoint}/${delivery}?scope=${encodeURIComponent(scope)}`;
-  await until(
-    async () => (await (await f.request(status)).json()).status === "accepted",
-    async () => `acceptance; ${await (await f.request(status)).text()}`,
-  );
-  await until(
-    () => app.bindings.activity(session).state === "idle",
-    () => "the chat message's turn",
-  );
+  const long = `AP_LONG ${"lorem ipsum ünicode ".repeat(300)}end`;
+  const lines = "AP_LINES first\n\n\tsecond, indented\n  third  \nfourth";
+  for (const text of ["from the chat", long, lines]) {
+    const delivery = randomUUID();
+    const sent = await f.request(endpoint, {
+      method: "POST",
+      body: { deliveryId: delivery, deliveryScope: scope, text, submit: true },
+    });
+    assert.equal(sent.status, 200, await sent.clone().text());
+    const status = `${endpoint}/${delivery}?scope=${encodeURIComponent(scope)}`;
+    const receipt = await until(
+      async () => {
+        const current = await (await f.request(status)).json();
+        return current.status === "accepted" && current;
+      },
+      async () => `acceptance; ${await (await f.request(status)).text()}`,
+    );
+    assert.equal(receipt.confirmation, "events");
+    const { data } = await client.get(`/api/session/${id}/message?limit=50&order=desc`);
+    const taken = data.find((message) => message.type === "user");
+    assert.equal(promptTextHash(taken.text), promptTextHash(text), text.slice(0, 40));
+    await until(
+      () => app.bindings.activity(session).state === "idle",
+      () => "the chat message's turn",
+    );
+  }
 
   // The chat's model control lists the server's models and switches the running one.
   assert.equal(
