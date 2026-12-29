@@ -105,7 +105,11 @@ Verified by a second round of probes (same setup, scripted tool calls):
 Still open, settled inside the task that needs it:
 
 - Whether a migrated OpenCode 1 session shows its full history and can be continued.
-- The credential store and `auth login` (needs a real provider login by the owner).
+- A browser (subscription) login, to be done once by the owner with OpenAI in a
+  disposable profile. An API-key login is verified: `auth login` asks for the
+  integration and the key in a terminal dialog, does not check the key, stores it in
+  the `credential` table of `opencode.db` (no `auth.json`), and `auth list` then prints
+  one line per integration (`OpenRouter  OpenRouter  stored`).
 - The nono sandbox and Linux.
 
 Rule when a probe fails (builder's call): a goal with no stable route may use an
