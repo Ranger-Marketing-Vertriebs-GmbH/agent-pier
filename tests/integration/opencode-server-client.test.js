@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 import { fakeOpenCodeServer } from "../helpers/opencode-server-fixture.js";
+import { realOpenCode } from "../helpers/opencode-real.js";
 
 async function setup(t) {
   const server = await fakeOpenCodeServer();
@@ -120,4 +121,121 @@ test("reconnecting backs off from 250 ms, doubling to 5 s", async (t) => {
   }
   controller.abort();
   await done;
+});
+
+async function until(check, what) {
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+for (const [name, onOpen] of [
+  [
+    "a throwing onOpen",
+    () => {
+      throw new Error("cannot read the state");
+    },
+  ],
+  [
+    "a rejecting async onOpen",
+    async () => {
+      throw new Error("cannot read the state");
+    },
+  ],
+])
+  test(`${name} drops its stream and reconnects with backoff`, async (t) => {
+    const { server, client } = await setup(t);
+    const controller = new AbortController();
+    t.after(() => controller.abort());
+    const opened = [];
+    const done = client.events({
+      onOpen: () => {
+        opened.push(Date.now());
+        return onOpen();
+      },
+      onEvent() {},
+      signal: controller.signal,
+    });
+    await until(() => opened.length === 3, "three connections");
+    // 250 ms, then 500 ms: a failing onOpen does not reset the backoff.
+    assert.ok(opened[1] - opened[0] >= 200, `first retry ${opened[1] - opened[0]}`);
+    assert.ok(opened[2] - opened[1] >= 450, `second retry ${opened[2] - opened[1]}`);
+    await until(() => server.openStreams() === 0, "no open stream");
+    controller.abort();
+    await done;
+  });
+
+test("events are read once an async onOpen has finished", async (t) => {
+  const { server, client } = await setup(t);
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const order = [];
+  let release;
+  const done = client.events({
+    onOpen: async () => {
+      await new Promise((resolve) => (release = resolve));
+      order.push("opened");
+    },
+    onEvent: () => order.push("event"),
+    signal: controller.signal,
+  });
+  await until(() => release, "onOpen");
+  server.emit("session.idle", {});
+  release();
+  await until(() => order.length === 2, "the event");
+  assert.deepEqual(order, ["opened", "event"]);
+  controller.abort();
+  await done;
+});
+
+test("a call that never gets an answer ends by timeout or signal", async (t) => {
+  const { server, client } = await setup(t);
+  server.stalled.add("/api/info");
+  for (const call of [
+    () => client.get("/api/info", { timeoutMs: 50 }),
+    () => client.post("/api/info", {}, { timeoutMs: 50 }),
+    () => client.del("/api/info", { timeoutMs: 50 }),
+  ])
+    await assert.rejects(call, { name: "TimeoutError" });
+  const controller = new AbortController();
+  const pending = client.get("/api/info", { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  server.stalled.clear();
+  await client.get("/api/info");
+  assert.deepEqual(timeout.mock.calls[0].arguments, [10000]);
+});
+
+test("an error carries the server's tag and nothing else of its body", async (t) => {
+  const { client } = await setup(t);
+  await assert.rejects(client.get("/api/session/ses_missing"), (error) => {
+    assert.equal(error.tag, "SessionNotFoundError");
+    assert.doesNotMatch(error.message, /Session not found/);
+    return true;
+  });
+  const plain = openCodeClient({
+    url: "http://127.0.0.1:1",
+    password: "secret",
+    fetch: async () => new Response("<html>bad gateway</html>", { status: 502 }),
+  });
+  await assert.rejects(plain.get("/api/info"), (error) => {
+    assert.equal(error.status, 502);
+    assert.equal("tag" in error, false);
+    return true;
+  });
+});
+
+test("the real helper says that a wrong binary did not start", async (t) => {
+  const before = process.env.AGENTPIER_TEST_OPENCODE;
+  t.after(() => {
+    if (before === undefined) delete process.env.AGENTPIER_TEST_OPENCODE;
+    else process.env.AGENTPIER_TEST_OPENCODE = before;
+  });
+  process.env.AGENTPIER_TEST_OPENCODE = "/nonexistent/opencode";
+  const opencode = await realOpenCode(t);
+  await assert.rejects(opencode.serve(), /OpenCode did not start: .*ENOENT/);
 });

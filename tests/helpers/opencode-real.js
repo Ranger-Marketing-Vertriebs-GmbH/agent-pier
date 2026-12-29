@@ -6,7 +6,6 @@
 // would start OpenCode's per-user background service.
 import fs from "node:fs";
 import http from "node:http";
-import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -14,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 import { isolatedHome } from "./cli-contract.js";
 import { guardProcess } from "./process-guard.js";
+import { freePort } from "./ssh-openssh-fixture.js";
 
 export const MODEL = { providerID: "spike", id: "spike-model" };
 export const OTHER_MODEL = { providerID: "spike", id: "other-model" };
@@ -95,16 +95,10 @@ async function scriptedProvider() {
   };
 }
 
-async function freePort() {
-  const server = net.createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 /** Ends the server's process group and waits for the server itself. */
 async function end(child) {
+  // A binary that could not be spawned has no process and never exits.
+  if (!child.pid) return;
   const signal = (name) => {
     try {
       process.kill(-child.pid, name);
@@ -184,6 +178,8 @@ export async function realOpenCode(t, { config = {} } = {}) {
       },
     );
     fs.closeSync(fd);
+    let spawnError;
+    child.on("error", (error) => (spawnError = error));
     guardProcess(null, child, { group: true });
     const url = `http://127.0.0.1:${port}`;
     const client = openCodeClient({ url, password });
@@ -202,9 +198,9 @@ export async function realOpenCode(t, { config = {} } = {}) {
         await client.get("/api/info");
         return server;
       } catch (error) {
-        if (Date.now() > deadline || child.exitCode !== null)
+        if (spawnError || child.exitCode !== null || Date.now() > deadline)
           throw new Error(
-            `OpenCode did not start: ${error.message}\n${fs.readFileSync(log, "utf8").slice(-2000)}`,
+            `OpenCode did not start: ${(spawnError ?? error).message}\n${fs.readFileSync(log, "utf8").slice(-2000)}`,
           );
       }
       await new Promise((resolve) => setTimeout(resolve, 100));

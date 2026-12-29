@@ -5,6 +5,7 @@
  */
 const FIRST_RETRY_MS = 250;
 const MAX_RETRY_MS = 5000;
+const CALL_TIMEOUT_MS = 10000;
 
 const pause = (ms, signal) =>
   new Promise((resolve) => {
@@ -40,12 +41,27 @@ export function openCodeClient({ url, password, fetch = globalThis.fetch }) {
   const base = url.replace(/\/+$/, "");
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
 
+  /** The tag is the only part of an error body that leaves this module. */
+  function failure(method, path, status, text) {
+    const error = new Error(`OpenCode server answered ${status} to ${method} ${path}`);
+    let tag;
+    try {
+      tag = JSON.parse(text)?._tag;
+    } catch {
+      // Not every error answer is JSON.
+    }
+    if (typeof tag === "string" && !tag.includes(password)) error.tag = tag;
+    return Object.assign(error, { status });
+  }
+
   /**
    * Resolves `{ status, data }`: `data` is the answer's `data` field, the whole answer
    * where a route does not wrap it (`/api/info`, `interrupt`), and null without a
-   * body. A paged answer also carries its `cursor`.
+   * body. A paged answer also carries its `cursor`. An error answer rejects with its
+   * `status` and the server's `tag`; `timeoutMs` and `signal` end a call early.
    */
-  async function call(method, path, body) {
+  async function call(method, path, body, { signal, timeoutMs = CALL_TIMEOUT_MS } = {}) {
+    const timeout = AbortSignal.timeout(timeoutMs);
     const response = await fetch(base + path, {
       method,
       headers: {
@@ -53,14 +69,11 @@ export function openCodeClient({ url, password, fetch = globalThis.fetch }) {
         ...(body !== undefined && { "content-type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const { status } = response;
     const text = await response.text();
-    if (status >= 400)
-      throw Object.assign(
-        new Error(`OpenCode server answered ${status} to ${method} ${path}`),
-        { status },
-      );
+    if (status >= 400) throw failure(method, path, status, text);
     if (!text) return { status, data: null };
     const answer = JSON.parse(text);
     return {
@@ -73,27 +86,34 @@ export function openCodeClient({ url, password, fetch = globalThis.fetch }) {
   /**
    * Follows `/api/event` until `signal` aborts, reconnecting with backoff. The stream
    * is volatile: events sent while it was down are lost, so `onOpen` runs after every
-   * (re)connect for the caller to read the current state again. A callback that
-   * throws drops the connection, which leads to the same rereading.
+   * (re)connect for the caller to read the current state again; events are read once
+   * it has finished. A callback that throws or rejects (`onOpen`) drops the
+   * connection, which leads to the same rereading.
    */
   async function events({ onEvent, onOpen, onClose, signal }) {
     let delay = FIRST_RETRY_MS;
     while (!signal?.aborted) {
+      // A controller per connection: aborting it closes the stream however it ended.
+      const connection = new AbortController();
       let open = false;
       try {
         const response = await fetch(`${base}/api/event`, {
           headers: { authorization, accept: "text/event-stream" },
-          // A signal of its own per connection, so listeners do not pile up.
-          signal: signal && AbortSignal.any([signal]),
+          signal: signal
+            ? AbortSignal.any([signal, connection.signal])
+            : connection.signal,
         });
         if (response.ok) {
           open = true;
+          await onOpen?.();
+          // Only now: a failing `onOpen` must keep backing off.
           delay = FIRST_RETRY_MS;
-          onOpen?.();
           await readEvents(response.body, onEvent);
-        } else await response.body?.cancel();
+        }
       } catch {
         // Refused, dropped or aborted: the loop decides what comes next.
+      } finally {
+        connection.abort();
       }
       if (open) onClose?.();
       if (signal?.aborted) break;
@@ -103,9 +123,9 @@ export function openCodeClient({ url, password, fetch = globalThis.fetch }) {
   }
 
   return {
-    get: (path) => call("GET", path),
-    post: (path, body) => call("POST", path, body),
-    del: (path) => call("DELETE", path),
+    get: (path, options) => call("GET", path, undefined, options),
+    post: (path, body, options) => call("POST", path, body, options),
+    del: (path, options) => call("DELETE", path, undefined, options),
     events,
   };
 }
