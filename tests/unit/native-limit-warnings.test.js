@@ -55,7 +55,7 @@ test("Codex mirrors only complete styled native warning cells and deduplicates r
     assert.deepEqual(read("codex", codexFrame(text)), []);
   assert.deepEqual(read("codex", frames.codex.snapshots.idle), []);
 });
-test("Claude recognizes native warning variants only below the composer", () => {
+test("Claude recognizes native warning variants below the composer", () => {
   for (const text of [
     claude,
     "Approaching session limit · resets 3pm",
@@ -198,6 +198,79 @@ test("Claude notice text above the composer or in the draft is ignored", () => {
     ),
     [],
   );
+});
+
+// A screen with `rows` directly above the composer's top rule.
+function above(width, ...rows) {
+  const border = "─".repeat(width);
+  return nativeLimitWarnings(
+    "claude",
+    [...rows, border, "❯ ", border, "  ? for shortcuts", ""].join("\n"),
+    { width, height: rows.length + 5, cursorX: 2, cursorY: rows.length + 1 },
+  );
+}
+test("Claude's notice on the row above the composer is reported (live captures)", () => {
+  const cut = "You've used 95% of your Fable limit · resets …";
+  assert.deepEqual(
+    above(
+      50,
+      "  Vorhaben werden?",
+      "",
+      "✻ Waiting for 1 background agent to finish",
+      "  " + cut,
+    ),
+    [cut],
+  );
+  const whole =
+    "You've used 95% of your Fable limit · resets Jan 1, 2027 at 4pm (Europe/Berlin)";
+  const row = whole.padStart(147);
+  assert.deepEqual(
+    above(
+      149,
+      '     "$S/scripts/review-…',
+      "",
+      "✽ Bunning… (7s · ↓ 380 tokens · thinking)",
+      row,
+    ),
+    [whole],
+  );
+  for (const last of [
+    "",
+    "✻ Crunched for 5s · done 1:49 PM",
+    "  ctrl+x ctrl+s to send now",
+  ])
+    assert.deepEqual(above(149, "❯ hello", last, row), [whole], last);
+});
+test("transcript text above the composer is no limit notice", () => {
+  // Live capture: a conversation about limit notices.
+  assert.deepEqual(
+    above(
+      50,
+      "     your, hit/reached/limit reached, included",
+      "     usage). Inferred from 2.1.358 strings; no",
+      "     live capture. Ope…",
+      "",
+      "✻ Waiting for 1 background agent to finish",
+      "",
+    ),
+    [],
+  );
+  const notice = "You've used 95% of your Fable limit · resets …";
+  for (const rows of [
+    // Not at the right edge.
+    ["⏺ It said:", "", "  " + notice.slice(0, -2)],
+    ["", "⏺ " + notice],
+    ["", notice],
+    // At the right edge, but a line of the paragraph above it.
+    ["⏺ The screen said this a moment ago:", "  " + notice],
+    ["❯ my screen says", "  " + notice],
+    ["  the screen said", "  " + notice],
+    // At the right edge, but inside a sentence.
+    ["", "  So 95% of your weekly limit has been used now".padEnd(48, "!")],
+    // Not directly above the composer.
+    ["  " + notice, ""],
+  ])
+    assert.deepEqual(above(50, ...rows), [], rows.join("|"));
 });
 
 // Every captured or reconstructed Claude Code screen under tests/fixtures.
