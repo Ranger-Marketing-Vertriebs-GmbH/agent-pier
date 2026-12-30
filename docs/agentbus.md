@@ -118,7 +118,10 @@ door's port, not the AgentPier data directory. These capabilities restrict proto
 isolate an otherwise unsandboxed process running as the same OS user.
 
 `peer_send` confirms durable storage before starting an advisory wake. Wake tasks
-are bounded, timed out and cancelled during shutdown; a failed or skipped wake does
+are bounded, timed out and cancelled during shutdown: 32 run at once and up to 256
+wait for a free place. A wake that is dropped beyond that, fails or is not taken by the
+CLI is logged with the session's id and not retried; the message stays unread until the
+session reads its inbox or a later notice announces it. A failed or skipped wake does
 not make successful delivery retryable. Transport failures can leave the delivery
 outcome unknown, so clients warn against automatic resend and never replay tool
 calls; through the door the CLI reports its own connection error, so the `peer_send`

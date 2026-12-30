@@ -7,7 +7,11 @@ import { AgentBusBroker } from "../../server/features/agentbus/agentbus-broker.j
 
 async function broker(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-wakes-"));
-  const made = new AgentBusBroker({ root });
+  let unread = 1;
+  const made = new AgentBusBroker({
+    root,
+    queue: () => ({ summary: () => ({ count: unread }) }),
+  });
   const lines = [];
   made.log = (line) => lines.push(line);
   t.after(async () => {
@@ -15,9 +19,9 @@ async function broker(t) {
     fs.rmSync(root, { recursive: true, force: true });
   });
   await made.ready;
-  const target = (i) => ({ agentpierSessionId: `s${i}`, runtime: "opencode" });
-  const wake = (i) => made.scheduleWake({}, target(i), {}, { id: `m${i}` });
-  return { made, lines, wake };
+  const wake = (i, runtime = "opencode") =>
+    made.scheduleWake({}, { agentpierSessionId: `s${i}`, runtime }, {}, { id: `m${i}` });
+  return { made, lines, wake, read: () => (unread = 0) };
 }
 
 test("wakes over the limit wait for a free place", async (t) => {
@@ -44,7 +48,7 @@ test("wakes over the limit wait for a free place", async (t) => {
     Array.from({ length: 288 }, (_, i) => `m${i}`),
   );
   assert.equal(lines.length, 12);
-  assert.match(lines[0], /session s288 was not woken/);
+  assert.match(lines[0], /session s288 could not be woken .*\(too many wakes wait\)/);
 });
 
 test("a wake that fails is logged without the error's text", async (t) => {
@@ -57,4 +61,44 @@ test("a wake that fails is logged without the error's text", async (t) => {
   assert.equal(lines.length, 1);
   assert.match(lines[0], /session s1 could not be woken .*\(ECHANNEL\)/);
   assert.equal(lines[0].includes("secret"), false);
+});
+
+test("a wake the CLI does not take is logged while its message is unread", async (t) => {
+  const { made, lines, wake, read } = await broker(t);
+  // How every channel reports a failure: Claude Code, Codex and a refused OpenCode prompt.
+  made.wake = async () => false;
+  for (const runtime of ["claude", "codex", "opencode"]) wake(runtime, runtime);
+  await made.drainWakes();
+  assert.equal(lines.length, 3);
+  for (const line of lines) assert.match(line, /could not be woken .*\(not taken\)/);
+  read();
+  wake(1);
+  await made.drainWakes();
+  assert.equal(lines.length, 3);
+});
+
+test("a wake cancelled by reading the inbox is no failure", async (t) => {
+  const { made, lines, wake } = await broker(t);
+  made.wake = (_ctx, _target, _from, _message, signal) =>
+    new Promise((_resolve, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+  wake(1, "codex");
+  await new Promise(setImmediate);
+  // As inbox_read does after its acknowledgement; a new message may be there already.
+  made.queuedNotices.get("s1").controller.abort();
+  await made.drainWakes();
+  assert.deepEqual(lines, []);
+});
+
+test("a wake without an answer is logged as timed out", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { made, lines, wake } = await broker(t);
+  made.wake = (_ctx, _target, _from, _message, signal) =>
+    new Promise((resolve) => signal.addEventListener("abort", () => resolve(false)));
+  wake(1);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(20000);
+  await made.drainWakes();
+  assert.match(lines.join(), /could not be woken .*\(timeout\)/);
 });

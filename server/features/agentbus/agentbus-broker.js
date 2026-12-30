@@ -212,10 +212,7 @@ export class AgentBusBroker {
     if (this.wakes.size >= MAX_WAKES) {
       if (this.waitingWakes.length < MAX_WAITING_WAKES)
         this.waitingWakes.push([ctx, target, from, message]);
-      else
-        this.log(
-          `AgentBus: session ${target.agentpierSessionId} was not woken for a message, too many wakes wait. The message stays unread in its inbox.`,
-        );
+      else this.wakeFailed(ctx, target, "too many wakes wait");
       return;
     }
     const noticeId = target.agentpierSessionId;
@@ -228,18 +225,20 @@ export class AgentBusBroker {
       this.queuedNotices.set(noticeId, notice);
     }
     let delivered = false;
-    const timer = setTimeout(() => controller.abort(), 20000);
+    const timer = setTimeout(() => controller.abort("timeout"), 20000);
     timer.unref();
     const task = Promise.resolve()
       .then(async () => {
         delivered = await this.wake(ctx, target, from, message, controller.signal);
+        return "not taken";
       })
-      .catch((error) => {
-        // Delivery is durable; an advisory wake may fail.
-        if (!this.closed)
-          this.log(
-            `AgentBus: session ${target.agentpierSessionId} could not be woken for a message (${error?.code || error?.name || "error"}). The message stays unread in its inbox.`,
-          );
+      // Delivery is durable; an advisory wake may fail.
+      .catch((error) => error?.code || error?.name || "error")
+      .then((reason) => {
+        // Cancelled: the inbox was read, a newer wake took over or the session ended.
+        const expired = controller.signal.reason === "timeout";
+        if (!delivered && (expired || !controller.signal.aborted))
+          this.wakeFailed(ctx, target, expired ? "timeout" : reason);
       })
       .finally(() => {
         clearTimeout(timer);
@@ -251,6 +250,18 @@ export class AgentBusBroker {
           this.scheduleWake(...this.waitingWakes.shift());
       });
     this.wakes.set(task, controller);
+  }
+  /** Logs a wake that did not reach its session, unless nothing is unread any more. */
+  wakeFailed(ctx, target, reason) {
+    if (this.closed) return;
+    try {
+      if (!this.bus.queue(ctx.h).summary(target.key).count) return;
+    } catch {
+      // The queue cannot say: the line is written.
+    }
+    this.log(
+      `AgentBus: session ${target.agentpierSessionId} could not be woken for a message (${reason}). The message stays unread in its inbox.`,
+    );
   }
   async drainWakes() {
     while (this.wakes.size) await Promise.all([...this.wakes.keys()]);
