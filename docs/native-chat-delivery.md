@@ -100,7 +100,9 @@ below its ruled prompt or on the row directly above it. That upper row is Claude
 own: it draws "You've used 95% of your Fable limit · resets …" there right-aligned, cut
 with "…" in a narrow pane. AgentPier reads it only when it ends at that right edge,
 begins with the notice and does not continue transcript text, so a quoted notice in the
-conversation is not reported.
+conversation is not reported. The spinner may be directly above it, also with its tip or
+task list. Of a notice cut inside the limit's name, only "You've used N% of your …" and
+the 5-hour wrap-up notice are recognized.
 Claude Code assembles its notices from parts in an order AgentPier does not rely on, so a
 row (or a wrapped run of rows) counts when it holds one of them: a share from 1 to
 100 on a row that names a limit, "Approaching" or "You're close to your" a limit,
