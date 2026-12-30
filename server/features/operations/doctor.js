@@ -134,9 +134,10 @@ export class Doctor {
         summaryId: ["ptyMissing"],
       });
     }
+    // The binaries a session starts (services.tools), also outside the service PATH.
     const tools = detectTools(
-      { PATH: process.env.PATH, HOME: this.home },
-      false,
+      { ...process.env, HOME: this.home },
+      true,
       toolBinDirectories(this.dataDir),
     );
     // Diagnostics leave the data directory as they found it.
