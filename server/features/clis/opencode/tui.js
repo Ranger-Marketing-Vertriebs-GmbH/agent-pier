@@ -16,11 +16,21 @@ const questionAsked = (lines) => {
 };
 /**
  * A dialog names `esc` right of its title (model, command, session, notices), in the
- * theme's muted colour: any colour but the default one transcript text is drawn in.
+ * theme's muted colour. Any 24-bit colour but white counts, because that colour differs
+ * by theme; a transcript row of the same shape would hold typed input too.
  */
 const dialogHeader = (row) =>
   /38;2;(?!255;255;255m)[\d;]+mesc\x1b/.test(row) &&
   /^ {2,}\S.*\S {4,}esc *$/.test(clean(row));
+
+/**
+ * Whether `row` draws the empty composer's placeholder: in the theme's muted colour,
+ * which the box's agent line (`agent`) also gives its `·`. Typed text has another.
+ */
+const placeholderShown = (row, agent) => {
+  const muted = /(38;2;[\d;]+m)(?:\x1b\[[\d;]*m)*·/.exec(agent)?.[1];
+  return Boolean(muted) && row.includes(`${muted}Ask anything… `);
+};
 
 /** `{ lines, original }`: the last screen rows, stripped and with their styles. */
 export function activity({ lines, original }) {
@@ -71,11 +81,7 @@ export function composer({ lines, row, line, plain: text, pane }) {
     return { state: "text", text: draft };
   if (pane.cursorX !== start) return unknownComposer();
   const content = text.slice(start).trimEnd();
-  if (
-    !content ||
-    (content.startsWith("Ask anything… ") &&
-      line.includes("\x1b[38;2;128;128;128mAsk anything… "))
-  )
+  if (!content || placeholderShown(line, lines[row + 2]))
     return { state: "empty", text: "" };
   return unknownComposer();
 }
@@ -155,7 +161,7 @@ export function promptState({ raw, pane }) {
   const placeholder =
     top === bottom &&
     pane.cursorX === indent.length + 3 &&
-    (!content[0] || rows[top].includes("\x1b[38;2;128;128;128mAsk anything… "));
+    (!content[0] || placeholderShown(rows[top], rows[bottom + 2]));
   return { state: placeholder ? "empty" : "draft", rows: content };
 }
 

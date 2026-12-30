@@ -2,7 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { nativePromptState } from "../../server/features/sessions/native-prompt.js";
+import {
+  nativeFreshInput,
+  nativePromptState,
+} from "../../server/features/sessions/native-prompt.js";
+import { inspectChatComposer } from "../../server/features/sessions/session-chat-input.js";
 import { parseSessionActivity } from "../../server/features/sessions/session-activity.js";
 import {
   inputHash,
@@ -85,4 +89,49 @@ test("coloured themes: dialogs hold typed input, an unreadable composer is not r
   ]);
   // The transparent theme draws no edge below the prompt box.
   assert.equal(state("lucent-orng-idle"), "unknown");
+});
+
+test("the placeholder of an empty composer reads as empty in every theme colour", () => {
+  const themed = read("tui-input/opencode-themes.json").frames;
+  for (const name of ["gruvbox-home", "gruvbox-light-home", "github-light-home"]) {
+    const { raw, pane } = themed[name];
+    assert.equal(nativePromptState("opencode", themed[name]).state, "empty", name);
+    assert.equal(inspectChatComposer("opencode", raw, pane).state, "empty", name);
+  }
+  // The same words typed in the text colour, with the cursor moved home, are a draft.
+  const { raw, pane } = themed["gruvbox-home"];
+  const typed = raw.replace(/38;2;175;164;136mAsk/, "38;2;235;219;178mAsk");
+  assert.notEqual(typed, raw);
+  assert.equal(nativePromptState("opencode", { raw: typed, pane }).state, "draft");
+  assert.equal(inspectChatComposer("opencode", typed, pane).state, "unknown");
+});
+
+// The chat never blocks: an unreadable composer is waited for only while the CLI may
+// still be starting. A dialog AgentPier does see keeps holding the message.
+test("an unreadable composer holds a young pane, then takes the message with a notice", async () => {
+  const themed = read("tui-input/opencode-themes.json").frames;
+  const notices = [];
+  const frame = (name, age) => ({ ...themed[name], paneStartedAt: Date.now() - age });
+  const input = (name) =>
+    nativeFreshInput({
+      tool: "opencode",
+      snapshot: async () => frame(name, 121_000),
+      text: "hello",
+      timing: { timeoutMs: 10, settleMs: 1 },
+      notice: async (code) => notices.push(code),
+    });
+  const guard = input("lucent-orng-idle");
+  await assert.rejects(guard.prepare(frame("lucent-orng-idle", 1000)), {
+    code: "CHAT_CLI_STARTING",
+  });
+  assert.deepEqual(notices, []);
+  await guard.prepare(frame("lucent-orng-idle", 121_000));
+  assert.deepEqual(notices, ["CHAT_PROMPT_UNREADABLE"]);
+  assert.equal(guard.pastePrefix(), "");
+  await guard.beforeSubmit();
+  await guard.confirm();
+  await assert.rejects(
+    input("lucent-orng-model").prepare(frame("lucent-orng-model", 121_000)),
+    { code: "CHAT_DIALOG_NOT_CLOSED" },
+  );
 });

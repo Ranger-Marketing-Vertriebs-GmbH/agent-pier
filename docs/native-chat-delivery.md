@@ -256,8 +256,15 @@ remain:
   default, `system`, `aura`, `carbonfox`, `cursor`, `vercel`, `vesper`, `zenburn`). Other themes
   colour that bar, and `orng` draws it like a delivered prompt's; there the message reads
   as taken, which the inbox event already says.
-- `lucent-orng` draws no edge below the prompt box, so AgentPier never reads that
-  composer as ready. Chat messages wait, and nothing is typed. Pick another theme.
+- `lucent-orng` draws no edge below the prompt box, so AgentPier cannot read that
+  composer. The chat never blocks: a message waits only while the pane is younger than
+  120 s (the CLI may still be starting). After that it is pasted and submitted unread,
+  after any draft in the box, with the notice that the prompt could not be read; the
+  inbox event still confirms it. A dialog AgentPier does recognise keeps holding it.
+
+The empty composer of the start screen (after `/new`) shows a placeholder in the theme's
+muted colour. It reads as empty in every built-in theme, dark and light, except
+`lucent-orng`.
 
 Codex and OpenCode paste each image path individually and await its native chip
 before adding the text. A partial image batch is never replayed automatically;

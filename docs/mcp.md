@@ -79,7 +79,11 @@ opencode mcp auth agentpier --standalone
 opencode mcp list
 ```
 
-`opencode mcp list` and `opencode mcp logout` start OpenCode's own background service: with `--standalone` they ask their private server before it has read the configuration. Right after the service starts, `list` can report no servers and `logout` answer `MCP server not found`; run the command again (for `logout`, run `list` first).
+`opencode mcp list` and `opencode mcp logout` stay without `--standalone`, which asks its private server before that has read the configuration. Measured with 2.7.0, they start OpenCode's per-user background service on port 49374, which keeps running until `opencode service stop`:
+
+- The first run after the service starts is too early: `list` prints `No MCP servers configured`, and `logout` answers `MCP server not found` and keeps the credential. Run the command again a few seconds later.
+- `logout` then removes the stored credential, and `list` shows `needs authentication`.
+- A service that was already running during the sign-in does not notice it: `list` keeps showing `needs authentication` until `opencode service restart`.
 
 To remove credentials, run `opencode mcp logout agentpier`, then remove `mcp.servers.agentpier` from the configuration. See the [official OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/). The commands and the configuration format were checked against OpenCode 2.7.0. OpenCode 2 also still reads the OpenCode 1 form (`mcp.<name>`, `enabled`).
 
