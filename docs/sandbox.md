@@ -872,15 +872,16 @@ from each other**: what one writes there, the other runs. Use an account of its 
 sessions whose sandbox matters. The same holds for a project both may write.
 
 **The server.** AgentPier runs a CLI on an account by itself, outside a sandbox, to show
-the sign-in state and to read history. Those runs must not run what a session wrote:
+the sign-in state and, for Codex, to read history. Those runs must not run what a session wrote:
 
 - **OpenCode** runs the plugins and local MCP commands of the account's and the
   project's configuration even for `auth list` (measured with 2.7.0). The sign-in state,
-  the session list and the history server therefore run with an empty configuration folder
-  (`<dataDir>/opencode-no-config`, granted to no session) and without the project's
-  configuration. Cache, data and state stay the account's: packages, plugins, programs,
+  and the one run that brings the data of OpenCode 1 up to date, therefore run with an
+  empty configuration folder (`<dataDir>/opencode-no-config`, granted to no session) and
+  without the project's configuration. Stored conversations and the session list are read
+  from the account's database without running OpenCode. Cache, data and state stay the account's: packages, plugins, programs,
   a `bunfig.toml`, a `.env` and a configuration planted there, in `~/.opencode` and in
-  the project ran in none of the three commands.
+  the project ran in neither command.
 - **Codex** runs the sign-in command of the configured model provider when its app server
   starts (measured with 0.180.0). The history reader therefore names the built-in
   provider, which the configuration cannot redefine. A provider that signs in with a
@@ -996,6 +997,16 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      `KERN_PROCARGS2` system call, and the server accepted it. The same call returned
      the environment of a process outside the sandbox. Linux (Landlock) was not
      checked.
+   - **On macOS a sandboxed session can reach OpenCode servers that run outside a
+     sandbox**, of any account of the same user, in the same way: it needs the port and
+     the password, and both can be found while the server runs. Such a server runs
+     commands for whoever has the password (`/api/shell`, `/api/pty`), also with every
+     permission denied in its configuration (measured with 2.7.0), and answers with the
+     conversations of its account. These servers are those of OpenCode sessions started
+     without a sandbox, for as long as they run, and the one OpenCode starts itself for a
+     moment in `--standalone` commands: the sign-in status, a sign-in, an unsandboxed
+     pipeline turn, bringing the data of OpenCode 1 up to date. Reading history adds none.
+     Where that matters, run every OpenCode session in a sandbox.
    - **Sessions started before this release** keep the files and the grants they were
      started with until they are reloaded: their files lie directly in
      `native-sessions/` and `requests/`, a sandboxed one among them can still write

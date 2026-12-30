@@ -12,16 +12,6 @@ export const oneShot = {
   upgrade: ["upgrade", "--method", "curl"],
 };
 
-/** The server one read of stored sessions gets (read-server.js), never `--service`. */
-export const readServerArgs = [
-  "serve",
-  "--stdio",
-  "--hostname",
-  "127.0.0.1",
-  "--port",
-  "0",
-];
-
 const definition = {
   id: "opencode",
   name: "OpenCode",

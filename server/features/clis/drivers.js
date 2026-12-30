@@ -108,7 +108,7 @@ const modelArgument = (launch, modelId) => {
  * The driver of one coding CLI; docs/coding-clis.md describes every member.
  * definition: the browser-safe record from `<id>/definition.js`.
  * profileEnv(root): variables isolating one account under `root`.
- * readEnvironment?(env, dataDir): `env` for a read AgentPier makes by itself outside a
+ * readEnvironment?(env, dataDir): `env` for a run AgentPier makes by itself outside a
  *   sandbox, so that nothing a sandboxed session wrote runs there (OpenCode).
  * storedCredential?(env, home): whether the account's data holds a credential its status
  *   command may leave out (OpenCode).

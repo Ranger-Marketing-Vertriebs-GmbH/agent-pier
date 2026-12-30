@@ -41,7 +41,7 @@ const changed = () => {
   for (const listener of listeners) listener();
 };
 
-const isBusy = (error) => /database is (?:locked|busy)/i.test(error.message);
+export const isBusy = (error) => /database is (?:locked|busy)/i.test(error.message);
 
 async function whenFree(run) {
   for (let attempt = 1; ; attempt++) {

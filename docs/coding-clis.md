@@ -48,12 +48,12 @@ home, or the owning service (for example the `ProviderHistory` instance for `his
 
 ## One-shot commands
 
-AgentPier runs a CLI for more than sessions: sign-in status, sign-in, session lists,
+AgentPier runs a CLI for more than sessions: sign-in status, sign-in,
 headless turns, plugin changes and updates. OpenCode 2 starts a per-user background
 service for a plain command, so every form AgentPier runs is listed in `oneShot` in
 `opencode/definition.js`, with `--standalone` where the command talks to a server
 ([CLI updates](cli-updates.md#opencode-2)). Add a new OpenCode command there. The history
-of a stopped session is read over a server of its own (`readServerArgs`). Each run
+of a stopped session is read from its database and runs nothing. Each run
 on an account's data passes `prepareData` first (below).
 
 ## Definition
@@ -153,7 +153,7 @@ from `launchModes` (`server/features/accounts/account-store.js`).
   `server/lib/unpack-folder.js` (`hostUnpackEnvironment()`, or `unpackEnvironment(dataDir)`).
   `tests/unit/opencode-run-guard.test.js` lists the modules that start such processes and
   how each gets the folder; a new spawn path is added there.
-- `readEnvironment?(env, dataDir)`: `env` for a read AgentPier makes by itself outside a
+- `readEnvironment?(env, dataDir)`: `env` for a run AgentPier makes by itself outside a
   sandbox (sign-in state, history), so that nothing a sandboxed session wrote runs there.
   OpenCode's names an empty configuration folder and turns project configuration off
   ([sandbox](sandbox.md#what-a-session-can-leave-for-others-to-run)).
@@ -270,7 +270,9 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
 - `shellToolName`: the tool whose requests carry a shell command line.
 - `requests`: `launchRecord?(env)` adds fields to the launch file (Claude Code's hook
   version and trust file). `capabilities.requestHandoff`: an uncertain request can be
-  released to the CLI's own terminal dialog.
+  released to the CLI's own terminal dialog. `prepareHeadless?({ folder, env }, launch)`
+  adds what a pipeline turn needs of the launch (OpenCode: the wrapper that keeps the
+  server password from the agent's shell).
 - `startupDialogs`: `{ [presentation]: answer(broker, entry, choice) }` for the startup
   dialogs AgentPier answers in the terminal.
 

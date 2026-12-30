@@ -1,17 +1,16 @@
-// The history of an OpenCode session over a private server: the session's own while that
-// runs, else one started for the read. The session can influence what either answers, so
-// nothing in it names a place to read from, and shapes and sizes are checked before
+// The history of an OpenCode session: over its own server while that runs, else from the
+// stored data (opencode-history-store.js). The session can influence what either answers,
+// so nothing in it names a place to read from, and shapes and sizes are checked before
 // anything else sees them.
 import { createHash } from "node:crypto";
-import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
-import { dataRoot } from "../clis/opencode/profile.js";
 import { openCodeClient } from "../clis/opencode/server-client.js";
 import { SESSION_ID } from "../clis/opencode/server-state.js";
 import { splitPage } from "./history-page-split.js";
 import { list, object } from "./observability-values.js";
 import { endsRefused } from "./opencode-error-message.js";
+import { databaseFile } from "./opencode-history-store.js";
 import { observeOpenCode } from "./opencode-observability.js";
 import { openCodeRevert } from "./opencode-revert.js";
 import { normalizeOpenCode } from "./opencode-rows.js";
@@ -32,7 +31,7 @@ const mismatch = () => problem(serverMessages.chat.sessionHistoryMismatch, 409);
 const pending = () => problem(serverMessages.chat.sessionHistoryPending, 404);
 const tooLarge = () => problem(serverMessages.chat.historyTooLarge, 413);
 
-/** The server gave no usable answer; one started for the read can still tell. */
+/** The server gave no usable answer; the stored data can still tell. */
 class ServerUnusable extends Error {}
 
 const hasId = (value, shape) => {
@@ -64,44 +63,70 @@ function scopeOf(session, info) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
-/** GET calls to the server behind `state`, all within one time limit. */
-function serverReader(state) {
+/**
+ * Where a session is read: its server behind `state`, within one time limit. `cursor`
+ * and `tooLarge` of `messages` are those of the stored data, `active` the sessions that
+ * run now.
+ */
+function serverSource(state) {
   const client = openCodeClient(state);
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
-  /** `refused` maps an HTTP status to the problem it means here. */
-  return async (route, refused = {}) => {
+  /** `refused` maps an HTTP status to what the read gives then. */
+  const get = async (route, refused = {}) => {
     try {
       return await client.get(route, { signal, maxBytes: MAX_PAGE_BYTES });
     } catch (error) {
-      if (error.tooLarge) throw tooLarge();
-      throw refused[error.status]?.() ?? new ServerUnusable();
+      if (error.tooLarge) return { tooLarge: true };
+      if (Object.hasOwn(refused, error.status)) return refused[error.status];
+      throw new ServerUnusable();
     }
   };
+  const at = (id) => `/api/session/${id}`;
+  return {
+    session: async (id) => (await get(at(id), { 404: null }))?.data,
+    messages: (id, { cursor, limit }) =>
+      get(
+        `${at(id)}/message?${new URLSearchParams({ limit, ...(cursor && { cursor }) })}`,
+        cursor ? { 400: null } : {},
+      ),
+    hasMessage: async (id, messageId) =>
+      Boolean(await get(`${at(id)}/message/${messageId}`, { 404: null })),
+    children: async (id, limit) =>
+      (await get(`/api/session?${new URLSearchParams({ parentID: id, limit })}`)).data,
+    active: async () => Object.keys(object((await get("/api/session/active")).data)),
+  };
 }
+
+/** What nobody runs, in the same shape; `reader` is null without a database. */
+const storedSource = (reader) => ({
+  session: (id) => reader?.session(id),
+  messages: (id, page) => reader.messages(id, { ...page, maxBytes: MAX_PAGE_BYTES }),
+  hasMessage: (id, messageId) => reader.hasMessage(id, messageId),
+  children: (id, limit) => reader.children(id, limit),
+  active: () => [],
+});
 
 const ownProject = (session, info) => {
   if (info.location.directory !== session.cwd)
     throw problem(serverMessages.chat.historyProjectMismatch, 409);
 };
 
-async function readInfo(get, id) {
-  const { data } = await get(`/api/session/${id}`, { 404: pending });
+async function readInfo(source, id) {
+  const data = await source.session(id);
+  if (!data) throw pending();
   const info = sessionInfo(data, id);
   if (!info) throw new ServerUnusable();
   return info;
 }
 
 /** Up to `limit` messages before `cursor`, newest first, and the cursor behind them. */
-async function readMessages(get, id, cursor, limit) {
-  const query = new URLSearchParams({ limit, ...(cursor && { cursor }) });
-  const refused = { 400: mismatch, 404: pending };
-  let answer;
-  try {
-    answer = await get(`/api/session/${id}/message?${query}`, cursor ? refused : {});
-  } catch (error) {
+async function readMessages(source, id, cursor, limit) {
+  const answer = await source.messages(id, { cursor, limit });
+  if (!answer) throw mismatch();
+  if (answer.tooLarge) {
     const smaller = SMALLER_PAGES.find((size) => size < limit);
-    if (error.status !== 413 || !smaller) throw error;
-    return readMessages(get, id, cursor, smaller);
+    if (!smaller) throw tooLarge();
+    return readMessages(source, id, cursor, smaller);
   }
   const { data } = answer;
   if (!Array.isArray(data) || data.length > limit) throw new ServerUnusable();
@@ -116,13 +141,13 @@ async function readMessages(get, id, cursor, limit) {
  * message that is not undone. It never starts with the end of a refused turn: whether
  * that needs a row of its own shows in the message before it.
  */
-async function readBatch(get, info, { cursor = null, limit = PAGE_MESSAGES } = {}) {
+async function readBatch(source, info, { cursor = null, limit = PAGE_MESSAGES } = {}) {
   let undone = cursor ? null : openCodeRevert(info.revert)?.messageID;
   let next = cursor;
   const found = [];
   for (let requests = 0; requests < MAX_REQUESTS; requests++) {
     const size = undone ? MAX_PAGE_MESSAGES : found.length ? 1 : limit;
-    const page = await readMessages(get, info.id, next, size);
+    const page = await readMessages(source, info.id, next, size);
     next = page.next;
     let { messages } = page;
     if (undone) {
@@ -139,52 +164,47 @@ async function readBatch(get, info, { cursor = null, limit = PAGE_MESSAGES } = {
 }
 
 /** The session's subagents and which sessions run now; null when that is unknown. */
-async function readSubagents(get, id) {
+async function readSubagents(source, id) {
   try {
     const [children, active] = await Promise.all([
-      get(
-        `/api/session?${new URLSearchParams({ parentID: id, limit: MAX_CHILDREN + 1 })}`,
-      ),
-      get("/api/session/active"),
+      source.children(id, MAX_CHILDREN + 1),
+      source.active(),
     ]);
-    const infos = list(children.data).filter(
+    const infos = list(children).filter(
       (child) =>
         hasId(child, SESSION_ID) && child.parentID === id && sessionInfo(child, child.id),
     );
     return {
       children: infos.slice(0, MAX_CHILDREN),
       moreChildren: infos.length > MAX_CHILDREN,
-      active: new Set(Object.keys(object(active.data))),
+      active: new Set(active),
     };
   } catch {
     return null;
   }
 }
 
-/**
- * What `read(get, own)` gives over the session's own server (`own`), or over one started
- * for it when the session has none that answers.
- */
-async function overServer(history, session, read) {
+/** What `read(source, own)` gives over the session's server (`own`), else as stored. */
+async function fromSource(history, session, read) {
   const state = history.serverState?.(session.id);
   if (state)
     try {
-      return await read(serverReader(state), true);
+      return await read(serverSource(state), true);
     } catch (error) {
       if (!(error instanceof ServerUnusable)) throw error;
     }
-  return history.openCodeServer(session, (started) => read(serverReader(started), false));
+  return history.openCodeStored(session, (reader) => read(storedSource(reader), false));
 }
 
-async function serverPage(get, own, { history, session, id, before }) {
-  const info = await readInfo(get, id);
+async function readPage(source, own, { history, session, id, before }) {
+  const info = await readInfo(source, id);
   ownProject(session, info);
   const scope = scopeOf(session, info);
   if (before && before.scope !== scope) throw mismatch();
-  const { messages, next } = await readBatch(get, info, { cursor: before?.cursor });
-  if (before && !messages.length)
-    // The end, or a cursor whose message was removed: OpenCode answers both alike.
-    await get(`/api/session/${id}/message/${before.id}`, { 404: mismatch });
+  const { messages, next } = await readBatch(source, info, { cursor: before?.cursor });
+  // The end, or a cursor whose message was removed: OpenCode answers both alike.
+  if (before && !messages.length && !(await source.hasMessage(id, before.id)))
+    throw mismatch();
   const { messages: rows, tasks } = normalizeOpenCode({ messages });
   const page = splitPage(
     rows,
@@ -192,39 +212,39 @@ async function serverPage(get, own, { history, session, id, before }) {
   );
   if (before) return { ...page, tasks: [], observability: {} };
   // After the messages: a subagent they name has started by then.
-  const subagents = await readSubagents(get, id);
-  const database = path.join(
-    dataRoot(history.environment(session), history.home),
-    "opencode.db",
-  );
+  const subagents = await readSubagents(source, id);
+  const database = databaseFile(history.environment(session), history.home);
   return {
     ...page,
     tasks,
     observability: observeOpenCode({ info, messages, ...subagents }),
-    // OpenCode writes through its WAL first; reading over the session's server touches
-    // neither. Starting one writes, so watching would lead to the next read, and nobody
-    // else changes a session without a server.
+    // OpenCode writes through its WAL first. Nobody changes a session without a server,
+    // so watching the account's database would only show other sessions' changes.
     sources: own ? [database, `${database}-wal`] : [],
   };
 }
 
 /**
- * A page, newest first: `state.opencode` continues an earlier one, over another server
- * too. Null for rows the caller still holds (`state` of splitPage).
+ * A page, newest first: `state.opencode` continues an earlier one, also from the
+ * other source. Null for rows the caller still holds (`state` of splitPage).
  */
 export async function readOpenCodePage(history, session, id, state) {
   const before = state?.opencode;
   if (state && !before) return null;
-  return overServer(history, session, (get, own) =>
-    serverPage(get, own, { history, session, id, before }),
+  return fromSource(history, session, (source, own) =>
+    readPage(source, own, { history, session, id, before }),
   );
 }
 
 /** The newest messages of `childId`, a subagent that `parentId` started. */
 export async function readOpenCodeSubagent(history, session, { parentId, childId }) {
-  return overServer(history, session, async (get) => {
-    const info = await readInfo(get, childId);
+  return fromSource(history, session, async (source) => {
+    const info = await readInfo(source, childId);
     if (info.parentID !== parentId) throw problem(serverMessages.chat.taskUnknown, 404);
-    return normalizeOpenCode(await readBatch(get, info, { limit: MAX_PAGE_MESSAGES }));
+    return normalizeOpenCode(await readBatch(source, info, { limit: MAX_PAGE_MESSAGES }));
   });
 }
+
+/** The sessions of the session's project that the owner started, newest first. */
+export const listOpenCodeSessions = (history, session) =>
+  history.openCodeStored(session, (reader) => reader?.list(session.cwd) ?? []);

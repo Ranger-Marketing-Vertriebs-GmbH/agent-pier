@@ -92,14 +92,14 @@ What changes in a session:
 
 OpenCode 2 runs one background service per user on a fixed port, which the separate profiles of AgentPier's accounts cannot share, so AgentPier never starts it. A session has its own private server. Every one-shot command that talks to a server gets a private one with `--standalone`:
 
-| Command                                | Used for                                 |
-| -------------------------------------- | ---------------------------------------- |
-| `--standalone auth list --format json` | sign-in status of an account             |
-| `--standalone auth login`              | **Sign in**, in a terminal               |
-| `--standalone session list`, `export`  | history of a session that is not running |
-| `run --standalone --format json`       | headless pipeline turns                  |
-| `plugin add <module>`                  | installing a plugin                      |
-| `upgrade --method curl`                | **Update CLI**                           |
+| Command                                | Used for                            |
+| -------------------------------------- | ----------------------------------- |
+| `--standalone auth list --format json` | sign-in status of an account        |
+| `--standalone auth login`              | **Sign in**, in a terminal          |
+| `--standalone session list`            | bringing OpenCode 1 data up to date |
+| `run --standalone --format json`       | headless pipeline turns             |
+| `plugin add <module>`                  | installing a plugin                 |
+| `upgrade --method curl`                | **Update CLI**                      |
 
 `plugin add` and `upgrade` refuse `--standalone` and talk to no server (verified with 2.7.0). The list is `oneShot` in `server/features/clis/opencode/definition.js`; a new command is added there.
 

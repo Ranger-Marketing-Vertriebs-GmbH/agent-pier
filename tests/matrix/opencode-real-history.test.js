@@ -1,6 +1,6 @@
 // test-runner-timeout-ms: 300000
-// A real OpenCode 2 session as the chat reads it: over its server, and with
-// one started for the read once that is gone. Skipped without AGENTPIER_TEST_OPENCODE; the
+// A real OpenCode 2 session as the chat reads it: over its server, and from
+// the database once that is gone. Skipped without AGENTPIER_TEST_OPENCODE; the
 // migration also needs an OpenCode 1.19.6 in AGENTPIER_TEST_OPENCODE1.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,8 +8,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
+import { readStored } from "../../server/features/chat/opencode-history-store.js";
 import { ReplyStreams } from "../../server/features/chat/reply-streams.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
+import { oneShot } from "../../server/features/clis/opencode/definition.js";
 import { followOpenCode } from "../../server/features/requests/opencode-events.js";
 import {
   nextReplies,
@@ -307,7 +309,7 @@ test("a stopped conversation of any size is read page by page", async (t) => {
     home: cwd,
   });
   history.environment = () => opencode.env;
-  history.executable = () => opencode.bin;
+  history.executable = () => assert.fail("no program is started");
   t.after(() => history.close());
   const session = { id: "local", tool: "opencode", accountId: "one", cwd };
   // Also once the session's folder, a worktree say, is gone.
@@ -325,5 +327,106 @@ test("a stopped conversation of any size is read page by page", async (t) => {
     seen,
     Array.from({ length: 300 }, (_, i) => 1200 + i),
   );
-  assert.equal(history.openCodeJobs.size, 0);
+});
+
+test("the database holds what the server and the session list say", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const cwd = fs.realpathSync(opencode.work);
+  const until = async (check, what) => {
+    for (const end = Date.now() + 60_000; !(await check());) {
+      if (Date.now() > end) assert.fail(`timed out waiting for ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  const server = await opencode.serve();
+  const { client } = server;
+  const at = `/api/session/${NATIVE}`;
+  await client.post("/api/session", { id: NATIVE });
+  fs.writeFileSync(path.join(cwd, "note.txt"), "note");
+  const idle = async () =>
+    !(NATIVE in (await client.get("/api/session/active")).data) &&
+    (await client.get(`${at}/message?limit=1`)).data[0]?.type === "idle";
+  const image =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const call = (name, input) => ({ text: `TOOL:${name} ${JSON.stringify(input)}` });
+  for (const prompt of [
+    { text: "one", files: [{ uri: image, name: "dot.png" }] },
+    call("read", { path: path.join(cwd, "note.txt") }),
+    call("shell", { command: "echo hi", description: "say" }),
+    call("subagent", { description: "d", prompt: "child", agent: "general" }),
+    { text: "last" },
+  ]) {
+    await client.post(`${at}/prompt`, prompt);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await until(idle, "the end of the turn");
+  }
+  const stored = (read) =>
+    readStored(opencode.env, cwd, read).then(({ value }) =>
+      JSON.parse(JSON.stringify(value)),
+    );
+  const same = async () => {
+    const answers = {
+      info: (await client.get(at)).data,
+      all: (await client.get(`${at}/message?limit=200`)).data,
+      children: (await client.get(`/api/session?parentID=${NATIVE}`)).data,
+    };
+    const found = await stored((reader) => ({
+      info: reader.session(NATIVE),
+      all: reader.messages(NATIVE, { limit: 200, maxBytes: 1e9 }).data,
+      children: reader.children(NATIVE, 200),
+    }));
+    assert.deepEqual(found.all, answers.all);
+    // The project's id is the one thing AgentPier does not read.
+    const known = ({ projectID: _id, model: _model, ...info }) => info;
+    assert.deepEqual(found.info, known(answers.info));
+    assert.deepEqual(found.children, answers.children.map(known));
+    return answers;
+  };
+  const { all, children } = await same();
+  assert.ok(all.length > 12);
+  assert.equal(children.length, 1);
+  await client.post("/api/session", { title: "Other" });
+  const archived = (await client.post("/api/session", { title: "Archived" })).data.id;
+  for (const id of [archived, children[0].id]) {
+    const patched = await fetch(`${server.url}/api/session/${id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Basic ${btoa(`opencode:${server.password}`)}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ archived: true }),
+    });
+    assert.equal(patched.status, 204);
+  }
+  await same();
+  // A page of one source continues in the other.
+  const page = await client.get(`${at}/message?limit=5`);
+  const own = await stored((reader) =>
+    reader.messages(NATIVE, { limit: 5, maxBytes: 1e9 }),
+  );
+  assert.equal(own.cursor.next, page.cursor.next);
+  const last = all.findLast(
+    (message) => message.type === "user" && message.text !== "one",
+  );
+  await client.post(`${at}/revert/stage`, { messageID: last.id });
+  assert.equal((await same()).info.revert.messageID, last.id);
+  await server.stop();
+
+  const listed = JSON.parse(
+    await new Promise((resolve, reject) =>
+      execFile(
+        opencode.bin,
+        oneShot.sessionList,
+        { cwd, env: opencode.env },
+        (error, out) => (error ? reject(error) : resolve(out)),
+      ),
+    ),
+  );
+  const list = await stored((reader) => reader.list(cwd));
+  assert.deepEqual(
+    list.map(({ id, title, time }) => [id, title, time.updated]),
+    listed.map(({ id, title, updated }) => [id, title, updated]),
+  );
+  assert.equal(list.length, 3);
 });

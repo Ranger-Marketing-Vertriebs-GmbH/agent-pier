@@ -76,6 +76,8 @@ test("sign-in state and history run no plugin and no MCP command", async (t) => 
   const session = { id: "local", tool: "opencode", accountId: "one", cwd };
   assert.ok((await history.list(session)).some(({ id }) => id === NATIVE));
   await history.readPage(session, NATIVE);
+  // What brings the data of OpenCode 1 up to date.
+  await history.migrateOpenCode(session, env);
   assert.deepEqual(ran(), []);
 
   // The control: the same command with the account's own environment runs them.

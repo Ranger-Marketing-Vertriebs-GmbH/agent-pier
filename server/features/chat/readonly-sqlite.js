@@ -12,8 +12,12 @@ export class DatabaseLocationError extends Error {
   }
 }
 
-/** A regular database below root with consistent WAL sidecars, or null when absent. */
-export async function locateDatabase(root, file) {
+/**
+ * A regular database below root with consistent WAL sidecars, or null when absent. With
+ * `partialWal` one sidecar may be missing: a WAL alone is recovered by opening the
+ * database, and without a WAL everything is in the database file.
+ */
+export async function locateDatabase(root, file, { partialWal = false } = {}) {
   try {
     const [realRoot, realFile, stat] = await Promise.all([
       fs.realpath(root),
@@ -40,7 +44,8 @@ export async function locateDatabase(root, file) {
       )
         throw new DatabaseLocationError("unsafe");
     }
-    if (sidecars[0] !== sidecars[1]) throw new DatabaseLocationError("partial-wal");
+    if (!partialWal && sidecars[0] !== sidecars[1])
+      throw new DatabaseLocationError("partial-wal");
     return {
       file: realFile,
       identity: `${stat.dev}:${stat.ino}`,
@@ -79,9 +84,9 @@ export function openDatabase(location, { busyTimeout = 1500 } = {}) {
 }
 
 /** An immutable read must have seen the same file it located. */
-export async function unchangedDatabase(root, file, location) {
+export async function unchangedDatabase(root, file, location, options) {
   if (!location.immutable) return true;
-  const after = await locateDatabase(root, file).catch(() => null);
+  const after = await locateDatabase(root, file, options).catch(() => null);
   return Boolean(
     after?.immutable &&
     after.identity === location.identity &&

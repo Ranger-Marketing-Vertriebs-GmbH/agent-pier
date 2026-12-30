@@ -13,7 +13,8 @@ import { MAX_HISTORY, providerId } from "./history-files.js";
 import { CodexHistoryClient } from "../clis/codex/history-client.js";
 import * as claudeHistory from "../clis/claude/history.js";
 import * as codexHistory from "../clis/codex/history.js";
-import { startReadServer } from "../clis/opencode/read-server.js";
+import { oneShot } from "../clis/opencode/definition.js";
+import { readStored } from "./opencode-history-store.js";
 import { cliDriver } from "../clis/drivers.js";
 import { isCodingCli } from "../clis/catalog.js";
 export { providerId, readJsonLines } from "./history-files.js";
@@ -110,45 +111,47 @@ export class ProviderHistory {
   readCodexModels(session) {
     return codexHistory.requestModelList(this, session);
   }
-  /** `{ command, env }` of a read outside the session's own server. */
-  async openCodeRead(session) {
-    const env = this.environment(session);
-    const command = this.executable("opencode");
-    // Its refusal is the answer, not an unavailable history.
-    await this.accounts.prepareData(session.accountId, command, env);
-    if (this.closed) throw problem(serverMessages.chat.serviceStopping, 503);
-    const { dataDir } = this.accounts;
-    return { command, env: cliDriver("opencode").readEnvironment(env, dataDir) };
-  }
   openCodeUnavailable() {
     return this.closed
       ? problem(serverMessages.chat.serviceStopping, 503)
       : problem(serverMessages.chat.openCodeHistoryUnavailable, 409);
   }
   /**
-   * What `use({ url, password })` reads from a server of its own on the account's data,
-   * which ends with it. An error of `use` without a status is an unavailable history.
+   * What `read(reader)` gives on the account's stored sessions (opencode-history-store.js).
+   * An error without a status is an unavailable history.
    */
-  async openCodeServer(session, use) {
-    const { command, env } = await this.openCodeRead(session);
-    const server = startReadServer(command, env);
-    this.openCodeJobs.add(server);
-    try {
-      return await use(await server.ready);
-    } catch (error) {
-      throw error.status ? error : this.openCodeUnavailable();
-    } finally {
-      await server.stop();
-      this.openCodeJobs.delete(server);
+  async openCodeStored(session, read) {
+    const env = this.environment(session);
+    const stored = async () => {
+      try {
+        return await readStored(env, this.home, read);
+      } catch (error) {
+        throw error.status ? error : this.openCodeUnavailable();
+      }
+    };
+    let result = await stored();
+    if (result.old) {
+      await this.migrateOpenCode(session, env);
+      result = await stored();
     }
+    if (result.old) throw this.openCodeUnavailable();
+    return result.value;
   }
-  async opencode(session, args) {
-    const { command, env } = await this.openCodeRead(session);
+  /**
+   * Has OpenCode 2 bring the account's OpenCode 1 data up to date, once it was copied:
+   * any command does that first. The refusal of the copy is the answer.
+   */
+  async migrateOpenCode(session, env) {
+    const command = this.executable("opencode");
+    const { dataDir } = this.accounts;
+    await this.accounts.prepareData(session.accountId, command, env);
+    if (this.closed) throw problem(serverMessages.chat.serviceStopping, 503);
+    const own = cliDriver("opencode").readEnvironment(env, dataDir);
     let job;
     try {
-      const operation = execute(command, args, {
-        env,
-        cwd: session.cwd,
+      const operation = execute(command, oneShot.sessionList, {
+        env: own,
+        cwd: this.home,
         timeout: 15000,
         killSignal: "SIGKILL",
         maxBuffer: MAX_HISTORY,
@@ -158,8 +161,7 @@ export class ProviderHistory {
         done: new Promise((resolve) => operation.child.once("close", resolve)),
       };
       this.openCodeJobs.add(job);
-      const { stdout } = await operation;
-      return JSON.parse(stdout);
+      await operation;
     } catch {
       throw this.openCodeUnavailable();
     } finally {
