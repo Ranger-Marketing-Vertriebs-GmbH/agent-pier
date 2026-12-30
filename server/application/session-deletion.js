@@ -17,6 +17,7 @@ export async function deleteSession(services, session) {
   services.browserLease?.releaseSession(id);
   services.sessionBrowserGrants?.discard(id);
   services.sessionSecrets?.discard(id);
+  services.nonoSandbox?.discard?.(id);
   await services.sshIntegration?.discard(id);
   await services.chatDelivery.discard(id);
   services.taskControl?.forget(id);

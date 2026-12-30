@@ -2,7 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import path from "node:path";
 import { parentPid, pidStart } from "../../../vendor/agentbus/core/proc.js";
 import { fileURLToPath } from "node:url";
-import { privateDirectory, writePrivate, readJSON, problem } from "../../lib/storage.js";
+import { privateFolder, writePrivate, readJSON, problem } from "../../lib/storage.js";
 import {
   capabilityFolder,
   issueSshCapability,
@@ -140,7 +140,7 @@ export class SshIntegration {
         { args, env },
         { name: "agentpier_ssh", ...command },
         {
-          pluginFolder: () => privateDirectory(plugin),
+          pluginFolder: () => privateFolder(plugin),
           manifest: {
             name: "agentpier-ssh",
             version: "1.0.0",

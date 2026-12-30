@@ -2,7 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { removeTreeSync } from "../../lib/remove-tree.js";
-import { readJSON, problem, privateDirectory, writePrivate } from "../../lib/storage.js";
+import {
+  readJSON,
+  problem,
+  privateDirectory,
+  privateFolder,
+  writePrivate,
+} from "../../lib/storage.js";
 
 const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const hexPattern = /^[a-f0-9]{64}$/;
@@ -34,7 +40,7 @@ export function issueSshCapability(dataDir, { sessionId, accountId, tool }) {
   });
   try {
     privateDirectory(path.join(dataDir, "ssh-tools"));
-    const folder = privateDirectory(capabilityFolder(dataDir, sessionId));
+    const folder = privateFolder(capabilityFolder(dataDir, sessionId));
     // Each process receives an immutable generation-specific credential file.
     const credentialFile = path.join(folder, `${generation}.json`);
     writePrivate(credentialFile, { sessionId, generation, token });

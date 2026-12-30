@@ -408,6 +408,7 @@ export function createSessionLifecycle(services) {
       // the session manager stores must not carry them. A rejection here still
       // unwinds through the adapter cleanup below.
       const finalLaunch = await nonoSandbox.prepare({
+        id,
         launch: composed,
         profile: body.nonoProfile || null,
         tool: account.tool,
@@ -465,6 +466,7 @@ export function createSessionLifecycle(services) {
       services.sessionDeviceGrants?.discard(id);
       services.sessionBrowserGrants?.discard(id);
       services.sessionSecrets?.discard(id);
+      nonoSandbox.discard?.(id);
       await services.sshAgents?.discard(id).catch(() => {});
       if (session) {
         await sessions.stop(id).catch(() => {});

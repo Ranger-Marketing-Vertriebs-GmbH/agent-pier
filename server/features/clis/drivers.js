@@ -274,6 +274,8 @@ export function cliDriver(id) {
       grantDirectory: sessions[id].grantDirectory,
       prepareData: sessions[id].prepareData,
       sandboxLaunch: sandboxes[id]?.sandboxLaunch,
+      // Folders outside the session's own that its CLI binds sockets in.
+      socketDirectories: sandboxes[id]?.socketDirectories,
       loginStore: loginStores[id] ? { ...loginStores[id] } : null,
       prepareRequests: requests[id].prepareRequests,
       defaultAllowed: requests[id].defaultAllowed,

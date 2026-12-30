@@ -322,8 +322,8 @@ export async function createServices(config) {
     classifyFolder: (cwd) => memory.classifyFolder(cwd),
   });
   await agentbus.ready;
-  // Detected per launch (like the workspace state), so installing nono needs no restart.
   const nonoSandbox = new NonoSandbox({
+    dataDir: config.dataDir,
     detect: () =>
       detectUtilities(
         { ...process.env, HOME: config.home },

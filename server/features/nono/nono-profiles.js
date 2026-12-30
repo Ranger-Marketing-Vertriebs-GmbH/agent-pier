@@ -60,3 +60,13 @@ export async function profileWrites({ executable, profile, path, env, run = runN
     return false;
   }
 }
+
+/** Whether nono can start with the profile `file`, the profile it extends included. */
+export async function acceptsProfile({ executable, file, env, run = runNono }) {
+  try {
+    await run(executable, ["profile", "validate", file], { env });
+    return true;
+  } catch {
+    return false;
+  }
+}
