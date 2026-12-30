@@ -616,6 +616,20 @@ for (const [locale, words] of Object.entries({
       expect(answers(state)).toEqual([{ expectedRevision: 1, choice: "reject" }]);
     });
 
+    test("a field that holds text stays open", async ({ page }) => {
+      const state = await open(page, [permission]);
+      await button(page, words.open).click();
+      const field = page.getByLabel(words.label);
+      await field.fill("kept");
+      await expect(button(page, words.open)).toBeDisabled();
+      await field.fill(" ");
+      await button(page, words.open).click();
+      await expect(field).toHaveCount(0);
+      await button(page, words.deny).click();
+      await expect(button(page, words.open)).toHaveCount(0);
+      expect(answers(state)).toEqual([{ expectedRevision: 1, choice: "reject" }]);
+    });
+
     test("an empty note field denies without a note", async ({ page }) => {
       const state = await open(page, [permission]);
       await button(page, words.open).click();

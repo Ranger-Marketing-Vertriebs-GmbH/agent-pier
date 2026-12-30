@@ -135,7 +135,8 @@ approval shows as **Waiting in the terminal** in the inbox until you answer it t
 
 **Deny** is one click. Beside it, **Deny with a note** opens a text field, which takes the
 **Deny** button along: once it holds text, the button is **Deny and send note**, denies
-the call and passes the text to the model, which goes on with it. The
+the call and passes the text to the model, which goes on with it. The field stays open
+while it holds text; empty it to close it. The
 session's chat, the inbox and an agent's escalation card offer it. The note holds up to
 8,000 characters, is passed on as plain text and is not written to the audit log.
 
