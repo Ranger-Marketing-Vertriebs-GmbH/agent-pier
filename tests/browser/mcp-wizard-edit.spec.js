@@ -70,8 +70,8 @@ for (const [label, use] of [
       ).toContainText("Tool timeout 450 s");
       await open(page, "s1", "setup");
       const view = detail(page);
-      // Opens for a stored value; the startup timeout is named Codex-only.
-      await expect(view.getByText("Only Codex has this setting.")).toBeVisible();
+      // Opens for a stored value; the hint names the CLI without a startup timeout.
+      await expect(view.getByText("Claude Code has no such setting.")).toBeVisible();
       await view.getByLabel("Startup timeout in seconds (1 to 600)").fill("30");
       await view.getByLabel("Tool timeout in seconds (1 to 3600)").fill("");
       await fits(page);

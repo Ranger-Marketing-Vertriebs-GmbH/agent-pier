@@ -344,7 +344,9 @@ test("entries found in the CLIs are adopted one by one or all at once, names onl
     found.getByText("Claude Code: its configuration file cannot be read"),
   ).toBeVisible();
   await expect(
-    found.getByText("Uses settings AgentPier does not manage; it stays in the CLI."),
+    found.getByText(
+      "Uses settings AgentPier does not manage (timeout.catalog); it stays in the CLI.",
+    ),
   ).toBeVisible();
   await expect(found.getByLabel("Name in AgentPier")).toHaveValue("my-tool");
   await found.getByLabel("Name in AgentPier").fill("tool");
