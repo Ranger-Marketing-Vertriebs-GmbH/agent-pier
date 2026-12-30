@@ -11,10 +11,8 @@ import {
   sandboxLaunch as claudeSandboxLaunch,
   socketDirectories,
 } from "../../server/features/clis/claude/sandbox.js";
-import {
-  sandboxLaunch as openCodeLaunch,
-  temporaryDirectory,
-} from "../../server/features/clis/opencode/sandbox.js";
+import { sandboxLaunch as opencodeSandboxLaunch } from "../../server/features/clis/opencode/sandbox.js";
+import { ownedDirectory } from "../../server/features/clis/owned-directory.js";
 import { NonoSandbox } from "../../server/features/nono/nono-launch.js";
 import { OUTER_SANDBOX_VARIABLE } from "../../server/lib/sandbox.js";
 import { SESSION_TOOLS_CA_VARIABLE } from "../../server/lib/clean-environment.js";
@@ -25,8 +23,6 @@ import {
 import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 const mac = { platform: "darwin", exists: () => true };
-// Its temporary folder has tests of its own; the others look at the rest.
-const opencodeSandboxLaunch = (launch) => openCodeLaunch(launch, { ensure: () => null });
 const flagValues = (args, flag) =>
   args.flatMap((value, index) => (args[index - 1] === flag ? [value] : []));
 
@@ -300,87 +296,133 @@ test("only a link to the CLI's own profile is granted, not wherever a link point
   assert.deepEqual(own(claudeSandboxLaunch({ command: "/bin/claude", env: local })), []);
 });
 
-test("a sandboxed managed OpenCode account keeps its npm cache in its own cache folder", () => {
+test("a sandboxed managed OpenCode account keeps its npm cache in its own cache folder", async () => {
   const launch = {
     command: "/bin/opencode",
     args: [],
     env: { HOME: "/home/me", XDG_CACHE_HOME: "/data/profiles/one/cache" },
   };
-  const prepared = opencodeSandboxLaunch(launch);
+  const prepared = await opencodeSandboxLaunch(launch);
   // OpenCode's built-in npm would write `~/.npm`, which no grant covers.
   assert.equal(prepared.env.npm_config_cache, "/data/profiles/one/cache/npm");
   assert.equal(launch.env.npm_config_cache, undefined);
   // A cache the launch names already stays, in either spelling.
   for (const name of ["npm_config_cache", "NPM_CONFIG_CACHE"]) {
     const named = { ...launch, env: { ...launch.env, [name]: "/elsewhere" } };
-    assert.equal(opencodeSandboxLaunch(named), named);
+    assert.equal(await opencodeSandboxLaunch(named), named);
   }
   // A local account has no folder of its own; its launch stays as it is.
   const local = { command: "/bin/opencode", args: [], env: { HOME: "/home/me" } };
-  assert.equal(opencodeSandboxLaunch(local), local);
+  assert.equal(await opencodeSandboxLaunch(local), local);
 });
 
-test("a sandboxed OpenCode gets the temporary folder it cannot start without", (t) => {
+/** A temporary folder of the test, with a folder no launch may reach. */
+function temporaryRoot(t) {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const launch = { command: "/bin/opencode", env: { TMPDIR: `${root}/` } };
-  const directory = path.join(root, "opencode");
-  assert.deepEqual(openCodeLaunch(launch).sandboxGrants, [
-    { access: "allow", path: directory },
-  ]);
-  assert.equal(fs.statSync(directory).mode & 0o777, 0o700);
-  // Where OpenCode looks without the variable.
-  assert.equal(temporaryDirectory({}), "/tmp/opencode");
-  assert.equal(temporaryDirectory({ TMPDIR: "/var/t/" }), "/var/t/opencode");
-  // Another user's folder is left alone.
-  assert.equal(
-    openCodeLaunch(launch, { uid: process.getuid() + 1 }).sandboxGrants,
-    undefined,
-  );
+  const victim = path.join(root, "victim");
+  fs.mkdirSync(victim);
+  return { root, victim };
+}
+
+// OpenCode creates `opencode` in the temporary folder and unpacks its libraries
+// there: a folder of the launch's own, never one every session can write.
+test("a sandboxed OpenCode gets a temporary folder of its own", async (t) => {
+  const { root, victim } = temporaryRoot(t);
+  // What another session could plant in the shared temporary folder.
+  fs.symlinkSync(victim, path.join(root, "opencode"));
+  const own = path.join(root, "native-sessions", "s");
+  fs.mkdirSync(own, { recursive: true });
+  const launch = {
+    command: "/bin/opencode",
+    env: {
+      TMPDIR: root,
+      AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
+      XDG_CACHE_HOME: path.join(root, "account", "cache"),
+    },
+  };
+  const first = await opencodeSandboxLaunch(launch);
+  // Inside the folder the session is already granted: nothing further is.
+  assert.equal(first.sandboxGrants, undefined);
+  assert.equal(path.dirname(first.env.TMPDIR), own);
+  // Bun unpacks into TMPDIR too: no variable of its own is needed.
+  assert.equal(first.env.BUN_TMPDIR, undefined);
+  assert.equal(fs.lstatSync(first.env.TMPDIR).mode & 0o777, 0o700);
+  assert.equal(launch.env.TMPDIR, root);
+  // The next launch gets a new folder and removes the earlier one, never a target.
+  fs.symlinkSync(victim, path.join(own, "tmp-planted"));
+  const next = await opencodeSandboxLaunch(launch);
+  assert.notEqual(next.env.TMPDIR, first.env.TMPDIR);
+  assert.deepEqual(fs.readdirSync(own), [path.basename(next.env.TMPDIR)]);
+  assert.equal(fs.existsSync(victim), true);
 });
 
-// Bun unpacks the terminal UI's native library into its temporary folder before it
-// loads it: without a writable one the session ends with "Failed to open library".
-test("a sandboxed OpenCode unpacks its libraries into a folder of its own", (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const env = { TMPDIR: root, XDG_CACHE_HOME: path.join(root, "account", "cache") };
-  const prepared = openCodeLaunch({ command: "/bin/opencode", env });
-  const own = path.join(env.XDG_CACHE_HOME, "tmp");
-  assert.equal(prepared.env.BUN_TMPDIR, own);
-  assert.equal(fs.statSync(own).mode & 0o777, 0o700);
-  // A local account has no folder of its own: the shared one, which is granted.
-  const local = openCodeLaunch({ command: "/bin/opencode", env: { TMPDIR: root } });
-  assert.equal(local.env.BUN_TMPDIR, path.join(root, "opencode"));
-  const named = { TMPDIR: root, BUN_TMPDIR: "/var/bun" };
-  assert.equal(
-    openCodeLaunch({ command: "/bin/opencode", env: named }).env.BUN_TMPDIR,
-    "/var/bun",
-  );
+test("a sandboxed OpenCode without a session folder uses its account's cache", async (t) => {
+  const { root } = temporaryRoot(t);
+  const cache = path.join(root, "account", "cache");
+  fs.mkdirSync(cache, { recursive: true });
+  const launch = { command: "/bin/opencode", env: { XDG_CACHE_HOME: cache } };
+  const prepared = await opencodeSandboxLaunch(launch);
+  assert.equal(path.dirname(prepared.env.TMPDIR), cache);
+  assert.equal(prepared.sandboxGrants, undefined);
+  // Neither: nothing is made and nothing is granted.
+  const bare = { command: "/bin/opencode", env: { TMPDIR: root } };
+  assert.equal(await opencodeSandboxLaunch(bare), bare);
 });
 
 // Its server and terminal UI talk over loopback: a profile that blocks the network
 // denies that unless the port is opened.
-test("a sandboxed OpenCode session gets its server's loopback port opened", () => {
+test("a sandboxed OpenCode session gets a free loopback port opened", async () => {
   const env = { AGENTPIER_REQUEST_FILE: "/data/requests/s/s.launch.json" };
-  const prepared = opencodeSandboxLaunch({
-    command: "/bin/node",
-    env,
-    openPorts: [4000],
+  const launch = { command: "/bin/node", env, openPorts: [4000] };
+  const asked = [];
+  const prepared = await opencodeSandboxLaunch(launch, {
+    free: async (port) => asked.push(port) > 2,
   });
   const port = Number(prepared.env.AGENTPIER_OPENCODE_PORT);
   assert.ok(port >= 20000 && port < 30000);
+  assert.equal(port, asked[2]);
   assert.deepEqual(prepared.openPorts, [4000, port]);
   assert.equal(env.AGENTPIER_OPENCODE_PORT, undefined);
 });
 
-test("a sandboxed OpenCode can read the CA file the operator names", (t) => {
+test("a granted folder outside a launch is a real folder of the user's own", (t) => {
+  const { root, victim } = temporaryRoot(t);
+  const uid = process.getuid();
+  const made = path.join(root, "made", "leaf");
+  assert.equal(ownedDirectory(made, uid), made);
+  assert.equal(fs.lstatSync(made).mode & 0o777, 0o700);
+  // macOS's own links (/tmp, /var) are the system's.
+  assert.equal(
+    ownedDirectory(path.join("/tmp", path.basename(root), "made"), uid) !== null,
+    true,
+  );
+  // Another user's.
+  assert.equal(ownedDirectory(made, uid + 1), null);
+  // Writable by others.
+  fs.chmodSync(made, 0o770);
+  assert.equal(ownedDirectory(made, uid), null);
+  // A planted link, as the folder itself or on the way to it: nothing behind it is made.
+  fs.symlinkSync(victim, path.join(root, "leaf"));
+  assert.equal(ownedDirectory(path.join(root, "leaf"), uid), null);
+  assert.equal(ownedDirectory(path.join(root, "leaf", "below"), uid), null);
+  assert.deepEqual(fs.readdirSync(victim), []);
+});
+
+test("a planted link in place of Claude Code's socket folder is not granted", (t) => {
+  const { root, victim } = temporaryRoot(t);
+  fs.symlinkSync(victim, path.join(root, "cc-socks"));
+  const launch = { command: "/bin/claude", env: { CLAUDE_CODE_TMPDIR: root } };
+  assert.equal(claudeSandboxLaunch(launch), launch);
+});
+
+test("a sandboxed OpenCode can read the CA file the operator names", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const bundle = path.join(root, "corp-ca.pem");
   fs.writeFileSync(bundle, "-----BEGIN CERTIFICATE-----\n");
   for (const name of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
-    const prepared = opencodeSandboxLaunch({
+    const prepared = await opencodeSandboxLaunch({
       command: "/bin/opencode",
       env: { HOME: "/home/me", [name]: bundle },
     });
@@ -391,7 +433,7 @@ test("a sandboxed OpenCode can read the CA file the operator names", (t) => {
   // Only an absolute path to a regular file is granted.
   for (const value of [root, path.join(root, "missing.pem"), "corp-ca.pem"]) {
     const launch = { command: "/bin/opencode", env: { NODE_EXTRA_CA_CERTS: value } };
-    assert.equal(opencodeSandboxLaunch(launch), launch);
+    assert.equal(await opencodeSandboxLaunch(launch), launch);
   }
 });
 

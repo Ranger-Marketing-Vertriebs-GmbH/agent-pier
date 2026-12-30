@@ -120,7 +120,7 @@ const modelArgument = (launch, modelId) => {
  *   marked(root), environment(env, shimDirectory), settle(root, { busy, run, user }):
  *   "file" | "keychain", forget(root, { run, user }), localHidden(home, env),
  *   managedHidden(root) }.
- * sandboxLaunch?(launch): the launch with what the CLI needs inside a nono sandbox
+ * sandboxLaunch?(launch): the launch (or a promise of it) with what the CLI needs inside a nono sandbox
  *   (Codex's CA file on macOS, Claude Code's socket folder, and for every CLI the
  *   folders a managed account links to the CLI's own profile).
  * grantDirectory(launch, directory, { reload, ensure, profile, accountDirectory }):

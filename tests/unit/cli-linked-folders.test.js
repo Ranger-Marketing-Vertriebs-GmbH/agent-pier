@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { cliDriver } from "../../server/features/clis/drivers.js";
-import { temporaryDirectory } from "../../server/features/clis/opencode/sandbox.js";
 import {
   SHARED_FOLDERS,
   linkedFolderTargets,
@@ -43,37 +42,30 @@ function sharedProfile(t, tool) {
   }
   fs.writeFileSync(path.join(shared, "auth.json"), "{}");
   const launch = { command: `/bin/${tool}`, args: [], env: layout.env(home, account) };
-  // Without OpenCode's temporary folder, which is no link (cli-sandbox-launch.test.js).
-  const temporary = (value) => {
-    const folder = temporaryDirectory(value.env);
-    return fs.existsSync(folder) ? fs.realpathSync(folder) : folder;
-  };
-  const grants = (value = launch) =>
-    (cliDriver(tool).sandboxLaunch(value, linux).sandboxGrants || []).filter(
-      (grant) => grant.path !== temporary(value),
-    );
+  const grants = async (value = launch) =>
+    (await cliDriver(tool).sandboxLaunch(value, linux)).sandboxGrants || [];
   return { root, home, shared, config, launch, grants };
 }
 
 for (const tool of ["codex", "opencode"]) {
-  test(`a sandboxed managed ${tool} account reads the folders linked to the CLI's own profile`, (t) => {
+  test(`a sandboxed managed ${tool} account reads the folders linked to the CLI's own profile`, async (t) => {
     const { shared, launch, grants } = sharedProfile(t, tool);
     assert.deepEqual(
-      grants(),
+      await grants(),
       [...assetDirectories(tool)]
         .sort()
         .map((name) => ({ access: "read", path: path.join(shared, name) })),
     );
     // Never the profile itself (login, history, sessions), and nothing writable.
     assert.equal(
-      grants().some((grant) => grant.path === shared || grant.access !== "read"),
+      (await grants()).some((grant) => grant.path === shared || grant.access !== "read"),
       false,
     );
     // The launch handed in is not changed.
     assert.equal(launch.sandboxGrants, undefined);
   });
 
-  test(`only a ${tool} link to the CLI's own profile is granted, not wherever a link points`, (t) => {
+  test(`only a ${tool} link to the CLI's own profile is granted, not wherever a link points`, async (t) => {
     const { root, shared, config, launch, grants } = sharedProfile(t, tool);
     // A session may write its account folder: a link it re-pointed grants nothing,
     // neither outside the profile nor at another folder inside it.
@@ -87,18 +79,18 @@ for (const tool of ["codex", "opencode"]) {
     fs.rmSync(path.join(config, "skills"));
     fs.mkdirSync(path.join(config, "skills"));
     assert.deepEqual(
-      grants(),
+      await grants(),
       assetDirectories(tool)
         .filter((name) => !["plugins", "commands", "skills"].includes(name))
         .sort()
         .map((name) => ({ access: "read", path: path.join(shared, name) })),
     );
     // A local account has no account folder: its profile is the operator's to grant.
-    assert.deepEqual(grants({ ...launch, env: { HOME: launch.env.HOME } }), []);
-    assert.deepEqual(grants({ ...launch, env: {} }), []);
+    assert.deepEqual(await grants({ ...launch, env: { HOME: launch.env.HOME } }), []);
+    assert.deepEqual(await grants({ ...launch, env: {} }), []);
   });
 
-  test(`a ${tool} link whose target is missing grants nothing`, (t) => {
+  test(`a ${tool} link whose target is missing grants nothing`, async (t) => {
     const { shared, config, grants } = sharedProfile(t, tool);
     // The target is gone: the link dangles.
     fs.rmSync(path.join(shared, "agents"), { recursive: true });
@@ -108,7 +100,7 @@ for (const tool of ["codex", "opencode"]) {
     fs.rmSync(path.join(shared, "commands"), { recursive: true });
     fs.writeFileSync(path.join(shared, "commands"), "");
     assert.deepEqual(
-      grants().map((grant) => grant.path),
+      (await grants()).map((grant) => grant.path),
       assetDirectories(tool)
         .filter((name) => !["agents", "skills", "commands"].includes(name))
         .sort()
@@ -118,7 +110,7 @@ for (const tool of ["codex", "opencode"]) {
   });
 }
 
-test("a sandboxed Codex launch keeps its CA file beside the linked folders", (t) => {
+test("a sandboxed Codex launch keeps its CA file beside the linked folders", async (t) => {
   const { shared, launch } = sharedProfile(t, "codex");
   const prepared = cliDriver("codex").sandboxLaunch(launch, {
     platform: "darwin",
@@ -138,7 +130,7 @@ test("the linked folders are the ones linkAssets makes, for every coding CLI", (
     assert.deepEqual(assetDirectories(tool).slice(0, 4), SHARED_FOLDERS);
 });
 
-test("the targets name the link's folder and its real path, sorted by name", (t) => {
+test("the targets name the link's folder and its real path, sorted by name", async (t) => {
   const { shared, config } = sharedProfile(t, "codex");
   assert.deepEqual(
     linkedFolderTargets({ account: config, native: shared, names: ["skills", "agents"] }),

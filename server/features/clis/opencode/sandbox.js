@@ -1,9 +1,11 @@
 // What an OpenCode launch needs before it runs inside a nono sandbox (docs/sandbox.md).
+import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { randomInt } from "node:crypto";
+import { closeConnection } from "../../../lib/socket-errors.js";
 import { bundleGrants } from "../ca-files.js";
 import { SHARED_FOLDERS, linkedFolderGrants } from "../linked-folders.js";
-import { ownedDirectory } from "../owned-directory.js";
 import { assetDirectories } from "./profile-files.js";
 
 /**
@@ -59,55 +61,66 @@ export function trustStoreGrants(env = {}) {
   return bundleGrants(env, CA_VARIABLES);
 }
 
-/**
- * OpenCode 2 creates `opencode` in the temporary folder at every start and does not
- * start without it ("EPERM: operation not permitted, mkdir …/opencode"). A sandbox
- * profile that does not make the temporary folder writable denies that. All OpenCode
- * processes of the user share the folder, sandboxed or not.
- */
-export const temporaryDirectory = (env = {}) =>
-  path.join(env.TMPDIR || "/tmp", "opencode");
+// What a launch's temporary folder is named; a later launch removes the earlier ones.
+const TEMPORARY = "tmp-";
 
 /**
- * The terminal UI's native library is unpacked into Bun's temporary folder before it
- * is loaded; where that folder is not writable the session ends with "Failed to open
- * library". A managed account gets one inside its cache folder, which the account
- * folder's grant covers and no other account's session reads. Programs the session
- * starts inherit the variable. A launch that already names one keeps it.
+ * OpenCode 2 does not start without a temporary folder it may write ("EPERM:
+ * operation not permitted, mkdir …/opencode"), and its terminal UI unpacks its native
+ * library there ("Failed to open library"). A sandboxed launch gets a new, private
+ * one inside a folder it is granted already: the session's own binding folder, which
+ * no other session may write, else the account's cache. The shared temporary folder is
+ * never granted: whoever can write it could plant a link there, and the grant would
+ * follow it. Programs the session starts inherit the variable.
  */
-const unpackDirectory = (env, temporary) =>
-  env.XDG_CACHE_HOME ? path.join(env.XDG_CACHE_HOME, "tmp") : temporary;
+function temporaryEnvironment(env = {}) {
+  const record = env.AGENTPIER_NATIVE_BINDING_FILE;
+  const parent = record ? path.dirname(record) : env.XDG_CACHE_HOME;
+  if (!parent) return null;
+  try {
+    fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+    if (record)
+      for (const name of fs.readdirSync(parent))
+        if (name.startsWith(TEMPORARY))
+          fs.rmSync(path.join(parent, name), { recursive: true, force: true });
+    const folder = fs.mkdtempSync(path.join(parent, TEMPORARY));
+    return { TMPDIR: folder };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether nothing listens on the loopback port. */
+const portFree = (port) =>
+  new Promise((resolve) => {
+    const server = net.createServer(closeConnection);
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
 
 /**
  * A session's server listens on loopback and its terminal UI and launch wrapper
  * connect there. A profile that blocks the network denies both ("The OpenCode server
- * did not start"), so the port is named here and opened, and the wrapper serves on it
- * (requests/opencode-launch.js). Only for a session's wrapped launch.
+ * did not start"), so one port, free now, is named here and opened, and the wrapper
+ * serves on it (requests/opencode-launch.js). Only for a session's wrapped launch.
  */
-function serverPort(launch) {
+async function serverPort(launch, free) {
   if (!launch.env?.AGENTPIER_REQUEST_FILE) return null;
-  return randomInt(20000, 30000);
+  for (let left = 20; left > 0; left--) {
+    const port = randomInt(20000, 30000);
+    if (await free(port)) return port;
+  }
+  return null;
 }
 
 /** The launch with what OpenCode needs inside a nono sandbox. */
-export function sandboxLaunch(
-  launch,
-  { uid = process.getuid?.() ?? 0, ensure = ownedDirectory } = {},
-) {
-  const temporary = ensure(temporaryDirectory(launch.env), uid);
-  const grants = [
-    ...(temporary ? [{ access: "allow", path: temporary }] : []),
-    ...sharedFolderGrants(launch.env),
-    ...trustStoreGrants(launch.env),
-  ];
-  const unpack =
-    launch.env?.BUN_TMPDIR ||
-    ensure(unpackDirectory(launch.env ?? {}, temporaryDirectory(launch.env)), uid);
-  const port = serverPort(launch);
+export async function sandboxLaunch(launch, { free = portFree } = {}) {
+  const grants = [...sharedFolderGrants(launch.env), ...trustStoreGrants(launch.env)];
+  const port = await serverPort(launch, free);
   const set = {
     ...(port ? { AGENTPIER_OPENCODE_PORT: String(port) } : {}),
     ...npmCacheEnvironment(launch.env),
-    ...(unpack && unpack !== launch.env?.BUN_TMPDIR ? { BUN_TMPDIR: unpack } : {}),
+    ...temporaryEnvironment(launch.env),
   };
   const changed = Object.keys(set).length > 0;
   if (!grants.length && !changed) return launch;

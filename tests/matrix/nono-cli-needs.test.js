@@ -276,7 +276,7 @@ for (const tool of ["codex", "opencode"])
   test(
     `a sandboxed managed ${tool} account reaches the linked folders and no more of the profile`,
     options,
-    (t) => {
+    async (t) => {
       const { root, profile, cwd } = workspace(t);
       const { shared, account, config, env } = linkedAccount(root, tool);
       const script = [
@@ -296,7 +296,7 @@ for (const tool of ["codex", "opencode"])
         sandboxGrants: [{ access: "allow", path: account }],
       };
       const granted = run({
-        launch: cliDriver(tool).sandboxLaunch(launch),
+        launch: await cliDriver(tool).sandboxLaunch(launch),
         profile,
         cwd,
       });

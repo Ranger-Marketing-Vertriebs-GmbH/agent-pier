@@ -5,7 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import net from "node:net";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { stripVTControlCharacters } from "node:util";
 import {
   NonoSandbox,
@@ -95,15 +97,19 @@ async function run({ launch, profile, cwd, prepareCli }) {
     ...(prepareCli ? { prepareCli } : {}),
   });
   const wrapped = await sandbox.prepare({ launch, profile, tool: "opencode", cwd });
-  const result = spawnSync(wrapped.command, ["wrap", "-s", ...wrapped.args.slice(1)], {
+  // Asynchronously: a CLI may call the scripted provider, which this process serves.
+  const child = spawn(wrapped.command, ["wrap", "-s", ...wrapped.args.slice(1)], {
     cwd,
-    input: "",
-    encoding: "utf8",
     timeout: 120000,
+    stdio: ["ignore", "pipe", "pipe"],
     // Exactly the launch's environment, as the terminal launcher starts it.
     env: { NONO_THEME: "minimal", ...wrapped.env },
   });
-  return `STATUS:${result.status} ${result.stdout}${result.stderr}`;
+  const output = [[], []];
+  child.stdout.on("data", (chunk) => output[0].push(chunk));
+  child.stderr.on("data", (chunk) => output[1].push(chunk));
+  const [status] = await once(child, "close");
+  return `STATUS:${status} ${output.map((part) => part.join("")).join("")}`;
 }
 const shell = (lines) => ["-c", lines.join("\n")];
 
@@ -235,6 +241,55 @@ async function until(check, what, timeout = 60000) {
   assert.fail(`timed out waiting for ${await what()}`);
 }
 
+/** `pid` and every process below it. */
+function processTree(pid) {
+  const rows = execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number));
+  const tree = [pid];
+  for (let at = 0; at < tree.length; at++)
+    tree.push(
+      ...rows.filter(([, parent]) => parent === tree[at]).map(([child]) => child),
+    );
+  return tree;
+}
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const listening = (port) =>
+  new Promise((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    socket.once("connect", () => resolve(true) || socket.destroy());
+    socket.once("error", () => resolve(false));
+  });
+
+test("a headless OpenCode 2 run works under the sandbox", options, async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const { home, cwd, profile, folder, launch } = managedAccount(t);
+  const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
+  const call = { command: 'echo "TMP:$TMPDIR" > made.txt', description: "w" };
+  const composed = await launch(
+    opencode.bin,
+    ["run", "--standalone", "--auto", `TOOL:shell ${JSON.stringify(call)}`],
+    {
+      ...{ PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT, HOME: home },
+      OPENCODE_DISABLE_AUTOUPDATE: "true",
+      OPENCODE_DISABLE_MODELS_FETCH: "true",
+    },
+  );
+  const output = await run({ launch: composed, profile, cwd });
+  assert.match(output, /^STATUS:0 /, output);
+  const made = fs.readFileSync(path.join(cwd, "made.txt"), "utf8");
+  assert.ok(made.startsWith(`TMP:${path.join(folder, "cache", "tmp-")}`), made);
+});
+
 test(
   "a sandboxed OpenCode 2 session starts, connects its tools and stops",
   options,
@@ -256,36 +311,93 @@ test(
     t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
     const home = path.join(outside, "h");
     const temporary = path.join(outside, "t");
-    for (const folder of [home, temporary]) fs.mkdirSync(folder);
+    const victim = path.join(outside, "victim");
+    for (const folder of [home, temporary, victim]) fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(victim, "secret"), "VICTIM");
     const profile = path.join(outside, "profile.json");
     fs.writeFileSync(profile, JSON.stringify(restrictive));
     app.nonoSandbox.readProfiles = async () => [profile];
+    // An earlier sandboxed session that may write the temporary folder plants a link
+    // where OpenCode's temporary folder would be.
+    const planted = spawnSync(
+      executable,
+      // prettier-ignore
+      ["wrap", "-s", "-p", profile, "--allow-cwd", "--allow", temporary, "--",
+        "/bin/ln", "-s", victim, path.join(temporary, "opencode")],
+      { cwd: f.project, encoding: "utf8", timeout: 60000 },
+    );
+    assert.equal(planted.status, 0, planted.stderr);
+    let composed;
+    const prepare = app.nonoSandbox.prepare.bind(app.nonoSandbox);
+    app.nonoSandbox.prepare = async (input) => (composed = await prepare(input));
     const command = app.accounts.command.bind(app.accounts);
     app.accounts.command = async (id, _binaries, login, mode, accountOptions) => {
       const launch = await command(id, { opencode: opencode.bin }, login, mode, {
         ...accountOptions,
         cliVersion: "2.7.0",
       });
-      const { PATH, BROWSER, SPIKE_KEY } = opencode.env;
+      const { PATH, BROWSER } = opencode.env;
       Object.assign(launch.env, {
         PATH,
         BROWSER,
-        SPIKE_KEY,
         HOME: home,
         TMPDIR: temporary,
         OPENCODE_DISABLE_AUTOUPDATE: "true",
         OPENCODE_DISABLE_MODELS_FETCH: "true",
-        OPENCODE_CONFIG_CONTENT: JSON.stringify({
-          ...JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT),
-          ...JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT || "{}"),
-        }),
       });
+      keyVariable = launch.keyVariable;
       assert.ok(launch.env.XDG_DATA_HOME.startsWith(f.dataDir));
       return launch;
     };
+    let keyVariable;
     const account = app.accounts.create({ name: "one", tool: "opencode" });
+    // The provider key reaches OpenCode the way a connection's does.
+    const connection = app.providerConnections.create({
+      name: "Scripted",
+      providerId: "endpoint",
+      endpoint: {
+        preset: "custom",
+        openaiBaseUrl: opencode.provider.url,
+        anthropicBaseUrl: null,
+        protocols: { messages: false, responses: false, chatCompletions: true },
+        authHeader: null,
+        models: [
+          {
+            modelId: "spike-model",
+            label: "Spike",
+            contextTokens: 100000,
+            outputTokens: 4000,
+            source: "manual",
+            contextEdited: false,
+          },
+        ],
+      },
+      apiKey: "connection-key",
+    });
+    const key = path.join(outside, "key");
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
+    const lab = await (
+      await f.request("/api/ssh-accesses", {
+        method: "POST",
+        body: {
+          name: "Lab",
+          host: "192.0.2.1",
+          username: "fixture",
+          hostKey: fs.readFileSync(`${key}.pub`, "utf8").trim(),
+          privateKey: fs.readFileSync(key, "utf8"),
+        },
+      })
+    ).json();
+    const secret = app.secrets.create(
+      { name: "HA_TOKEN", value: "assigned-value" },
+      { id: "owner", role: "owner" },
+    );
     const session = await app.launch({
       accountId: account.id,
+      providerConnectionId: connection.id,
+      providerModelId: "spike-model",
+      sshAccessIds: [lab.id],
+      secretIds: [secret.id],
       cwd: f.project,
       nonoProfile: profile,
       launchMode: "auto",
@@ -315,14 +427,26 @@ test(
       (await client.get(`/api/mcp?location%5Bdirectory%5D=${location}`)).data;
     await until(
       async () =>
-        (await servers()).filter((s) => s.status.status === "connected").length === 3,
+        (await servers()).filter((s) => s.status.status === "connected").length === 4,
       async () => JSON.stringify(await servers()),
     );
     assert.deepEqual((await servers()).map((server) => server.name).sort(), [
       "agentpier_agentbus",
       "agentpier_memory",
       "agentpier_session",
+      "agentpier_ssh",
     ]);
+    await until(
+      async () =>
+        app.sshIntegration.status(await app.sessions.get(session.id))?.ready === true,
+      async () => "the SSH tools",
+    );
+    // No grant reaches the shared temporary folder or what the planted link names.
+    const granted = composed.args.slice(0, composed.args.indexOf("--"));
+    assert.deepEqual(
+      granted.filter((value) => value === victim || value.startsWith(temporary)),
+      [],
+    );
 
     const { id } = await app.bindings.resolve(session);
     // The session is the one AgentPier named at launch: no receipt is needed for it.
@@ -339,10 +463,32 @@ test(
       return done.text;
     };
     // The agent's shell wrapper runs under nono and hides what only OpenCode needs.
+    assert.ok(keyVariable);
     const hidden = await shell(
-      'echo "seen:${OPENCODE_SERVER_PASSWORD:-}${OPENCODE_CONFIG_CONTENT:-}${AGENTPIER_REQUEST_FILE:-}:end"',
+      `echo "seen:"; for n in OPENCODE_SERVER_PASSWORD OPENCODE_CONFIG_CONTENT ` +
+        `AGENTPIER_REQUEST_FILE AGENTPIER_REQUEST_TOKEN AGENTPIER_NATIVE_BINDING_FILE ` +
+        `AGENTPIER_NATIVE_BINDING_TOKEN AGENTPIER_AGENTBUS_CAPABILITY_FILE ` +
+        `${keyVariable}; do printenv $n; done; echo ":end"`,
     );
-    assert.match(hidden, /seen::end/);
+    assert.match(hidden, /seen:\s*:end/);
+    // The secrets file is the session's to read: its assigned secrets, no one else's.
+    const delivered = await shell('cat "$AGENTPIER_SECRETS_FILE"');
+    assert.match(delivered, /^HA_TOKEN='assigned-value'$/m);
+    assert.doesNotMatch(delivered, /connection-key/);
+    // The temporary folder is the launch's own, and the planted link leads nowhere.
+    const temporaryUse = await shell(
+      `echo "TMP:$TMPDIR"; ls "$TMPDIR"; (ls '${victim}'; echo x >'${victim}/x') 2>&1`,
+    );
+    assert.ok(
+      temporaryUse.includes(
+        `TMP:${path.join(f.dataDir, "native-sessions", session.id, "tmp-")}`,
+      ),
+      temporaryUse,
+    );
+    assert.match(temporaryUse, /^opencode$/m);
+    assert.match(temporaryUse, /not permitted/);
+    assert.doesNotMatch(temporaryUse, /^secret$/m);
+    assert.equal(fs.existsSync(path.join(victim, "x")), false);
     // The launch's own folder is readable, never writable.
     const launchFile = path.join(
       f.dataDir,
@@ -366,13 +512,23 @@ test(
       () => "the second conversation's receipt",
     );
 
-    await app.sessions.stop(session.id);
-    await assert.rejects(
-      until(
-        () => client.get("/api/info"),
-        () => "",
-        500,
-      ),
+    const pane = Number(
+      await app.sessions.tmux([
+        "display-message",
+        "-p",
+        "-t",
+        `${app.sessions.target(session.id)}:0.0`,
+        "#{pane_pid}",
+      ]),
     );
+    const before = processTree(pane);
+    assert.ok(before.includes(state.pid), "the server runs below the pane");
+    await app.sessions.stop(session.id);
+    await until(
+      () => !before.some(alive),
+      () => `the processes to end: ${before.filter(alive)}`,
+      15000,
+    );
+    assert.equal(await listening(Number(new URL(state.url).port)), false);
   },
 );

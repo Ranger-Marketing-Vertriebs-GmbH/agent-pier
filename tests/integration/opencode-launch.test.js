@@ -329,6 +329,28 @@ test("a launch serves on the port its sandbox opened", caseTimeout, async (t) =>
   assert.equal(code, 0, run.output);
 });
 
+// A profile that blocks the network opens one port only: a port that was taken for a
+// moment is tried again before another one.
+for (const [busy, kept] of [
+  [1, true],
+  [2, false],
+])
+  test(`a taken sandbox port: ${busy} failed attempt(s)`, caseTimeout, async (t) => {
+    const reserved = net.createServer();
+    await new Promise((resolve) => reserved.listen(0, "127.0.0.1", resolve));
+    const { port } = reserved.address();
+    await new Promise((resolve) => reserved.close(resolve));
+    const f = setup(t, { busy });
+    f.env.AGENTPIER_OPENCODE_PORT = String(port);
+    const run = f.start();
+    const state = await until(f.state, "the server's address");
+    assert.equal(state.url === `http://127.0.0.1:${port}`, kept);
+    await until(() => f.recorded("tui"), "the terminal UI");
+    f.quit();
+    const [code] = await run.closed;
+    assert.equal(code, 0, run.output);
+  });
+
 // A nono sandbox denies `ps`, so the wrapper cannot write the receipt of a session
 // the user opened in the terminal UI: the server outside does, told the terminal UI's
 // process, which runs below the wrapper.
