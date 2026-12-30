@@ -5,8 +5,11 @@
  * the same path would get whatever the link names. Two steps close that:
  * - `checkGrantRoots` refuses a launch whose own folders are not what AgentPier made;
  * - `pinnedProfile` keeps every session from replacing a folder it is granted, so
- *   nothing changes between that check and nono's own look at the path. Linux needs no
- *   pin: Landlock asks for write access to the folder above, which no grant includes.
+ *   nothing it is granted itself changes between that check and nono's own look at the
+ *   path. Linux needs no pin for that: Landlock asks for write access to the folder
+ *   above. A session granted a folder ABOVE one of these (its working directory holds
+ *   another session's, or its profile makes the temporary folder writable) can still
+ *   replace it after the check: only its own launch pins its folders.
  */
 import fs from "node:fs";
 import os from "node:os";

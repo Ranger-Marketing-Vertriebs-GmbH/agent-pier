@@ -14,6 +14,7 @@ import { problem } from "../../lib/storage.js";
 import { validateEndpoint } from "../providers/endpoint-config.js";
 import { toolRoutes } from "../providers/endpoint-routing.js";
 import { adapterSessionChecks } from "./adapter-doctor.js";
+import { sandboxSessionChecks } from "./sandbox-doctor.js";
 import { nodeCheckStatus } from "../../lib/node-support.js";
 import { cliDefinition, codingCliIds } from "../clis/catalog.js";
 const execute = promisify(execFile);
@@ -390,6 +391,7 @@ export class Doctor {
       );
     }
     for (const check of adapterSessionChecks(this.dataDir)) push(check);
+    for (const check of sandboxSessionChecks(this.dataDir)) push(check);
     const projects = this.projects();
     if (scope === "project" && !projects.some((p) => p.id === projectId))
       throw problem(serverMessages.operations.diagnosticProjectNotFound, 404);

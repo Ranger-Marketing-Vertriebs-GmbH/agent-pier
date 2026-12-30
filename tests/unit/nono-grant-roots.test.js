@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serverMessages } from "../../server/lib/i18n/de.js";
 import { NonoSandbox } from "../../server/features/nono/nono-launch.js";
 import { checkGrantRoots, pinnedPaths } from "../../server/features/nono/grant-roots.js";
 
@@ -103,10 +104,10 @@ test("pinned are the writable folders, the working directory and what is above",
   assert.equal(pinned.includes("/"), false);
 });
 
-function sandbox(f, { platform = "darwin", accepts = true } = {}) {
+function sandbox(f, { platform = "darwin", answer = "exit 0" } = {}) {
   // Stands in for nono: `profile validate` is all it is asked here.
   const executable = path.join(f.root, "nono");
-  fs.writeFileSync(executable, `#!/bin/sh\nexit ${accepts ? 0 : 1}\n`, { mode: 0o755 });
+  fs.writeFileSync(executable, `#!/bin/sh\n${answer}\n`, { mode: 0o755 });
   return new NonoSandbox({
     dataDir: f.dataDir,
     platform,
@@ -148,11 +149,36 @@ test("macOS starts the session with a profile that extends the chosen one", asyn
   assert.equal(fs.existsSync(file), false);
 });
 
-test("a nono that refuses the profile and Linux start with the chosen one", async (t) => {
+test("a nono without the rules and Linux start with the chosen profile", async (t) => {
   t.mock.method(console, "warn", () => {});
-  for (const options of [{ accepts: false }, { platform: "linux" }]) {
+  const says = (text) => ({ answer: `echo "${text}" >&2; exit 1` });
+  for (const [options, pinned] of [
+    [says("unknown field \\`unsafe_macos_seatbelt_rules\\`, expected one of"), false],
+    [says("error: unrecognized subcommand 'validate'"), false],
+    [{ platform: "linux" }, undefined],
+  ]) {
     const f = fixture(t);
-    assert.equal(profileOf(await sandbox(f, options).prepare(input(f))), "mine");
+    const launch = await sandbox(f, options).prepare(input(f));
+    assert.equal(profileOf(launch), "mine");
+    assert.equal(launch.sandboxPinned, pinned);
+    assert.equal(
+      fs.existsSync(path.join(f.dataDir, "sandbox-profiles", "s1.json")),
+      false,
+    );
+  }
+});
+
+test("any other answer about the profile refuses the launch", async (t) => {
+  for (const answer of [
+    "exit 1",
+    "echo \"base profile 'mine' not found\" >&2; exit 1",
+    "kill -9 $$",
+  ]) {
+    const f = fixture(t);
+    await assert.rejects(sandbox(f, { answer }).prepare(input(f)), {
+      status: 409,
+      message: serverMessages.sessions.sandboxProfileUnverified,
+    });
     assert.equal(
       fs.existsSync(path.join(f.dataDir, "sandbox-profiles", "s1.json")),
       false,

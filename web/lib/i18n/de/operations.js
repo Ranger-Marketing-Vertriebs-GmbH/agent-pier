@@ -327,6 +327,7 @@ export const diagnosticCopy = {
   account: "Account-Profil",
   project: "Projektverzeichnis",
   adapterSession: "Adapter-Session",
+  sandboxSession: "Sandbox-Session",
   providerConnection: "Modell-Zugang",
   summaries: {
     ptyLoads: "Das native Terminalmodul lädt.",
@@ -346,6 +347,8 @@ export const diagnosticCopy = {
     databaseMissing: "Die Datenbank wurde noch nicht angelegt.",
     databaseChecked: "SQLite-Integritätsprüfung abgeschlossen.",
     databaseUnreadable: "Die Datenbank lässt sich nicht sicher lesen.",
+    sandboxNotPinned:
+      "Die installierte nono-Version kann die Ordner dieser Session nicht vor dem Austauschen schützen. Das Sandbox-Profil selbst gilt.",
     keyPresence:
       "Geprüft, dass ein Schlüssel gespeichert ist; ob er funktioniert, wurde nicht getestet.",
     endpointInvalid: (keyed) =>
@@ -373,6 +376,7 @@ export const diagnosticCopy = {
     tool: "Installiere das Tool oder korrigiere den PATH des Dienstes.",
     project:
       "Stelle den Projekt-Checkout auf diesem Rechner wieder her oder ordne ihn zu.",
+    sandboxNotPinned: "Aktualisiere nono und lade die Session dann neu.",
     adapterReload: "Lade die Session neu, um den Protokolladapter neu zu starten.",
     adapterRestartFailed:
       "Lade die Session neu, um den Protokolladapter neu zu starten. Schlägt das erneut fehl, teste die Verbindung und prüfe ihre Adresse.",

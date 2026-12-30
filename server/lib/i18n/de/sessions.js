@@ -18,6 +18,10 @@ export const sessions = Object.freeze({
     "Die Session wurde nicht gestartet: Für die Sandbox ließ sich im Ordner der Session kein temporärer Ordner anlegen.",
   sandboxFolderReplaced:
     "Die Session wurde nicht gestartet: Ein Ordner, den die Sandbox freigeben würde, wurde durch einen Link ersetzt oder gehört einem anderen Benutzer.",
+  sandboxProfileUnverified:
+    "Die Session wurde nicht gestartet: nono konnte das Sandbox-Profil der Session nicht prüfen. Bitte versuche es erneut.",
+  filesLeft:
+    "Die Session wurde gelöscht, aber einige ihrer Dateien ließen sich nicht entfernen. Einzelheiten stehen im Server-Log.",
   sandboxUnavailable:
     "nono ist auf diesem Rechner nicht installiert. Die Session wurde nicht gestartet.",
   sandboxProfileUnknown:

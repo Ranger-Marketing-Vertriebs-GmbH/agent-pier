@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { Doctor } from "../../server/features/operations/doctor.js";
 import { adapterCheck } from "../../server/features/operations/adapter-doctor.js";
+import { sandboxSessionChecks } from "../../server/features/operations/sandbox-doctor.js";
 import * as de from "../../web/lib/i18n/de/operations.js";
 import * as en from "../../web/lib/i18n/en/operations.js";
 
@@ -79,6 +81,30 @@ test("adapter failures carry stable remedy ids", () => {
   assert.equal(failed.remedyId, "adapterRestartFailed");
 });
 
+test("a running session without the folder protection is reported", (t) => {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), "sandbox-doctor-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  assert.deepEqual(sandboxSessionChecks(dataDir), []);
+  mkdirSync(path.join(dataDir, "sessions"));
+  const write = (id, session) =>
+    writeFileSync(
+      path.join(dataDir, "sessions", `${id}.json`),
+      JSON.stringify({ id, name: `N ${id}`, status: "running", ...session }),
+    );
+  write("a", { sandbox: { profile: "p", pinned: false } });
+  write("b", { sandbox: { profile: "p" } });
+  write("c", { sandbox: { profile: "p", pinned: false }, status: "stopped" });
+  write("d", {});
+  const [check, ...more] = sandboxSessionChecks(dataDir);
+  assert.deepEqual(more, []);
+  assert.deepEqual(
+    [check.id, check.status, check.subject, check.remedyId],
+    ["sandbox-session.a", "warn", "N a", "sandboxNotPinned"],
+  );
+  for (const { diagnosticCopy } of [de, en])
+    assert.equal(typeof diagnosticCopy.summaries[check.summaryId[0]], "string");
+});
+
 test("every remedy id is translated in German and English", () => {
   const ids = [
     "platform",
@@ -88,6 +114,7 @@ test("every remedy id is translated in German and English", () => {
     "node",
     "adapterReload",
     "adapterRestartFailed",
+    "sandboxNotPinned",
   ];
   for (const catalog of [de.diagnosticCopy, en.diagnosticCopy])
     for (const id of ids) assert.equal(typeof catalog.remedies[id], "string", id);

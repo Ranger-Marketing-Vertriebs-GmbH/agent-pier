@@ -26,8 +26,8 @@ export function parseSandboxProfiles(output) {
 }
 function runNono(executable, args, options) {
   return new Promise((resolve, reject) => {
-    execFile(executable, args, { ...options, timeout: 5000 }, (error, stdout) => {
-      if (error) reject(error);
+    execFile(executable, args, { ...options, timeout: 5000 }, (error, stdout, stderr) => {
+      if (error) reject(Object.assign(error, { output: `${stdout}\n${stderr}` }));
       else resolve(stdout);
     });
   });
@@ -61,12 +61,20 @@ export async function profileWrites({ executable, profile, path, env, run = runN
   }
 }
 
-/** Whether nono can start with the profile `file`, the profile it extends included. */
-export async function acceptsProfile({ executable, file, env, run = runNono }) {
+// How a nono without the rules, or without the command that checks a profile, says so.
+const NOT_SUPPORTED =
+  /unknown field `unsafe_macos_seatbelt_rules`|unrecognized subcommand '?validate/;
+
+/**
+ * Whether nono can start with the profile `file`, the profile it extends included:
+ * "accepted", "unsupported" (this nono does not know the rules in it) or "failed" (any
+ * other answer, or none in time), which says nothing about the profile.
+ */
+export async function profileSupport({ executable, file, env, run = runNono }) {
   try {
     await run(executable, ["profile", "validate", file], { env });
-    return true;
-  } catch {
-    return false;
+    return "accepted";
+  } catch (error) {
+    return NOT_SUPPORTED.test(error?.output ?? "") ? "unsupported" : "failed";
   }
 }

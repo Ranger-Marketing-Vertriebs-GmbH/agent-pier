@@ -5,6 +5,10 @@ export const sessions = Object.freeze({
     "The session was not started: no temporary folder for the sandbox could be created in the session's folder.",
   sandboxFolderReplaced:
     "The session was not started: a folder the sandbox would open was replaced by a link or belongs to another user.",
+  sandboxProfileUnverified:
+    "The session was not started: nono could not check the session's sandbox profile. Please try again.",
+  filesLeft:
+    "The session was deleted, but some of its files could not be removed. The server log has the details.",
   sandboxUnavailable:
     "nono is not installed on this machine. The session was not started.",
   sandboxProfileUnknown:
