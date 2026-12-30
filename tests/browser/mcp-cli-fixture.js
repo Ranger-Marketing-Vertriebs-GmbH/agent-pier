@@ -115,6 +115,7 @@ export const finds = [
     clis: ["codex"],
     adoptable: false,
     reason: "unsupported-fields",
+    settings: ["timeout.catalog"],
     messageKey: "mcpServers.cliNotAdoptable",
   },
 ];
