@@ -43,24 +43,25 @@ test("a Codex entry with both timeouts adopts with its values", () => {
   }
 });
 
-test("only Codex gets the startup timeout; the others carry the tool timeout", () => {
+test("Claude Code alone gets no startup timeout", () => {
   const startupOnly = { ...stdio.central, toolTimeoutSec: null };
   assert.equal(cliEntry("codex", startupOnly, none).startup_timeout_sec, 30);
   assert.equal(cliEntry("codex", startupOnly, none).tool_timeout_sec, undefined);
-  for (const cli of ["claude", "opencode"])
-    assert.equal(Object.hasOwn(cliEntry(cli, startupOnly, none), "timeout"), false);
+  assert.deepEqual(cliEntry("opencode", startupOnly, none).timeout, { startup: 30000 });
+  assert.equal(Object.hasOwn(cliEntry("claude", startupOnly, none), "timeout"), false);
   for (const cli of clis) {
     const plain = cliEntry(cli, { ...stdio.central, ...nullTimeouts }, none);
     assert.doesNotMatch(JSON.stringify(plain), /timeout/, cli);
   }
 });
 
-test("a hand edit in Claude Code or OpenCode reads the tool timeout back", () => {
+test("a hand edit in Claude Code or OpenCode reads the timeouts back", () => {
   for (const cli of ["claude", "opencode"]) {
     const parsed = centralFromNative(cli, stdio.native[cli]);
     assert.equal(parsed.ok, true, cli);
     assert.equal(parsed.definition.toolTimeoutSec, 450, cli);
-    assert.equal(parsed.definition.startupTimeoutSec, null, cli);
+    const startup = cli === "opencode" ? 30 : null;
+    assert.equal(parsed.definition.startupTimeoutSec, startup, cli);
   }
 });
 

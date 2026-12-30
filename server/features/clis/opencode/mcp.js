@@ -59,11 +59,17 @@ export function fromNative(entry, shape) {
 }
 
 /**
- * Native timeout keys, in read and write order. `member`: the key holds an object, of
- * which the tool timeout is that member; an OpenCode 1 file has the plain number.
+ * Native timeout keys, in read and write order. `members`: the key holds an object with
+ * these; an OpenCode 1 file has one number, which OpenCode 2 reads as each of them. Its
+ * third member, `catalog` (listing tools and prompts), has no central field.
  */
 export const timeouts = {
-  timeout: { field: "toolTimeoutSec", scale: 1000, member: "execution" },
+  timeout: {
+    members: {
+      startup: { field: "startupTimeoutSec", scale: 1000 },
+      execution: { field: "toolTimeoutSec", scale: 1000 },
+    },
+  },
 };
 export const remoteSseAsHttp = true;
 export const keepsOAuthScope = false;

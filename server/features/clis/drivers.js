@@ -234,7 +234,7 @@ const modelArgument = (launch, modelId) => {
  *   entry of a central server; fromNative(entry, shape): the central fields of a native
  *   entry, with the parse helpers `shape = { stdio, remote, extra, strings,
  *   unsupported, record, fail }` passed in; timeouts: { [nativeKey]: { field, scale } }
- *   in read and write order; remoteSseAsHttp: its `remote` cannot tell SSE from HTTP;
+ *   in read and write order, or { members } of that form for a key that holds an object; remoteSseAsHttp: its `remote` cannot tell SSE from HTTP;
  *   keepsOAuthScope: its native form has no OAuth scope.
  * provider: running against a provider connection (see `<id>/provider.js`).
  *   environment(env, { directory, key, description, adapterRoute, adapterToken }): the

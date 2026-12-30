@@ -650,14 +650,16 @@ command is such a runner.
 - **Found in the CLIs.** Entries added to a CLI outside AgentPier are listed with
   **Adopt** and **Adopt all**; they are never changed until adopted. Identical entries
   from several CLIs become one server bound to each; the same name with different
-  content stays separate (a Codex startup timeout, which the other CLIs cannot hold,
+  content stays separate (a startup timeout, which Claude Code cannot hold,
   does not count; the server keeps it). Invalid or taken names get a proposal. Adopting replaces the
   old entry with AgentPier's only while it is unchanged since it was shown (otherwise
   `409`). Entries with the timeouts AgentPier manages (Codex `startup_timeout_sec` and
-  `tool_timeout_sec`, the Claude Code and OpenCode `timeout`) are adoptable and keep
+  `tool_timeout_sec`, the Claude Code `timeout`, OpenCode's `timeout.startup` and
+  `timeout.execution`) are adoptable and keep
   their values; see **Timeouts**. Entries using settings AgentPier does not manage (for
-  example Codex `startup_timeout_ms`, `env_vars`, `bearer_token_env_var`, a timeout
-  outside the bounds or not in whole seconds, or a disabled entry) stay in the CLI. So do entries whose values refer to the CLI's environment or files
+  example Codex `startup_timeout_ms`, `env_vars`, `bearer_token_env_var`, OpenCode's
+  `timeout.catalog`, a timeout outside the bounds or not in whole seconds, or a disabled
+  entry) stay in the CLI, and the find names those settings. So do entries whose values refer to the CLI's environment or files
   (Claude Code `${…}` with any name, `${VAR:-default}` included; OpenCode `{env:VAR}`
   or `{file:path}`) instead of holding them: another CLI or an agent would get the
   reference literally.
@@ -674,8 +676,8 @@ command is such a runner.
   headers moves into the key vault right after it is stored.
   **Adopt the change** for a hand edit that adds a reference is refused with
   `409 MCP_CLI_CHANGE_ENV_REFERENCES`. A field the CLI cannot express keeps the
-  server's value: adopting a Claude Code edit keeps the OAuth scope, and a Claude Code
-  or OpenCode edit keeps the startup timeout.
+  server's value: adopting a Claude Code edit keeps the OAuth scope and the startup
+  timeout.
 - **Timeouts.** **Advanced: timeouts** (wizard **Settings** step, and **Source and
   name** of a saved server) holds an optional startup timeout (1 to 600 seconds) and an
   optional tool timeout (1 to 3600 seconds) for any server; empty fields keep each
@@ -684,11 +686,13 @@ command is such a runner.
   `mcpServers.invalidToolTimeout`). Ten minutes of startup cover a first package
   download; an hour per tool call covers long analyses such as decompiler runs without
   letting a hung server hold a turn indefinitely. Codex gets both as
-  `startup_timeout_sec` and `tool_timeout_sec` in `[mcp_servers.<name>]`. Claude Code
-  and OpenCode have no per-server startup timeout (Claude Code only the global
-  `MCP_TIMEOUT`), so the startup timeout is Codex-only; the tool timeout goes to their
-  per-server `timeout` in milliseconds, which OpenCode names `timeout.execution`
-  (tool calls only; its connect and catalog timeouts keep their defaults). Agents (OpenClaw) do not receive
+  `startup_timeout_sec` and `tool_timeout_sec` in `[mcp_servers.<name>]`. OpenCode
+  gets them as `timeout.startup` and `timeout.execution` in milliseconds; its
+  `timeout.catalog` (listing tools and prompts) keeps its default. Claude Code has no
+  per-server startup timeout (only the global `MCP_TIMEOUT`); the tool timeout goes to
+  its per-server `timeout` in milliseconds. The plain `timeout` number of an OpenCode 1
+  file, which OpenCode 2 reads as all three, is adopted as tool timeout and, up to 600
+  seconds, as startup timeout; the catalog timeout is then the default. Agents (OpenClaw) do not receive
   the timeouts.
 - **Literal values.** AgentPier stores what the owner enters literally. Creating or
   updating a server with a reference in a header or environment value, the URL, the

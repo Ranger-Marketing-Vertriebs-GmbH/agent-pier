@@ -42,12 +42,15 @@ test("a Codex entry with timeouts is adopted with its values and stays as writte
   assert.deepEqual([server.startupTimeoutSec, server.toolTimeoutSec], [30, 450]);
   assert.deepEqual(f.entries("codex").rea, reaEntry);
   assert.deepEqual(f.reconciler.reconcile("codex").statuses[server.id], written);
-  // Bound to Claude Code and OpenCode, the server takes its tool timeout along.
+  // Bound to Claude Code and OpenCode, the server takes what they hold along.
   f.servers.setClis(server.id, ["codex", "claude", "opencode"]);
   for (const cli of clis)
     assert.deepEqual(f.reconciler.reconcile(cli).statuses[server.id], written, cli);
   assert.equal(f.entries("claude").rea.timeout, 450000);
-  assert.equal(f.entries("opencode").rea.timeout.execution, 450000);
+  assert.deepEqual(f.entries("opencode").rea.timeout, {
+    startup: 30000,
+    execution: 450000,
+  });
   assert.equal(f.entries("claude").rea.startup_timeout_sec, undefined);
 });
 
@@ -57,6 +60,7 @@ test("a timeout AgentPier cannot hold keeps the entry unmanaged and untouched", 
   f.write("codex", { slow });
   const [find] = groups(f).map(publicFind);
   assert.deepEqual([find.adoptable, find.reason], [false, "unsupported-fields"]);
+  assert.deepEqual(find.settings, ["startup_timeout_sec"]);
   assert.throws(() => adopt(f, { keys: [find.key] }), { status: 409 });
   assert.deepEqual(adopt(f, { all: true }), { adopted: [], failed: [] });
   assert.deepEqual(f.entries("codex").slow, slow);

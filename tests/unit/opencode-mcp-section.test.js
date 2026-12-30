@@ -83,7 +83,22 @@ test("adoption reads both formats and refuses a disabled or other timeout entry"
     assert.equal(read(extra).definition.toolTimeoutSec, 5);
   assert.deepEqual(read({ disabled: true }).keys, ["disabled"]);
   assert.deepEqual(read({ enabled: false }).keys, ["enabled"]);
-  assert.deepEqual(read({ timeout: { startup: 5000 } }).keys, ["timeout"]);
+  const timeouts = ({ definition }) => [
+    definition.startupTimeoutSec,
+    definition.toolTimeoutSec,
+  ];
+  assert.deepEqual(timeouts(read({ timeout: { startup: 5000 } })), [5, null]);
+  assert.deepEqual(
+    timeouts(read({ timeout: { startup: 5000, execution: 9000 } })),
+    [5, 9],
+  );
+  // One number of OpenCode 1 is every timeout; a start may not take that long here.
+  assert.deepEqual(timeouts(read({ timeout: 60000 })), [60, 60]);
+  assert.deepEqual(timeouts(read({ timeout: 900000 })), [null, 900]);
+  assert.deepEqual(read({ timeout: { startup: 5000, catalog: 5000 } }).keys, [
+    "timeout.catalog",
+  ]);
+  assert.deepEqual(read({ timeout: { startup: 601000 } }).keys, ["timeout.startup"]);
 });
 
 test("`disabled` turns a server off for OpenCode alone, the CLI that reads it", () => {

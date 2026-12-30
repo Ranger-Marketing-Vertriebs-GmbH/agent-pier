@@ -75,8 +75,8 @@ export const cases = [
     unsupported: { codex: "transport", opencode: "transport" },
   },
   {
-    // Codex takes both timeouts in seconds; Claude Code and OpenCode only a per-server
-    // request timeout in milliseconds, which carries the tool timeout.
+    // Codex takes both timeouts in seconds, OpenCode in milliseconds; Claude Code only
+    // a per-server request timeout, which carries the tool timeout.
     id: "stdio-timeouts",
     central: { ...stdio(), startupTimeoutSec: 30, toolTimeoutSec: 450 },
     secrets: none,
@@ -94,7 +94,7 @@ export const cases = [
         command: [command, "--flag"],
         environment: {},
         disabled: false,
-        timeout: { execution: 450000 },
+        timeout: { startup: 30000, execution: 450000 },
       },
     },
   },
