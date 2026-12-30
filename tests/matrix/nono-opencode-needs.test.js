@@ -275,6 +275,9 @@ test("a headless OpenCode 2 run works under the sandbox", options, async (t) => 
   const { home, cwd, profile, folder, launch } = managedAccount(t);
   const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
   const call = { command: 'echo "TMP:$TMPDIR" > made.txt', description: "w" };
+  // The folder a session's binding would give it (native-session-binding.js).
+  const own = path.join(folder, "session");
+  fs.mkdirSync(own, { recursive: true });
   const composed = await launch(
     opencode.bin,
     ["run", "--standalone", "--auto", `TOOL:shell ${JSON.stringify(call)}`],
@@ -282,12 +285,13 @@ test("a headless OpenCode 2 run works under the sandbox", options, async (t) => 
       ...{ PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT, HOME: home },
       OPENCODE_DISABLE_AUTOUPDATE: "true",
       OPENCODE_DISABLE_MODELS_FETCH: "true",
+      AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
     },
   );
   const output = await run({ launch: composed, profile, cwd });
   assert.match(output, /^STATUS:0 /, output);
   const made = fs.readFileSync(path.join(cwd, "made.txt"), "utf8");
-  assert.ok(made.startsWith(`TMP:${path.join(folder, "cache", "tmp-")}`), made);
+  assert.ok(made.startsWith(`TMP:${path.join(own, "t-")}`), made);
 });
 
 test(
@@ -481,7 +485,7 @@ test(
     );
     assert.ok(
       temporaryUse.includes(
-        `TMP:${path.join(f.dataDir, "native-sessions", session.id, "tmp-")}`,
+        `TMP:${path.join(f.dataDir, "native-sessions", session.id, "t-")}`,
       ),
       temporaryUse,
     );

@@ -39,3 +39,29 @@ export function isLaunchFile(file, rootName) {
     path.basename(path.dirname(folder)) === rootName
   );
 }
+
+/**
+ * The temporary folder a sandboxed launch may get inside its session's folder
+ * (clis/opencode/sandbox.js). Its content is the agent's own, not a record of
+ * AgentPier's. Short: a Unix socket's path below it is limited to about 100 bytes.
+ */
+export const TEMPORARY_PREFIX = "t-";
+export const isTemporaryFolder = (name) => /^t-[A-Za-z0-9]{6}$/.test(name);
+
+// Folders the agent took away its own access to would otherwise stay for good.
+function makeRemovable(folder) {
+  const stat = fs.lstatSync(folder);
+  if (!stat.isDirectory()) return;
+  if ((stat.mode & 0o700) !== 0o700) fs.chmodSync(folder, stat.mode | 0o700);
+  for (const name of fs.readdirSync(folder)) makeRemovable(path.join(folder, name));
+}
+
+/** Removes a tree a session filled; a link is removed, never followed. */
+export function removeSessionTree(target) {
+  try {
+    makeRemovable(target);
+  } catch {
+    // Gone already, or `rmSync` reports what stays.
+  }
+  fs.rmSync(target, { recursive: true, force: true });
+}

@@ -4,6 +4,7 @@ import { entryStat, folderNames, measureTree, removeEntry } from "./safe-tree.js
 import { cleanupProblem } from "./cleanup-problem.js";
 import { cliDefinition, codingCliIds } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { isTemporaryFolder } from "../sessions/session-own-folder.js";
 
 /*
  * Transcripts of ended CLI sessions in AgentPier's CLI profiles
@@ -64,7 +65,7 @@ export async function protectedIds(dataDir, records = () => []) {
   const ids = new Set();
   const budget = { bytes: MAX_SOURCE_BYTES };
   let files = 0;
-  const visit = async (folder, depth) => {
+  const visit = async (folder, depth, source) => {
     let entries;
     try {
       entries = await fsp.readdir(folder, { withFileTypes: true });
@@ -75,8 +76,11 @@ export async function protectedIds(dataDir, records = () => []) {
     for (const entry of entries) {
       const file = path.join(folder, entry.name);
       if (entry.isDirectory()) {
+        // `native-sessions/<id>/t-…` holds what the agent put there, not records.
+        if (source === "native-sessions" && depth === 1 && isTemporaryFolder(entry.name))
+          continue;
         if (depth >= 8) throw cleanupProblem("sessionsUnreadable", 503);
-        await visit(file, depth + 1);
+        await visit(file, depth + 1, source);
         continue;
       }
       if (!entry.isFile() || !/\.(?:json|jsonl)$/.test(entry.name)) continue;
@@ -89,7 +93,7 @@ export async function protectedIds(dataDir, records = () => []) {
       }
     }
   };
-  for (const source of SOURCES) await visit(path.join(dataDir, source), 0);
+  for (const source of SOURCES) await visit(path.join(dataDir, source), 0, source);
   try {
     for (const text of await records())
       for (const match of String(text).matchAll(UUID)) ids.add(match[0].toLowerCase());

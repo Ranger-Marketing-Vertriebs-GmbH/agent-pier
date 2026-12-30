@@ -25,7 +25,7 @@ import {
 import { maxReplyText, pushNative } from "../requests/native-push.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
-import { ownFolder, sessionFolder } from "./session-own-folder.js";
+import { ownFolder, removeSessionTree, sessionFolder } from "./session-own-folder.js";
 import {
   activityPath,
   claimNativeSession,
@@ -265,7 +265,7 @@ export class NativeSessionBinding {
     try {
       if (!validId(id)) return;
       this.discardShared(id);
-      fs.rmSync(ownFolder(this.directory, id), { recursive: true, force: true });
+      removeSessionTree(ownFolder(this.directory, id));
     } catch {}
   }
 }

@@ -632,15 +632,22 @@ the variable, so an `npm install` the agent runs uses that cache too.
 
 - OpenCode does not start without a temporary folder it may write: it creates
   `opencode` there and unpacks the terminal UI's native library into it. Every sandboxed
-  launch gets a new, private one (mode 700) as `TMPDIR`, inside a folder it is granted
-  already: the session's own folder `native-sessions/<session id>/tmp-…`, which no other
-  session may write. Earlier ones are removed at the next launch, and with the session.
-  The shared temporary folders (`$TMPDIR`, `/tmp`) are not granted for OpenCode:
-  whoever can write them could plant a link, and a grant would follow it. No folder is
-  shared between sessions, accounts or with an unsandboxed OpenCode. Programs the
-  session starts inherit `TMPDIR`. The path is long (below AgentPier's data directory),
-  so a program that binds a Unix socket below `TMPDIR` can exceed the system's limit
-  of about 100 bytes and fail.
+  session launch gets a new, private one (mode 700) as `TMPDIR`, inside a folder it is
+  granted already: the session's own folder `native-sessions/<session id>/t-XXXXXX`, which
+  no other session may write. Earlier ones are removed at the next launch, and with the
+  session; where none can be created, the launch is refused with that reason. It is not
+  part of a backup, and the storage cleanup does not read it. The shared temporary
+  folders (`$TMPDIR`, `/tmp`) are not granted for OpenCode: whoever can write them could
+  plant a link, and a grant would follow it. No folder is shared between sessions,
+  accounts or with an unsandboxed OpenCode. Programs the session starts inherit
+  `TMPDIR`.
+- **A Unix socket below that `TMPDIR` cannot be bound in a default installation.** A
+  socket path holds at most 104 bytes on macOS (measured under nono 0.79.0 and without
+  it: 104 binds, 105 fails with `EINVAL`). The folder's path is the data directory plus
+  62 bytes, and `~/Library/Application Support/AgentPier` alone is 38 bytes plus the
+  home folder, so it is over the limit already (115 bytes for a home of 15). A program
+  the agent runs that binds a socket there fails (not measured with a particular tool); with `TMPDIR` set to a
+  shorter folder it may write, it works.
 - A profile that reads only the system folders also needs `/dev/null` writable, or
   OpenCode cannot start its processes ("spawn EPERM").
 - A session is a private `opencode serve` on loopback, and its terminal UI and
