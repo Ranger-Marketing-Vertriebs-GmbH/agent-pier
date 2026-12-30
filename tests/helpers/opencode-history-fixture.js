@@ -1,6 +1,6 @@
 // An OpenCode session's history as AgentPier reads it: ProviderHistory with the fake
 // server of 2.7.0 (opencode-server-fixture.js) as the session's running server, and an
-// `opencode` whose `session export` prints the same session once the server is gone.
+// `opencode` whose `serve --stdio` answers from what was stored once that is gone.
 // The recorded session comes from tests/fixtures/opencode2: made with a real 2.7.0 and
 // a scripted model, only the project folder replaced (`/work`).
 import fs from "node:fs";
@@ -40,18 +40,31 @@ export const reply = (id, content = [{ type: "text", text: id }], extra = {}) =>
 const cliSource = `#!${process.execPath}
 import fs from "node:fs";
 import path from "node:path";
+import { fakeOpenCodeServer } from ${JSON.stringify(
+  new URL("./opencode-server-fixture.js", import.meta.url).href,
+)};
 const dir = path.dirname(process.argv[1]);
 const args = process.argv.slice(2);
+const password = process.env.OPENCODE_SERVER_PASSWORD;
 fs.appendFileSync(
   path.join(dir, "calls"),
-  JSON.stringify({ args, cwd: process.cwd(), data: process.env.XDG_DATA_HOME }) + "\\n",
+  JSON.stringify({
+    args,
+    pid: process.pid,
+    protected: /^[0-9a-f]{64}$/.test(password),
+    config: process.env.XDG_CONFIG_HOME,
+    data: process.env.XDG_DATA_HOME,
+  }) + "\\n",
 );
-const file = path.join(dir, args.at(-1) + ".json");
-if (!fs.existsSync(file)) {
-  console.error("Session not found: " + args.at(-1));
-  process.exit(1);
+if (fs.existsSync(path.join(dir, "broken"))) process.exit(1);
+const server = await fakeOpenCodeServer({ password });
+for (const name of fs.readdirSync(dir).filter((name) => name.endsWith(".json"))) {
+  const stored = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+  const session = { permissions: [], forms: [], inbox: [], running: false, ...stored };
+  server.sessions.set(stored.info.id, session);
 }
-process.stdout.write(fs.readFileSync(file));
+process.stdin.resume().once("end", () => process.exit(0));
+console.log(JSON.stringify({ url: server.url }));
 `;
 
 export async function openCodeHistory(t) {
@@ -120,12 +133,14 @@ export async function openCodeHistory(t) {
     history,
     session,
     add,
-    /** The CLI's calls so far, as `{ args, cwd, data }`. */
+    /** The CLI's calls so far, as `{ args, pid, protected, config, data }`. */
     calls,
     /** Points the session's server elsewhere, or nowhere. */
     serve: (next) => (state = next),
-    /** What `session export` prints from now on; the server goes unless `running`. */
-    export({ running = false } = {}) {
+    /** From now on the CLI cannot start a server. */
+    breakCli: () => fs.writeFileSync(path.join(bin, "broken"), ""),
+    /** Stores the sessions as they are; the session's server goes unless `running`. */
+    store({ running = false } = {}) {
       for (const [id, { info, messages }] of server.sessions)
         fs.writeFileSync(
           path.join(bin, `${id}.json`),

@@ -12,12 +12,3 @@ export function openCodeRevert(value) {
   if (typeof value.messageID !== "string" || !value.messageID) throw invalid();
   return value;
 }
-
-/** An export without the messages from the staged undo on. */
-export function activeOpenCodeExport(exported) {
-  const revert = openCodeRevert(exported.info?.revert);
-  if (!revert) return exported;
-  const index = exported.messages.findIndex((message) => message.id === revert.messageID);
-  if (index < 0) throw invalid();
-  return { ...exported, messages: exported.messages.slice(0, index) };
-}

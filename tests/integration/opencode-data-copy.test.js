@@ -319,7 +319,7 @@ test("the built-in local profile's folder is copied the same way", async (t) => 
   assert.equal(listCopies(dataDir).length, 1);
 });
 
-test("the history export copies before it runs the CLI", async (t) => {
+test("a history read copies before it runs the CLI", async (t) => {
   const { root, accounts, account, dataDir } = fixture(t);
   v1Data(dataDir);
   const cli = path.join(root, "bin", "opencode");
@@ -338,6 +338,14 @@ test("the history export copies before it runs the CLI", async (t) => {
   const session = { tool: "opencode", accountId: account.id, cwd: root };
   const seen = await history.opencode(session, []);
   assert.equal(seen.filter((name) => name.includes(".opencode1-")).length, 1);
+  // The server for a read passes the same guard, and a refusal starts none.
+  accounts.prepareData = async () => {
+    throw Object.assign(Error("in use"), { inUse: true });
+  };
+  await assert.rejects(
+    history.openCodeServer(session, () => assert.fail("read")),
+    { inUse: true },
+  );
 });
 
 test("the local account's copies are listed where the guard put them", async (t) => {

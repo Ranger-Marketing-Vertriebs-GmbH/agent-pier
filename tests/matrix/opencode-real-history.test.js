@@ -1,6 +1,6 @@
 // test-runner-timeout-ms: 300000
 // A real OpenCode 2 session as the chat reads it: over its server, and with
-// `session export` once that is gone. Skipped without AGENTPIER_TEST_OPENCODE; the
+// one started for the read once that is gone. Skipped without AGENTPIER_TEST_OPENCODE; the
 // migration also needs an OpenCode 1.19.6 in AGENTPIER_TEST_OPENCODE1.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +25,7 @@ import {
 
 const NATIVE = "ses_history000000000000000000";
 
-test("a real session reads the same over its server and from an export", async (t) => {
+test("a real session reads the same over its server and once that is gone", async (t) => {
   const opencode = await realOpenCode(t);
   if (!opencode) return;
   const server = await opencode.serve();
@@ -266,4 +266,64 @@ test("a session OpenCode 1 made keeps its history and its context", async (t) =>
     messages.slice(0, 4).map(({ role, text }) => [role, text]),
     turns.slice(0, 4),
   );
+});
+
+test("a stopped conversation of any size is read page by page", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const cwd = fs.realpathSync(opencode.work);
+  const root = path.dirname(cwd);
+  const one = (...args) =>
+    new Promise((resolve, reject) =>
+      execFile(
+        opencode.bin,
+        ["--standalone", ...args],
+        { cwd, env: opencode.env, maxBuffer: 1 << 28 },
+        (error, stdout) => (error ? reject(error) : resolve(stdout)),
+      ),
+    );
+  const server = await opencode.serve();
+  await server.client.post("/api/session", { id: NATIVE });
+  await server.stop();
+  // OpenCode's own import is the cheap way to a conversation above the old 64 MB.
+  const { info } = JSON.parse(await one("session", "export", NATIVE));
+  const id = "ses_large00000000000000000000";
+  const filler = "filler ".repeat(8000);
+  const messages = Array.from({ length: 1500 }, (_, i) => ({
+    id: `msg_${String(i).padStart(26, "0")}`,
+    time: { created: info.time.created + i },
+    type: "user",
+    text: `message ${i} ${filler}`,
+  }));
+  const file = path.join(root, "large.json");
+  fs.writeFileSync(file, JSON.stringify({ info: { ...info, id }, messages }));
+  assert.ok(fs.statSync(file).size > 64 * 1024 * 1024);
+  await one("session", "import", file);
+
+  const dataDir = path.join(root, "agentpier");
+  fs.mkdirSync(dataDir, { mode: 0o700 });
+  const history = new ProviderHistory({
+    accounts: { dataDir, prepareData: async () => {} },
+    home: cwd,
+  });
+  history.environment = () => opencode.env;
+  history.executable = () => opencode.bin;
+  t.after(() => history.close());
+  const session = { id: "local", tool: "opencode", accountId: "one", cwd };
+  // Also once the session's folder, a worktree say, is gone.
+  fs.rmSync(cwd, { recursive: true });
+  const seen = [];
+  let state = null;
+  do {
+    const page = await history.readPage(session, id, state);
+    assert.ok(page.messages.length <= 50);
+    seen.unshift(...page.messages.map(({ text }) => Number(text.split(" ")[1])));
+    state = page.next;
+  } while (state && seen.length < 300);
+  assert.equal(seen.length, 300);
+  assert.deepEqual(
+    seen,
+    Array.from({ length: 300 }, (_, i) => 1200 + i),
+  );
+  assert.equal(history.openCodeJobs.size, 0);
 });

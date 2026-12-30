@@ -48,11 +48,12 @@ home, or the owning service (for example the `ProviderHistory` instance for `his
 
 ## One-shot commands
 
-AgentPier runs a CLI for more than sessions: sign-in status, sign-in, history exports,
+AgentPier runs a CLI for more than sessions: sign-in status, sign-in, session lists,
 headless turns, plugin changes and updates. OpenCode 2 starts a per-user background
 service for a plain command, so every form AgentPier runs is listed in `oneShot` in
 `opencode/definition.js`, with `--standalone` where the command talks to a server
-([CLI updates](cli-updates.md#opencode-2)). Add a new OpenCode command there. Each run
+([CLI updates](cli-updates.md#opencode-2)). Add a new OpenCode command there. The history
+of a stopped session is read over a server of its own (`readServerArgs`). Each run
 on an account's data passes `prepareData` first (below).
 
 ## Definition

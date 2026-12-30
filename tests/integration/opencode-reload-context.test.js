@@ -16,7 +16,7 @@ test("a reload gets the latest model, over the server and from an export", async
   const f = await openCodeHistory(t);
   f.add({}, [answered("a", "old-model"), user("next"), answered("b", "new-model")]);
   assert.equal(await modelOf(f), "spike/new-model");
-  f.export();
+  f.store();
   assert.equal(await modelOf(f), "spike/new-model");
 });
 

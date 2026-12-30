@@ -145,7 +145,6 @@ test("every driver provides prepareRequests, shellToolName and startupDialogs", 
 test("every driver provides the history methods", () => {
   const methods = [
     "list",
-    "read",
     "readPage",
     "readReloadContext",
     "normalize",

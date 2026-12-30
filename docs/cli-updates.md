@@ -105,7 +105,7 @@ OpenCode 2 runs one background service per user on a fixed port, which the separ
 
 ### OpenCode 1 data copies
 
-OpenCode 2 migrates an OpenCode 1 database (`opencode.db`) in place on its first use by any command, and OpenCode offers no way back. Before AgentPier runs an OpenCode 2 binary on data that is not migrated yet, it copies the account's whole OpenCode data folder once: a session start or reload, a sign-in, the sign-in status check, the history export of a stopped session, a plugin command and **Update CLI** all pass the same guard. A database counts as not migrated while it has no `session_v2` table; an account without data needs no copy. If OpenCode 1 wrote to the database after a copy was made, the next OpenCode 2 run makes a further one.
+OpenCode 2 migrates an OpenCode 1 database (`opencode.db`) in place on its first use by any command, and OpenCode offers no way back. Before AgentPier runs an OpenCode 2 binary on data that is not migrated yet, it copies the account's whole OpenCode data folder once: a session start or reload, a sign-in, the sign-in status check, reading the history of a stopped session, a plugin command and **Update CLI** all pass the same guard. A database counts as not migrated while it has no `session_v2` table; an account without data needs no copy. If OpenCode 1 wrote to the database after a copy was made, the next OpenCode 2 run makes a further one.
 
 The copy lies beside the data folder and is named after it with the date (`-2`, `-3`, … for further copies of the same day):
 
