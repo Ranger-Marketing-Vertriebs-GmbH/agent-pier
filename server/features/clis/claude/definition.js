@@ -13,7 +13,7 @@ const definition = {
   },
   updateArgs: ["update"],
   minVersion: "2.1.340",
-  // Unpacks native libraries when it starts (server/lib/unpack-folder.js).
+  // Unpacks a native library when a feature needs it (server/lib/unpack-folder.js).
   bunBinary: true,
   launchModes: {
     default: [],

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { linkedFolderTargets } from "../linked-folders.js";
 import { ownedDirectory } from "../owned-directory.js";
+import { sessionTemporaryFolder } from "../session-temporary.js";
 
 // sockaddr_un holds 104 bytes on macOS; Claude Code keeps its socket paths below that.
 const SOCKET_PATH_LIMIT = 103;
@@ -68,8 +69,12 @@ export function sharedFolderGrants(env = {}) {
  * folder is created here, because the CLI could not create it inside the sandbox
  * either, and granted for binding and connecting sockets directly inside it. A folder
  * another user owns is left alone: Claude Code refuses it as well.
+ *
+ * Claude Code carries native libraries (voice, computer use) that Bun unpacks when a
+ * feature first loads one; a session of its own folder keeps them from other sessions
+ * (sessionTemporaryFolder). Its other temporary files stay where they were.
  */
-export function sandboxLaunch(
+export async function sandboxLaunch(
   launch,
   { uid = process.getuid?.() ?? 0, ensure = ownedDirectory } = {},
 ) {
@@ -80,6 +85,13 @@ export function sandboxLaunch(
       .map((directory) => ({ access: "socket-dir-bind", path: directory })),
     ...sharedFolderGrants(launch.env),
   ];
-  if (!grants.length) return launch;
-  return { ...launch, sandboxGrants: [...(launch.sandboxGrants || []), ...grants] };
+  const unpack = await sessionTemporaryFolder(launch.env, uid);
+  if (!grants.length && !unpack) return launch;
+  return {
+    ...launch,
+    ...(unpack ? { env: { ...launch.env, BUN_TMPDIR: unpack } } : {}),
+    ...(grants.length
+      ? { sandboxGrants: [...(launch.sandboxGrants || []), ...grants] }
+      : {}),
+  };
 }

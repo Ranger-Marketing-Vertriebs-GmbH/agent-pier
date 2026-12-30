@@ -1,5 +1,6 @@
 import path from "node:path";
 import { privateDirectory } from "../../../lib/storage.js";
+import { unpackEnvironment } from "../../../lib/unpack-folder.js";
 
 /** Environment that keeps one account's Claude Code state under `root`. */
 export function profileEnv(root) {
@@ -19,3 +20,7 @@ export function parseAuthStatus(stdout) {
   if (status.loggedIn === false) return "unauthenticated";
   return "unknown";
 }
+
+// As for OpenCode: outside a sandbox its libraries are unpacked into AgentPier's own
+// folder, in one into the session's (sandbox.js).
+export { unpackEnvironment as hostEnvironment };
