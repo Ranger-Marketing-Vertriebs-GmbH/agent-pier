@@ -49,6 +49,8 @@ export const configFiles = [
   "tui.json",
   "tui.jsonc",
 ];
+// The shared keys that hold a list; every other one holds a map.
+export const sharedLists = ["plugin", "plugins"];
 export const sharedDocuments = (root) =>
   configFiles.map((name) => ({
     file: path.join(root, name),

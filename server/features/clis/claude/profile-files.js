@@ -25,6 +25,8 @@ export const backupAllowlist = {
   },
 };
 export const configFiles = ["settings.json"];
+// The shared keys that hold a list; every other one holds a map.
+export const sharedLists = [];
 export const sharedDocuments = (root, env) => [
   {
     file: env.CLAUDE_CONFIG_DIR
