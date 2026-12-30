@@ -42,6 +42,58 @@ const shapes = {
   },
 };
 
+test("a malformed section in one file never deletes the servers of another", async (t) => {
+  const f = await applicationFixture(t);
+  const { accounts, sharedProfiles } = f.application;
+  const account = accounts.create({ name: "Managed", tool: "opencode" });
+  const launch = () => sharedProfiles.prepare(accounts.get(account.id), {});
+  const folder = path.join(f.home, ".config/opencode");
+  const theirs = path.join(accounts.environment(account.id).XDG_CONFIG_HOME, "opencode");
+  const write = (root, name, value) =>
+    fs.writeFileSync(path.join(root, name), JSON.stringify(value));
+  const read = (root, name) => JSON.parse(fs.readFileSync(path.join(root, name), "utf8"));
+  const server = (command) => ({ type: "local", command: [command] });
+  const mcp = { old: server("old"), servers: { mine: server("mine") } };
+  fs.mkdirSync(folder, { recursive: true });
+  const valid = { mcp, plugins: ["a-plugin"], agents: { helper: { mode: "subagent" } } };
+  const intact = (step) => {
+    for (const root of [folder, theirs]) {
+      const { mcp, plugins, agents } = read(root, "opencode.jsonc");
+      assert.deepEqual({ mcp, plugins, agents }, valid, step);
+    }
+    const { mcp, plugins, agents } = read(folder, "opencode.json");
+    assert.deepEqual({ mcp, plugins, agents }, valid, step);
+  };
+  const slips = [
+    { mcp: null, plugins: null, agents: null },
+    { mcp: "x", plugins: "x", agents: ["x"] },
+    { mcp: { old: server("old"), servers: null } },
+    { mcp: { old: null, servers: { mine: null } }, agents: { helper: null } },
+  ];
+  write(folder, "opencode.json", valid);
+  for (const slip of slips) {
+    // The first round is the first import, the others are later syncs.
+    write(folder, "opencode.jsonc", slip);
+    launch();
+    intact(`shared ${JSON.stringify(slip)}`);
+    launch();
+    intact("again");
+  }
+  for (const slip of slips) {
+    for (const name of ["opencode.json", "opencode.jsonc"])
+      if (fs.existsSync(path.join(theirs, name)))
+        write(theirs, name, { ...valid, ...slip });
+    launch();
+    intact(`account ${JSON.stringify(slip)}`);
+  }
+  // A removal is still one.
+  const { old: _old, ...rest } = mcp;
+  for (const name of ["opencode.json", "opencode.jsonc"])
+    write(folder, name, { ...valid, mcp: rest });
+  launch();
+  assert.deepEqual(read(theirs, "opencode.jsonc").mcp, rest);
+});
+
 async function fixture(t, tool) {
   const f = await applicationFixture(t);
   const { accounts, sharedProfiles } = f.application;

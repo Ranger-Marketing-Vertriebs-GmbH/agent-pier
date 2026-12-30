@@ -6,6 +6,7 @@ import {
   readShared,
   applyShared,
   mergeShared,
+  repaired,
   documents,
 } from "./configuration.js";
 import {
@@ -138,16 +139,15 @@ export class SharedCliProfiles {
       const source = this.location(account, account.id === id);
       if (!source) continue;
       const conflicts = [];
-      const current = readShared(target),
-        incoming = keepOwned(
-          withoutForeignEntries(
-            rebaseExtensions(readShared(source), source, target),
-            this.accounts.dataDir,
-            current,
-          ),
-          current,
-          owned,
+      const shared = readShared(target),
+        own = withoutForeignEntries(
+          rebaseExtensions(readShared(source), source, target),
+          this.accounts.dataDir,
+          shared,
         );
+      // What one side has in the wrong type neither deletes nor hides the other's.
+      const current = repaired(shared, own, account.tool),
+        incoming = keepOwned(repaired(own, current, account.tool), current, owned);
       const saved = (state[account.id] ||= { profiles: {}, conflicts: [] });
       const previous = saved.profiles[source.root];
       if (previous) {
