@@ -1,10 +1,10 @@
 import path from "node:path";
-import { privateDirectory } from "../../../lib/storage.js";
 import { unpackEnvironment } from "../../../lib/unpack-folder.js";
+import { accountFolder } from "../account-folder.js";
 
 /** Environment that keeps one account's Claude Code state under `root`. */
 export function profileEnv(root) {
-  const dir = privateDirectory(path.join(root, "claude"));
+  const dir = accountFolder(root, "claude");
   return { CLAUDE_CONFIG_DIR: dir, CLAUDE_SECURESTORAGE_CONFIG_DIR: dir };
 }
 

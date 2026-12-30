@@ -7,6 +7,7 @@ import { merge } from "./configuration.js";
 import { cliDriver } from "../clis/drivers.js";
 import { SHARED_FOLDERS } from "../clis/linked-folders.js";
 import { problem, readJSON, writePrivate } from "../../lib/storage.js";
+import { holdFolderSync } from "../assistants/project-open.js";
 
 export function assetDirectories(tool) {
   return [...SHARED_FOLDERS, ...cliDriver(tool).profileFiles.assetDirectories];
@@ -138,8 +139,17 @@ export function linkAssets(source, target) {
       if (fs.realpathSync(to) === fs.realpathSync(from)) continue;
       throw problem(serverMessages.cliProfiles.unexpectedDirectory, 409);
     }
-    if (info) fs.renameSync(to, `${to}.before-sharing-${randomUUID()}`);
-    fs.symlinkSync(from, to, "dir");
+    // The account's sessions may write the folder these entries are in.
+    const parent = path.relative(target.boundary, path.dirname(to));
+    const held = holdFolderSync(path.join(fs.realpathSync(target.boundary), parent));
+    try {
+      const entry = path.basename(to);
+      if (info)
+        fs.renameSync(held.at(entry), held.at(`${entry}.before-sharing-${randomUUID()}`));
+      fs.symlinkSync(from, held.at(entry), "dir");
+    } finally {
+      held.close();
+    }
   }
 }
 

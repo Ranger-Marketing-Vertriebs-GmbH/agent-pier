@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
@@ -70,6 +71,23 @@ function fixture(t, { version } = {}) {
     accounts.command(id, { opencode: "/usr/local/bin/opencode" });
   return { root, home, accounts, account, dataDir, launch };
 }
+
+test("a file of the copy that has another name elsewhere keeps its mode", async (t) => {
+  const { root, dataDir, launch } = fixture(t);
+  v1Data(dataDir);
+  const outside = path.join(root, "outside");
+  fs.writeFileSync(outside, "x");
+  fs.chmodSync(outside, 0o644);
+  const { cp } = fsp;
+  // The account's sessions may write beside its data, where the copy is made.
+  t.mock.method(fsp, "cp", async (from, to, options) => {
+    await cp(from, to, options);
+    fs.linkSync(outside, path.join(to, "planted"));
+  });
+  await launch();
+  assert.equal(listCopies(dataDir).length, 1);
+  assert.equal(fs.statSync(outside).mode & 0o777, 0o644);
+});
 
 test("an OpenCode 1 database gets one copy before the launch", async (t) => {
   const { dataDir, launch } = fixture(t);

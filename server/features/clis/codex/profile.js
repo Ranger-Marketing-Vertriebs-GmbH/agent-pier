@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { privateDirectory, writePrivate } from "../../../lib/storage.js";
+import { readJSON, writePrivate } from "../../../lib/storage.js";
+import { accountFolder } from "../account-folder.js";
 import {
   codexCredentialStoreArgs,
   codexCredentialStoreConfig,
@@ -10,7 +11,7 @@ import {
 
 /** Environment that keeps one account's Codex state under `root`. */
 export function profileEnv(root) {
-  return { CODEX_HOME: privateDirectory(path.join(root, "codex")) };
+  return { CODEX_HOME: accountFolder(root, "codex") };
 }
 
 export function configRoot(env, home) {
@@ -37,13 +38,14 @@ export function parseAuthStatus(stdout, stderr, exitCode) {
  * (see codex-credential-stores.js) and the API key in auth.json.
  * seedProfile(root, { apiKey, providerSelected }): a new account's file stores, and
  * its API key unless a provider serves it. storeApiKey(root, apiKey, {
- * providerSelected }): a rotated key, likewise. args(): the command-line overrides
+ * providerSelected }): a rotated key, likewise. removeApiKey(root): takes the key out,
+ * a ChatGPT login beside it stays. args(): the command-line overrides
  * every Codex process of the account takes. pin(launch, profileDir): repairs the
  * file stores in the launch's CODEX_HOME.
  */
 export const credentials = {
   seedProfile(root, { apiKey, providerSelected }) {
-    const dir = privateDirectory(path.join(root, "codex"));
+    const dir = accountFolder(root, "codex");
     fs.writeFileSync(path.join(dir, "config.toml"), codexCredentialStoreConfig(), {
       mode: 0o600,
     });
@@ -52,9 +54,20 @@ export const credentials = {
   },
   storeApiKey(root, apiKey, { providerSelected }) {
     if (!providerSelected)
-      writePrivate(path.join(root, "codex/auth.json"), {
+      writePrivate(path.join(accountFolder(root, "codex"), "auth.json"), {
         OPENAI_API_KEY: apiKey,
       });
+  },
+  removeApiKey(root) {
+    const file = path.join(accountFolder(root, "codex"), "auth.json");
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return;
+    // Codex writes a file; the login behind a link is not this account's to copy.
+    const auth = stat.isFile() ? readJSON(file, null) : { OPENAI_API_KEY: "" };
+    if (!auth || typeof auth.OPENAI_API_KEY !== "string") return;
+    const { OPENAI_API_KEY: _key, ...remaining } = auth;
+    if (Object.keys(remaining).length) writePrivate(file, remaining);
+    else fs.rmSync(file, { force: true });
   },
   args: codexCredentialStoreArgs,
   pin(launch, profileDir) {

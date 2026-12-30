@@ -161,11 +161,51 @@ for (const [name, remove] of [
 
 test("a large removal lets other work run", async (t) => {
   const { root } = tree(t);
+  // Work queued like the removal's own turns, so no clock decides.
   let turns = 0;
-  const tick = setInterval(() => turns++, 0);
+  let done = false;
+  const tick = () => {
+    turns++;
+    if (!done) setImmediate(tick);
+  };
+  setImmediate(tick);
   await removeTree(root, "session");
-  clearInterval(tick);
-  assert.ok(turns > 0);
+  done = true;
+  assert.ok(turns > 1);
+});
+
+test("only the folder that was looked at is removed", async (t) => {
+  const { root, session, victim } = tree(t);
+  const { dev, ino } = fs.lstatSync(session, { bigint: true });
+  const expect = { dev: String(dev), ino: String(ino) };
+  const replace = () => {
+    fs.renameSync(session, `${session}.moved`);
+    fs.mkdirSync(session);
+    fs.writeFileSync(path.join(session, "keep"), "keep");
+  };
+  replace();
+  await assert.rejects(removeTree(root, "session", { expect }), { code: "ESTALE" });
+  assert.throws(() => removeTreeSync(root, "session", { expect }), { code: "ESTALE" });
+  assert.deepEqual(fs.readdirSync(session), ["keep"]);
+  // Also when it is replaced after the look, before the folder is opened.
+  fs.rmSync(session, { recursive: true });
+  fs.renameSync(`${session}.moved`, session);
+  const real = fs.lstatSync;
+  let done = false;
+  t.mock.method(fs, "lstatSync", (file, ...rest) => {
+    const stat = real(file, ...rest);
+    if (!done && String(file).endsWith("/session")) {
+      done = true;
+      replace();
+    }
+    return stat;
+  });
+  await assert.rejects(removeTree(root, "session", { expect }), { code: "ESTALE" });
+  assert.deepEqual(fs.readdirSync(session), ["keep"]);
+  t.mock.restoreAll();
+  await removeTree(root, "session.moved", { expect });
+  assert.equal(fs.existsSync(`${session}.moved`), false);
+  untouched(victim);
 });
 
 test(

@@ -125,6 +125,30 @@ test("a partial rm leaves a failed record that retry finishes", async (t) => {
   });
 });
 
+test("a folder put in place of the checked one stays", async (t) => {
+  quietLog(t);
+  const f = await setup(t);
+  const report = await f.deletion.preflight(f.app);
+  const { refusedFolder } = f.deletion.probes;
+  let armed = true;
+  // The last step before the removal, which looks for mounts and takes its time.
+  f.deletion.probes.refusedFolder = async (...args) => {
+    const refused = await refusedFolder(...args);
+    if (armed && new Error().stack.includes("#removeFolder")) {
+      armed = false;
+      fs.renameSync(f.app, `${f.app}.moved`);
+      fs.mkdirSync(f.app);
+      fs.writeFileSync(path.join(f.app, "keep"), "keep");
+    }
+    return refused;
+  };
+  await f.deletion.start({ path: f.app, token: report.token, name: report.name }, owner);
+  await f.deletion.settled(f.app);
+  assert.equal(armed, false);
+  assert.equal(f.memory.deletions.get(f.app).error, "PROJECT_FOLDER_CHANGED");
+  assert.deepEqual(fs.readdirSync(f.app), ["keep"]);
+});
+
 test("a missing folder needs no name and skips the folder step", async (t) => {
   const f = await setup(t);
   fs.rmSync(f.app, { recursive: true });

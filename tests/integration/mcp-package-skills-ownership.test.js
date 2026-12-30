@@ -91,7 +91,7 @@ test("a failed swap restores the copy and keeps its record", async (t) => {
   const rename = fs.renameSync;
   t.mock.method(fs, "renameSync", (from, to) => {
     if (
-      to === skillDir(s) &&
+      path.basename(to) === path.basename(skillDir(s)) &&
       path.basename(from).startsWith(".reverse-it-") &&
       !from.endsWith("-old")
     )

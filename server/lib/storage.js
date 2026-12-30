@@ -2,6 +2,7 @@ import { serverMessages } from "./i18n/de.js";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { openUpFolder, unlinkedPath } from "./held-folder.js";
 export function privateDirectory(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
@@ -28,8 +29,27 @@ export function privateFolder(folder, unsafe = () => new Error("Unsafe private f
     (process.getuid && stat.uid !== process.getuid())
   )
     throw unsafe();
-  fs.chmodSync(folder, 0o700);
+  if ((stat.mode & 0o7777) !== 0o700) ownerOnly(folder, stat);
   return folder;
+}
+// Changes the folder it opened, never what a link put in its place meanwhile names.
+function ownerOnly(folder, stat) {
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  } catch (error) {
+    if (error.code !== "EACCES") throw error;
+    // Nobody may read it: open it up by name first.
+    const real = fs.realpathSync(path.dirname(folder));
+    openUpFolder(unlinkedPath(path.join(real, path.basename(folder))), stat);
+    fd = fs.openSync(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+  }
+  try {
+    fs.fchmodSync(fd, 0o700);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 /**
  * Write text to a private file in an existing folder: a fresh exclusive temp name

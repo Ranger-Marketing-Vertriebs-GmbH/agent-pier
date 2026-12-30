@@ -90,15 +90,6 @@ export function detectTools(
 }
 // The driver's credential stores of a coding CLI, or null (other CLIs, the shell).
 const credentialsOf = (tool) => (isCodingCli(tool) ? cliDriver(tool).credentials : null);
-function removeCodexApiKey(root) {
-  const file = path.join(root, "codex/auth.json");
-  const auth = readJSON(file, null);
-  if (!auth || typeof auth.OPENAI_API_KEY !== "string") return;
-  const remaining = { ...auth };
-  delete remaining.OPENAI_API_KEY;
-  if (Object.keys(remaining).length) writePrivate(file, remaining);
-  else fs.rmSync(file, { force: true });
-}
 function validApiKey(apiKey) {
   if (
     apiKey !== undefined &&
@@ -305,7 +296,7 @@ export class AccountStore {
       fs.rmSync(path.join(root, "secret.json"), { force: true });
       a.hasSecret = false;
     }
-    if (removeApiKey || selection) removeCodexApiKey(root);
+    if (removeApiKey || selection) credentialsOf(a.tool)?.removeApiKey(root);
     if (key) {
       this.writeSecret(id, key, options);
       credentialsOf(a.tool)?.storeApiKey(root, key, { providerSelected: !!selection });

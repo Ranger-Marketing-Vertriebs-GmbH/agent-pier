@@ -1,9 +1,11 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
+import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { safeGitArgs } from "../../lib/git-command.js";
 import { createDirectory } from "../../lib/directories.js";
+import { removeTree } from "../../lib/remove-tree.js";
 import { projectScope } from "../memory/project-scope.js";
 import { assistantProblem } from "../assistants/assistant-validation.js";
 
@@ -135,7 +137,9 @@ export async function createProjectFolder({
       console.error(`${label} rollback left a replaced folder in place.`);
       return;
     }
-    await fs.rm(target, { recursive: true, force: true }).catch(() => {});
+    await removeTree(path.dirname(target), path.basename(target), { expect: made }).catch(
+      () => {},
+    );
   };
   try {
     // The folder must still be the one this call made, never a link put in its place.

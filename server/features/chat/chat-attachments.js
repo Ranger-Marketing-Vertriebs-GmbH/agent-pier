@@ -5,7 +5,8 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { removeTree } from "../../lib/remove-tree.js";
-import { privateDirectory, problem } from "../../lib/storage.js";
+import { privateDirectory, privateFolder, problem } from "../../lib/storage.js";
+import { inFolder } from "../assistants/project-open.js";
 import { rasterType } from "./chat-images.js";
 import { removeAttachmentTree } from "./chat-attachment-cleanup.js";
 
@@ -105,19 +106,21 @@ export class ChatAttachments {
     if (!Buffer.isBuffer(body)) throw problem(copy.invalidBody);
     if (body.length > 10 * 1024 * 1024) throw problem(copy.tooLarge, 413);
     await makeRoom(folder);
-    privateDirectory(folder);
-    const directory = await fs.mkdtemp(path.join(folder, "file-"));
-    const file = path.join(directory, name);
+    // The session may write `folder`: nothing is written through a link there.
+    await fs.mkdir(path.dirname(folder), { recursive: true, mode: 0o700 });
+    privateFolder(folder, () => problem(copy.unavailable, 409));
+    const real = path.join(realpathSync(path.dirname(folder)), path.basename(folder));
+    const own = `file-${randomBytes(6).toString("hex")}`;
+    await inFolder(real, async (at) => fs.mkdir(await at(own), { mode: 0o700 }));
     try {
-      await fs.writeFile(file, body, { flag: "wx", mode: 0o600 });
-    } catch (error) {
-      await removeTree(
-        path.dirname(folder),
-        path.join(path.basename(folder), path.basename(directory)),
+      await inFolder(path.join(real, own), async (at) =>
+        fs.writeFile(await at(name), body, { flag: "wx", mode: 0o600 }),
       );
+    } catch (error) {
+      await removeTree(path.dirname(folder), path.join(path.basename(folder), own));
       throw error;
     }
-    return { name, path: file, size: body.length };
+    return { name, path: path.join(folder, own, name), size: body.length };
   }
 
   async directoryFor(id) {
