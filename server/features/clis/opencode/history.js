@@ -40,12 +40,13 @@ export const readPage = readOpenCodePage;
 /**
  * What a launch takes for the observed or shown `provider/model`: with a provider
  * connection the model's id in that connection, and nothing for another provider's model.
- * A `#variant` stays out: OpenCode keeps it with the conversation.
+ * A `#variant` goes along without a connection, for a conversation that has no model of
+ * its own yet; any other keeps its variant itself.
  */
 export function launchModel(session, shown) {
   const modelId = shown?.replace(/#[^#/]*$/, "");
   const own = session.provider?.cliModelId?.split("/")[0];
-  if (!own || !modelId) return modelId;
+  if (!own || !modelId) return /#[\w.-]{1,100}$/.test(shown) ? shown : modelId;
   return modelId.startsWith(`${own}/`) ? modelId.slice(own.length + 1) : null;
 }
 

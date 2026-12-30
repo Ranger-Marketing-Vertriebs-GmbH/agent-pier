@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveReloadModel } from "../../server/application/session-reload-model.js";
+import { launchModel } from "../../server/features/clis/opencode/history.js";
 
 const resolve = (tool, displayedModel, observedModel, options = {}) =>
   resolveReloadModel({ tool, displayedModel, observedModel, ...options });
@@ -24,6 +25,17 @@ test("Claude labels without a minor version need the exact version or a dated re
     resolve("claude", "Opus 4.6", "claude-opus-4-6").modelId,
     "claude-opus-4-6",
   );
+});
+
+test("an OpenCode model keeps its variant, shown or as the session's own", () => {
+  assert.equal(resolve("opencode", "a/b#high").modelId, "a/b#high");
+  assert.equal(
+    resolve("opencode", null, null, { fallbackModel: "a/b#high" }).modelId,
+    "a/b#high",
+  );
+  assert.equal(launchModel({}, "a/b#high"), "a/b#high");
+  assert.equal(launchModel({}, "a/b#not one"), "a/b");
+  assert.equal(launchModel({ provider: { cliModelId: "hub/x" } }, "hub/x#high"), "x");
 });
 
 test("Codex effort display uses exact model and known effort values only", () => {

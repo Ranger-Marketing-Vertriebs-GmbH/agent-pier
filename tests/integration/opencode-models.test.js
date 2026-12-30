@@ -146,6 +146,16 @@ test("a model's variants are shown, listed and chosen", async (t) => {
   assert.deepEqual(f.sent.at(-1)[2], { providerID: "spike", id: "two", variant: "high" });
 });
 
+test("the variant in use is listed beyond the first twenty", async (t) => {
+  const f = await setup(t);
+  f.server.models[1].variants = Array.from({ length: 30 }, (_, i) => ({ id: `v${i}` }));
+  const { info } = f.server.sessions.get(SESSION);
+  info.model = { providerID: "spike", id: "two", variant: "v25" };
+  const { options, selected } = (await f.models.open("s1")).picker;
+  assert.equal(options.length, 23);
+  assert.equal(selected, "spike/two#v25");
+});
+
 test("a caller with the session lock gets the model the server says now", async (t) => {
   const f = await setup(t);
   assert.equal(await f.models.shown(f.record, ""), "spike/one");

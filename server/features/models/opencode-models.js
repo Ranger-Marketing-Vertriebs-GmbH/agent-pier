@@ -28,15 +28,18 @@ const modelOf = ({ providerID, id, name, variant } = {}) =>
         ...(isId(variant) && variant !== "default" && { variant }),
       }
     : null;
-/** A listed model on its own and with each of its variants (reasoning levels). */
+/**
+ * A listed model on its own and with each of its variants (reasoning levels); those over
+ * the limit are `hidden` and shown only while in use.
+ */
 function choicesOf(listed) {
   const model = modelOf(listed);
   if (!model) return [];
   const variants = Array.isArray(listed.variants) ? listed.variants : [];
   const named = variants
-    .slice(0, MAX_VARIANTS)
     .map((variant) => modelOf({ ...listed, variant: variant?.id }))
-    .filter((choice) => choice.variant);
+    .filter((choice) => choice.variant)
+    .map((choice, index) => ({ ...choice, hidden: index >= MAX_VARIANTS }));
   return [model, ...named];
 }
 const changed = () => problem(serverMessages.models.pickerChangedReopen, 409);
@@ -53,13 +56,13 @@ export class OpenCodeModels {
     this.known = new Map();
   }
   /** The server of a running session and its OpenCode session id, or null. */
-  async server(session) {
+  async server(session, timeoutMs = READ_TIMEOUT_MS) {
     if (session.status !== "running") return null;
     const state = this.serverState(session.id);
     const id = state && (await this.bindings.resolve(session))?.id;
     if (!id) return null;
     const client = openCodeClient(state);
-    const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+    const signal = AbortSignal.timeout(timeoutMs);
     const folder = `location%5Bdirectory%5D=${encodeURIComponent(session.cwd)}`;
     return {
       /** The session's model; without a choice of its own, the default one. */
@@ -80,11 +83,11 @@ export class OpenCodeModels {
     };
   }
   /** The state the model control shows, the model read now where the server answers. */
-  async state(session) {
+  async state(session, { timeoutMs } = {}) {
     const id = session.id;
     let live = null;
     try {
-      live = await (await this.server(session))?.current();
+      live = await (await this.server(session, timeoutMs))?.current();
     } catch {
       // Gone or not answering yet: the model shown last stays.
     }
@@ -103,6 +106,7 @@ export class OpenCodeModels {
   menu({ token, models, query }, currentModel) {
     const wanted = query.toLowerCase();
     const options = models
+      .filter((model) => !model.hidden || label(model) === currentModel)
       .filter((model) => `${label(model)} ${model.name}`.toLowerCase().includes(wanted))
       .map((model) => ({
         id: label(model),
