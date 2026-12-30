@@ -365,10 +365,14 @@ export class ExtensionsStore {
       rename(item.path, old);
       rename(staging, item.path);
     } catch (error) {
-      worded(() => {
-        if (!fs.existsSync(item.path) && fs.existsSync(old)) rename(old, item.path);
-        removeSkillFolder(boundary, staging);
-      }, serverMessages.extensions.skillSaveFailed);
+      const { skillSaveFailed, skillRollbackFailed } = serverMessages.extensions;
+      worded(
+        () => {
+          if (!fs.existsSync(item.path) && fs.existsSync(old)) rename(old, item.path);
+        },
+        skillRollbackFailed(path.basename(old)),
+      );
+      worded(() => removeSkillFolder(boundary, staging), skillSaveFailed);
       throw error.status ? error : problem(serverMessages.extensions.skillSaveFailed);
     } finally {
       close();

@@ -11,10 +11,7 @@ import { profileLocation } from "../features/cli-profiles/configuration.js";
 import { cliDefinition, isCodingCli } from "../features/clis/catalog.js";
 import { cliDriver } from "../features/clis/drivers.js";
 import { addGrant } from "../features/nono/sandbox-grants.js";
-import {
-  markEarlierSessions,
-  markSandboxed,
-} from "../features/accounts/sandbox-marker.js";
+import { markSandboxed } from "../features/accounts/sandbox-marker.js";
 import { sessionHolder } from "../features/providers/model-access.js";
 import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
 import { talkAgentIds } from "../features/session-talk/live-topics.js";
@@ -505,14 +502,8 @@ export function createSessionLifecycle(services) {
       chat.initialize(session, pinnedId, "automatic");
     return session;
   }
-  /** What the stored sessions leave to be done before anything new starts. */
-  async function restoreSessions() {
-    markEarlierSessions(accounts, await sessions.list());
-    await services.reload.initialize();
-  }
   return {
     launch,
-    restoreSessions,
     activeFor,
     mutateAccount,
     withAccountUsage,

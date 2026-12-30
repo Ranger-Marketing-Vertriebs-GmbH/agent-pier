@@ -58,10 +58,14 @@ function ownPlugins(args) {
   return names;
 }
 
+const PLUGIN_FOLDERS = 200;
 /** The plugins the account's settings enable, as Claude Code identifies them. */
 function enabledPlugins(config) {
-  const listed = readObject(path.join(config, "settings.json")).enabledPlugins ?? {};
-  return Object.keys(listed).filter((id) => listed[id] && id.length <= 200);
+  const listed = readObject(path.join(config, "settings.json")).enabledPlugins;
+  if (!listed || typeof listed !== "object" || Array.isArray(listed)) return [];
+  const enabled = Object.keys(listed).filter((id) => listed[id] && id.length <= 200);
+  // The session can write the list; each entry costs every launch a folder.
+  return enabled.slice(0, PLUGIN_FOLDERS);
 }
 
 /**

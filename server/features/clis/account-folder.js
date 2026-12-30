@@ -36,8 +36,8 @@ function linkTarget(folder) {
 export function accountFolder(root, name, owner = {}) {
   const { base = root, name: account = path.basename(base), links = {} } = owner;
   const target = path.join(root, name);
-  const refused = () =>
-    sandboxRefusal(serverMessages.accounts.folderReplaced(account, name), 409);
+  const refused = (message) => () => sandboxRefusal(message(account, name), 409);
+  const { folderReplaced, folderUnusable } = serverMessages.accounts;
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });
   let folder = base;
   for (const step of path.relative(base, target).split(path.sep)) {
@@ -46,7 +46,7 @@ export function accountFolder(root, name, owner = {}) {
     if (link !== null && links === true) return privateDirectory(target);
     // Used as it is: a session could still swap the link before a change of its mode.
     if (link !== null && links[path.relative(base, folder)] === link) continue;
-    privateFolder(folder, refused);
+    privateFolder(folder, refused(link === null ? folderUnusable : folderReplaced));
   }
   return target;
 }
