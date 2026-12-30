@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { oneShot } from "../../server/features/clis/opencode/definition.js";
 import { parseAuthStatus } from "../../server/features/clis/opencode/profile.js";
 import { run } from "../helpers/cli-contract.js";
-import { OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
+import { OTHER_MODEL, VARIANT, realOpenCode } from "../helpers/opencode-real.js";
 
 async function until(check, what, timeout = 30000) {
   for (const deadline = Date.now() + timeout; Date.now() < deadline;) {
@@ -131,6 +131,17 @@ test("a prompt streams events; history, model switch and interrupt", async (t) =
     "a request with the other model",
   );
   await until(async () => !(await activeIds(server)).includes(chat.id), "idle");
+  // The model control lists a model's variants and switches to one.
+  const folder = encodeURIComponent(opencode.work);
+  const { data: models } = await server.client.get(
+    `/api/model?location%5Bdirectory%5D=${folder}`,
+  );
+  const variants = models.find(({ id }) => id === OTHER_MODEL.id).variants;
+  assert.ok(variants.some(({ id }) => id === VARIANT));
+  await server.client.post(`${chat.at}/model`, {
+    model: { ...OTHER_MODEL, variant: VARIANT },
+  });
+  assert.equal((await chat.get()).model.variant, VARIANT);
 
   await chat.prompt("SLOW interrupt me");
   await until(async () => (await activeIds(server)).includes(chat.id), "busy");

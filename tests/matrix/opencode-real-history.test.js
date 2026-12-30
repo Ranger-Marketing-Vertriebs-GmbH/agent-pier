@@ -231,7 +231,7 @@ test("a session OpenCode 1 made keeps its history and its context", async (t) =>
       const child = execFile(
         path.resolve(process.env.AGENTPIER_TEST_OPENCODE1),
         ["run", "--format", "json", ...args],
-        { env: opencode.env, cwd, timeout: 90_000 },
+        { env: opencode.env1, cwd, timeout: 90_000 },
         (error, stdout) => (error ? reject(error) : resolve(stdout)),
       );
       child.stdin.end(prompt);

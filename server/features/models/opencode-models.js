@@ -10,15 +10,35 @@ const READ_TIMEOUT_MS = 5000;
 const MAX_QUERY = 80;
 const MAX_ID = 300;
 const MAX_NAME = 200;
+const MAX_VARIANTS = 20;
 
-const label = (model) => `${model.providerID}/${model.id}`;
+/** `provider/model`, with OpenCode's own `#variant` behind it. */
+const label = ({ providerID, id, variant }) =>
+  `${providerID}/${id}${variant ? `#${variant}` : ""}`;
 const isId = (value) =>
   typeof value === "string" && value !== "" && value.length <= MAX_ID;
 /** A model of the server's answers as texts for the browser, or null when it is none. */
-const modelOf = ({ providerID, id, name } = {}) =>
+const modelOf = ({ providerID, id, name, variant } = {}) =>
   isId(providerID) && isId(id)
-    ? { providerID, id, name: typeof name === "string" ? name.slice(0, MAX_NAME) : "" }
+    ? {
+        providerID,
+        id,
+        name: typeof name === "string" ? name.slice(0, MAX_NAME) : "",
+        // The server names the model without a variant "default" too.
+        ...(isId(variant) && variant !== "default" && { variant }),
+      }
     : null;
+/** A listed model on its own and with each of its variants (reasoning levels). */
+function choicesOf(listed) {
+  const model = modelOf(listed);
+  if (!model) return [];
+  const variants = Array.isArray(listed.variants) ? listed.variants : [];
+  const named = variants
+    .slice(0, MAX_VARIANTS)
+    .map((variant) => modelOf({ ...listed, variant: variant?.id }))
+    .filter((choice) => choice.variant);
+  return [model, ...named];
+}
 const changed = () => problem(serverMessages.models.pickerChangedReopen, 409);
 
 /**
@@ -55,8 +75,7 @@ export class OpenCodeModels {
         const { data } = await client.get(`/api/model?${folder}`, { signal });
         return data
           .filter((model) => model && model.enabled !== false)
-          .map(modelOf)
-          .filter(Boolean);
+          .flatMap(choicesOf);
       },
     };
   }
@@ -87,7 +106,7 @@ export class OpenCodeModels {
       .filter((model) => `${label(model)} ${model.name}`.toLowerCase().includes(wanted))
       .map((model) => ({
         id: label(model),
-        label: model.name || model.id,
+        label: [model.name || model.id, model.variant].filter(Boolean).join(" · "),
         description: label(model),
         current: label(model) === currentModel,
       }));
@@ -135,7 +154,11 @@ export class OpenCodeModels {
     try {
       result = await this.commands.send(session.id, {
         name: "session.model",
-        params: { providerID: model.providerID, id: model.id },
+        params: {
+          providerID: model.providerID,
+          id: model.id,
+          ...(model.variant && { variant: model.variant }),
+        },
       });
     } catch {
       result = null;

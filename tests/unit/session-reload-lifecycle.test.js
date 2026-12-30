@@ -640,3 +640,38 @@ test("a session of no coding CLI is refused as that, without a data check", asyn
     false,
   );
 });
+
+test("an OpenCode reload launches the shown model by its connection's id and checks it again", async () => {
+  const f = fixture();
+  const session = { ...f.session, tool: "opencode", attachments: null };
+  session.provider = { id: "hub", providerId: "hub", cliModelId: "hub/vendor/first" };
+  f.services.accounts.get = () => ({ id: "account", tool: "opencode" });
+  f.services.tools = () => [];
+  const { command } = f.services.accounts;
+  f.services.accounts.command = async (...args) => ({
+    ...(await command(...args)),
+    provider: { id: "hub", providerId: "hub" },
+  });
+  let shown = "hub/vendor/second#high";
+  f.services.models = {
+    read: async () => ({ currentModel: shown, currentSource: "cli" }),
+    shown: async () => shown,
+  };
+  const plan = await f.prepareReload(session, "native-exact");
+  assert.equal(f.calls.find(([key]) => key === "command")[1].modelId, "vendor/second");
+  assert.equal(plan.modelFallback, null);
+
+  f.services.bindings.resolve = async () => ({ id: "native-exact" });
+  f.services.sessions.replace = async (_id, _prepare, beforeStop) => {
+    await beforeStop(
+      { ...session, status: "running" },
+      async () => "",
+      async () => [],
+    );
+    assert.fail("Must not reach process stop");
+  };
+  shown = "hub/vendor/third";
+  await assert.rejects(f.restartReload(session, plan), {
+    message: reload.modelChangedBeforeReload,
+  });
+});

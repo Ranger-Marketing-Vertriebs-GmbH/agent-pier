@@ -163,14 +163,14 @@ test("a session launched with AgentPier's inline configuration runs its model", 
       cliVersion: "2.7.0",
     });
     const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
-    const { provider } = JSON.parse(OPENCODE_CONFIG_CONTENT);
+    const { providers } = JSON.parse(OPENCODE_CONFIG_CONTENT);
     // Only the scripted provider is added: the model is the one AgentPier wrote.
     const own = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT);
     Object.assign(launch.env, {
       PATH,
       BROWSER,
       SPIKE_KEY,
-      OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...own, provider }),
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...own, providers }),
       OPENCODE_DISABLE_AUTOUPDATE: "true",
       OPENCODE_DISABLE_MODELS_FETCH: "true",
     });
