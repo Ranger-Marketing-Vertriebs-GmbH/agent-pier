@@ -200,6 +200,60 @@ test("a sandboxed account cannot change or remove a shared server elsewhere", as
   assert.equal((await x.act("take-over", body)).status, 409);
 });
 
+for (const wrong of [["x", "y"], "x", null])
+  test(`a section that is ${JSON.stringify(wrong)} stops no launch and wipes nothing`, async (t) => {
+    const x = await fixture(t, "opencode");
+    x.plant(x.other, { a: x.shape.entry });
+    x.launch(x.other);
+    x.launch(x.boxed);
+    markSandboxed(x.accounts, x.boxed.id);
+    for (const mcp of [wrong, { servers: wrong }]) {
+      fs.writeFileSync(x.file(x.boxed), JSON.stringify({ mcp }));
+      const [account] = (await x.held()).accounts;
+      assert.deepEqual([account.unreadable, account.entries], [undefined, []]);
+      x.launch(x.boxed);
+      assert.deepEqual(x.own(x.boxed), { a: x.shape.entry });
+      assert.deepEqual(x.canonical(), { a: x.shape.entry });
+    }
+    const conflicts = x.sharedProfiles.summary(x.boxed.id).conflicts;
+    assert.deepEqual(
+      conflicts.map((item) => item.file),
+      ["mcp", "mcp.servers"],
+    );
+  });
+
+test("plugins, marketplaces and subagents of a sandboxed account wait too", async (t) => {
+  const x = await fixture(t, "codex");
+  markSandboxed(x.accounts, x.boxed.id);
+  const config = [
+    '[plugins."p@m"]\nenabled = true',
+    '[marketplaces.m]\nsource_type = "git"\nsource = "https://example.test/m"',
+    '[agents.a]\ndescription = "x"',
+  ].join("\n\n");
+  fs.appendFileSync(x.file(x.boxed), `\n${config}\n`);
+  x.launch(x.other);
+  x.launch(x.boxed);
+  x.launch(x.other);
+  const read = (file) =>
+    fs.existsSync(file) ? parse(fs.readFileSync(file, "utf8")) : {};
+  for (const file of [path.join(x.f.home, x.shape.local), x.file(x.other)])
+    for (const key of ["plugins", "marketplaces", "agents"])
+      assert.deepEqual({ ...read(file)[key] }, {}, key);
+  const [{ entries }] = (await x.held()).accounts;
+  assert.deepEqual(entries.map((entry) => entry.kind).sort(), [
+    "marketplace",
+    "plugin",
+    "subagent",
+  ]);
+  for (const { id: entryId, hash } of entries)
+    assert.equal(
+      (await x.act("take-over", { accountId: x.boxed.id, entryId, hash })).status,
+      200,
+    );
+  x.launch(x.other);
+  assert.equal(read(x.file(x.other)).plugins["p@m"].enabled, true);
+});
+
 test("a configuration a sandboxed session broke stops no other account", async (t) => {
   const x = await fixture(t, "claude");
   markSandboxed(x.accounts, x.boxed.id);
@@ -208,6 +262,22 @@ test("a configuration a sandboxed session broke stops no other account", async (
   assert.deepEqual(x.sharedProfiles.project("claude"), [x.boxed.id]);
   const [account] = (await x.held()).accounts;
   assert.deepEqual([account.unreadable, account.entries], [true, []]);
+});
+
+test("the profile of a provider connection is held back like any other", async (t) => {
+  const x = await fixture(t, "claude");
+  const saved = x.accounts.accounts.find((item) => item.id === x.boxed.id);
+  saved.provider = { id: "openrouter", modelId: "z-ai/glm-5.3" };
+  saved.internal = { kind: "fixture" };
+  x.accounts.save();
+  x.launch(x.boxed);
+  markSandboxed(x.accounts, x.boxed.id);
+  x.plant(x.boxed, { planted: x.shape.entry });
+  x.launch(x.other);
+  x.launch(x.boxed);
+  assert.deepEqual(x.canonical(), {});
+  const [account] = (await x.held()).accounts;
+  assert.deepEqual([account.accountId, account.total], [x.boxed.id, 1]);
 });
 
 test("only entries of a sandboxed account of that CLI can be taken over", async (t) => {

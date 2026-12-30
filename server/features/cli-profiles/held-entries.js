@@ -76,6 +76,53 @@ const itemName = (item) => {
 const withoutSecrets = (text) =>
   text.replace(/\/\/[^/\s]*@/g, "//").replace(/[?#].*$/s, "");
 
+const isList = (field, tool) =>
+  ["plugin", "tui:plugin"].includes(field) ||
+  (field === "plugins" && tool === "opencode");
+const hasServerMap = (section) =>
+  isRecord(section?.servers) && !isOldServer(section, "servers");
+
+/**
+ * The account's `values` without what has not the type the CLI or the shared profile
+ * (`canonical`) has there: a list or text where a map belongs, a server that is no
+ * object. Held or taken over, it would replace the whole shared section. `malformed`
+ * names the sections, never an entry: a session could make up any number of those.
+ */
+function wellFormed(values, canonical, tool) {
+  const kept = {};
+  const malformed = new Set();
+  for (const [field, section] of Object.entries(values)) {
+    const ours = canonical[field];
+    const fits = isList(field, tool) ? Array.isArray : isRecord;
+    if (ours !== undefined && hash(section) === hash(ours)) continue;
+    if (!fits(section) || (ours !== undefined && !fits(ours))) {
+      malformed.add(field);
+      continue;
+    }
+    kept[field] = section;
+    if (!["mcp", "marketplace"].includes(KINDS[field])) continue;
+    const objects = (map, isServer = () => true) =>
+      Object.fromEntries(
+        Object.entries(map).filter(([name, value]) => {
+          const usable = isRecord(value) || !isServer(name);
+          if (!usable) malformed.add(field);
+          return usable;
+        }),
+      );
+    if (field !== "mcp") {
+      kept[field] = objects(section);
+      continue;
+    }
+    const { servers, ...others } = section;
+    kept.mcp = objects(others, (name) => isOldServer(others, name));
+    if (servers === undefined || hash(servers) === hash(ours?.servers)) continue;
+    if (hasServerMap(section) && (ours?.servers === undefined || hasServerMap(ours)))
+      kept.mcp.servers = objects(servers);
+    else malformed.add("mcp.servers");
+  }
+  return { values: kept, malformed: [...malformed] };
+}
+
 /** The hash of each entry, as `profile.written` keeps what an account was given. */
 export const entryHashes = (values) =>
   Object.fromEntries([...entriesOf(values)].map(([key, entry]) => [key, entry.hash]));
@@ -102,21 +149,32 @@ function lastWritten({ written, baseline = {} }, values) {
  * Compares a sandboxed account's shared values with the shared profile's (`canonical`).
  * `held`: the entries the account alone added or changed. The account's files are to
  * hold the shared profile's entries and those: an entry both sides changed becomes the
- * shared one and is named in `conflicts`, one the account removed returns. `owned`: AgentPier's own MCP entries, never the account's to change.
+ * shared one and is named in `conflicts`, as is a section of the wrong type
+ * (`wellFormed`); one the account removed returns. `owned`: AgentPier's own MCP
+ * entries, never the account's to change.
  */
-export function compareProfiles({ account, canonical, profile = {}, owned = null }) {
+export function compareProfiles({ account, canonical, profile = {}, owned, tool }) {
   const shared = entriesOf(canonical);
   const last = lastWritten(profile, account);
   const held = [];
-  const conflicts = [];
-  for (const entry of entriesOf(account).values()) {
+  // OpenCode reads a server in both formats and prefers `mcp.servers`.
+  const twin = ({ field, name, nested }) =>
+    field === "mcp" &&
+    shared.get(JSON.stringify(nested ? [field, name] : [field, "servers", name]));
+  const { values, malformed: conflicts } = wellFormed(account, canonical, tool);
+  for (const entry of entriesOf(values).values()) {
     if (owned?.key === entry.field && owned.names.includes(entry.name)) continue;
     const ours = shared.get(entry.key);
     const before = last(entry);
     if (ours?.hash === entry.hash || before === entry.hash) continue;
     if (ours && ours.hash !== before)
       conflicts.push([entry.field, entry.name].filter(Boolean).join("."));
-    else held.push({ ...entry, kind: kindOf(entry), replaces: Boolean(ours) });
+    else
+      held.push({
+        ...entry,
+        kind: kindOf(entry),
+        replaces: Boolean(ours ?? twin(entry)),
+      });
   }
   return { held, conflicts };
 }
@@ -126,29 +184,45 @@ const kindOf = ({ field, name, value, nested }) =>
     ? "setting"
     : KINDS[field] || "setting";
 
-/** `values` with `entry` set or, in a list, appended. */
+/** `values` with `entry` set or, in a list, appended (both well-formed, see above). */
 export function withEntry(values, { key, field, value, item, nested }) {
   const section = values[field];
   const put = (map, name) =>
     Object.fromEntries([...new Map(Object.entries(map || {})).set(name, value)]);
   const parts = JSON.parse(key);
   if (item) return { ...values, [field]: [...(section || []), value] };
-  if (parts.length === 1) return { ...values, [field]: value };
   if (!nested) return { ...values, [field]: put(section, parts[1]) };
   return { ...values, [field]: { ...section, servers: put(section?.servers, parts[2]) } };
 }
 
+/** Whether a text in `value` names something in one of the `folders`. */
+const pointsInto = (value, folders) =>
+  typeof value === "string"
+    ? folders.some((folder) =>
+        value
+          .split(folder)
+          .slice(1)
+          .some((rest) => !/^[\w.-]/.test(rest)),
+      )
+    : Boolean(value) &&
+      typeof value === "object" &&
+      Object.values(value).some((item) => pointsInto(item, folders));
+
 /**
  * A held entry as the owner's browser gets it: what it is and what it runs, without
- * arguments, values or credentials. `hash` names the content the owner decided on.
+ * arguments, values or credentials. `hash` names the content the owner decided on;
+ * `inAccount` that it points into the account's own folder (`folders`), which the
+ * account's sessions can still change after that.
  */
-export function publicEntry({ key, name, field, value, kind, replaces, hash }, tool) {
+export function publicEntry(held, tool, folders = []) {
+  const { key, name, field, value, kind, replaces, hash } = held;
   const entry = {
     id: sha256(key).slice(0, 32),
     kind,
     name: String(name || field).slice(0, NAME_LENGTH),
     replaces,
     hash,
+    inAccount: pointsInto(value, folders),
   };
   if (!isRecord(value)) return entry;
   if (kind === "mcp") {

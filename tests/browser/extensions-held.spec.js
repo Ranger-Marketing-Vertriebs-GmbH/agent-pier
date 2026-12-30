@@ -14,6 +14,7 @@ const planted = {
   detail: "npx",
   argumentCount: 2,
   environmentKeys: ["API_KEY"],
+  inAccount: true,
 };
 const changed = {
   id: "b".repeat(32),
@@ -112,6 +113,7 @@ test("lists held entries on every tab, takes one over and discards another", asy
   await expect(dialog).toContainText("Source or command: npx, 2 arguments");
   await expect(dialog).toContainText("Environment variables: API_KEY");
   await expect(dialog).toContainText("/fixture/profiles/boxed/claude");
+  await expect(dialog).toContainText("can still change them after you take it over");
   // Enter never takes over what a session wrote.
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
 
