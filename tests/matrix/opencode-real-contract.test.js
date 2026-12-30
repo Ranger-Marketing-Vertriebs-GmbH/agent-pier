@@ -180,6 +180,65 @@ test("a prompt posted with an id enters the inbox under that id", async (t) => {
   assert.equal(enqueued.data.inboxID, id);
 });
 
+test("a prompt's id is taken once, also after a restart of the server", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  let server = await opencode.serve();
+  const first = await session(server);
+  const id = "msg_taken000000000000000000000";
+  const prompts = async (client) =>
+    (await client.get(`${first.at}/message?limit=50`)).data.filter(
+      ({ type }) => type === "user",
+    ).length;
+  await first.prompt("only once", { id });
+  await until(
+    async () => (await first.get("/message?limit=1"))[0]?.type === "idle",
+    "idle",
+  );
+  const asked = opencode.provider.requests.length;
+  await first.prompt("only once", { id });
+  await server.stop();
+  server = await opencode.serve();
+  await server.client.post(`${first.at}/prompt`, { text: "only once", id });
+  // Long enough for a turn to ask the model.
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  assert.equal(await prompts(server.client), 1);
+  assert.equal(opencode.provider.requests.length, asked);
+});
+
+// What tells two conversations of one name apart (requests/opencode-chat-prompt.js).
+test("a title search finds every conversation of the account", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const server = await opencode.serve();
+  const title = "Größe 100% of same_name";
+  const elsewhere = path.join(path.dirname(fs.realpathSync(opencode.work)), "elsewhere");
+  fs.mkdirSync(elsewhere);
+  const own = await session(server, { title });
+  const others = [
+    await session(server, { title, location: { directory: elsewhere } }),
+    await session(server, { title, parentID: own.id }),
+    await session(server, { title }),
+  ];
+  const archived = await fetch(`${server.url}/api/session/${others[2].id}`, {
+    method: "PATCH",
+    headers: {
+      authorization: `Basic ${btoa(`opencode:${server.password}`)}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ archived: true }),
+  });
+  assert.ok(archived.ok);
+  assert.ok((await others[2].get()).time.archived);
+  await session(server, { title: "Another" });
+  const query = new URLSearchParams({ search: title.slice(0, 36), limit: 200 });
+  const { data } = await server.client.get(`/api/session?${query}`);
+  assert.deepEqual(
+    data.map(({ id }) => id).sort(),
+    [own, ...others].map(({ id }) => id).sort(),
+  );
+});
+
 test("permission and question requests are answered over the API", async (t) => {
   const opencode = await realOpenCode(t, {
     config: { permissions: [{ action: "*", resource: "*", effect: "ask" }] },

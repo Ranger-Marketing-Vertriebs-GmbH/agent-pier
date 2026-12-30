@@ -376,9 +376,9 @@ export function followOpenCode({
     /**
      * A chat message for the conversation `sessionID` as the agent and model `shown` on
      * the screen; resolves `{ taken }` (opencode-chat-prompt.js). `again`: an earlier
-     * command with this id may have sent it.
+     * command with this id may have sent it; `ask`: only say whether.
      */
-    async "session.message"({ sessionID, id, text, files, shown, again }) {
+    async "session.message"({ sessionID, id, text, files, shown, again, ask }) {
       const isOpen = () => sessionID === current;
       const call = { signal: AbortSignal.any([signal, AbortSignal.timeout(MESSAGE_MS)]) };
       if (typeof text !== "string" || !text || typeof id !== "string")
@@ -389,7 +389,7 @@ export function followOpenCode({
       ownPrompt(id, true);
       const prompt = { id, text, files };
       const target = { sessionID, directory, isOpen };
-      return sendChatPrompt({ client, target, shown, prompt, call, again });
+      return sendChatPrompt({ client, target, shown, prompt, call, again, ask });
     },
   };
   // From here on the chat can wait for the server to take a typed prompt.

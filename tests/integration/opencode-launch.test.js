@@ -64,6 +64,7 @@ fs.writeFileSync(at(serving ? "serve.tmp" : "tui.tmp"), JSON.stringify({
   password: process.env.${PASSWORD},
   username: process.env.OPENCODE_SERVER_USERNAME ?? null,
   config: process.env.OPENCODE_CONFIG_CONTENT,
+  cli: process.env.OPENCODE_CLI_CONFIG_CONTENT,
 }));
 if (serving) {
   process.on("SIGTERM", () => { fs.writeFileSync(at("serve.term"), ""); process.exit(0); });
@@ -232,6 +233,9 @@ test(
     const { port } = new URL(state.url);
     assert.deepEqual(server.args, ["serve", "--hostname", "127.0.0.1", "--port", port]);
     assert.deepEqual(tui.args, ["--server", state.url, "--session", "ses_pinned"]);
+    // The delivery of chat messages relies on the terminal's title (tui.titledConfig).
+    assert.deepEqual(JSON.parse(tui.cli), { terminal: { title: true } });
+    assert.equal(server.cli, undefined);
     for (const side of [server, tui]) {
       assert.equal(side.password, state.password);
       // The server would take another user name from here than the client uses.

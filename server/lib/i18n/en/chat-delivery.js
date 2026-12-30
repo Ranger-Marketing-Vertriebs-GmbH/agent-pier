@@ -18,6 +18,12 @@ export const chatDeliveryCopy = {
   recoveryReadyResend: "The message has not been written yet and can be delivered again.",
   recoveryReadyServer:
     'The CLI\'s server may already have the message. "Deliver again" asks it and only sends the message if it is missing.',
+  recoveryMissing:
+    "The CLI's server does not have the message. Open its conversation in the terminal and deliver again.",
+  recoveryMissingQueued:
+    "The CLI's server does not have the message. Other messages are waiting to be delivered; deliver again once they are.",
+  recoveryMissingRequest:
+    "The CLI's server does not have the message. Answer the open request and deliver again.",
   recoveryTaken: "The CLI's server has accepted the message.",
   recoveryHandedOff: "The message was handed off to the TUI.",
   unknownDelivery: "This delivery is unknown.",

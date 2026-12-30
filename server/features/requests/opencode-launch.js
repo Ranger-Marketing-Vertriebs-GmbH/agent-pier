@@ -17,6 +17,7 @@ import {
 import { NativeRequestChannel } from "./native-channel.js";
 import { followOpenCode } from "./opencode-events.js";
 import { openCodeClient } from "../clis/opencode/server-client.js";
+import { titledConfig } from "../clis/opencode/tui.js";
 import definition from "../clis/opencode/definition.js";
 
 const KEEPER = fileURLToPath(new URL("./opencode-owned-backend.js", import.meta.url));
@@ -311,7 +312,10 @@ export async function runOpenCodeLaunch(
       });
     terminal = spawn(launch.command, ["--server", url, ...launch.args], {
       cwd: launch.cwd,
-      env: started.env,
+      env: {
+        ...started.env,
+        OPENCODE_CLI_CONFIG_CONTENT: titledConfig(env.OPENCODE_CLI_CONFIG_CONTENT),
+      },
       stdio: "inherit",
     });
     const code = await new Promise((resolve) => {

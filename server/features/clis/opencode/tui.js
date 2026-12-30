@@ -190,6 +190,23 @@ export function shownPrompt(raw, pane) {
   };
 }
 
+/**
+ * `OPENCODE_CLI_CONFIG_CONTENT` with the terminal's title on, whatever the settings say:
+ * turned off while OpenCode runs, the title would stay that of the conversation left
+ * since. The user's own setting stays in `cli.json`, which this goes before. `content`
+ * is what the variable held; what is no JSON object is left to OpenCode.
+ */
+export function titledConfig(content) {
+  let config;
+  try {
+    config = content ? JSON.parse(content) : {};
+  } catch {
+    return content;
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) return content;
+  return JSON.stringify({ ...config, terminal: { ...config.terminal, title: true } });
+}
+
 /** How the terminal's title shortens a conversation's title. */
 export const shownTitle = (title) =>
   title.length > 40 ? `${title.slice(0, 37)}…` : title;

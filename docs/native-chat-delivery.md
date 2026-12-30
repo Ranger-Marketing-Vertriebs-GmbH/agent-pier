@@ -296,7 +296,10 @@ OpenCode takes once, so asking again after an unclear answer cannot send it twic
 server's event about that id confirms the message too, when the answer got lost. If it
 stays unclear, the message is unconfirmed and nothing is typed. **Deliver again** then asks
 the server for the id first, also after a restart of AgentPier or a reload of the session,
-and sends the message only if it is missing. It never types one the server may have.
+and sends the message only if it is missing. It never types one the server may have. When
+the server does not have it and it cannot be sent either, the chat says so: another
+conversation is open in the terminal, a request waits for an answer, or other messages
+wait to be delivered.
 
 The terminal stays the way for what only it can do, at once and unread, at the cursor of
 whatever the box holds, with the notice that the prompt could not be read:
@@ -306,7 +309,10 @@ whatever the box holds, with the notice that the prompt could not be read:
   hears nothing when the user opens a conversation that was already seen (`/sessions`),
   but the terminal's title names the open one (`OC | <title>`). It has to be the followed
   conversation's title, and no other conversation of the account may show the same. One
-  without a title yet, two of one name, or titles turned off in OpenCode are no proof;
+  without a title yet or two of one name are no proof. AgentPier starts the terminal UI
+  with titles on (`OPENCODE_CLI_CONFIG_CONTENT`), whatever **Window title** in OpenCode's
+  settings says: turned off while OpenCode runs, the title would stay that of the
+  conversation left since;
 - the start screen after `/new`: the server does not learn of it, and a message over the
   API would land in the conversation before;
 - an agent or model below the prompt box that AgentPier cannot match to the server's,

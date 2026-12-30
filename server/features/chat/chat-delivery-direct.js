@@ -11,10 +11,9 @@ const unconfirmed = () => Error("The CLI did not confirm the message.");
  * Hands `prompt` (sessions/direct-prompt.js) to the open conversation's own server,
  * through the launch that owns it. False when nothing was sent, as with a launch from
  * before this command existed: the terminal takes the message then. Rejects when the
- * CLI may have it, also after a second try with the same id. With `again` an earlier
- * delivery may have sent it: false then says only that the server does not have it.
+ * CLI may have it, also after a second try with the same id.
  */
-export async function sendDirect({ commands, id, sessionID, receipt, prompt, again }) {
+export async function sendDirect({ commands, id, sessionID, receipt, prompt }) {
   if (!sessionID || !commands?.connected(id)) return false;
   const params = { ...prompt, sessionID, id: promptOfDelivery(receipt.deliveryId) };
   const send = async (repeated) => {
@@ -22,7 +21,7 @@ export async function sendDirect({ commands, id, sessionID, receipt, prompt, aga
       name: "session.message",
       params: repeated ? { ...params, again: true } : params,
     };
-    const timeoutMs = repeated && !again ? AGAIN_MS : FIRST_MS;
+    const timeoutMs = repeated ? AGAIN_MS : FIRST_MS;
     const answer = await commands.send(id, command, { timeoutMs });
     if (answer.ok) return answer.data?.taken === true;
     if (answer.reason === "unknown command") return false;
@@ -31,7 +30,6 @@ export async function sendDirect({ commands, id, sessionID, receipt, prompt, aga
   const before = receipt.submittedAt;
   receipt.submittedAt = Date.now();
   const outcome = async () => {
-    if (again) return send(true);
     let unsent = false;
     try {
       return await send(false);
@@ -53,4 +51,21 @@ export async function sendDirect({ commands, id, sessionID, receipt, prompt, aga
   else if (before) receipt.submittedAt = before;
   else delete receipt.submittedAt;
   return taken;
+}
+
+/**
+ * Whether the conversation's server has a message an earlier delivery may have sent; it
+ * gets one that is missing, unless `ask`. False says that it does not have it. Rejects
+ * when that stays unknown.
+ */
+export async function sendDirectAgain({ commands, id, sessionID, receipt, prompt, ask }) {
+  if (!sessionID || !commands?.connected(id)) throw unconfirmed();
+  const params = { ...prompt, sessionID, id: promptOfDelivery(receipt.deliveryId) };
+  const command = { name: "session.message", params: { ...params, again: true, ask } };
+  const answer = await commands.send(id, command, { timeoutMs: FIRST_MS });
+  if (!answer.ok) throw unconfirmed();
+  if (answer.data?.taken !== true) return false;
+  receipt.submittedAt ||= Date.now();
+  receipt.confirmation = "events";
+  return true;
 }

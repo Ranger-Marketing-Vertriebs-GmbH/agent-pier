@@ -187,7 +187,7 @@ export const chatDeliveryCopy = {
   cancel: "Cancel sending",
   rejected: "Not delivered",
   uncertainHint:
-    "Deliver again first checks the TUI input. If the outcome remains unclear, nothing is written again. Dismiss ends the delivery and removes this notice; nothing changes in the TUI.",
+    "Deliver again first checks whether the message has arrived. If the outcome remains unclear, nothing is sent again. Dismiss ends the delivery and removes this notice; nothing changes in the TUI.",
   disconnected: "No confirmation received. The message remains saved.",
   recovering: "Checking …",
   redeliver: "Deliver again",
