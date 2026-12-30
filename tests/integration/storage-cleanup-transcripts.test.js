@@ -237,3 +237,33 @@ test("a linked projects or sessions folder is skipped, not an error", async (t) 
   }
   assert.ok(fs.existsSync(victim));
 });
+
+// A sandboxed session's temporary folder (clis/opencode/sandbox.js) is the agent's to
+// fill: a checkout or an unpacked package there is no record of AgentPier's.
+test("a session's temporary folder is neither scanned nor protects anything", async (t) => {
+  const { dataDir, ids } = claudeFixture(t);
+  const session = path.join(dataDir, "native-sessions", randomUUID());
+  const temporary = path.join(session, "t-Ab3xY9");
+  const deep = path.join(temporary, ..."abcdefghijkl");
+  write(path.join(deep, "package.json"), { text: JSON.stringify({ id: ids.old }) });
+  const large = write(path.join(temporary, "large.json"), { bytes: 1 });
+  fs.truncateSync(large, 5 * 1024 ** 3);
+  const locked = path.join(temporary, "locked");
+  fs.mkdirSync(locked);
+  fs.chmodSync(locked, 0o000);
+  const found = await protectedIds(dataDir);
+  assert.equal(found.has(ids.old), false);
+  assert.equal(found.has(ids.running), true);
+  // Only that folder, by the name AgentPier gives it, where AgentPier puts it.
+  write(path.join(session, "t-notours-1", "a.json"), {
+    text: JSON.stringify({ id: ids.old }),
+  });
+  write(path.join(dataDir, "chat", "t-Ab3xY9", "a.json"), {
+    text: JSON.stringify({ id: ids.recent }),
+  });
+  const again = await protectedIds(dataDir);
+  assert.equal(again.has(ids.old), true);
+  assert.equal(again.has(ids.recent), true);
+  // For the fixture's own removal.
+  fs.chmodSync(locked, 0o700);
+});

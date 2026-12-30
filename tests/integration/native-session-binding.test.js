@@ -435,3 +435,18 @@ test("Shell skips reader APIs", async (t) => {
     false,
   );
 });
+
+test("discarding a session removes its temporary folder, also an unreadable one", async (t) => {
+  const dataDir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-nb-")),
+  );
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const own = path.join(dataDir, "native-sessions", "s1");
+  const locked = path.join(own, "t-abc123", "locked");
+  fs.mkdirSync(locked, { recursive: true });
+  fs.writeFileSync(path.join(locked, "file"), "x");
+  fs.chmodSync(locked, 0o000);
+  t.after(() => fs.existsSync(locked) && fs.chmodSync(locked, 0o700));
+  await new NativeSessionBinding({ dataDir }).discard("s1");
+  assert.equal(fs.existsSync(own), false);
+});

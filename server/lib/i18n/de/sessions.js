@@ -14,6 +14,8 @@ export const sessions = Object.freeze({
     "Der AgentPier-Zugriff dieser Session ist beendet oder wurde erneuert; dieser Aufruf erreicht die Agenten nicht.",
   talkUnavailable: "Der Agent ist gerade nicht erreichbar.",
   invalidSandboxProfile: "Ungültiges Sandbox-Profil.",
+  sandboxTemporaryFolder:
+    "Die Session wurde nicht gestartet: Für die Sandbox ließ sich im Ordner der Session kein temporärer Ordner anlegen.",
   sandboxUnavailable:
     "nono ist auf diesem Rechner nicht installiert. Die Session wurde nicht gestartet.",
   sandboxProfileUnknown:

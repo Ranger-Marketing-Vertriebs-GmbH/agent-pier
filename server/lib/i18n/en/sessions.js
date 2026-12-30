@@ -1,6 +1,8 @@
 /** English product copy, addressed through the same semantic keys as the German catalog. */
 export const sessions = Object.freeze({
   invalidSandboxProfile: "Invalid sandbox profile.",
+  sandboxTemporaryFolder:
+    "The session was not started: no temporary folder for the sandbox could be created in the session's folder.",
   sandboxUnavailable:
     "nono is not installed on this machine. The session was not started.",
   sandboxProfileUnknown:

@@ -3,7 +3,14 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { randomInt } from "node:crypto";
+import { serverMessages } from "../../../lib/i18n/de.js";
 import { closeConnection } from "../../../lib/socket-errors.js";
+import { problem } from "../../../lib/storage.js";
+import {
+  TEMPORARY_PREFIX,
+  isTemporaryFolder,
+  removeSessionTree,
+} from "../../sessions/session-own-folder.js";
 import { bundleGrants } from "../ca-files.js";
 import { SHARED_FOLDERS, linkedFolderGrants } from "../linked-folders.js";
 import { assetDirectories } from "./profile-files.js";
@@ -61,32 +68,39 @@ export function trustStoreGrants(env = {}) {
   return bundleGrants(env, CA_VARIABLES);
 }
 
-// What a launch's temporary folder is named; a later launch removes the earlier ones.
-const TEMPORARY = "tmp-";
+// The session's folder as AgentPier made it: a real folder of the user's, no link.
+function sessionOwned(folder, uid) {
+  const stat = fs.lstatSync(folder);
+  if (!stat.isDirectory() || stat.uid !== uid) throw Error("Not the session's folder");
+  return folder;
+}
 
 /**
  * OpenCode 2 does not start without a temporary folder it may write ("EPERM:
  * operation not permitted, mkdir …/opencode"), and its terminal UI unpacks its native
- * library there ("Failed to open library"). A sandboxed launch gets a new, private
- * one inside a folder it is granted already: the session's own binding folder, which
- * no other session may write, else the account's cache. The shared temporary folder is
- * never granted: whoever can write it could plant a link there, and the grant would
- * follow it. Programs the session starts inherit the variable.
+ * library there ("Failed to open library"). A sandboxed session gets a new, private
+ * one inside its own binding folder, which it is granted already and no other session
+ * may write. The shared temporary folder is never granted: whoever can write it could
+ * plant a link there, and the grant would follow it. Programs the session starts
+ * inherit the variable. A launch without a session folder is left alone.
  */
-function temporaryEnvironment(env = {}) {
+function temporaryEnvironment(env = {}, uid) {
   const record = env.AGENTPIER_NATIVE_BINDING_FILE;
-  const parent = record ? path.dirname(record) : env.XDG_CACHE_HOME;
-  if (!parent) return null;
+  if (!record) return null;
+  const parent = path.dirname(record);
   try {
-    fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
-    if (record)
-      for (const name of fs.readdirSync(parent))
-        if (name.startsWith(TEMPORARY))
-          fs.rmSync(path.join(parent, name), { recursive: true, force: true });
-    const folder = fs.mkdtempSync(path.join(parent, TEMPORARY));
-    return { TMPDIR: folder };
+    for (const name of fs
+      .readdirSync(sessionOwned(parent, uid))
+      .filter(isTemporaryFolder))
+      try {
+        removeSessionTree(path.join(sessionOwned(parent, uid), name));
+      } catch {
+        // What stays is removed with the session.
+      }
+    const prefix = path.join(sessionOwned(parent, uid), TEMPORARY_PREFIX);
+    return { TMPDIR: fs.mkdtempSync(prefix) };
   } catch {
-    return null;
+    throw problem(serverMessages.sessions.sandboxTemporaryFolder, 409);
   }
 }
 
@@ -114,13 +128,16 @@ async function serverPort(launch, free) {
 }
 
 /** The launch with what OpenCode needs inside a nono sandbox. */
-export async function sandboxLaunch(launch, { free = portFree } = {}) {
+export async function sandboxLaunch(
+  launch,
+  { free = portFree, uid = process.getuid?.() ?? 0 } = {},
+) {
   const grants = [...sharedFolderGrants(launch.env), ...trustStoreGrants(launch.env)];
   const port = await serverPort(launch, free);
   const set = {
     ...(port ? { AGENTPIER_OPENCODE_PORT: String(port) } : {}),
     ...npmCacheEnvironment(launch.env),
-    ...temporaryEnvironment(launch.env),
+    ...temporaryEnvironment(launch.env, uid),
   };
   const changed = Object.keys(set).length > 0;
   if (!grants.length && !changed) return launch;

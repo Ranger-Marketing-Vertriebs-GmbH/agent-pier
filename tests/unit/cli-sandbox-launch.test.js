@@ -348,26 +348,52 @@ test("a sandboxed OpenCode gets a temporary folder of its own", async (t) => {
   // Bun unpacks into TMPDIR too: no variable of its own is needed.
   assert.equal(first.env.BUN_TMPDIR, undefined);
   assert.equal(fs.lstatSync(first.env.TMPDIR).mode & 0o777, 0o700);
+  assert.match(path.basename(first.env.TMPDIR), /^t-[A-Za-z0-9]{6}$/);
   assert.equal(launch.env.TMPDIR, root);
-  // The next launch gets a new folder and removes the earlier one, never a target.
-  fs.symlinkSync(victim, path.join(own, "tmp-planted"));
+  // The next launch gets a new folder and removes the earlier one, also one the agent
+  // made unreadable, never what a link names.
+  const locked = path.join(first.env.TMPDIR, "locked");
+  fs.mkdirSync(locked);
+  fs.writeFileSync(path.join(locked, "file"), "x");
+  fs.symlinkSync(victim, path.join(first.env.TMPDIR, "link"));
+  fs.chmodSync(locked, 0o000);
+  fs.symlinkSync(victim, path.join(own, "t-linked"));
+  fs.writeFileSync(path.join(victim, "kept"), "kept");
   const next = await opencodeSandboxLaunch(launch);
   assert.notEqual(next.env.TMPDIR, first.env.TMPDIR);
   assert.deepEqual(fs.readdirSync(own), [path.basename(next.env.TMPDIR)]);
-  assert.equal(fs.existsSync(victim), true);
+  assert.deepEqual(fs.readdirSync(victim), ["kept"]);
 });
 
-test("a sandboxed OpenCode without a session folder uses its account's cache", async (t) => {
+test("a sandboxed OpenCode never cleans or fills a swapped session folder", async (t) => {
+  const { root, victim } = temporaryRoot(t);
+  fs.mkdirSync(path.join(victim, "t-abc123"));
+  const own = path.join(root, "native-sessions", "s");
+  fs.mkdirSync(path.dirname(own));
+  fs.symlinkSync(victim, own);
+  const env = { AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json") };
+  const launch = { command: "/bin/opencode", env };
+  // Refused with a reason rather than started with a folder it cannot write.
+  const refused = { status: 409, message: /temporär/i };
+  await assert.rejects(opencodeSandboxLaunch(launch), refused);
+  assert.deepEqual(fs.readdirSync(victim), ["t-abc123"]);
+  // Another user's folder, and one that cannot be written.
+  fs.rmSync(own);
+  fs.mkdirSync(own);
+  await assert.rejects(
+    opencodeSandboxLaunch(launch, { uid: process.getuid() + 1 }),
+    refused,
+  );
+  fs.chmodSync(own, 0o500);
+  await assert.rejects(opencodeSandboxLaunch(launch), refused);
+  fs.chmodSync(own, 0o700);
+});
+
+test("a sandboxed OpenCode outside a session keeps its temporary folder", async (t) => {
   const { root } = temporaryRoot(t);
-  const cache = path.join(root, "account", "cache");
-  fs.mkdirSync(cache, { recursive: true });
-  const launch = { command: "/bin/opencode", env: { XDG_CACHE_HOME: cache } };
-  const prepared = await opencodeSandboxLaunch(launch);
-  assert.equal(path.dirname(prepared.env.TMPDIR), cache);
-  assert.equal(prepared.sandboxGrants, undefined);
-  // Neither: nothing is made and nothing is granted.
   const bare = { command: "/bin/opencode", env: { TMPDIR: root } };
   assert.equal(await opencodeSandboxLaunch(bare), bare);
+  assert.deepEqual(fs.readdirSync(root), ["victim"]);
 });
 
 // Its server and terminal UI talk over loopback: a profile that blocks the network
