@@ -12,7 +12,7 @@ const answered = (id, model) =>
 const modelOf = async (f, session = f.session) =>
   (await f.history.readReloadContext(session, NATIVE)).observability?.context.modelId;
 
-test("a reload gets the latest model, over the server and from an export", async (t) => {
+test("a reload gets the latest model, over the server and from the database", async (t) => {
   const f = await openCodeHistory(t);
   f.add({}, [answered("a", "old-model"), user("next"), answered("b", "new-model")]);
   assert.equal(await modelOf(f), "spike/new-model");
@@ -49,4 +49,33 @@ test("the conversation's identity is still checked", async (t) => {
   f.add({ location: { directory: f.root } }, [answered("a", "m")]);
   await assert.rejects(f.history.readReloadContext(f.session, NATIVE), { status: 409 });
   await assert.rejects(f.history.readReloadContext(f.session, "../x"));
+});
+
+test("a history that cannot be read leaves the reload without a model", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [answered("a", "stored-model")]);
+  // A table AgentPier only shows something of.
+  f.store();
+  f.alter("ALTER TABLE session_v2 DROP COLUMN idle_outcome");
+  assert.equal(await modelOf(f), "spike/stored-model");
+  f.storeBefore();
+  assert.equal(await modelOf(f), "spike/stored-model");
+  for (const sql of [
+    "ALTER TABLE session_message RENAME COLUMN seq TO place",
+    "ALTER TABLE session_message RENAME TO message_v3",
+    "UPDATE session_message SET data='{'",
+  ]) {
+    f.store();
+    f.alter(sql);
+    assert.deepEqual(await f.history.readReloadContext(f.session, NATIVE), {}, sql);
+    // Its folder is still known, and no other project's conversation is taken over.
+    f.alter("UPDATE session_v2 SET directory='/elsewhere'");
+    await assert.rejects(f.history.readReloadContext(f.session, NATIVE), { status: 409 });
+  }
+  f.store();
+  f.alter("ALTER TABLE session_v2 RENAME COLUMN directory TO folder");
+  assert.deepEqual(await f.history.readReloadContext(f.session, NATIVE), {});
+  assert.deepEqual(f.calls(), []);
+  await f.history.close();
+  await assert.rejects(f.history.readReloadContext(f.session, NATIVE), { status: 503 });
 });

@@ -72,7 +72,9 @@ const SCHEMA = `
   CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL,
     ordinal integer NOT NULL, type text NOT NULL, call_id text,
     time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL,
-    PRIMARY KEY (message_id, ordinal));`;
+    PRIMARY KEY (message_id, ordinal));
+  CREATE TABLE migration (id text PRIMARY KEY, time_completed integer NOT NULL);
+  INSERT INTO migration VALUES ('20261029002625_session_part', 1);`;
 
 const json = (value) => (value === undefined ? null : JSON.stringify(value));
 
@@ -226,6 +228,27 @@ export async function openCodeHistory(t) {
       if (running) return;
       state = null;
       session.status = "stopped";
+    },
+    /** Changes the stored data by hand. */
+    alter(sql) {
+      const db = new DatabaseSync(database);
+      db.exec(sql);
+      db.close();
+    },
+    /**
+     * As `store()`, but in the tables before 2.7.0's last migrations of October 2026:
+     * a message holds its parts itself (20261029002625_session_part) and no session
+     * says since when it runs (20261029073502_session_time_busy).
+     */
+    storeBefore() {
+      this.store();
+      this.alter(`UPDATE session_message SET data=json_set(data,'$.content',
+          (SELECT json_group_array(json(CASE WHEN call_id IS NULL
+             THEN json_set(p.data,'$.type',p.type)
+             ELSE json_set(p.data,'$.type',p.type,'$.id',call_id) END))
+           FROM (SELECT * FROM session_part WHERE message_id=session_message.id
+             ORDER BY ordinal) p)) WHERE type='assistant';
+        DROP TABLE session_part; DELETE FROM migration; ALTER TABLE session_v2 DROP COLUMN time_busy;`);
     },
     /** As `store()`, but OpenCode 2 has not been at the data of OpenCode 1 yet. */
     storeUnmigrated() {

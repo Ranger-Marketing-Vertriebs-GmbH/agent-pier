@@ -7,8 +7,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
-import { readStored } from "../../server/features/chat/opencode-history-store.js";
+import {
+  COLUMNS,
+  databaseFile,
+  readStored,
+} from "../../server/features/chat/opencode-history-store.js";
+import { hasColumns } from "../../server/features/chat/readonly-sqlite.js";
 import { ReplyStreams } from "../../server/features/chat/reply-streams.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import { oneShot } from "../../server/features/clis/opencode/definition.js";
@@ -384,6 +390,11 @@ test("the database holds what the server and the session list say", async (t) =>
     return answers;
   };
   const { all, children } = await same();
+  // One that is only shown would read as empty; docs/cli-updates.md names them.
+  const db = new DatabaseSync(databaseFile(opencode.env, cwd), { readOnly: true });
+  for (const [table, columns] of Object.entries(COLUMNS))
+    assert.ok(hasColumns(db, table, columns), table);
+  db.close();
   assert.ok(all.length > 12);
   assert.equal(children.length, 1);
   await client.post("/api/session", { title: "Other" });
