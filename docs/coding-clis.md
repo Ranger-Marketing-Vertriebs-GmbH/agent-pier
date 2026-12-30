@@ -66,7 +66,7 @@ on an account's data passes `prepareData` first (below).
 | `updateArgs`                     | Arguments of the CLI's own update command                                                                                                                                |
 | `minVersion`                     | Minimum version for sessions (see [CLI updates](cli-updates.md#minimum-cli-versions))                                                                                    |
 | `unsupportedBelow`               | Optional: first release AgentPier works with at all, older ones refused however installed (OpenCode `2.0.0`, [CLI updates](cli-updates.md#opencode-2))                   |
-| `bunBinary`                      | Whether the CLI is a Bun program, which unpacks native libraries when it starts: `doctor` does not run it without the protected folder ([sandbox](sandbox.md))           |
+| `bunBinary`                      | Whether the CLI is a Bun program, which unpacks native libraries when it needs them: `doctor` does not run it without the protected folder ([sandbox](sandbox.md))       |
 | `launchModes`                    | `{ mode: args }`; `default` is always present                                                                                                                            |
 | `defaultLaunchMode`              | The mode new accounts start in                                                                                                                                           |
 | `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                                                          |
@@ -145,13 +145,22 @@ from `launchModes` (`server/features/accounts/account-store.js`).
   `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR`; OpenCode's four
   `XDG_*_HOME`).
 - `hostEnvironment?(dataDir)`: what every run of an account outside a sandbox gets on top
-  (`AccountStore.environment`). OpenCode returns `BUN_TMPDIR=<dataDir>/bun-unpack`, so no
+  (`AccountStore.environment`). Claude Code and OpenCode return `BUN_TMPDIR=<dataDir>/bun-unpack`, so no
   run loads a native library from the shared temporary folder ([sandbox](sandbox.md)), and
   throws when that folder is not the user's own. A process started without an account's
   environment (version probes, installers, `doctor`) takes the folder from
   `server/lib/unpack-folder.js` (`hostUnpackEnvironment()`, or `unpackEnvironment(dataDir)`).
   `tests/unit/opencode-run-guard.test.js` lists the modules that start such processes and
   how each gets the folder; a new spawn path is added there.
+- `readEnvironment?(env, dataDir)`: `env` for a read AgentPier makes by itself outside a
+  sandbox (sign-in state, history), so that nothing a sandboxed session wrote runs there.
+  OpenCode's names an empty configuration folder and turns project configuration off
+  ([sandbox](sandbox.md#what-a-session-can-leave-for-others-to-run)).
+- `storedCredential?(env, home)`: whether the account's data holds a credential which the
+  status command leaves out in that environment (OpenCode: a provider only the
+  configuration defines).
+- `socketDirectories?`: the shared folders the CLI binds sockets in (Claude Code), which no
+  sandboxed session may replace.
 - `configRoot(env, home)`: where the CLI keeps its configuration for `env`, falling back
   to `env.HOME || home`.
 - `dataRoot(env, home)`: where it keeps history and databases (OpenCode:
