@@ -8,6 +8,7 @@ import {
   readOpenCodePage,
   readOpenCodeSubagent,
 } from "../../chat/opencode-history-api.js";
+import { OPENCODE_HISTORY_UNAVAILABLE } from "../../chat/opencode-history-store.js";
 import { normalizeOpenCode } from "../../chat/opencode-rows.js";
 import { discoverOpenCode } from "../../chat/slash-discovery-others.js";
 import { configRoot } from "./profile.js";
@@ -59,13 +60,17 @@ export async function readReloadContext(history, session, id) {
     return { observability: { context: { modelId: launchModel(session, modelId) } } };
   } catch (error) {
     if (error.status === 404) return {};
+    // OpenCode itself can still open what AgentPier cannot read, for example tables of
+    // another version: the reload only goes without the last model.
+    const unavailable = error.code === OPENCODE_HISTORY_UNAVAILABLE;
     // The session being reloaded still runs OpenCode 1 on its data, which is copied
     // once it ended (session-reload-lifecycle.js): its database answers meanwhile.
-    if (!error.inUse && !error.pending) throw error;
+    if (!unavailable && !error.inUse && !error.pending) throw error;
     let folder;
     try {
       folder = storedFolder(history.environment(session), history.home, id);
     } catch {
+      if (unavailable) return {};
       throw error;
     }
     if (folder !== undefined && folder !== session.cwd)

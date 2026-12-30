@@ -218,16 +218,85 @@ test("a database another process still writes is read as it is now", async (t) =
   writer.exec("COMMIT");
   assert.deepEqual(await texts(), ["ask", "new"]);
   // As an OpenCode that was killed leaves it: one of the two files beside it is gone.
-  const wal = fs.readFileSync(`${f.database}-wal`);
-  const main = fs.readFileSync(f.database);
+  const files = () => ["", "-wal"].map((name) => fs.readFileSync(f.database + name));
+  const [main, wal] = files();
   writer.close();
   fs.writeFileSync(f.database, main);
   fs.writeFileSync(`${f.database}-wal`, wal);
   fs.rmSync(`${f.database}-shm`, { force: true });
   assert.deepEqual(await texts(), ["ask", "new"]);
+  // What only the WAL holds stays there for OpenCode to recover.
+  assert.ok(wal.length && !main.includes('"text":"new"'));
+  assert.deepEqual(files(), [main, wal]);
   for (const name of ["-wal", "-shm"]) fs.rmSync(f.database + name, { force: true });
   fs.writeFileSync(`${f.database}-shm`, "");
   assert.deepEqual(await texts(), ["ask"]);
+});
+
+test("a table without a column only shown still gives the history", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask"), reply("answer")]);
+  f.add({ id: "ses_child", parentID: NATIVE }, []);
+  f.store();
+  const whole = await f.history.readPage(f.session, NATIVE);
+  const shown = ["title", "agent", "cost", "revert", "time_created", "time_updated"];
+  const usage = ["input", "output", "reasoning", "cache_read", "cache_write"];
+  shown.push(...usage.map((name) => `tokens_${name}`));
+  shown.push("idle_outcome", "time_busy", "time_idle", "time_archived");
+  for (const column of shown) {
+    f.alter(`ALTER TABLE session_v2 DROP COLUMN ${column}`);
+    const page = await f.history.readPage(f.session, NATIVE);
+    assert.deepEqual(page.messages, whole.messages, column);
+    assert.deepEqual(page.observability.context, whole.observability.context);
+    const listed = await f.history.list(f.session);
+    assert.deepEqual(
+      listed.map(({ id }) => id),
+      [NATIVE],
+      column,
+    );
+  }
+  assert.deepEqual(f.calls(), []);
+});
+
+test("data an OpenCode 2 before 2.7.0 wrote is read as it is", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [
+    user("ask"),
+    reply("answer"),
+    reply("tool", [
+      { type: "tool", id: "call_1", name: "shell", state: { status: "completed" } },
+    ]),
+  ]);
+  f.store();
+  const { messages } = await f.history.readPage(f.session, NATIVE);
+  f.storeBefore();
+  const before = await f.history.readPage(f.session, NATIVE);
+  assert.deepEqual(before.messages, messages);
+  assert.equal(before.messages.length, 3);
+  assert.deepEqual(f.calls(), []);
+});
+
+test("values no OpenCode writes are bounded", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({ title: "x".repeat(1 << 20) }, [user("ask")]);
+  f.store();
+  const numbers = (count) =>
+    `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<${count})`;
+  f.alter(`${numbers(1100)}
+    INSERT INTO session_v2 (id,project_id,directory,title,time_created,time_updated)
+    SELECT 'ses_'||i,'global','${f.cwd}',i,1,1 FROM n`);
+  assert.equal((await f.history.readPage(f.session, NATIVE)).messages.length, 1);
+  const listed = await f.history.list(f.session);
+  assert.equal(listed.length, 1000);
+  assert.ok(listed.every(({ title }) => title.length < 100));
+  f.alter(`UPDATE session_v2 SET revert=json_object('messageID','msg_ask','diff',
+    printf('%.*c', 17000000, 'x')) WHERE id='${NATIVE}'`);
+  await assert.rejects(f.history.readPage(f.session, NATIVE), { status: 409 });
+  // Many small parts are as heavy as one large one.
+  f.store();
+  f.alter(`${numbers(300000)}
+    INSERT INTO session_part SELECT 'msg_ask','x',i,'text',NULL,1,1,'{}' FROM n`);
+  await assert.rejects(f.history.readPage(f.session, NATIVE), { status: 413 });
 });
 
 test("a history that cannot be read says so", async (t) => {
@@ -248,6 +317,8 @@ test("a history that cannot be read says so", async (t) => {
   };
   await refused("UPDATE session_message SET data='{'");
   await refused("ALTER TABLE session_message RENAME COLUMN seq TO place");
+  // Without its parts a reply would show as empty.
+  await refused("ALTER TABLE session_part RENAME TO session_part_v2");
   // A session writes this file: a view could compute without end.
   await refused(`ALTER TABLE session_message RENAME TO kept;
     CREATE VIEW session_message AS SELECT * FROM kept`);
@@ -290,6 +361,34 @@ test("a database locked for its copy waits for that copy", async (t) => {
   db.exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
   f.history.accounts.prepareData = async () => db.close();
   assert.equal((await f.history.readPage(f.session, NATIVE)).messages.length, 1);
+});
+
+test("a database of OpenCode 2 that is locked starts no program", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask")]);
+  f.store();
+  const lock = () => {
+    const db = new DatabaseSync(f.database);
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
+    return db;
+  };
+  const prepared = [];
+  f.history.accounts.prepareData = async (id) => prepared.push(id);
+  // As when the last connection closes: it passes.
+  const moment = lock();
+  const reading = f.history.readPage(f.session, NATIVE);
+  setTimeout(() => moment.close(), 150);
+  assert.equal((await reading).messages.length, 1);
+  assert.deepEqual(prepared, []);
+  const kept = lock();
+  await assert.rejects(f.history.readPage(f.session, NATIVE), {
+    status: 409,
+    message: serverMessages.chat.openCodeHistoryUnavailable,
+  });
+  kept.close();
+  // Only a copy under way was waited for.
+  assert.deepEqual(prepared, [f.session.accountId]);
+  assert.deepEqual(f.calls(), []);
 });
 
 test("bringing data up to date ends with the service", async (t) => {

@@ -14,7 +14,7 @@ import { CodexHistoryClient } from "../clis/codex/history-client.js";
 import * as claudeHistory from "../clis/claude/history.js";
 import * as codexHistory from "../clis/codex/history.js";
 import { oneShot } from "../clis/opencode/definition.js";
-import { readStored } from "./opencode-history-store.js";
+import { OPENCODE_HISTORY_UNAVAILABLE, readStored } from "./opencode-history-store.js";
 import { cliDriver } from "../clis/drivers.js";
 import { isCodingCli } from "../clis/catalog.js";
 export { providerId, readJsonLines } from "./history-files.js";
@@ -114,7 +114,9 @@ export class ProviderHistory {
   openCodeUnavailable() {
     return this.closed
       ? problem(serverMessages.chat.serviceStopping, 503)
-      : problem(serverMessages.chat.openCodeHistoryUnavailable, 409);
+      : Object.assign(problem(serverMessages.chat.openCodeHistoryUnavailable, 409), {
+          code: OPENCODE_HISTORY_UNAVAILABLE,
+        });
   }
   /**
    * What `read(reader)` gives on the account's stored sessions (opencode-history-store.js).
@@ -130,21 +132,25 @@ export class ProviderHistory {
       }
     };
     let result = await stored();
-    if (result.old) {
-      await this.migrateOpenCode(session, env);
-      result = await stored();
+    if (result.old || result.busy) {
+      const command = this.executable("opencode");
+      // Copies data of OpenCode 1, and waits for a copy under way, which locks it.
+      await this.accounts.prepareData(session.accountId, command, env);
+      if (result.busy) result = await stored();
+      if (result.old) {
+        await this.migrateOpenCode(command, env);
+        result = await stored();
+      }
     }
-    if (result.old) throw this.openCodeUnavailable();
+    if (result.old || result.busy) throw this.openCodeUnavailable();
     return result.value;
   }
   /**
    * Has OpenCode 2 bring the account's OpenCode 1 data up to date, once it was copied:
-   * any command does that first. The refusal of the copy is the answer.
+   * any command does that first. The command runs a server for that moment.
    */
-  async migrateOpenCode(session, env) {
-    const command = this.executable("opencode");
+  async migrateOpenCode(command, env) {
     const { dataDir } = this.accounts;
-    await this.accounts.prepareData(session.accountId, command, env);
     if (this.closed) throw problem(serverMessages.chat.serviceStopping, 503);
     const own = cliDriver("opencode").readEnvironment(env, dataDir);
     let job;

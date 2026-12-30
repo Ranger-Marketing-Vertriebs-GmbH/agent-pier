@@ -1009,7 +1009,12 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      conversations of its account. These servers are those of OpenCode sessions started
      without a sandbox, for as long as they run, and the one OpenCode starts itself for a
      moment in `--standalone` commands: the sign-in status, a sign-in, an unsandboxed
-     pipeline turn, bringing the data of OpenCode 1 up to date. Reading history adds none.
+     pipeline turn, bringing the data of OpenCode 1 up to date. Reading the history of a
+     stopped session starts none for data OpenCode 2 has written, also while it is locked.
+     It starts one for a moment, with `--standalone session list` and after the data was
+     copied, when the account's database has no table `session_v2`, as OpenCode 1 leaves
+     it. A session can write that database, so it can rename the table and bring this
+     about the next time someone opens a stopped OpenCode chat of its account.
      Where that matters, run every OpenCode session in a sandbox.
    - **Sessions started before this release** keep the files and the grants they were
      started with until they are reloaded: their files lie directly in

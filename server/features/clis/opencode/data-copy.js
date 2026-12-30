@@ -13,6 +13,7 @@ import { serverMessages } from "../../../lib/i18n/de.js";
 import { removeTree } from "../../../lib/remove-tree.js";
 import { problem } from "../../../lib/storage.js";
 import { inFolder, openInside } from "../../assistants/project-open.js";
+import { isTable } from "../../chat/readonly-sqlite.js";
 import { safePath } from "../../plugins/plugin-schema.js";
 import { dataRoot } from "./profile.js";
 
@@ -116,14 +117,18 @@ export function needsCopy(dataDir) {
 }
 
 /**
- * The folder the OpenCode 1 session `id` was started in; undefined without one. For
- * the reload of a session whose data cannot be exported yet.
+ * The folder the session `id` was started in; undefined without one. For the reload of a
+ * session whose history cannot be read (yet).
  */
 export function storedFolder(env, home, id) {
-  return reading(
-    dataDirectory(env, home),
-    (db) => db.prepare("SELECT directory FROM session WHERE id=?").get(id)?.directory,
-  );
+  return reading(dataDirectory(env, home), (db) => {
+    for (const table of ["session_v2", "session"]) {
+      if (!isTable(db, table)) continue;
+      const row = db.prepare(`SELECT directory FROM ${table} WHERE id=?`).get(id);
+      if (row) return row.directory;
+    }
+    return undefined;
+  });
 }
 
 /**

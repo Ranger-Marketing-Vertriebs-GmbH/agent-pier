@@ -94,12 +94,28 @@ export async function unchangedDatabase(root, file, location, options) {
   );
 }
 
-export function hasColumns(db, table, columns) {
-  const names = new Set(
+export const columnsOf = (db, table) =>
+  new Set(
     db
       .prepare(`PRAGMA table_info(${table})`)
       .all()
       .map((row) => row.name),
   );
+
+export function hasColumns(db, table, columns) {
+  const names = columnsOf(db, table);
   return columns.every((column) => names.has(column));
+}
+
+/**
+ * Whether `name` is a plain table; null when nothing has that name. A view or a virtual
+ * table could compute without end.
+ */
+export function isTable(db, name) {
+  const found = db
+    .prepare(
+      "SELECT type='table' AND sql LIKE 'CREATE TABLE%' AS plain FROM sqlite_master WHERE name=?",
+    )
+    .get(name);
+  return found ? Boolean(found.plain) : null;
 }
