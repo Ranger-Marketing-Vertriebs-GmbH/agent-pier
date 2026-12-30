@@ -132,11 +132,12 @@ test("sessions from before the mark mark their account, and no link there is tru
   const f = fixture(t);
   const accounts = f.accounts();
   const make = (name) => accounts.create({ name, tool: "opencode" }).id;
-  const [boxed, open] = [make("Boxed"), make("Open")];
+  const [boxed, open, first] = [make("Boxed"), make("Open"), make("First")];
   for (const id of [boxed, open])
     plant(path.join(accounts.profile(id), "cache"), f.victim);
   markEarlierSessions(accounts, [
-    { accountId: boxed, sandbox: { profile: "mine" } },
+    // Started on another account and switched since.
+    { accountId: boxed, deliveryAccountId: first, sandbox: { profile: "mine" } },
     { accountId: open, sandbox: { profile: null } },
     { accountId: open },
     { accountId: "local-opencode", sandbox: { profile: "mine" } },
@@ -145,8 +146,35 @@ test("sessions from before the mark mark their account, and no link there is tru
   accounts.environment(open);
   assert.deepEqual(
     accounts.accounts.map((account) => Boolean(account.sandboxedAt)),
-    [true, false],
+    [true, false, true],
   );
+});
+
+test("a folder nobody can read does not stop the marking", (t) => {
+  const f = fixture(t);
+  const accounts = f.accounts();
+  const { id } = accounts.create({ name: "Work", tool: "claude" });
+  const locked = path.join(accounts.profile(id), "providers");
+  fs.mkdirSync(locked);
+  fs.chmodSync(locked, 0);
+  try {
+    markSandboxed(accounts, id);
+  } finally {
+    fs.chmodSync(locked, 0o700);
+  }
+  assert.ok(accounts.get(id).sandboxedAt);
+});
+
+test("a file in place of an account's folder is not called a sandbox matter", (t) => {
+  const f = fixture(t);
+  const accounts = f.accounts();
+  const { id } = accounts.create({ name: "Work", tool: "opencode" });
+  const cache = path.join(accounts.profile(id), "cache");
+  fs.rmSync(cache, { recursive: true, force: true });
+  fs.writeFileSync(cache, "");
+  const message = serverMessages.accounts.folderUnusable("Work", "cache");
+  assert.throws(() => accounts.environment(id), { status: 409, message });
+  assert.doesNotMatch(message, /Sandbox/);
 });
 
 test("a refused folder stops only the launch of its own account", (t) => {
@@ -287,6 +315,25 @@ test("a skill folder that fills up during its removal is reported in words", (t)
     message: serverMessages.extensions.skillRemoveFailed,
   });
   assert.match(logged.mock.calls[0].arguments.join(" "), /ENOTEMPTY/);
+});
+
+test("a skill whose old version could not be put back says so", (t) => {
+  const f = skill(t);
+  t.mock.method(console, "error", () => {});
+  const rename = fs.renameSync;
+  let moves = 0;
+  t.mock.method(fs, "renameSync", (...args) => {
+    if (++moves > 1) throw Object.assign(Error("EIO"), { code: "EIO" });
+    return rename(...args);
+  });
+  assert.throws(
+    () => f.store.replaceSkill(f.id, f.skillId, pack("two"), {}),
+    ({ status, message }) => {
+      const [left] = fs.readdirSync(f.skills).filter((name) => name.endsWith("-old"));
+      assert.equal(message, serverMessages.extensions.skillRollbackFailed(left));
+      return status === 409;
+    },
+  );
 });
 
 test("a skill is replaced and removed as before without a swap", (t) => {

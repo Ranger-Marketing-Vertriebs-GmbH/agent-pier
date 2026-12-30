@@ -693,3 +693,19 @@ for (const tool of ["claude", "codex", "opencode"])
       }
     assert.ok(cli.includes(executable));
   });
+
+test("a session cannot make a launch create data folders without end", async (t) => {
+  const { home, config, env } = sharedProfile(t);
+  const ids = Array.from({ length: 1000 }, (_, index) => [`p${index}@m`, true]);
+  const settings = path.join(config, "settings.json");
+  fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: Object.fromEntries(ids) }));
+  const data = path.join(home, ".claude/plugins/data");
+  await claudeSandboxLaunch({ command: "/bin/claude", args: [], env });
+  assert.equal(fs.readdirSync(data).length, 200);
+  for (const enabledPlugins of ["p@m", ["p@m"], null]) {
+    fs.rmSync(data, { recursive: true });
+    fs.writeFileSync(settings, JSON.stringify({ enabledPlugins }));
+    await claudeSandboxLaunch({ command: "/bin/claude", args: [], env });
+    assert.deepEqual(fs.readdirSync(data), []);
+  }
+});

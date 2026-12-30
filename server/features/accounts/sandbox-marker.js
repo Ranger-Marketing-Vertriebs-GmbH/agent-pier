@@ -14,7 +14,13 @@ export const sandboxed = (account) => Boolean(account?.sandboxedAt);
 /** The links in `folder` and the providers' folders in it, by relative path. */
 function linksIn(folder, prefix = "", depth = 0) {
   const links = {};
-  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    // Not trusted then: a link in it is refused later, with its name.
+  }
+  for (const entry of entries) {
     const name = path.join(prefix, entry.name);
     const file = path.join(folder, entry.name);
     if (entry.isSymbolicLink()) links[name] = fs.readlinkSync(file);
@@ -42,11 +48,13 @@ export function markSandboxed(accounts, id, { trustLinks = true } = {}) {
 }
 
 /**
- * Marks the accounts of the sandboxed `sessions` started before there was a mark. A link
- * found now may be theirs.
+ * Marks the accounts of the sandboxed `sessions` started before there was a mark: the one
+ * each runs on and, after a switch, the one it was started on. A link found now may be
+ * theirs.
  */
 export function markEarlierSessions(accounts, sessions) {
   for (const session of sessions)
     if (session.sandbox?.profile)
-      markSandboxed(accounts, session.accountId, { trustLinks: false });
+      for (const id of [session.accountId, session.deliveryAccountId])
+        markSandboxed(accounts, id, { trustLinks: false });
 }

@@ -1,5 +1,5 @@
 import { stageToolchainsInBackground } from "./features/mcp-packages/toolchain-provisioning.js";
-import { unbindSessionTools } from "./application/craft-wiring.js";
+import { settleEarlierInstall } from "./application/earlier-installs.js";
 import { assistantRoutes } from "./http/routes/assistants.js";
 import { pinboardPageRoutes } from "./http/routes/pinboard-pages.js";
 import { agentText } from "./lib/i18n/agent-text.js";
@@ -155,8 +155,8 @@ export async function createApplication(config) {
   const whenListening = [];
   server.once("listening", () => whenListening.forEach((start) => start()));
   const services = await createServices(config);
-  // Before any session starts or resumes: REA and Craft Anything leave the CLI configs.
-  await unbindSessionTools(services);
+  // Before any session starts or resumes, and before anything imports extensions.
+  await settleEarlierInstall(services);
   // The server's own git runs a repository's filters in its session's sandbox.
   confineRepositoryPrograms(services.nonoSandbox, services.sessions.directory);
   // Managed Claude Code logins leave the keychain while no session of the account runs.
@@ -212,7 +212,7 @@ export async function createApplication(config) {
   Object.assign(services, createSessionLifecycle(services));
   services.reload = new SessionReload({ services });
   services.reload.onChange = (id) => reloadChanged(services.live, id);
-  await services.restoreSessions();
+  await services.reload.initialize();
   services.autoResume = new SessionAutoResume({
     services,
     enabled: () => services.preferences.get().autoResumeInterrupted,
