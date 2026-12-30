@@ -81,6 +81,7 @@ on an account's data passes `prepareData` first (below).
 | `nativeSandbox`                  | The CLI's own sandbox mode for a session (Codex `workspace-write`, published as `AGENTRUNNER_SANDBOX`), or `null`                                                        |
 | `configFormat`                   | Format of the CLI's config files: `toml`, `json` (no comments) or `jsonc`                                                                                                |
 | `mcpHomeConfig`                  | The home configuration file a Connections › MCP servers binding writes (`~/.claude.json`), named on the Connect step                                                     |
+| `mcpDisabledKey`                 | Optional: the key that turns a native MCP entry off, besides `enabled: false` (OpenCode `disabled`)                                                                      |
 | `protocol`                       | Custom-endpoint protocol: `responses`, `messages` or `chatCompletions`                                                                                                   |
 | `mcpLoginCommand(name)`          | The command (or slash command) that signs MCP server `name` in inside the CLI                                                                                            |
 | `mcpSetup({ endpoint, quoted })` | Manual steps that add AgentPier's MCP endpoint: `{ steps: [{ id, value, kind: "command" \| "config", label? }], removeNote? }`                                           |

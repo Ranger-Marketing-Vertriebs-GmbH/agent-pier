@@ -8,6 +8,7 @@ import { editConfigResult } from "./config-edit.js";
 import { configParses, deepFreeze, parseNative, rememberTree } from "./config-parse.js";
 import { configCache } from "./native-config-cache.js";
 import { problem } from "../../lib/storage.js";
+import { cliDefinition } from "../clis/catalog.js";
 
 export const CLI_CONFIG_CHANGED = "CLI_CONFIG_CHANGED";
 export const CLI_CONFIG_TOO_LARGE = "CLI_CONFIG_TOO_LARGE";
@@ -80,8 +81,9 @@ export function publicMcp(name, entry, source, tool) {
         : 0,
     environmentKeys: Object.keys(entry.env || entry.environment || {}),
     headerKeys: Object.keys(entry.http_headers || entry.headers || {}),
-    // Only OpenCode reads `disabled`; the other CLIs load such an entry.
-    enabled: entry.enabled !== false && !(tool === "opencode" && entry.disabled === true),
+    // `disabled` counts only for a CLI that reads it; the others load such an entry.
+    enabled:
+      entry.enabled !== false && entry[cliDefinition(tool).mcpDisabledKey] !== true,
   };
 }
 export function safePath(target, boundary) {
