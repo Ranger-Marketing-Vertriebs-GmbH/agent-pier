@@ -34,6 +34,8 @@ export const heldExtensionsCopy = {
   runs: (command) => `Quelle oder Befehl: ${command}`,
   environment: (keys) => `Umgebungsvariablen: ${keys}`,
   check: (folder) => `Prüfe vorher den ganzen Eintrag im Ordner des Accounts: ${folder}`,
+  inAccount:
+    "Er nennt Dateien im Ordner des Accounts. Sessions in einer Sandbox können sie dort auch nach dem Übernehmen noch ändern.",
   discard: "Verwerfen",
   discardLabel: (name, account) => `„${name}“ aus „${account}“ verwerfen`,
   discardTitle: (entry) => `${entry} verwerfen?`,

@@ -178,7 +178,8 @@ later session. AgentPier closes this in three places:
 - **When nono does not confirm the profile.** Any other answer, or none within 5 and then
   20 seconds, refuses the launch; the server log has nono's answer. Check the profile with
   `nono profile validate`, or choose another. A reload, account switch or resume asks
-  before it stops the running CLI, so the session keeps running and shows the reason.
+  before it stops the running CLI, so the session keeps running and the reload dialog
+  shows the reason.
   Linux ignores the rules: Landlock refused to move or remove a folder granted by itself
   (nono 0.79.0, kernel 7.0 in a container). A folder above it that the profile makes
   writable, such as `/tmp`, lifts that.
@@ -532,7 +533,7 @@ on the account folder does not cover. Claude Code creates `plugins/data/<plugin>
 before it runs a plugin's hook, for AgentPier's own plugins as well, so without
 access a sandboxed session shows "hook error: EPERM … mkdir …/plugins/data" and
 none of its hooks run. A sandboxed launch of a managed Claude account therefore gets
-the four linked folders read-only, and AgentPier makes the data folder of each plugin of
+the four linked folders read-only, and AgentPier makes the data folder of each plugin (up to 200) of
 the launch beforehand: with the folder there, the hooks run. Writable are only the data
 folders of AgentPier's own plugins (`plugins/data/agentpier-…-inline`), which keep
 nothing there. **Your other plugins cannot store data inside the sandbox**; one that
@@ -909,6 +910,9 @@ another account until you take it over
 ([Accounts with sandboxed sessions](shared-cli-extensions.md#accounts-with-sandboxed-sessions)).
 Of `~/.claude/plugins/data` a sandboxed Claude Code session may write only the folders of
 AgentPier's own plugins ([above](#what-claude-code-and-codex-need-in-a-sandbox)).
+
+Taking over approves the entry, not the files it names: a program in the account's folder
+can be changed by that account's sandboxed sessions afterwards. The dialog warns then.
 
 This does not cover a sandbox that may write the shared profile itself: a session of the
 **local** account, or a profile that grants the CLI's own folder (`~/.claude`,

@@ -71,6 +71,7 @@ test("list settings are compared item by item", () => {
     { plugins: ["own", "added", "gone"] },
     { plugins: ["own", "other"] },
     { plugins: ["own", "gone"] },
+    { tool: "opencode" },
   );
   assert.deepEqual(names(held), ["added"]);
   assert.deepEqual(values, { plugins: ["own", "other", "added"] });
@@ -99,10 +100,11 @@ test("AgentPier's own servers are never held", () => {
 });
 
 test("without the last written state, the older baseline tells what changed", () => {
+  const tool = "opencode";
   const account = { mcpServers: { a: { command: "old" }, gone: {} }, plugins: ["p"] };
   const profile = { baseline: fingerprint(account) };
   const canonical = { mcpServers: { a: { command: "new" } }, plugins: ["q"] };
-  const result = compared({ account, canonical, profile });
+  const result = compared({ account, canonical, profile, tool });
   assert.deepEqual([result.held, result.values], [[], canonical]);
 });
 
@@ -111,6 +113,8 @@ test("an entry is added to the shared values without touching the others", () =>
   const { held } = compare(
     { mcp: { servers: { b: { x: 1 } } }, plugins: ["p"] },
     canonical,
+    canonical,
+    { tool: "opencode" },
   );
   const values = held.reduce(withEntry, canonical);
   assert.deepEqual(values, {
@@ -125,7 +129,6 @@ test("the browser sees what an entry runs, never a value that may be secret", ()
     mcpServers: {
       s: { command: "npx", args: ["--token=secret-arg"], env: { KEY: "secret-env" } },
       web: { type: "http", url: "https://u:secret-user@x.test/secret-path?k=secret-q" },
-      odd: null,
     },
     extraKnownMarketplaces: {
       m: {
@@ -135,7 +138,8 @@ test("the browser sees what an entry runs, never a value that may be secret", ()
     },
     plugins: [["pkg@git+https://secret-user@git.test/p", { token: "secret-option" }]],
   };
-  const entries = compare(account, {}).held.map((entry) => publicEntry(entry, "claude"));
+  const { held } = compare(account, {}, {}, { tool: "opencode" });
+  const entries = held.map((entry) => publicEntry(entry, "claude"));
   assert.equal(JSON.stringify(entries).includes("secret"), false);
   const by = (name) => entries.find((entry) => entry.name.startsWith(name));
   assert.deepEqual([by("s").detail, by("s").argumentCount], ["npx", 1]);
@@ -160,4 +164,109 @@ test("an account's copy of AgentPier's own OpenCode 2 server is the shared one",
   assert.deepEqual(keepOwned(incoming, current, owned), {
     mcp: { timeout: { startup: 1 }, servers: { own: { command: ["new"] }, mine } },
   });
+});
+
+// Section, tool, a shared value and the types a session may leave there instead.
+const mapped = { command: "x" };
+const sections = [
+  ["mcpServers", "claude", { own: mapped }],
+  ["mcp_servers", "codex", { own: mapped }],
+  ["mcp", "opencode", { own: { type: "local", command: ["x"] } }],
+  ["enabledPlugins", "claude", { "own@m": true }],
+  ["plugins", "codex", { "own@m": { enabled: true } }],
+  ["plugins", "opencode", ["own"]],
+  ["plugin", "opencode", ["own"]],
+  ["tui:plugin", "opencode", ["own"]],
+  [
+    "extraKnownMarketplaces",
+    "claude",
+    { m: { source: { source: "github", repo: "a/b" } } },
+  ],
+  ["marketplaces", "codex", { m: { source: "a/b" } }],
+  ["skills", "codex", { config: [{ path: "/x" }] }],
+  ["agents", "codex", { own: { description: "x" } }],
+  ["agents", "opencode", { own: { prompt: "x" } }],
+  ["agent", "opencode", { own: { prompt: "x" } }],
+];
+for (const [field, tool, shared] of sections)
+  test(`${tool}: ${field} of another type is neither held nor kept`, () => {
+    const canonical = { [field]: shared };
+    const list = Array.isArray(shared);
+    for (const wrong of [list ? { x: "y" } : ["x", "y"], "x", 5, true, null])
+      for (const ours of [canonical, {}]) {
+        const { held, values, conflicts } = compare({ [field]: wrong }, ours, ours, {
+          tool,
+        });
+        assert.deepEqual([held, values, conflicts], [[], ours, [field]]);
+      }
+    // The other way round, an entry never changes the type of the shared section.
+    const broken = { [field]: list ? { x: "y" } : ["x"] };
+    const entry = { [field]: shared };
+    assert.deepEqual(compare(entry, broken, {}, { tool }).values, broken);
+  });
+
+test("opencode: mcp.servers of another type leaves the shared servers alone", () => {
+  const server = { type: "local", command: ["x"] };
+  const canonical = { mcp: { servers: { own: server } } };
+  const tool = "opencode";
+  for (const wrong of [["x"], "x", 5, null, server])
+    for (const ours of [canonical, {}]) {
+      const { held, values, conflicts } = compare(
+        { mcp: { servers: wrong } },
+        ours,
+        ours,
+        {
+          tool,
+        },
+      );
+      assert.deepEqual([held, values, conflicts], [[], ours, ["mcp.servers"]]);
+    }
+  const old = { mcp: { servers: server } };
+  const result = compare({ mcp: { servers: { added: server } } }, old, old, { tool });
+  assert.deepEqual([result.held, result.values], [[], old]);
+});
+
+test("a server or marketplace that is no object is not held", () => {
+  const canonical = { mcpServers: { own: mapped } };
+  const account = {
+    mcpServers: { own: null, more: 5 },
+    extraKnownMarketplaces: { m: "x" },
+  };
+  const { held, values, conflicts } = compare(account, canonical, canonical, {
+    tool: "claude",
+  });
+  assert.deepEqual([held, values], [[], canonical]);
+  // Named by section: a session could otherwise fill the list with names.
+  assert.deepEqual(conflicts, ["mcpServers", "extraKnownMarketplaces"]);
+});
+
+test("a server that hides the shared one of the other OpenCode format replaces it", () => {
+  const server = (command) => ({ type: "local", command: [command] });
+  const canonical = { mcp: { foo: server("a") } };
+  const account = {
+    mcp: { foo: server("a"), servers: { foo: server("b"), bar: server("c") } },
+  };
+  const { held } = compare(account, canonical, canonical, { tool: "opencode" });
+  assert.deepEqual(
+    held.map(({ name, replaces }) => [name, replaces]),
+    [
+      ["foo", true],
+      ["bar", false],
+    ],
+  );
+});
+
+test("an entry that names something in the account's folder says so", () => {
+  const folder = "/data/profiles/a";
+  const inFolder = (value) => {
+    const { held } = compare({ mcpServers: { s: value } }, {}, {}, { tool: "claude" });
+    return publicEntry(held[0], "claude", [folder]).inAccount;
+  };
+  assert.equal(inFolder({ command: "/data/profiles/a/bin/x" }), true);
+  assert.equal(
+    inFolder({ command: "sh", args: ["-c", "exec /data/profiles/a/x"] }),
+    true,
+  );
+  assert.equal(inFolder({ command: "x", env: { HOME: folder } }), true);
+  assert.equal(inFolder({ command: "/data/profiles/ab/x" }), false);
 });

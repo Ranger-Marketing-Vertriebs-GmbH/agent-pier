@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { readJSON, problem } from "../../lib/storage.js";
 import { sandboxed } from "../accounts/sandbox-marker.js";
@@ -40,6 +41,7 @@ export class HeldExtensions {
       canonical: withoutForeignEntries(readShared(source), dataDir),
       profile: state?.profiles[target.root],
       owned: this.profiles.ownedMcp(account.tool),
+      tool: account.tool,
     });
   }
   /** Every account of `id`'s CLI in which a sandboxed session has run. */
@@ -52,10 +54,14 @@ export class HeldExtensions {
         const { id: accountId, name, sandboxedAt } = account;
         const row = { accountId, name, sandboxedAt, entries: [], total: 0 };
         try {
-          row.folder = profileLocation(this.accounts, accountId).root;
+          const { root, boundary } = profileLocation(this.accounts, accountId);
+          const folders = [boundary, fs.realpathSync(boundary)];
+          row.folder = root;
           const { held } = this.compare(account, source);
           row.total = held.length;
-          row.entries = held.slice(0, LISTED).map((entry) => publicEntry(entry, tool));
+          row.entries = held
+            .slice(0, LISTED)
+            .map((entry) => publicEntry(entry, tool, folders));
         } catch {
           // A session can leave a file that is no configuration, or a folder that is a link.
           row.unreadable = true;

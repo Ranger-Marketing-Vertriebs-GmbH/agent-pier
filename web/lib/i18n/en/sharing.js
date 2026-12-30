@@ -34,6 +34,8 @@ export const heldExtensionsCopy = {
   runs: (command) => `Source or command: ${command}`,
   environment: (keys) => `Environment variables: ${keys}`,
   check: (folder) => `Check the whole entry in the account's folder first: ${folder}`,
+  inAccount:
+    "It names files in the account's folder. Sandboxed sessions of this account can still change them after you take it over.",
   discard: "Discard",
   discardLabel: (name, account) => `Discard “${name}” from “${account}”`,
   discardTitle: (entry) => `Discard ${entry}?`,

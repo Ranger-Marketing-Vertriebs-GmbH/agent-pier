@@ -415,6 +415,11 @@ test("the AgentBus signal takes a project or none; the sign-in state is sampled"
     ["state", "/accounts/local-codex/auth-status", 30000, true],
   );
   assert.equal(topicInfo("account.auth"), null);
+  const held = topicInfo("account.heldExtensions:local-codex");
+  assert.deepEqual(
+    [held.mode, held.path(held.param), held.interval, held.sampled],
+    ["state", "/accounts/local-codex/extensions/held", 30000, true],
+  );
 });
 
 test("ticket topics are owner only and read the service", async () => {

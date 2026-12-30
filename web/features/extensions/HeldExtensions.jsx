@@ -100,6 +100,7 @@ export default function HeldExtensions({ account, request }) {
                   entry.environmentKeys?.length > 0 &&
                     copy.environment(entry.environmentKeys.join(", ")),
                   copy.check(entry.from.folder),
+                  entry.inAccount && copy.inAccount,
                 ]
           }
           confirmLabel={action === "discard" ? copy.discard : copy.takeOver}

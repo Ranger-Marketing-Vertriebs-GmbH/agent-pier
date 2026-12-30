@@ -501,6 +501,7 @@ export const liveTopics = Object.freeze({
     mode: "state",
     path: (id) => `/accounts/${encodeURIComponent(id)}/extensions/held`,
     interval: 30000,
+    sampled: true,
   }),
   // A restricted user's app (server live-me-topics.js): each value is what her own
   // /api/me route answers.
