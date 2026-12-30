@@ -46,36 +46,45 @@ history imports in `provider-history.js` and `inlineConfig`). Drivers are statel
 Whatever state a call needs is passed in: the launch being built, the environment and
 home, or the owning service (for example the `ProviderHistory` instance for `history`).
 
+## One-shot commands
+
+AgentPier runs a CLI for more than sessions: sign-in status, sign-in, history exports,
+headless turns, plugin changes and updates. OpenCode 2 starts a per-user background
+service for a plain command, so every form AgentPier runs is listed in `oneShot` in
+`opencode/definition.js`, with `--standalone` where the command talks to a server
+([CLI updates](cli-updates.md#opencode-2)). Add a new OpenCode command there. Each run
+on an account's data passes `prepareData` first (below).
+
 ## Definition
 
-| Field                            | Meaning                                                                                                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`, `name`, `shortName`        | Id, full name (`Claude Code`) and short name (`Claude`)                                                                                                |
-| `docsUrl`                        | Official installation and update guide                                                                                                                 |
-| `npmPackage`                     | The npm package of older AgentPier-managed installations                                                                                               |
-| `nativeInstaller`                | `{ url, shell, args, directory }` of the official install script                                                                                       |
-| `updateArgs`                     | Arguments of the CLI's own update command                                                                                                              |
-| `minVersion`                     | Minimum version for sessions (see [CLI updates](cli-updates.md#minimum-cli-versions))                                                                  |
-| `unsupportedBelow`               | Optional: first release AgentPier works with at all, older ones refused however installed (OpenCode `2.0.0`, [CLI updates](cli-updates.md#opencode-2)) |
-| `launchModes`                    | `{ mode: args }`; `default` is always present                                                                                                          |
-| `defaultLaunchMode`              | The mode new accounts start in                                                                                                                         |
-| `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                                        |
-| `unattendedArgs`                 | Pipeline permission arguments that make a session unattended (AgentBus permission class); not launch arguments, which come from `launchModes`          |
-| `accountArgs`                    | Arguments of every work session on a CLI account without a provider (Codex asks for the model's largest context window)                                |
-| `loginArgs`                      | Sign-in command (`[]`: the CLI signs in inside its own TUI)                                                                                            |
-| `authStatusArgs`                 | Command whose output `parseAuthStatus` reads                                                                                                           |
-| `apiKeyEnv`                      | Variable for API-key accounts                                                                                                                          |
-| `resumeArgs(sessionId)`          | Arguments that resume a native session                                                                                                                 |
-| `questionView(q)`                | Chat view `{ multiple, allowOther, previews, notes }` of one native question                                                                           |
-| `sessionIdArgs(id)`              | Arguments that make AgentPier's session id the native one at launch (Claude Code `--session-id`), or `null`                                            |
-| `nativeSandbox`                  | The CLI's own sandbox mode for a session (Codex `workspace-write`, published as `AGENTRUNNER_SANDBOX`), or `null`                                      |
-| `configFormat`                   | Format of the CLI's config files: `toml`, `json` (no comments) or `jsonc`                                                                              |
-| `mcpHomeConfig`                  | The home configuration file a Connections › MCP servers binding writes (`~/.claude.json`), named on the Connect step                                   |
-| `protocol`                       | Custom-endpoint protocol: `responses`, `messages` or `chatCompletions`                                                                                 |
-| `mcpLoginCommand(name)`          | The command (or slash command) that signs MCP server `name` in inside the CLI                                                                          |
-| `mcpSetup({ endpoint, quoted })` | Manual steps that add AgentPier's MCP endpoint: `{ steps: [{ id, value, kind: "command" \| "config", label? }], removeNote? }`                         |
-| `capabilities`                   | Booleans, listed below                                                                                                                                 |
-| `pipeline.permissionModes`       | Permission modes a pipeline profile may choose                                                                                                         |
+| Field                            | Meaning                                                                                                                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`, `name`, `shortName`        | Id, full name (`Claude Code`) and short name (`Claude`)                                                                                                                  |
+| `docsUrl`                        | Official installation and update guide                                                                                                                                   |
+| `npmPackage`                     | The npm package of older AgentPier-managed installations                                                                                                                 |
+| `nativeInstaller`                | `{ url, shell, args, directory }` of the official install script                                                                                                         |
+| `updateArgs`                     | Arguments of the CLI's own update command                                                                                                                                |
+| `minVersion`                     | Minimum version for sessions (see [CLI updates](cli-updates.md#minimum-cli-versions))                                                                                    |
+| `unsupportedBelow`               | Optional: first release AgentPier works with at all, older ones refused however installed (OpenCode `2.0.0`, [CLI updates](cli-updates.md#opencode-2))                   |
+| `launchModes`                    | `{ mode: args }`; `default` is always present                                                                                                                            |
+| `defaultLaunchMode`              | The mode new accounts start in                                                                                                                                           |
+| `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                                                          |
+| `unattendedArgs`                 | Pipeline permission arguments that make a session unattended (AgentBus permission class); not launch arguments, which come from `launchModes`                            |
+| `accountArgs`                    | Arguments of every work session on a CLI account without a provider (Codex asks for the model's largest context window)                                                  |
+| `loginArgs`                      | Sign-in command (`[]`: the CLI signs in inside its own TUI)                                                                                                              |
+| `authStatusArgs`                 | Command whose output `parseAuthStatus` reads                                                                                                                             |
+| `apiKeyEnv`                      | Variable for API-key accounts                                                                                                                                            |
+| `resumeArgs(sessionId)`          | Arguments that resume a native session                                                                                                                                   |
+| `questionView(q)`                | Chat view `{ multiple, allowOther, previews, notes }` of one native question                                                                                             |
+| `sessionIdArgs(id)`              | Arguments that make AgentPier's session id the native one at launch (Claude Code `--session-id`; OpenCode `--session` with the id `binding.pinnedId` derives), or `null` |
+| `nativeSandbox`                  | The CLI's own sandbox mode for a session (Codex `workspace-write`, published as `AGENTRUNNER_SANDBOX`), or `null`                                                        |
+| `configFormat`                   | Format of the CLI's config files: `toml`, `json` (no comments) or `jsonc`                                                                                                |
+| `mcpHomeConfig`                  | The home configuration file a Connections › MCP servers binding writes (`~/.claude.json`), named on the Connect step                                                     |
+| `protocol`                       | Custom-endpoint protocol: `responses`, `messages` or `chatCompletions`                                                                                                   |
+| `mcpLoginCommand(name)`          | The command (or slash command) that signs MCP server `name` in inside the CLI                                                                                            |
+| `mcpSetup({ endpoint, quoted })` | Manual steps that add AgentPier's MCP endpoint: `{ steps: [{ id, value, kind: "command" \| "config", label? }], removeNote? }`                                           |
+| `capabilities`                   | Booleans, listed below                                                                                                                                                   |
+| `pipeline.permissionModes`       | Permission modes a pipeline profile may choose                                                                                                                           |
 
 Capabilities (every one is read; a new CLI states each of them):
 
@@ -93,6 +102,7 @@ Capabilities (every one is read; a new CLI states each of them):
 | `hookTrust`             | makes the user review new hooks before they run, so binding and registration can wait                                | yes   | no     | no       |
 | `hostRegistration`      | has no hooks: AgentPier registers its sessions on AgentBus itself, and MCP servers' instructions replace start hints | no    | no     | yes      |
 | `keychainCredentials`   | may leave keychain entries behind when its account is deleted                                                        | no    | yes    | no       |
+| `dataCopies`            | has data that AgentPier copies before a newer CLI migrates it (`prepareData`), and whose copies the owner deletes    | no    | no     | yes      |
 | `endpointSdkRouting`    | reaches a custom endpoint through its own SDK providers, so routes name a protocol                                   | no    | no     | yes      |
 | `endpointToolSearch`    | can defer MCP tool schemas on a custom endpoint that declares tool search                                            | yes   | yes    | no       |
 | `npmPlugins`            | can install plugins as npm packages when no catalog is available                                                     | no    | no     | yes      |
@@ -201,6 +211,9 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
 - `inlineMcpNames(env)`: the MCP server names the launch environment already holds inline
   (OpenCode's `OPENCODE_CONFIG_CONTENT`, which throws when invalid; `[]` for the others).
   The session, memory and SSH launches reject their reserved names with it.
+- `selectModel(launch, modelId)`: names the model of a plain account's launch. The default
+  adds `--model`; OpenCode writes `model` into its inline configuration, as its terminal
+  UI takes no such argument.
 - `addSessionHooks(launch, options)`: adds a session integration (AgentBus). `options`
   holds `name`, `script`, `events`, `server`, `pluginFolder`, `manifest`, `write`,
   `invalid` and `quote`. It adds one hook per event of `events`
@@ -242,7 +255,10 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
 
 **Native session binding** (`binding`; which native thread a session belongs to)
 
-- `idOptional`: a hook may record a launch before the CLI names its session (OpenCode).
+- `idOptional`: a hook may record a launch before the CLI names its session.
+- `pinnedId?(id)`: the native session id for the definition's `sessionIdArgs` when it is
+  not AgentPier's own (OpenCode: `ses_` and a hash of the id). The launch passes it, so
+  AgentPier knows the conversation before the CLI reports anything.
 - `addHooks(launch, options)`: `options` holds `id`, `directory`, `script`,
   `cliVersion`, `isCliVersion`, `ensureDir`, `write`, `quote` and `fail`. It
   adds the hooks that run `script --record`. Codex merges them into existing

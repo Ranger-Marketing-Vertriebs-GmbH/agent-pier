@@ -119,7 +119,7 @@ test("a Claude hook push makes the chat read again within a second", async (t) =
   );
 });
 
-test("a Codex proxy or OpenCode plugin channel push reaches the chat at once", async (t) => {
+test("a Codex proxy or OpenCode wrapper channel push reaches the chat at once", async (t) => {
   const f = await fixture(t, { tool: "opencode" });
   const channel = new NativeRequestChannel({ env: f.launches.s1.env });
   t.after(() => channel.close());

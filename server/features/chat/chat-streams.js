@@ -63,7 +63,7 @@ export class ChatStreams {
     this.replies.endStream(id, runId, options);
   }
   /**
-   * A native owner's reply push (Codex proxy, OpenCode plugin): reply text, its
+   * A native owner's reply push (Codex proxy, OpenCode launch wrapper): reply text, its
    * end, and the tool call the model is writing, as the live status while it lasts.
    */
   nativePush(id, push) {

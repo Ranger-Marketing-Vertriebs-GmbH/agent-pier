@@ -35,7 +35,7 @@ node scripts/probe-chat-tui.mjs --native --tool codex --local-mock --http --boun
 node scripts/probe-chat-tui.mjs --native --tool opencode --local-mock --http --bound --prompt-spike --samples 1
 ```
 
-The Codex spike starts with `approval_policy="on-request"`: with its default policy, Codex (0.172.0 to 0.175.0) rejects the mock's escalation request itself and shows no prompt. A held delivery counts as released once its receipt is `handed-off` or already `accepted`. With OpenCode 1.19.6 the composer at 36×12 is unreadable after the model menu closes; in the probe's fresh pane that counts as starting, so this delivery is released when the 120-second startup window ends (measured: 122 s after the pane started), and the probe waits that long.
+The Codex spike starts with `approval_policy="on-request"`: with its default policy, Codex (0.172.0 to 0.175.0) rejects the mock's escalation request itself and shows no prompt. A held delivery counts as released once its receipt is `handed-off` or already `accepted`. With OpenCode 1 (measured before the move to OpenCode 2 and not repeated) the composer at 36×12 is unreadable after the model menu closes; in the probe's fresh pane that counts as starting, so this delivery is released when the 120-second startup window ends (measured: 122 s after the pane started), and the probe waits that long.
 
 Validated on macOS arm64 with Codex 0.156.1 and OpenCode 1.18.32; the Codex spike passed again with 0.172.0 on 2026-11-29, with 0.173.0 on 2026-12-03 and with 0.175.0 on 2026-12-09. The retained
 native frames in `tests/fixtures/tui-input/*-prompt-spike.json` cover the prompt,

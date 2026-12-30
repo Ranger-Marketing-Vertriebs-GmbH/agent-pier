@@ -1,6 +1,6 @@
 // Reply text a session's CLI is generating right now, for its open chats. Provider
-// neutral: the Codex proxy, the OpenCode plugin and Claude's MessageDisplay hook all
-// end in streamText(). Nothing is stored on disk; a run lives until it ends, its
+// neutral: the Codex proxy, the OpenCode launch wrapper and Claude's MessageDisplay hook
+// all end in streamText(). Nothing is stored on disk; a run lives until it ends, its
 // session's next turn starts, or it has been quiet for `idleMs`.
 //
 // A subscriber gets `{type: "stream", runId, from, text, thread?, turn?, order?}`
