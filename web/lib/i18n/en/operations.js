@@ -320,6 +320,7 @@ export const diagnosticCopy = {
   account: "Account profile",
   project: "Project directory",
   adapterSession: "Adapter session",
+  sandboxSession: "Sandboxed session",
   providerConnection: "Model access",
   summaries: {
     ptyLoads: "The native terminal module loads.",
@@ -338,6 +339,8 @@ export const diagnosticCopy = {
     databaseMissing: "The database has not been created yet.",
     databaseChecked: "SQLite integrity check completed.",
     databaseUnreadable: "The database cannot be read safely.",
+    sandboxNotPinned:
+      "The installed nono version cannot keep this session's folders in place. The sandbox profile itself applies.",
     keyPresence: "Checked that a key is stored; whether it works was not tested.",
     endpointInvalid: (keyed) =>
       `The custom endpoint's settings are invalid, so the connection is hidden and cannot start until they are repaired. Key ${keyed ? "stored" : "not stored"}.`,
@@ -363,6 +366,7 @@ export const diagnosticCopy = {
     pty: "Reinstall dependencies for this Node runtime and platform.",
     tool: "Install the tool or correct the service PATH.",
     project: "Restore or map the project checkout on this host.",
+    sandboxNotPinned: "Update nono, then reload the session.",
     adapterReload: "Reload the session to restart the protocol adapter.",
     adapterRestartFailed:
       "Reload the session to restart the protocol adapter. If it fails again, test the connection and check its address.",

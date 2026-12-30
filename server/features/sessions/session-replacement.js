@@ -118,6 +118,10 @@ export async function replaceSession(manager, id, prepare, beforeStop) {
           problem(serverMessages.sessions.invalidAdapterConfiguration),
         )
       : null;
+    if (session.sandbox) {
+      delete session.sandbox.pinned;
+      if (launch.sandboxPinned === false) session.sandbox.pinned = false;
+    }
     // Diagnostics of the previous generation must not be mistaken for the new adapter.
     // The new generation is recorded first: the old adapter, possibly still shutting
     // down, then refuses its late final write instead of recreating the file.

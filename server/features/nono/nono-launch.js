@@ -2,7 +2,7 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeGrants } from "./sandbox-grants.js";
-import { acceptsProfile, profileWrites, readSandboxProfiles } from "./nono-profiles.js";
+import { profileSupport, profileWrites, readSandboxProfiles } from "./nono-profiles.js";
 import {
   checkGrantRoots,
   discardPinnedProfile,
@@ -257,11 +257,16 @@ export class NonoSandbox {
           env: separateEnvironment(launch.env).outer,
         }),
     });
-    return wrapWithNono({
-      ...(await this.secureRoots({ id, launch: prepared, executable, profile, cwd })),
+    const { pinned, ...secured } = await this.secureRoots({
+      id,
+      launch: prepared,
       executable,
+      profile,
       cwd,
     });
+    const wrapped = wrapWithNono({ ...secured, executable, cwd });
+    // Kept on the session's record, where the diagnostics report it.
+    return pinned === false ? { ...wrapped, sandboxPinned: false } : wrapped;
   }
   /**
    * The launch with its grants checked and, on macOS, the profile that keeps the
@@ -283,12 +288,15 @@ export class NonoSandbox {
     const file = pinnedProfile({ dataDir: this.dataDir, id, profile, pinned });
     // Asked in the environment nono starts in: that is where it finds the chosen one.
     const env = launch.env && separateEnvironment(launch.env).outer;
-    if (await acceptsProfile({ executable, file, env }))
-      return { launch: check(), profile: file };
-    // A nono without such rules still confines the session as the profile says.
-    console.warn("This nono version cannot keep a session's folders in place.");
+    const support = await profileSupport({ executable, file, env });
+    if (support === "accepted") return { launch: check(), profile: file };
     discardPinnedProfile(this.dataDir, id);
-    return { launch: check(), profile };
+    // Only a nono that says it lacks such rules starts without them: it still confines
+    // the session as the profile says.
+    if (support !== "unsupported")
+      throw problem(serverMessages.sessions.sandboxProfileUnverified, 409);
+    console.warn("This nono version cannot keep a session's folders in place.");
+    return { launch: check(), profile, pinned: false };
   }
   /** Removes what `prepare` kept for a session that is gone. */
   discard(id) {

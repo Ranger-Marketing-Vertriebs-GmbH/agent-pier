@@ -28,6 +28,9 @@ User (fixture):
 PROFILES
   exit 0
 fi
+if [ "$cmd" = "profile" ] && [ "$1" = "validate" ]; then
+  exit 0
+fi
 if [ "$cmd" = "wrap" ]; then
   while [ "$#" -gt 0 ]; do
     if [ "$1" = "--" ]; then

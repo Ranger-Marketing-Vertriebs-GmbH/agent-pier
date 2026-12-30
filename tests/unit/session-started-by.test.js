@@ -9,7 +9,7 @@ import { serverMessages } from "../../server/lib/i18n/de.js";
 
 const startedBy = { kind: "agent", assistantId: "a1", name: "Home" };
 
-function fixture() {
+function fixture(nono) {
   const created = [];
   const services = {
     config: { home: "/tmp", dataDir: "/tmp" },
@@ -43,6 +43,7 @@ function fixture() {
       prepare: async ({ launch }) => launch,
       discard: async () => {},
     };
+  if (nono) services.nonoSandbox = { ...services.nonoSandbox, ...nono };
   return { created, ...createSessionLifecycle(services) };
 }
 
@@ -56,6 +57,16 @@ test("a startedBy in the request body is ignored", async () => {
   const f = fixture();
   await f.launch({ startedBy }, false, { id: "s2" });
   assert.equal("startedBy" in f.created[0], false);
+});
+
+test("a launch whose folders nono cannot keep in place says so on the session", async () => {
+  for (const pinned of [false, undefined]) {
+    const f = fixture({
+      prepare: async ({ launch }) => ({ ...launch, sandboxPinned: pinned }),
+    });
+    await f.launch({ nonoProfile: "mine" }, false, { id: "s5" });
+    assert.equal(f.created[0].sandbox.pinned, pinned);
+  }
 });
 
 test("startedBy is refused together with a pipeline", async () => {
@@ -98,6 +109,11 @@ test("buildSessionLaunch persists a valid startedBy and refuses malformed ones",
   });
   const { session } = await buildSessionLaunch(manager, options({ startedBy }));
   assert.deepEqual(session.startedBy, startedBy);
+  for (const sandbox of [{ profile: "mine", pinned: false }, { profile: "mine" }])
+    assert.deepEqual(
+      (await buildSessionLaunch(manager, options({ sandbox }))).session.sandbox,
+      sandbox,
+    );
   const { session: plain } = await buildSessionLaunch(manager, options());
   assert.equal("startedBy" in plain, false);
   for (const bad of [

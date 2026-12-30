@@ -67,7 +67,7 @@ function fixture(t) {
   const sandbox = new NonoSandbox({
     dataDir: at("data"),
     detect: () => [{ id: "nono", installed: true, path: executable }],
-    readProfiles: async () => [NAME],
+    readProfiles: async () => [NAME, "default"],
   });
   const launchOf = (lines, grants = [{ access: "allow", path: own }]) => ({
     command: "/bin/sh",
@@ -75,7 +75,8 @@ function fixture(t) {
     env: { PATH: "/usr/bin:/bin", HOME: at("home"), CLAUDE_CODE_TMPDIR: at("tmp") },
     sandboxGrants: grants,
   });
-  const start = (wrapped, cwd) => {
+  const cwd = at("work", "project");
+  const start = (wrapped) => {
     const { status, stdout, stderr } = spawnSync(
       wrapped.command,
       ["wrap", "-s", ...wrapped.args.slice(1)],
@@ -88,24 +89,21 @@ function fixture(t) {
     );
     return `STATUS:${status} ${stdout}${stderr}`;
   };
-  const cwd = at("work", "project");
   /** A session as AgentPier starts it. */
-  const session = async (launch, options = {}) =>
-    start(
-      await sandbox.prepare({
-        id: "s1",
-        launch,
-        profile: NAME,
-        tool: "none",
-        cwd,
-        ...options,
-      }),
+  const prepare = (launch, options = {}) =>
+    sandbox.prepare({
+      id: "s1",
+      launch,
+      profile: NAME,
+      tool: "none",
       cwd,
-    );
+      ...options,
+    });
+  const session = async (launch, options) => start(await prepare(launch, options));
   /** One without the pins and the check, as an older AgentPier started it. */
   const older = (launch) =>
-    start(wrapWithNono({ launch, executable, profile: NAME, cwd }), cwd);
-  return { at, own, cwd, launchOf, session, older, victim: at("victim") };
+    start(wrapWithNono({ launch, executable, profile: NAME, cwd }));
+  return { at, own, cwd, launchOf, prepare, start, session, older, victim: at("victim") };
 }
 /** Moves \`folder\` away, or else removes it, and leaves a link to \`victim\` there. */
 const plant = (folder, victim) => [
@@ -192,6 +190,26 @@ test(
   },
 );
 
+test(
+  "a profile built into nono is extended like one of the owner's",
+  options,
+  async (t) => {
+    const f = fixture(t);
+    const script = [...plant(f.own, f.victim), "echo RAN"];
+    const launch = await f.prepare(f.launchOf(script), { profile: "default" });
+    assert.equal(launch.sandboxPinned, undefined);
+    if (darwin)
+      assert.equal(
+        launch.args[launch.args.indexOf("-p") + 1],
+        f.at("data", "sandbox-profiles", "s1.json"),
+      );
+    const output = f.start(launch);
+    assert.match(output, /RAN/);
+    assert.doesNotMatch(output, /PLANTED/);
+    real(f.own);
+  },
+);
+
 test("a session cannot replace its working directory", options, async (t) => {
   const f = fixture(t);
   const script = plant(f.cwd, f.victim).map((line) => line.replace("./moved", f.own));
@@ -208,25 +226,32 @@ test(
   options,
   async (t) => {
     const f = fixture(t);
-    const sockets = f.at("tmp", "cc-socks");
+    // Short: Claude Code uses the host's shared /tmp/cc-socks-<uid> for a long one.
+    const tmp = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const sockets = path.join(tmp, "cc-socks");
+    const launchOf = (...args) => {
+      const launch = f.launchOf(...args);
+      return { ...launch, env: { ...launch.env, CLAUDE_CODE_TMPDIR: tmp } };
+    };
     const claude = async (lines) =>
-      f.session(await cliDriver("claude").sandboxLaunch(f.launchOf(lines)));
+      f.session(await cliDriver("claude").sandboxLaunch(launchOf(lines)));
     assert.doesNotMatch(await claude(plant(sockets, f.victim)), /PLANTED/);
     real(sockets);
     // A session of another CLI whose profile shares the temporary folder.
     const shared = [
       { access: "allow", path: f.own },
-      { access: "allow", path: f.at("tmp") },
+      { access: "allow", path: tmp },
     ];
     if (darwin) {
-      const output = await f.session(f.launchOf(plant(sockets, f.victim), shared));
+      const output = await f.session(launchOf(plant(sockets, f.victim), shared));
       assert.doesNotMatch(output, /PLANTED/);
       real(sockets);
     }
     // A link that is there anyway gets no grant.
     fs.rmSync(sockets, { recursive: true });
     fs.symlinkSync(f.victim, sockets);
-    const launch = await cliDriver("claude").sandboxLaunch(f.launchOf([]));
+    const launch = await cliDriver("claude").sandboxLaunch(launchOf([]));
     assert.equal(
       launch.sandboxGrants.some(
         ({ path: file }) => file === sockets || file === f.victim,

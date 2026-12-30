@@ -77,6 +77,21 @@ test("a replacement records the folder the new CLI starts in", async (t) => {
   assert.deepEqual(m.session.cwdIdentity, identity(other));
 });
 
+test("a replacement records whether nono keeps the session's folders in place", async (t) => {
+  const m = manager(t, null);
+  m.session.sandbox = { profile: "mine" };
+  const launch = { command: process.execPath, args: [], env: {} };
+  await replaceSession(m, m.session.id, async () => ({
+    ...launch,
+    sandboxPinned: false,
+  }));
+  assert.deepEqual(m.session.sandbox, { profile: "mine", pinned: false });
+  // The next one, with a nono that can.
+  m.session.status = "running";
+  await replaceSession(m, m.session.id, async () => ({ ...launch }));
+  assert.deepEqual(m.session.sandbox, { profile: "mine" });
+});
+
 test("a pane that never exits delays the replacement only up to its limit", async (t) => {
   const pane = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"]);
   t.after(() => pane.kill());

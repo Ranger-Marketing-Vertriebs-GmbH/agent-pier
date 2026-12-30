@@ -5,6 +5,7 @@ const prefixes = [
   ["account.", () => copy.account],
   ["project.", () => copy.project],
   ["adapter-session.", () => copy.adapterSession],
+  ["sandbox-session.", () => copy.sandboxSession],
   ["provider-connection.", () => copy.providerConnection],
 ];
 

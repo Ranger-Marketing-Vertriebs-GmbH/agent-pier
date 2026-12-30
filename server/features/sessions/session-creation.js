@@ -220,7 +220,12 @@ export async function buildSessionLaunch(manager, options) {
         }
       : {}),
     ...(options.sandbox?.profile
-      ? { sandbox: { profile: options.sandbox.profile } }
+      ? {
+          sandbox: {
+            profile: options.sandbox.profile,
+            ...(options.sandbox.pinned === false ? { pinned: false } : {}),
+          },
+        }
       : {}),
   };
   // The diff base of the Changes tab; a reload keeps it. Not for login or pipeline runs.

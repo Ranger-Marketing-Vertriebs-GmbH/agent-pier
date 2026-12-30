@@ -421,7 +421,10 @@ export function createSessionLifecycle(services) {
         accountId: account.id,
         cwd,
         ...finalLaunch,
-        sandbox: { profile: body.nonoProfile || null },
+        sandbox: {
+          profile: body.nonoProfile || null,
+          pinned: finalLaunch.sandboxPinned,
+        },
         ...(nativeModelId ? { nativeModelId } : {}),
         ...(selection ? { access: selection } : {}),
         ...(attachments ? { attachments } : {}),
