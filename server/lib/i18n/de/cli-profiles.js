@@ -5,7 +5,7 @@ export const cliProfiles = Object.freeze({
   unexpectedDirectory: "Ein Erweiterungsverzeichnis verweist auf einen unerwarteten Ort.",
   shellNoExtensions: "Die Shell hat keine gemeinsamen CLI-Erweiterungen.",
   heldAccountNotFound:
-    "Dieser Account hat keine Sitzung in einer Sandbox oder gehört zu einer anderen CLI.",
+    "In diesem Account lief keine Session in einer Sandbox, oder er gehört zu einer anderen CLI.",
   heldEntryChanged:
     "Der Eintrag hat sich inzwischen geändert. Bitte die Liste erneut prüfen.",
 });
