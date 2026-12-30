@@ -153,14 +153,22 @@ test("a refused folder stops only the launch of its own account", (t) => {
   const f = fixture(t);
   const accounts = f.accounts();
   const make = (name) => accounts.create({ name, tool: "opencode" });
-  const [bad, good] = [make("Bad"), make("Good")];
+  const [bad, good, odd] = [make("Bad"), make("Good"), make("Odd")];
+  fs.rmSync(path.join(accounts.profile(odd.id), "cache"), {
+    recursive: true,
+    force: true,
+  });
+  fs.writeFileSync(path.join(accounts.profile(odd.id), "cache"), "no folder");
   markSandboxed(accounts, bad.id);
   plant(path.join(accounts.profile(bad.id), "cache"), f.victim);
   const warned = t.mock.method(console, "warn", () => {});
   const profiles = new SharedCliProfiles({ accounts });
   profiles.prepare(good, {});
   profiles.prepare(accounts.get("local-opencode"), {});
-  assert.match(warned.mock.calls[0].arguments.join(" "), /„Bad“/);
+  // The sandboxed account is not even read; the page names it.
+  const warnings = warned.mock.calls.map((call) => call.arguments.join(" "));
+  assert.ok(warnings.length && warnings.every((text) => text.includes("„Odd“")));
+  assert.equal(profiles.held.list(good.id).accounts[0].unreadable, true);
   assert.throws(() => profiles.prepare(bad, {}), refused("Bad", "cache"));
   // A change of the shared profile still reaches the others.
   const state = path.join(f.root, "data", "shared-cli-profiles.json");
