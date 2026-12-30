@@ -113,7 +113,7 @@ async function temporaryEnvironment(env = {}, uid, writes) {
       .readdirSync(sessionOwned(parent, uid))
       .filter(isTemporaryFolder))
       try {
-        removeSessionTree(path.join(sessionOwned(parent, uid), name));
+        await removeSessionTree(path.join(sessionOwned(parent, uid), name));
       } catch {
         // What stays is removed with the session.
       }

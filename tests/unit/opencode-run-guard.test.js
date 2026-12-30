@@ -6,7 +6,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { createCliVersionProbe } from "../../server/features/tools/cli-version.js";
+import { ToolInstaller } from "../../server/features/tools/tool-installer.js";
+import { useUnpackFolder } from "../../server/lib/unpack-folder.js";
 
 const server = new URL("../../server/", import.meta.url).pathname;
 
@@ -47,32 +52,50 @@ test("no new caller takes an account's environment past the data guard", () => {
   assert.deepEqual(found, environments);
 });
 
-// `guard`: the text by which the module reaches it.
+// `guard`: the text by which the module reaches the data guard. `unpack`: the text by
+// which what it starts gets the protected folder for unpacked libraries
+// (docs/sandbox.md); without it the module starts no Bun binary (the note says what).
+// Outside a sandbox a library planted in the shared temporary folder would run.
+const account = "accounts.runEnvironment(";
+const session = "env"; // the environment of the session it runs in, as accounts.command()
+const host = "hostUnpackEnvironment()";
+const installer = "...env,"; // the environment tool-installer.js hands in
 const runners = {
-  "features/accounts/auth-status.js": { guard: "accounts.runEnvironment(" },
-  "features/chat/provider-history.js": { guard: "accounts.prepareData(" },
-  "features/plugins/plugin-process.js": { guard: "accounts.prepareData(" },
-  "features/tools/tool-update.js": { guard: "dataGuards[tool]" },
+  "features/accounts/auth-status.js": { guard: account, unpack: account },
+  "features/chat/provider-history.js": {
+    guard: "accounts.prepareData(",
+    unpack: "this.accounts.environment(",
+  },
+  "features/plugins/plugin-process.js": {
+    guard: "accounts.prepareData(",
+    unpack: "...ctx.env",
+  },
+  "features/tools/tool-update.js": { guard: "dataGuards[tool]", unpack: installer },
   // These run what a launch from accounts.command() names, inside its session.
-  "features/agentbus/agentbus-process.js": {},
-  "features/pipelines/native-profile.js": {},
-  "features/requests/codex-launch.js": {},
-  "features/requests/opencode-launch.js": {},
-  "features/requests/opencode-owned-backend.js": {},
+  "features/agentbus/agentbus-process.js": {}, // ps and the request interpreter
+  "features/pipelines/native-profile.js": { unpack: host },
+  "features/requests/codex-launch.js": { unpack: session },
+  "features/requests/opencode-launch.js": { unpack: session },
+  "features/requests/opencode-owned-backend.js": { unpack: "env: process.env" },
   // Run no OpenCode binary on an account's data.
-  "features/accounts/managed-logins.js": {}, // Claude and Codex logins
+  "features/accounts/managed-logins.js": {}, // the keychain tool
   "features/agentbus/agentbus-broker.js": {}, // asks a session's running server
   "features/assistants/runtimes/hermes/hermes-install.js": {}, // Python
   "features/device-bridges/client/adb-tools.js": {}, // adb
-  "features/mcp-servers/cli-oauth-status.js": {}, // Codex only
-  "features/mcp-servers/codex-mcp-logins.js": {}, // Codex only
-  "features/operations/doctor.js": {}, // system tools
-  "features/sessions/native-session-process.js": {}, // Codex only
+  "features/mcp-servers/cli-oauth-status.js": {
+    unpack: "accounts.environment(",
+  }, // Codex only
+  "features/mcp-servers/codex-mcp-logins.js": {
+    unpack: "accounts.environment(",
+  }, // Codex only
+  "features/operations/doctor.js": { unpack: "unpackEnvironment(this.dataDir)" }, // `--version`
+  "features/sessions/native-session-process.js": {}, // Codex only, reads
   "features/sessions/session-activity.js": {}, // process list
-  "features/tools/cli-version.js": {}, // `--version` migrates nothing
-  "features/tools/native-installer.js": {}, // installers, `--version`
+  "features/sessions/session-own-folder.js": {}, // chmod
+  "features/tools/cli-version.js": { unpack: host }, // `--version` migrates nothing
+  "features/tools/native-installer.js": { unpack: installer }, // installers, `--version`
   "features/tools/rea-checks.js": {}, // REA
-  "features/tools/tool-installer.js": {}, // installers, `--version`
+  "features/tools/tool-installer.js": { unpack: host }, // installers, `--version`
   "http/browser-websocket.js": {}, // no CLI
   "lib/process-identity.js": {}, // ps
 };
@@ -92,6 +115,68 @@ test("every module that could run OpenCode is reviewed for the data guard", () =
     .map(([file]) => file)
     .sort();
   assert.deepEqual(found, Object.keys(runners).sort());
-  for (const [file, { guard }] of Object.entries(runners))
-    if (guard) assert.ok(sources.get(file).includes(guard), `${file}: ${guard}`);
+  for (const [file, { guard, unpack }] of Object.entries(runners))
+    for (const text of [guard, unpack].filter(Boolean))
+      assert.ok(sources.get(file).includes(text), `${file}: ${text}`);
+});
+
+// Behaviour, with a fake binary that notes what it got. Doctor: unpack-folder.test.js.
+function fixture(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "runners-")));
+  t.after(() => {
+    useUnpackFolder(null);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const data = path.join(root, "data");
+  const seen = path.join(root, "seen");
+  const script = `#!/bin/sh\necho "$BUN_TMPDIR" >>'${seen}'\necho 2.7.0\n`;
+  return { root, data, seen, script, unpack: path.join(data, "bun-unpack") };
+}
+const lines = (file) => fs.readFileSync(file, "utf8").trim().split("\n");
+
+test("an OpenCode account's environment names the unpack folder", async (t) => {
+  const { root, data, unpack } = fixture(t);
+  const accounts = new AccountStore({ dataDir: data, home: root });
+  const { id } = accounts.create({ name: "a", tool: "opencode", kind: "local" });
+  assert.equal(accounts.environment(id).BUN_TMPDIR, unpack);
+});
+
+test("a version probe starts the binary with the unpack folder", async (t) => {
+  const { root, data, seen, script, unpack } = fixture(t);
+  fs.writeFileSync(path.join(root, "cli"), script, { mode: 0o755 });
+  useUnpackFolder(data);
+  await createCliVersionProbe().read(path.join(root, "cli"));
+  assert.deepEqual(lines(seen), [unpack]);
+});
+
+test("an installation and its check run with the unpack folder", async (t) => {
+  const { root, data, seen, script, unpack } = fixture(t);
+  const binary = '"$HOME/.opencode/bin/opencode"';
+  const install = [
+    "#!/bin/sh",
+    `echo "$BUN_TMPDIR" >>'${seen}'`,
+    'mkdir -p "$HOME/.opencode/bin"',
+    `cat >${binary} <<'END'`,
+    script.trimEnd(),
+    "END",
+    `chmod +x ${binary}`,
+  ].join("\n");
+  const home = path.join(root, "home");
+  fs.mkdirSync(home);
+  fs.mkdirSync(data);
+  const tools = new ToolInstaller({
+    dataDir: data,
+    home,
+    detect: () => [],
+    nativeFetch: async () => new Response(install),
+  });
+  t.after(() => tools.close());
+  tools.start("opencode");
+  await tools.active.done;
+  assert.equal(
+    tools.records.opencode.status,
+    "succeeded",
+    tools.records.opencode.message,
+  );
+  assert.deepEqual(lines(seen), [unpack, unpack]);
 });

@@ -4,6 +4,8 @@ export const tools = Object.freeze({
     `${name} version ${found} is installed, but AgentPier needs ${required} or later. Update the CLI, then start the session again.`,
   cliVersionUnsupported: (name, found, minimum, installer, npm) =>
     `${name} version ${found} is installed, but AgentPier needs ${minimum} or later and does not work with this older major version. Install it with \`${installer}\` or \`${npm}\`, then start the session again.`,
+  unsafeUnpackFolder:
+    "The bun-unpack folder in the data directory is not a folder of AgentPier's own (a link or another owner), so the CLI is not started. Remove it and try again.",
   nativeUpdateRequired:
     "Updates require a native installation or an npm installation managed by AgentPier.",
   installationChanged: "The CLI installation changed during the update.",

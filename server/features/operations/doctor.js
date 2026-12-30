@@ -1,3 +1,4 @@
+import { unpackEnvironment } from "../../lib/unpack-folder.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,13 +27,13 @@ const REMEDIES = {
 };
 // A remedy only belongs to a check that needs action.
 const needsRemedy = (status) => status === "warn" || status === "fail";
-export async function inertCommand(command, args) {
+export async function inertCommand(command, args, env) {
   try {
     const result = await execute(command, args, {
       timeout: 3000,
       maxBuffer: 32768,
       encoding: "utf8",
-      env: { PATH: process.env.PATH || "/usr/bin:/bin", LANG: "C" },
+      env: { PATH: process.env.PATH || "/usr/bin:/bin", LANG: "C", ...env },
     });
     return { code: 0, stdout: result.stdout };
   } catch {
@@ -74,6 +75,15 @@ export class Doctor {
       return [];
     } finally {
       db?.close();
+    }
+  }
+  // Null without a data directory, which diagnostics do not create, or with an
+  // unsafe folder.
+  unpackEnvironment() {
+    try {
+      return fs.existsSync(this.dataDir) ? unpackEnvironment(this.dataDir) : null;
+    } catch {
+      return null;
     }
   }
   async run({ scope = "host", projectId, deep = false } = {}) {
@@ -129,6 +139,9 @@ export class Doctor {
       false,
       toolBinDirectories(this.dataDir),
     );
+    // Diagnostics leave the data directory as they found it.
+    const made = !fs.existsSync(path.join(this.dataDir, "bun-unpack"));
+    const unpack = this.unpackEnvironment();
     for (const [id, command, args, required] of [
       ["tmux", "tmux", ["-V"], true],
       ["git", "git", ["--version"], true],
@@ -139,7 +152,16 @@ export class Doctor {
         false,
       ]),
     ]) {
-      const result = await this.command(command, args);
+      // A coding CLI is a Bun program: it runs with a protected folder for the
+      // libraries it unpacks, or not at all (lib/unpack-folder.js).
+      const coding = id.startsWith("cli.");
+      if (coding && !unpack) {
+        add(id, "warn", "Not checked: no safe unpack folder.", undefined, undefined, {
+          summaryId: ["toolNotProbed"],
+        });
+        continue;
+      }
+      const result = await this.command(command, args, coding ? unpack : undefined);
       const version = /\d+(?:\.\d+){0,3}[a-z]?/i.exec(result.stdout)?.[0];
       add(
         id,
@@ -155,6 +177,7 @@ export class Doctor {
         },
       );
     }
+    if (unpack && made) fs.rmSync(unpack.BUN_TMPDIR, { recursive: true, force: true });
     add(
       "listener",
       this.serving ? "ok" : "skip",

@@ -7,6 +7,7 @@ import { createApplication } from "./app.js";
 import { startupSetupCode } from "./features/login/setup-code.js";
 import { refreshInstallation } from "./features/operations/installation-refresh.js";
 import { dropSessionToolsCa } from "./lib/clean-environment.js";
+import { pruneUnpackFolder } from "./features/system-status/unpack-prune.js";
 process.umask(0o077);
 // Started from inside a session (a stage or dev instance): the outer session tools
 // door's certificate is no CA of this server's, nor of what it starts.
@@ -15,6 +16,7 @@ const config = loadConfig();
 if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535)
   throw new Error(scriptMessages.invalidServerPort);
 const application = await createApplication(config);
+void pruneUnpackFolder(config.dataDir);
 application.server.on("error", (error) => {
   console.error(
     scriptMessages.serverListenFailed(

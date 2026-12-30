@@ -265,7 +265,7 @@ export class NativeSessionBinding {
     try {
       if (!validId(id)) return;
       this.discardShared(id);
-      removeSessionTree(ownFolder(this.directory, id));
+      await removeSessionTree(ownFolder(this.directory, id));
     } catch {}
   }
 }

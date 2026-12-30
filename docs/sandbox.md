@@ -654,9 +654,15 @@ the variable, so an `npm install` the agent runs uses that cache too.
   the terminal UI and in `opencode run`). In a shared temporary folder any sandboxed
   session could so run code in another OpenCode, one outside a sandbox included.
   Therefore a sandboxed session always gets its private folder as `BUN_TMPDIR`, and
-  everything AgentPier runs outside a sandbox (sessions, pipeline stages, one-shot
-  commands, version probes) unpacks into `<data directory>/bun-unpack`, which no
-  sandbox is granted. An OpenCode started outside AgentPier still unpacks into the
+  every OpenCode AgentPier runs outside a sandbox (sessions, pipeline stages, one-shot
+  commands, installations, version probes and diagnostics) unpacks into
+  `<data directory>/bun-unpack`. Where that folder is a link or another user's, the
+  CLI is not run. AgentPier grants no sandbox this folder, but a sandbox can still
+  write it where an operator profile grants the data directory, where the session's
+  working directory contains it and the profile grants the working directory for
+  writing, or where the data directory lies below a temporary folder the profile
+  shares (`/private/tmp`). Files there that were unused for 30 days are removed when
+  the server starts. An OpenCode started outside AgentPier still unpacks into the
   temporary folder, which a sandbox of any tool that may write it can prepare.
 - The private folders: earlier ones are removed at the next launch, and with the
   session; where none can be created, the launch is refused with that reason. They are
