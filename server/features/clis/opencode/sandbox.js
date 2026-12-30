@@ -1,7 +1,9 @@
 // What an OpenCode launch needs before it runs inside a nono sandbox (docs/sandbox.md).
 import path from "node:path";
+import { randomInt } from "node:crypto";
 import { bundleGrants } from "../ca-files.js";
 import { SHARED_FOLDERS, linkedFolderGrants } from "../linked-folders.js";
+import { ownedDirectory } from "../owned-directory.js";
 import { assetDirectories } from "./profile-files.js";
 
 /**
@@ -26,11 +28,9 @@ export function sharedFolderGrants(env = {}) {
 const NPM_CACHE_VARIABLES = ["npm_config_cache", "NPM_CONFIG_CACHE"];
 
 /**
- * OpenCode installs what its plugins and custom tools import (`@opencode-ai/plugin`
- * into its config folder at every start, npm plugins into its cache) with a built-in
- * npm, whose cache is `~/.npm`. No sandbox profile but a Node one makes that folder
- * writable, and the install ends with "background dependency install failed … EPERM:
- * operation not permitted, mkdir '~/.npm'".
+ * OpenCode installs the npm plugins of its configuration into its cache with a
+ * built-in npm, whose own cache is `~/.npm`. No sandbox profile but a Node one makes
+ * that folder writable, and the plugin then fails to load ("NpmInstallFailedError").
  *
  * `~/.npm` is not granted: every npm of the user trusts what it finds there. A
  * managed account gets a cache of its own inside its cache folder instead, which the
@@ -59,14 +59,62 @@ export function trustStoreGrants(env = {}) {
   return bundleGrants(env, CA_VARIABLES);
 }
 
+/**
+ * OpenCode 2 creates `opencode` in the temporary folder at every start and does not
+ * start without it ("EPERM: operation not permitted, mkdir …/opencode"). A sandbox
+ * profile that does not make the temporary folder writable denies that. All OpenCode
+ * processes of the user share the folder, sandboxed or not.
+ */
+export const temporaryDirectory = (env = {}) =>
+  path.join(env.TMPDIR || "/tmp", "opencode");
+
+/**
+ * The terminal UI's native library is unpacked into Bun's temporary folder before it
+ * is loaded; where that folder is not writable the session ends with "Failed to open
+ * library". A managed account gets one inside its cache folder, which the account
+ * folder's grant covers and no other account's session reads. Programs the session
+ * starts inherit the variable. A launch that already names one keeps it.
+ */
+const unpackDirectory = (env, temporary) =>
+  env.XDG_CACHE_HOME ? path.join(env.XDG_CACHE_HOME, "tmp") : temporary;
+
+/**
+ * A session's server listens on loopback and its terminal UI and launch wrapper
+ * connect there. A profile that blocks the network denies both ("The OpenCode server
+ * did not start"), so the port is named here and opened, and the wrapper serves on it
+ * (requests/opencode-launch.js). Only for a session's wrapped launch.
+ */
+function serverPort(launch) {
+  if (!launch.env?.AGENTPIER_REQUEST_FILE) return null;
+  return randomInt(20000, 30000);
+}
+
 /** The launch with what OpenCode needs inside a nono sandbox. */
-export function sandboxLaunch(launch) {
-  const grants = [...sharedFolderGrants(launch.env), ...trustStoreGrants(launch.env)];
-  const cache = npmCacheEnvironment(launch.env);
-  if (!grants.length && !cache) return launch;
+export function sandboxLaunch(
+  launch,
+  { uid = process.getuid?.() ?? 0, ensure = ownedDirectory } = {},
+) {
+  const temporary = ensure(temporaryDirectory(launch.env), uid);
+  const grants = [
+    ...(temporary ? [{ access: "allow", path: temporary }] : []),
+    ...sharedFolderGrants(launch.env),
+    ...trustStoreGrants(launch.env),
+  ];
+  const unpack =
+    launch.env?.BUN_TMPDIR ||
+    ensure(unpackDirectory(launch.env ?? {}, temporaryDirectory(launch.env)), uid);
+  const port = serverPort(launch);
+  const set = {
+    ...(port ? { AGENTPIER_OPENCODE_PORT: String(port) } : {}),
+    ...npmCacheEnvironment(launch.env),
+    ...(unpack && unpack !== launch.env?.BUN_TMPDIR ? { BUN_TMPDIR: unpack } : {}),
+  };
+  const changed = Object.keys(set).length > 0;
+  if (!grants.length && !changed) return launch;
   return {
     ...launch,
-    ...(cache ? { env: { ...launch.env, ...cache } } : {}),
+    ...(changed ? { env: { ...launch.env, ...set } } : {}),
+    ...(port ? { openPorts: [...(launch.openPorts || []), port] } : {}),
     ...(grants.length
       ? { sandboxGrants: [...(launch.sandboxGrants || []), ...grants] }
       : {}),

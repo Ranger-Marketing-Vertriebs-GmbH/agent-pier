@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -21,6 +22,16 @@ async function ended(driver, identity) {
     await new Promise((r) => setTimeout(r, 25));
   }
 }
+// What OpenCode 2.7.0 printed for one turn with a shell call, under the turn's id.
+const recorded = readFileSync(
+  new URL("../fixtures/opencode2/run-tool.jsonl", import.meta.url),
+  "utf8",
+);
+const recordedRun = (nativeId) =>
+  recorded
+    .trim()
+    .split("\n")
+    .map((line) => line.replaceAll(JSON.parse(line).sessionID, nativeId));
 function assertAutonomous(tool, args) {
   if (tool === "codex") {
     assert.ok(args.includes("--dangerously-bypass-approvals-and-sandbox"));
@@ -47,7 +58,7 @@ for (const providerId of [null, "openrouter", "zai", "zai-coding-plan"])
           nativeId = randomUUID();
         await fs.writeFile(
           cli,
-          `#!${process.execPath}\nconst fs=require('node:fs');const args=process.argv.slice(2);if(args.includes('--version')){console.log('2.1.340');process.exit(0)}let prompt='';process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},JSON.stringify({args,prompt,memory:!!process.env.AGENTPIER_MEMORY_CAPABILITY_FILE,keyRotated:Object.values(process.env).includes("synthetic-rotated-key")}));const event=${JSON.stringify(tool)}==='codex'?{type:'thread.started',thread_id:${JSON.stringify(nativeId)}}:${JSON.stringify(tool)}==='claude'?{type:'system',session_id:${JSON.stringify(nativeId)}}:{type:'step_start',sessionID:${JSON.stringify(nativeId)}};console.log(JSON.stringify(event));console.log(JSON.stringify(${JSON.stringify(tool)}==='codex'?{type:'turn.completed',usage:{input_tokens:12,output_tokens:3}}:${JSON.stringify(tool)}==='claude'?{type:'result',session_id:${JSON.stringify(nativeId)},is_error:false,usage:{input_tokens:12,output_tokens:3}}:{type:'step_finish',sessionID:${JSON.stringify(nativeId)},part:{reason:'stop',tokens:{input:12,output:3}}}));});`,
+          `#!${process.execPath}\nconst fs=require('node:fs');const args=process.argv.slice(2);if(args.includes('--version')){console.log('2.1.340');process.exit(0)}let prompt='';process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(capture)},JSON.stringify({args,prompt,memory:!!process.env.AGENTPIER_MEMORY_CAPABILITY_FILE,keyRotated:Object.values(process.env).includes("synthetic-rotated-key")}));if(${JSON.stringify(tool)}==='opencode'){for(const line of ${JSON.stringify(recordedRun(nativeId))})console.log(line);return;}const event=${JSON.stringify(tool)}==='codex'?{type:'thread.started',thread_id:${JSON.stringify(nativeId)}}:{type:'system',session_id:${JSON.stringify(nativeId)}};console.log(JSON.stringify(event));console.log(JSON.stringify(${JSON.stringify(tool)}==='codex'?{type:'turn.completed',usage:{input_tokens:12,output_tokens:3}}:{type:'result',session_id:${JSON.stringify(nativeId)},is_error:false,usage:{input_tokens:12,output_tokens:3}}));});`,
           { mode: 0o700 },
         );
         const command = application.accounts.command.bind(application.accounts);
@@ -115,6 +126,8 @@ for (const providerId of [null, "openrouter", "zai", "zai-coding-plan"])
         assert.equal(first.nativeId, nativeId);
         assert.equal(first.quiesced, true);
         assert.equal(first.quiescenceScope, "owned-process-group");
+        if (tool === "opencode")
+          assert.deepEqual(first.usage, { inputTokens: 24, outputTokens: 6 });
         const session = await application.sessions.get(identity.sessionId);
         assert.equal(session.memory.enabled, true);
         assert.equal(session.pipeline.turnId, identity.turnId);

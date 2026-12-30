@@ -509,6 +509,7 @@ test("session hook and binding members per CLI", () => {
     resolve: undefined,
     reportedActivity: undefined,
     hookActivity: undefined,
+    runtime: undefined,
     ...members,
   });
   assert.deepEqual(Object.fromEntries(TOOLS.map((id) => [id, shape(cliDriver(id))])), {
@@ -525,7 +526,11 @@ test("session hook and binding members per CLI", () => {
     opencode: {
       addSessionHooks: "function",
       addPluginFolder: "undefined",
-      binding: binding(false, { pinnedId: "function", resolve: "function" }),
+      binding: binding(false, {
+        pinnedId: "function",
+        resolve: "function",
+        runtime: "function",
+      }),
     },
   });
   assert.ok(Object.isFrozen(cliDriver("claude").binding));

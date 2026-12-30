@@ -114,12 +114,17 @@ if (serving) {
 /** Stands in for AgentPier's broker: `state()` is what the open channel reported. */
 function listen(t, socketPath) {
   const reported = [];
+  const claims = [];
   let current = null;
   const server = net.createServer((socket) => {
     let own = null;
     socket.on("error", () => {});
     messages(socket, (message) => {
       if (message.type === "hello") return void send(socket, { type: "ready" });
+      if (message.type === "binding") {
+        claims.push(message);
+        return void send(socket, { type: "binding-result", ok: true });
+      }
       if (message.type !== "server") return;
       const { type: _type, ...state } = nativePushValue(message);
       reported.push(state);
@@ -131,7 +136,7 @@ function listen(t, socketPath) {
   });
   server.listen(socketPath);
   t.after(() => server.close());
-  return { reported, state: () => current };
+  return { reported, claims, state: () => current };
 }
 
 function setup(
@@ -306,6 +311,55 @@ test("a taken port is tried again with a new password", caseTimeout, async (t) =
   const [code] = await run.closed;
   assert.equal(code, 0);
   assert.equal(run.output, "");
+});
+
+test("a launch serves on the port its sandbox opened", caseTimeout, async (t) => {
+  const reserved = net.createServer();
+  await new Promise((resolve) => reserved.listen(0, "127.0.0.1", resolve));
+  const { port } = reserved.address();
+  await new Promise((resolve) => reserved.close(resolve));
+  const f = setup(t);
+  f.env.AGENTPIER_OPENCODE_PORT = String(port);
+  const run = f.start();
+  const state = await until(f.state, "the server's address");
+  assert.equal(state.url, `http://127.0.0.1:${port}`);
+  await until(() => f.recorded("tui"), "the terminal UI");
+  f.quit();
+  const [code] = await run.closed;
+  assert.equal(code, 0, run.output);
+});
+
+// A nono sandbox denies `ps`, so the wrapper cannot write the receipt of a session
+// the user opened in the terminal UI: the server outside does, told the terminal UI's
+// process, which runs below the wrapper.
+test("a switched conversation is claimed where ps cannot run", caseTimeout, async (t) => {
+  const f = setup(t);
+  const folder = path.join(f.dir, "native-sessions", "s1");
+  fs.mkdirSync(folder, { recursive: true });
+  const record = path.join(folder, "s1.launch.json");
+  fs.writeFileSync(
+    record,
+    JSON.stringify({ id: "s1", token: "bind", tool: "opencode", cwd: f.dir }),
+  );
+  Object.assign(f.env, {
+    AGENTPIER_NATIVE_BINDING_FILE: record,
+    AGENTPIER_NATIVE_BINDING_TOKEN: "bind",
+    PATH: path.join(f.dir, "no-programs"),
+  });
+  const run = f.start();
+  await until(() => f.recorded("tui"), "the terminal UI");
+  await until(f.state, "the server's address");
+  f.emit("fixture.session", {
+    info: { id: "ses_second", location: { directory: f.dir } },
+  });
+  f.emit("session.viewed", { sessionID: "ses_second" });
+  const claim = await until(() => f.claims[0], "the claim");
+  assert.equal(claim.providerSessionId, "ses_second");
+  assert.equal(claim.token, "bind");
+  assert.equal(claim.pid, f.recorded("tui").pid);
+  f.quit();
+  const [code] = await run.closed;
+  assert.equal(code, 0, run.output);
 });
 
 test("three taken ports end the launch", caseTimeout, async (t) => {

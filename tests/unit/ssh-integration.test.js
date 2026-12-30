@@ -69,6 +69,16 @@ for (const tool of ["codex", "claude", "opencode"]) {
     const ready = JSON.parse(fs.readFileSync(readyFile));
     writePrivate(readyFile, { ...ready, pidStart: "reused" });
     assert.equal(integration.status(session).ready, false);
+    // A sandbox that denies `ps` leaves the server without start times: accepted
+    // only from a sandboxed session, whose live process still has to be the child
+    // of the parent it names.
+    const unstamped = { ...ready, pidStart: null, parentStart: null };
+    writePrivate(readyFile, unstamped);
+    assert.equal(integration.status(session).ready, false);
+    const sandboxed = { ...session, sandbox: { profile: "default" } };
+    assert.equal(integration.status(sandboxed).ready, true);
+    writePrivate(readyFile, { ...unstamped, parentPid: process.pid });
+    assert.equal(integration.status(sandboxed).ready, false);
     if (tool === "codex")
       assert.match(launch.args.join(" "), /mcp_servers.agentpier_ssh=/);
     if (tool === "claude") assert.ok(launch.args.includes("--plugin-dir"));

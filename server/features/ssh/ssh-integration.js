@@ -1,6 +1,6 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import path from "node:path";
-import { pidStart } from "../../../vendor/agentbus/core/proc.js";
+import { parentPid, pidStart } from "../../../vendor/agentbus/core/proc.js";
 import { fileURLToPath } from "node:url";
 import { privateDirectory, writePrivate, readJSON, problem } from "../../lib/storage.js";
 import {
@@ -18,6 +18,21 @@ import { addGrant } from "../nono/sandbox-grants.js";
 import { relayProxyScript } from "./ssh-session-config.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+/**
+ * Whether the processes `ready` names still run. An MCP server in a sandbox that
+ * denies `ps` names no start times: there its process has to run as the child of the
+ * parent it names, which this server can read.
+ */
+function liveChild(ready, sandboxed) {
+  if (sandboxed && ready.pidStart === null && ready.parentStart === null)
+    return parentPid(ready.pid) === ready.parentPid;
+  return (
+    typeof ready.pidStart === "string" &&
+    pidStart(ready.pid) === ready.pidStart &&
+    typeof ready.parentStart === "string" &&
+    pidStart(ready.parentPid) === ready.parentStart
+  );
+}
 const main = fileURLToPath(new URL("./ssh-mcp.js", import.meta.url));
 const supported = (session) =>
   isCodingCli(session?.tool) &&
@@ -192,12 +207,9 @@ export class SshIntegration {
         ready?.generation === record.generation &&
         Number.isInteger(ready.pid) &&
         ready.pid > 0 &&
-        typeof ready.pidStart === "string" &&
-        pidStart(ready.pid) === ready.pidStart &&
         Number.isInteger(ready.parentPid) &&
         ready.parentPid > 1 &&
-        typeof ready.parentStart === "string" &&
-        pidStart(ready.parentPid) === ready.parentStart
+        liveChild(ready, Boolean(session.sandbox))
       ) {
         process.kill(ready.pid, 0);
         Object.assign(result, { ready: true, state: "ready" });

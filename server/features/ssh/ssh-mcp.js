@@ -58,8 +58,12 @@ let initialized = false,
   calls = 0,
   buffer = "";
 const parent = process.ppid;
+// Null where a sandbox denies `ps` (nono does). A child is reparented when its parent
+// exits, so the unchanged parent PID still names the live process that started this.
 const parentStart = pidStart(parent);
 const started = pidStart(process.pid);
+const parentGone = () =>
+  process.ppid !== parent || (parentStart && pidStart(parent) !== parentStart);
 async function cleanup() {
   await tools.close();
   try {
@@ -77,9 +81,8 @@ function shutdown() {
 }
 const watch = setInterval(() => {
   try {
-    // A child is reparented when its parent exits; that live parent PID cannot
-    // be reused. Keep start-time checks on requests and readiness, not idle ticks.
-    if (process.ppid !== parent || !parentStart) throw Error();
+    // Start-time checks cost a process each: on requests and readiness, not idle ticks.
+    if (process.ppid !== parent) throw Error();
     process.kill(parent, 0);
   } catch {
     void shutdown();
@@ -139,8 +142,7 @@ async function handle(line) {
     });
   const { id, method } = request;
   try {
-    if (process.ppid !== parent || !parentStart || pidStart(parent) !== parentStart)
-      throw Error();
+    if (parentGone()) throw Error();
     // Each tool's request to the server is its authorization; the rest needs none.
     // The server's answer (session, generation, project, validated launch folder) stays.
     if (method === "initialize") tools.session = await authorizeStartup();
