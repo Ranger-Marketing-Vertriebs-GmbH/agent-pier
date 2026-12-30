@@ -4,7 +4,7 @@
 // server-sent events `{ id, created, type, location, data }` on `/api/event`.
 // Messages are served newest first, as 2.7.0 does without `?order=asc`, 50 a page or
 // `?limit=` (200 at most), with a cursor on every page that has a message.
-// `models` and `defaultModel` fill `/api/model` and `/api/model/default`.
+// `models` fills `/api/model` and `/api/model/default`, `agents` and `providers` theirs.
 // `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
 // running }` for a test to fill; `requests` records every call. A pathname in
 // `stalled` is never answered, one in `failing` with 500. `port` and `password` are
@@ -61,6 +61,11 @@ export async function fakeOpenCodeServer({
   const stalled = new Set();
   const failing = new Set();
   const models = [];
+  const agents = [
+    { id: "build", name: "Build", mode: "primary", hidden: false },
+    { id: "plan", name: "Plan", mode: "primary", hidden: false },
+  ];
+  const providers = [];
   let url;
 
   const frame = (type, data) =>
@@ -117,6 +122,8 @@ export async function fakeOpenCodeServer({
     const empty = [204];
     if (method === "GET" && path === "/api/info")
       return [200, { version: "2.7.0", pid: process.pid, urls: [url], paths: {} }];
+    if (method === "GET" && path === "/api/agent") return data(agents);
+    if (method === "GET" && path === "/api/provider") return data(providers);
     if (method === "GET" && path === "/api/model") return data(models);
     if (method === "GET" && path === "/api/model/default") return data(models[0] ?? null);
     if (path === "/api/session") {
@@ -176,6 +183,9 @@ export async function fakeOpenCodeServer({
     if (route === "GET /form") return data(session.forms);
     if (route === "GET /inbox") return data(session.inbox);
     if (route === "POST /prompt") {
+      // As 2.7.0: a prompt with a known id is answered, not taken again.
+      const taken = session.inbox.find((entry) => body.id && entry.id === body.id);
+      if (taken) return data(taken);
       const item = {
         id: body.id ?? id("msg"),
         sessionID,
@@ -194,6 +204,11 @@ export async function fakeOpenCodeServer({
       if (interrupted) session.info.outcome = "interrupted";
       if (interrupted) emit("session.execution.interrupted", { sessionID });
       return [200, { interrupted }];
+    }
+    if (route === "POST /agent") {
+      session.info.agent = body.agent;
+      emit("session.agent.selected", { sessionID, agent: body.agent });
+      return empty;
     }
     if (route === "POST /model") {
       session.info.model = body.model;
@@ -257,6 +272,8 @@ export async function fakeOpenCodeServer({
     password,
     sessions,
     models,
+    agents,
+    providers,
     requests,
     stalled,
     failing,

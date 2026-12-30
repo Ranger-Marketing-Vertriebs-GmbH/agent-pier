@@ -22,6 +22,7 @@ import {
   claudeImageMessage,
 } from "./claude-image-paste.js";
 import { nativeFreshInput, nativePromptState } from "./native-prompt.js";
+import { directPrompt } from "./direct-prompt.js";
 import { clearClaudeComposer } from "./claude-composer.js";
 import { claudeFreshInput } from "./claude-prompt.js";
 import { cliDefinition, isCodingCli } from "../clis/catalog.js";
@@ -491,6 +492,18 @@ export function withChatInput(manager, id, operation) {
               await promptInput.beforeResubmit(options.promptProof, matches);
             // Replacing a draft already writes keys; never repeat it in this transaction.
             attempted = true;
+            const direct =
+              replace && options.direct
+                ? directPrompt(session.tool, current, text, message)
+                : null;
+            if (direct) {
+              await options.onPhase?.("server-intent");
+              if (await options.direct(direct)) {
+                await options.onPhase?.("submitted");
+                return { notices: [], direct: true };
+              }
+              await options.onRefused?.("server-intent");
+            }
             if (replace) current = await promptInput.prepare(current);
             else if (freshInput && (typed || current.composer.state === "text"))
               await notice("CHAT_APPENDED_TO_DRAFT");

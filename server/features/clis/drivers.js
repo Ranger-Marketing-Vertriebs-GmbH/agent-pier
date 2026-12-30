@@ -206,6 +206,9 @@ const modelArgument = (launch, modelId) => {
  *   rows } or { state: "dialog" | "unknown" }; undefined reads as unknown.
  *   promptProof?(rows, text): whether the draft rows show `text` in a form other
  *   than its lines (Codex joins wrapped rows).
+ *   shownPrompt?(raw): `{ agent, model }` the screen names below a prompt box, also one
+ *   promptState cannot read, or null without one. With an `agent`, the open
+ *   conversation's server can take a message instead (sessions/direct-prompt.js).
  *   blockingScreen?(raw, { cwd, started, session }): a screen that holds chat input as
  *   a pending request (Codex hook review, Claude Code startup dialogs, among them the
  *   trust of the session record's chat attachment folder).
@@ -316,6 +319,7 @@ export function cliDriver(id) {
         queuedInputs: tuis[id].queuedInputs,
         promptState: tuis[id].promptState,
         promptProof: tuis[id].promptProof,
+        shownPrompt: tuis[id].shownPrompt,
         blockingScreen: tuis[id].blockingScreen,
         localCommands: tuis[id].localCommands,
         images: { ...tuis[id].images },

@@ -255,7 +255,7 @@ dialog by the `esc` beside its title, and a queued prompt by the grey bar beside
 acceptance comes from the session's private server, not the screen: the event
 `session.inbox.enqueued` of the open conversation is reported over the native channel,
 like the Codex proxy's prompt push, and confirms the delivery. Prompts AgentPier sends
-over the API itself (AgentBus notices) are left out.
+over the API itself (AgentBus notices, and chat messages as described below) are left out.
 
 The screen rules were checked against all 32 built-in themes of 2.7.0, on dark
 terminals; OpenCode draws 24-bit colours in tmux with or without `COLORTERM`. Two limits
@@ -265,11 +265,9 @@ remain:
   default, `system`, `aura`, `carbonfox`, `cursor`, `vercel`, `vesper`, `zenburn`). Other themes
   colour that bar, and `orng` draws it like a delivered prompt's; there the message reads
   as taken, which the inbox event already says.
-- `lucent-orng` draws no edge below the prompt box, so AgentPier cannot read that
-  composer. The chat never blocks: a message waits only while the pane is younger than
-  120 s (the CLI may still be starting). After that it is pasted and submitted unread,
-  at the cursor of whatever the box already holds, with the notice that the prompt could not be read; the
-  inbox event still confirms it. A dialog AgentPier does recognise keeps holding it.
+- `lucent-orng` draws no edge below the prompt box, so AgentPier cannot read a draft
+  there. Messages then take the way
+  described under [When the prompt box cannot be read](#when-the-prompt-box-cannot-be-read).
 
 The empty composer of the start screen (after `/new`) shows a placeholder in the theme's
 muted colour. It reads as empty in every built-in theme, dark and light, except
@@ -278,3 +276,34 @@ muted colour. It reads as empty in every built-in theme, dark and light, except
 Codex and OpenCode paste each image path individually and await its native chip
 before adding the text. A partial image batch is never replayed automatically;
 once all images were pasted, recovery can continue with only the missing text.
+
+### When the prompt box cannot be read
+
+The chat never blocks, and a message waits only until OpenCode has drawn its prompt box
+(at most 120 s from the start of its pane). A plain message then goes to the open conversation over the session's private server
+(`POST /api/session/<id>/prompt`, sent through the launch that owns it) instead of the
+terminal. The terminal UI shows it like a typed one, a draft typed there stays, and the
+receipt is `accepted` as soon as the server has it. A message sent while a turn runs is
+taken as a typed one is (`delivery: "steer"`): with the turn's next model call. Images
+are attached under the same `[Image N]` placeholders. Each message has a fixed id that
+OpenCode takes once, so asking again after an unclear answer cannot send it twice; if
+that stays unclear, the message is unconfirmed and nothing is typed.
+
+The terminal stays the way for what only it can do, at once and unread, at the cursor of
+whatever the box holds, with the notice that the prompt could not be read:
+
+- slash commands and `!` lines;
+- the start screen after `/new`: the server does not learn of it, and a message over the
+  API would land in the conversation before;
+- an agent or model below the prompt box that AgentPier cannot match to the server's,
+  for example in a pane too narrow to name the agent.
+
+A dialog AgentPier recognises keeps holding the message.
+
+This is the fallback, not the usual way, because the terminal UI keeps some of its state
+to itself. An agent or model picked there (`shift+tab`, `/models`) reaches the server only
+with the next typed prompt: after a switch to Plan, a plain API prompt would still run as
+Build. AgentPier therefore reads the line below the prompt box and sets that agent, model
+and variant first, as the terminal UI does. The server also hears nothing when the user
+opens a conversation that was already seen (`/sessions`); a message over the API then goes
+to the conversation the chat still shows.

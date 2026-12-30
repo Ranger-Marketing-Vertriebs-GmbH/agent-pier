@@ -2,6 +2,8 @@ import { nativeInputQueue } from "./native-input-queue.js";
 import fs from "node:fs";
 import { normalizeChatText } from "../sessions/session-chat-input.js";
 import {
+  confirm,
+  confirmable,
   deliveryReason,
   enterMaySent,
   heldMode,
@@ -13,6 +15,7 @@ import {
   waitingFor,
 } from "./chat-delivery-recovery.js";
 import { commandCleared, unconfirmedCommand } from "./delivery-commands.js";
+import { sendDirect } from "./chat-delivery-direct.js";
 import { DeliveryQueue } from "./chat-delivery-queue.js";
 import { clearBlockedPrompt, rejectBlocked } from "./chat-delivery-blocked.js";
 import { composerProblem } from "../sessions/claude-composer.js";
@@ -29,8 +32,6 @@ import {
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const statuses = new Set(["pending", "handed-off", "rejected", "uncertain", "accepted"]);
-// Receipts a native acceptance event may still confirm.
-const confirmable = new Set(["handed-off", "uncertain"]);
 // Delivered texts kept for a hook block; the matcher bounds expectations alike.
 const MAX_BLOCKABLE = 256;
 /** The scope a delivery is bound to: the session and the CLI and account it runs. */
@@ -49,17 +50,6 @@ function syncDirectory(directory) {
   } finally {
     fs.closeSync(fd);
   }
-}
-
-/** Turn a handed-off or uncertain receipt into accepted; false when it is not. */
-function confirm(receipt, outcome) {
-  if (!confirmable.has(receipt.status) || receipt.dismissedAt) return false;
-  receipt.status = "accepted";
-  receipt.acceptedAt = Date.now();
-  if (outcome.queued !== undefined) receipt.queued = outcome.queued;
-  delete receipt.reason;
-  delete receipt.waiting;
-  return true;
 }
 
 /** Durable at-most-once native input for one owner of the data directory. */
@@ -269,7 +259,9 @@ export class ChatDelivery {
             pasted:
               receipt.journal?.phase === "images-pasted"
                 ? "images"
-                : !["reserved", undefined].includes(receipt.journal?.phase),
+                : !["reserved", "server-intent", undefined].includes(
+                    receipt.journal?.phase,
+                  ),
           }
         : {}),
       ...(["rejected", "uncertain"].includes(status) && receipt.reason
@@ -359,6 +351,12 @@ export class ChatDelivery {
     return this.result(receipt, file);
   }
 
+  /** Offers a message to the CLI's own server instead of a terminal it cannot read. */
+  direct(id, tx, receipt, prompt) {
+    const { commands } = this.requests;
+    return sendDirect({ commands, id, sessionID: tx.providerSessionId, receipt, prompt });
+  }
+
   /** Cancel a held message before its text reached the terminal. */
   async cancel(id, deliveryId, scope) {
     const file = this.file(id, deliveryId);
@@ -382,7 +380,8 @@ export class ChatDelivery {
     // Image chips were pasted before a hold: only their text is still due.
     const resume = job.mode === "text";
     let mayHaveWritten = submitOnly || resume;
-    // A command is accepted once the screen shows its prompt box cleared.
+    // Accepted at once: a command whose prompt box the screen shows cleared, and a
+    // message the CLI's own server took.
     let cleared = false;
     try {
       if (!mayHaveWritten) await requireChatInput(this.requests, id);
@@ -409,7 +408,8 @@ export class ChatDelivery {
         await this.models.guardInput(id, tx.session, tx.raw, {
           nativeMenus: true,
         });
-        await tx.write(text, {
+        const sent = await tx.write(text, {
+          direct: (prompt) => this.direct(id, tx, receipt, prompt),
           beforeImage: () => requireCurrentChatInput(this.requests, id),
           allowComposerDraft: !submitOnly && !resume,
           submitOnly,
@@ -421,7 +421,7 @@ export class ChatDelivery {
           // Escape a menu once per message, never again while waiting.
           closeMenus: !receipt.notices?.includes("CHAT_DIALOG_CLOSED"),
           onPhase: async (phase) => {
-            if (phase === "paste-intent") refuseCancelled();
+            if (provenPhase[phase] === "reserved") refuseCancelled();
             if (intents.has(phase)) requireCurrentChatInput(this.requests, id);
             if (phase === "submit-intent")
               await this.expectAcceptance(id, file, tx.session.tool, receipt, text);
@@ -437,11 +437,12 @@ export class ChatDelivery {
               generation: tx.recoveryGeneration,
             };
             this.write(file, receipt);
-            if (phase === "paste-intent") mayHaveWritten = false;
+            if (provenPhase[phase] === "reserved") mayHaveWritten = false;
           },
           onNotice: noticeRecorder(receipt),
         });
-        if (receipt.command && tx.screen)
+        if (sent?.direct) cleared = true;
+        else if (receipt.command && tx.screen)
           cleared = await commandCleared(tx.session.tool, tx.screen);
       });
       receipt.status = "handed-off";
