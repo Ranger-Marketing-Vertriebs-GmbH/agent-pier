@@ -77,15 +77,30 @@ test("CLI entrypoints execute through symlinked release paths with inert invalid
   }
 });
 test("operations doctor runs through a symlink without starting a service", async (t) => {
-  const { alias, env } = await fixture(t);
+  const { alias, root, env } = await fixture(t);
+  // Doctor runs the CLIs it finds: none of the host's may be among them.
+  const preload = path.join(root, "hide-host-clis.mjs");
+  const helper = pathToFileURL(path.join(project, "tests/helpers/host-clis.js"));
+  await fs.writeFile(
+    preload,
+    `import { hideHostClis } from "${helper}";\nhideHostClis("/nowhere");\n`,
+  );
   const child = spawnSync(
     process.execPath,
-    [path.join(alias, "scripts/operations.mjs"), "doctor"],
-    { env, encoding: "utf8", timeout: 15000, maxBuffer: 1024 * 1024 },
+    ["--import", preload, path.join(alias, "scripts/operations.mjs"), "doctor"],
+    {
+      env: { ...env, PATH: root },
+      encoding: "utf8",
+      timeout: 15000,
+      maxBuffer: 1024 * 1024,
+    },
   );
   const report = JSON.parse(child.stdout);
   assert.ok(report.checks.some((check) => check.id === "platform"));
   assert.ok(report.checks.some((check) => check.id === "listener"));
+  const clis = report.checks.filter((check) => check.id.startsWith("cli."));
+  assert.ok(clis.length);
+  assert.ok(clis.every((check) => check.summaryId === "toolMissing"));
 });
 test("native hook entrypoints keep their stdin protocol active through a symlink", async (t) => {
   const { alias, env } = await fixture(t);
