@@ -30,6 +30,8 @@ const definition = {
   // OpenCode 1 is not started at all, also when AgentPier did not install it. A
   // managed one is updated by rerunning the installer, as its `upgrade` stays on 1.x.
   unsupportedBelow: "2.0.0",
+  // Unpacks native libraries when it starts (server/lib/unpack-folder.js).
+  bunBinary: true,
   launchModes: { default: [], auto: ["--auto"] },
   defaultLaunchMode: "auto",
   unattendedModes: ["auto"],

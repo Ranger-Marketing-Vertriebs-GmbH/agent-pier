@@ -18,6 +18,7 @@ import {
 } from "../server/features/chat/native-input-queue.js";
 import { nativePromptState } from "../server/features/sessions/native-prompt.js";
 import { parseSessionActivity } from "../server/features/sessions/session-activity.js";
+import { unpackEnvironment } from "../server/lib/unpack-folder.js";
 import { realOpenCode } from "../tests/helpers/opencode-real.js";
 
 const [target] = process.argv.slice(2).filter((value) => !value.startsWith("--"));
@@ -43,13 +44,15 @@ try {
   for (const cleanup of cleanups) await cleanup();
 }
 
-async function probe({ bin, env, work, serve }) {
+async function probe({ bin, env, home, work, serve }) {
   const server = await serve();
   const id = `ses_probe${Date.now()}`;
   await server.client.post("/api/session", { id, location: { directory: work } });
   // The tmux server inherits this environment, so the password stays out of argv.
   const paneEnv = {
     ...env,
+    // Not the shared temporary folder, where a sandboxed session could put a library.
+    ...unpackEnvironment(path.join(home, "agentpier")),
     TERM: "xterm-256color",
     ...(colors256 ? {} : { COLORTERM: "truecolor" }),
     ...(theme && {

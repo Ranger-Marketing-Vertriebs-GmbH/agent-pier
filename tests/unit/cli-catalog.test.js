@@ -41,6 +41,7 @@ test("definitions carry every required field", () => {
       assert.equal(typeof d.nativeInstaller[key], "string");
     assert.ok(Array.isArray(d.nativeInstaller.args));
     assert.ok(Array.isArray(d.updateArgs));
+    assert.equal(typeof d.bunBinary, "boolean", `${id}.bunBinary`);
     for (const key of [
       "unattendedModes",
       "unattendedArgs",

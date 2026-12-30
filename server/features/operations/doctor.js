@@ -15,7 +15,7 @@ import { validateEndpoint } from "../providers/endpoint-config.js";
 import { toolRoutes } from "../providers/endpoint-routing.js";
 import { adapterSessionChecks } from "./adapter-doctor.js";
 import { nodeCheckStatus } from "../../lib/node-support.js";
-import { codingCliIds } from "../clis/catalog.js";
+import { cliDefinition, codingCliIds } from "../clis/catalog.js";
 const execute = promisify(execFile);
 // English remedy text for CLI and API readers; the UI translates the stable remedy id.
 const REMEDIES = {
@@ -152,16 +152,21 @@ export class Doctor {
         false,
       ]),
     ]) {
-      // A coding CLI is a Bun program: it runs with a protected folder for the
-      // libraries it unpacks, or not at all (lib/unpack-folder.js).
+      // A coding CLI gets the protected folder for the libraries a Bun program
+      // unpacks; one that is such a program does not run without it
+      // (lib/unpack-folder.js).
       const coding = id.startsWith("cli.");
-      if (coding && !unpack) {
+      if (coding && !unpack && cliDefinition(id.slice(4)).bunBinary) {
         add(id, "warn", "Not checked: no safe unpack folder.", undefined, undefined, {
           summaryId: ["toolNotProbed"],
         });
         continue;
       }
-      const result = await this.command(command, args, coding ? unpack : undefined);
+      const result = await this.command(
+        command,
+        args,
+        coding && unpack ? unpack : undefined,
+      );
       const version = /\d+(?:\.\d+){0,3}[a-z]?/i.exec(result.stdout)?.[0];
       add(
         id,
@@ -177,7 +182,9 @@ export class Doctor {
         },
       );
     }
-    if (unpack && made) fs.rmSync(unpack.BUN_TMPDIR, { recursive: true, force: true });
+    // Runs of the server these diagnostics belong to may use it by now.
+    if (unpack && made && !this.serving)
+      fs.rmSync(unpack.BUN_TMPDIR, { recursive: true, force: true });
     add(
       "listener",
       this.serving ? "ok" : "skip",
