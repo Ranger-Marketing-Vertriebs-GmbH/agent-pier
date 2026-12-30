@@ -326,6 +326,8 @@ export const diagnosticCopy = {
     ptyMissing: "The native terminal module is unavailable.",
     toolVersion: (version) => `Version ${version || "unknown"} found.`,
     toolMissing: "The program cannot be run.",
+    toolNotProbed:
+      "Not checked: the bun-unpack folder in the data directory is missing or unsafe.",
     listenerServing: "Report requested from the running web instance.",
     listenerSkipped: "The web instance was not checked.",
     serviceFound: "The user service is set up; whether it runs was not changed.",

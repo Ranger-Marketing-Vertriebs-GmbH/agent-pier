@@ -333,6 +333,8 @@ export const diagnosticCopy = {
     ptyMissing: "Das native Terminalmodul ist nicht verfügbar.",
     toolVersion: (version) => `Version ${version || "unbekannt"} gefunden.`,
     toolMissing: "Das Programm lässt sich nicht ausführen.",
+    toolNotProbed:
+      "Nicht geprüft: Der Ordner bun-unpack im Datenverzeichnis fehlt oder ist unsicher.",
     listenerServing: "Bericht von der laufenden Web-Instanz angefordert.",
     listenerSkipped: "Die Web-Instanz wurde nicht geprüft.",
     serviceFound:

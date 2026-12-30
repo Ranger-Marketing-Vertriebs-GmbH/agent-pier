@@ -4,12 +4,23 @@
 // session's to write. No sandbox is granted this folder.
 import fs from "node:fs";
 import path from "node:path";
-import { privateDirectory } from "./storage.js";
+import { privateFolder, problem } from "./storage.js";
+import { serverMessages } from "./i18n/de.js";
 
-/** `{ BUN_TMPDIR }` of the data directory `dataDir`, the folder created private. */
-export const unpackEnvironment = (dataDir) => ({
-  BUN_TMPDIR: privateDirectory(path.join(dataDir, "bun-unpack")),
-});
+/**
+ * `{ BUN_TMPDIR }` of the data directory `dataDir`, the folder created private. Throws
+ * when it is not a folder of this user's (a link, another owner): then nothing may run,
+ * as without the variable the libraries come from the shared temporary folder.
+ */
+export function unpackEnvironment(dataDir) {
+  const unsafe = () => problem(serverMessages.tools.unsafeUnpackFolder, 409);
+  try {
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    return { BUN_TMPDIR: privateFolder(path.join(dataDir, "bun-unpack"), unsafe) };
+  } catch {
+    throw unsafe();
+  }
+}
 
 let data = null;
 /** Names the data directory for the runs that belong to no account. */
@@ -17,11 +28,7 @@ export function useUnpackFolder(dataDir) {
   data = dataDir;
 }
 
-/** The same for such a run; nothing while no data directory is named or left. */
+/** The same for such a run; nothing while no data directory is named. */
 export function hostUnpackEnvironment() {
-  try {
-    return data && fs.existsSync(data) ? unpackEnvironment(data) : {};
-  } catch {
-    return {};
-  }
+  return data ? unpackEnvironment(data) : {};
 }

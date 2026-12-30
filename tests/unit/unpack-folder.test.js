@@ -1,0 +1,175 @@
+// The folder Bun-built CLIs unpack their libraries into outside a sandbox: never one
+// that somebody else controls, and nothing runs without it.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  hostUnpackEnvironment,
+  unpackEnvironment,
+  useUnpackFolder,
+} from "../../server/lib/unpack-folder.js";
+import { createCliVersionProbe } from "../../server/features/tools/cli-version.js";
+import { Doctor } from "../../server/features/operations/doctor.js";
+import { runOperations } from "../../scripts/operations.mjs";
+import { pruneUnpackFolder } from "../../server/features/system-status/unpack-prune.js";
+import { codingCliIds } from "../../server/features/clis/catalog.js";
+import { serverMessages } from "../../server/lib/i18n/de.js";
+
+const temporary = (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "unpack-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+};
+const unsafe = { message: serverMessages.tools.unsafeUnpackFolder, status: 409 };
+/** A data directory whose unpack folder is a link to `victim`. */
+function planted(t) {
+  const root = temporary(t);
+  const data = path.join(root, "data");
+  const victim = path.join(root, "victim");
+  fs.mkdirSync(data, { mode: 0o700 });
+  fs.mkdirSync(victim);
+  fs.chmodSync(victim, 0o750);
+  fs.symlinkSync(victim, path.join(data, "bun-unpack"));
+  return { root, data, victim };
+}
+/** Fake coding CLIs on an otherwise bare PATH, each noting the BUN_TMPDIR it got. */
+function fakeClis(t, root) {
+  const bin = path.join(root, "bin");
+  const seen = path.join(root, "seen");
+  fs.mkdirSync(bin);
+  for (const id of codingCliIds())
+    fs.writeFileSync(
+      path.join(bin, id),
+      `#!/bin/sh\necho "${id}=$BUN_TMPDIR" >>'${seen}'\necho 2.7.0\n`,
+      { mode: 0o755 },
+    );
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}:/usr/bin:/bin`;
+  t.after(() => (process.env.PATH = before));
+  return () =>
+    fs.existsSync(seen) ? fs.readFileSync(seen, "utf8").trim().split("\n").sort() : [];
+}
+const expected = (data) =>
+  codingCliIds()
+    .map((id) => `${id}=${path.join(data, "bun-unpack")}`)
+    .sort();
+
+test("the unpack folder is refused when it is a link or another user's", (t) => {
+  const { data, victim } = planted(t);
+  assert.throws(() => unpackEnvironment(data), unsafe);
+  assert.equal(fs.statSync(victim).mode & 0o777, 0o750);
+  const own = temporary(t);
+  unpackEnvironment(own);
+  t.mock.method(process, "getuid", () => 424242);
+  assert.throws(() => unpackEnvironment(own), unsafe);
+});
+
+test("a run without an account fails closed rather than unpack in /tmp", async (t) => {
+  const { root, data } = planted(t);
+  t.after(() => useUnpackFolder(null));
+  useUnpackFolder(data);
+  assert.throws(() => hostUnpackEnvironment(), unsafe);
+  const ran = fakeClis(t, root);
+  const binary = path.join(root, "bin", "opencode");
+  assert.equal(await createCliVersionProbe().read(binary), null);
+  assert.deepEqual(ran(), []);
+});
+
+test("diagnostics probe every coding CLI with the unpack folder", async (t) => {
+  const root = temporary(t);
+  const data = path.join(root, "data");
+  fs.mkdirSync(data, { mode: 0o700 });
+  const ran = fakeClis(t, root);
+  const doctor = new Doctor({ dataDir: data, home: root, ptyCheck: async () => {} });
+  await doctor.run();
+  assert.deepEqual(ran(), expected(data));
+});
+
+test("the diagnostics script does the same", async (t) => {
+  const root = temporary(t);
+  const data = path.join(root, "data");
+  fs.mkdirSync(data, { mode: 0o700 });
+  const ran = fakeClis(t, root);
+  await runOperations(["doctor"], {
+    config: { dataDir: data, home: root },
+    log: () => {},
+  });
+  assert.deepEqual(ran(), expected(data));
+});
+
+test("diagnostics run no coding CLI without a safe unpack folder", async (t) => {
+  for (const make of [
+    () => planted(t),
+    () => {
+      const root = temporary(t);
+      return { root, data: path.join(root, "missing") };
+    },
+  ]) {
+    const { root, data } = make();
+    const ran = [];
+    const report = await new Doctor({
+      dataDir: data,
+      home: root,
+      ptyCheck: async () => {},
+      command: async (command) => {
+        ran.push(path.basename(command));
+        return { code: 0, stdout: "1.2.3" };
+      },
+    }).run();
+    assert.deepEqual(ran.sort(), ["git", "tmux"]);
+    for (const id of codingCliIds()) {
+      const check = report.checks.find((item) => item.id === `cli.${id}`);
+      assert.equal(check.status, "warn");
+      assert.equal(check.summaryId, "toolNotProbed");
+    }
+  }
+  assert.equal(fs.existsSync(path.join(temporary(t), "missing")), false);
+});
+
+test("libraries unused for 30 days are pruned, without following a link", async (t) => {
+  const root = temporary(t);
+  const data = path.join(root, "data");
+  const folder = unpackEnvironment(data).BUN_TMPDIR;
+  const victim = path.join(root, "victim");
+  fs.writeFileSync(victim, "keep");
+  const old = new Date(Date.now() - 31 * 86_400_000);
+  fs.utimesSync(victim, old, old);
+  const file = (name, when) => {
+    const at = path.join(folder, name);
+    fs.writeFileSync(at, "lib");
+    if (when) fs.utimesSync(at, when, when);
+  };
+  file(".bun-old.dylib", old);
+  file(".bun-new.dylib");
+  file(".bun-read.dylib", old);
+  fs.utimesSync(path.join(folder, ".bun-read.dylib"), new Date(), old);
+  fs.mkdirSync(path.join(folder, "kept"));
+  fs.symlinkSync(victim, path.join(folder, "link"));
+  await pruneUnpackFolder(data);
+  assert.deepEqual(fs.readdirSync(folder).sort(), [
+    ".bun-new.dylib",
+    ".bun-read.dylib",
+    "kept",
+    "link",
+  ]);
+  // Later the link itself is old: it goes, its target stays.
+  await pruneUnpackFolder(data, { now: Date.now() + 40 * 86_400_000 });
+  assert.deepEqual(fs.readdirSync(folder), ["kept"]);
+  assert.equal(fs.readFileSync(victim, "utf8"), "keep");
+
+  const swapped = planted(t);
+  fs.writeFileSync(path.join(swapped.victim, "file"), "x");
+  fs.utimesSync(path.join(swapped.victim, "file"), old, old);
+  await pruneUnpackFolder(swapped.data);
+  assert.deepEqual(fs.readdirSync(swapped.victim), ["file"]);
+});
+
+test("the server prunes the unpack folder when it starts", () => {
+  const entry = fs.readFileSync(
+    new URL("../../server/index.js", import.meta.url),
+    "utf8",
+  );
+  assert.match(entry, /pruneUnpackFolder\(config\.dataDir\)/);
+});

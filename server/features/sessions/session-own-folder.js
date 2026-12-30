@@ -1,5 +1,11 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { inFolder } from "../assistants/project-open.js";
+
+const execute = promisify(execFile);
 
 /**
  * `native-sessions/` and `requests/` are shared by all sessions. A launch keeps its
@@ -48,20 +54,68 @@ export function isLaunchFile(file, rootName) {
 export const TEMPORARY_PREFIX = "t-";
 export const isTemporaryFolder = (name) => /^t-[A-Za-z0-9]{6}$/.test(name);
 
-// Folders the agent took away its own access to would otherwise stay for good.
-function makeRemovable(folder) {
-  const stat = fs.lstatSync(folder);
-  if (!stat.isDirectory()) return;
-  if ((stat.mode & 0o700) !== 0o700) fs.chmodSync(folder, stat.mode | 0o700);
-  for (const name of fs.readdirSync(folder)) makeRemovable(path.join(folder, name));
+// Linux opens a folder for its name alone, whatever its mode says.
+const O_PATH = 0o10000000;
+
+/*
+ * Gives the folder `file` back to its owner without following a link. macOS opens no
+ * folder that cannot be read, and Node's lchmod opens it, so `chmod -h` (lchmod(2))
+ * does it there; Linux opens exactly that folder and changes what was opened.
+ */
+async function openUp(file, mode) {
+  if (process.platform === "darwin")
+    return execute("/bin/chmod", ["-h", "u+rwx", file], { timeout: 5000 });
+  const { O_NOFOLLOW, O_DIRECTORY } = fs.constants;
+  const handle = await fsp.open(file, O_PATH | O_NOFOLLOW | O_DIRECTORY);
+  try {
+    await fsp.chmod(`/proc/self/fd/${handle.fd}`, (mode & 0o7777) | 0o700);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Gives the owner back the folders below and including `target` that the agent took
+ * its own access away from, which would otherwise stay for good. Every entry is looked
+ * at in its parent as opened (inFolder), so nothing outside the tree is changed; an
+ * entry that fails is left, and `limit` entries are looked at, at most.
+ */
+export async function makeRemovable(target, { limit = 200_000 } = {}) {
+  // `target` itself takes none of the limit.
+  let left = limit + 1;
+  const real = await fsp.realpath(path.dirname(target));
+  const folders = [];
+  const visit = (parent, names) =>
+    inFolder(parent, async (at) => {
+      for (const name of names ?? (await fsp.readdir(await at()))) {
+        if (left <= 0) return;
+        left -= 1;
+        try {
+          const file = await at(name);
+          const stat = await fsp.lstat(file);
+          if (!stat.isDirectory()) continue;
+          if ((stat.mode & 0o700) !== 0o700) await openUp(file, stat.mode);
+          folders.push(path.join(parent, name));
+        } catch {
+          // The others are still repaired.
+        }
+      }
+    });
+  await visit(real, [path.basename(target)]);
+  while (folders.length && left > 0)
+    try {
+      await visit(folders.pop());
+    } catch {
+      // Swapped or unreadable: the others are still repaired.
+    }
 }
 
 /** Removes a tree a session filled; a link is removed, never followed. */
-export function removeSessionTree(target) {
+export async function removeSessionTree(target) {
   try {
-    makeRemovable(target);
+    await makeRemovable(target);
   } catch {
-    // Gone already, or `rmSync` reports what stays.
+    // Gone already, or `rm` reports what stays.
   }
-  fs.rmSync(target, { recursive: true, force: true });
+  await fsp.rm(target, { recursive: true, force: true });
 }

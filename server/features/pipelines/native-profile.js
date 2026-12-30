@@ -1,3 +1,4 @@
+import { hostUnpackEnvironment } from "../../lib/unpack-folder.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
@@ -89,7 +90,7 @@ function claudeDefaultMode(command) {
       encoding: "utf8",
       timeout: 3000,
       maxBuffer: 128 * 1024,
-      env: { PATH: process.env.PATH || "/usr/bin:/bin" },
+      env: { PATH: process.env.PATH || "/usr/bin:/bin", ...hostUnpackEnvironment() },
     });
     if (help.status !== 0)
       throw problem(serverMessages.pipelineProfiles.claudePermissionModeUnverified, 409);
