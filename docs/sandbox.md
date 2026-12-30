@@ -434,7 +434,12 @@ Deleting an account also deletes a keychain item it may have left.
 it. A profile that does not make the shared temporary folder writable denies the bind.
 For a sandboxed Claude Code launch AgentPier creates that folder (mode 0700) from the
 environment the session gets and grants it with `--allow-unix-socket-dir-bind`, which
-covers binding and connecting sockets directly inside it. Sessions of the same user
+covers binding and connecting sockets directly inside it. The path to it may contain no
+link but the system's own (macOS's `/tmp` and `/var`): behind one you made yourself, for
+example an `XDG_RUNTIME_DIR` or `CLAUDE_CODE_TMPDIR` that leads through a link, there is no
+grant, and AgentBus cannot wake the session where the profile denies the bind. AgentPier
+cannot tell such a link from one a sandboxed session planted, because both belong to the
+same user. Name the real folder instead. Sessions of the same user
 share this folder, as they do without a sandbox; each socket has its own key.
 
 **Claude Code: the shared extension folders.** A managed account's `skills`,
@@ -657,7 +662,8 @@ the variable, so an `npm install` the agent runs uses that cache too.
   every OpenCode AgentPier runs outside a sandbox (sessions, pipeline stages, one-shot
   commands, installations, version probes and diagnostics) unpacks into
   `<data directory>/bun-unpack`. Where that folder is a link or another user's, the
-  CLI is not run, and a version that could not be read this way shows as unknown.
+  CLI is not run, and a version that could not be read this way shows as unknown until
+  the folder is repaired.
   AgentPier grants no sandbox this folder, but a sandbox can still
   write it where an operator profile grants the data directory, where the session's
   working directory contains it and the profile grants the working directory for
@@ -839,8 +845,8 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      answer its own permission requests. The shell the agent runs commands in does not
      inherit the password, and AgentPier writes it to no file, so there is none a
      session could read, in a sandbox or without one. But OpenCode's server,
-     terminal UI and launch wrapper carry it in their environment, and the session's
-     local MCP servers and OpenCode plugins inherit it or run inside the server. Without
+     terminal UI and launch wrapper carry it in their environment, the session's local
+     MCP servers inherit it, and so do the OpenCode plugins, which run inside the server. Without
      a sandbox any process of the same user can read that environment. A sandbox does
      not prevent it either on macOS: with nono 0.79.0 and OpenCode 2.7.0, under a
      restrictive profile and under `default`, `ps` was refused, but a program the agent
