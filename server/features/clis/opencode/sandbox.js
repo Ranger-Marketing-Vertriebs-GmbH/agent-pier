@@ -75,18 +75,38 @@ function sessionOwned(folder, uid) {
   return folder;
 }
 
+// Whether OpenCode can use its folder in the shared temporary folder `temporary`: it
+// does not start behind a link or a file another session put there.
+function usable(temporary, uid) {
+  try {
+    const stat = fs.lstatSync(path.join(temporary, "opencode"));
+    return stat.isDirectory() && stat.uid === uid;
+  } catch (error) {
+    return error.code === "ENOENT";
+  }
+}
+
 /**
  * OpenCode 2 does not start without a temporary folder it may write ("EPERM:
- * operation not permitted, mkdir …/opencode"), and its terminal UI unpacks its native
- * library there ("Failed to open library"). A sandboxed session gets a new, private
- * one inside its own binding folder, which it is granted already and no other session
- * may write. The shared temporary folder is never granted: whoever can write it could
- * plant a link there, and the grant would follow it. Programs the session starts
- * inherit the variable. A launch without a session folder is left alone.
+ * operation not permitted, mkdir …/opencode"), and its terminal UI loads a native
+ * library that Bun unpacks into `BUN_TMPDIR`, else that folder. A sandboxed session
+ * gets a new, private one inside its own binding folder, which it is granted already
+ * and no other session may write:
+ * - always as `BUN_TMPDIR`: Bun names the library by its content and loads a file of
+ *   the right size that is already there, so one another session put into a shared
+ *   folder would run;
+ * - as `TMPDIR` only where the profile does not share the temporary folder itself
+ *   (`writes`), or OpenCode cannot use it. Where it does, Unix sockets keep their
+ *   short paths.
+ * The shared folder is never granted: whoever can write it could plant a link there,
+ * and the grant would follow it. Programs the session starts inherit the variables. A
+ * launch without a session folder is left alone.
  */
-function temporaryEnvironment(env = {}, uid) {
+async function temporaryEnvironment(env = {}, uid, writes) {
   const record = env.AGENTPIER_NATIVE_BINDING_FILE;
   if (!record) return null;
+  const temporary = env.TMPDIR || "/tmp";
+  const shared = (await writes(temporary)) && usable(temporary, uid);
   const parent = path.dirname(record);
   try {
     for (const name of fs
@@ -98,7 +118,8 @@ function temporaryEnvironment(env = {}, uid) {
         // What stays is removed with the session.
       }
     const prefix = path.join(sessionOwned(parent, uid), TEMPORARY_PREFIX);
-    return { TMPDIR: fs.mkdtempSync(prefix) };
+    const folder = fs.mkdtempSync(prefix);
+    return { BUN_TMPDIR: folder, ...(shared ? {} : { TMPDIR: folder }) };
   } catch {
     throw problem(serverMessages.sessions.sandboxTemporaryFolder, 409);
   }
@@ -130,14 +151,14 @@ async function serverPort(launch, free) {
 /** The launch with what OpenCode needs inside a nono sandbox. */
 export async function sandboxLaunch(
   launch,
-  { free = portFree, uid = process.getuid?.() ?? 0 } = {},
+  { free = portFree, uid = process.getuid?.() ?? 0, writes = async () => false } = {},
 ) {
   const grants = [...sharedFolderGrants(launch.env), ...trustStoreGrants(launch.env)];
   const port = await serverPort(launch, free);
   const set = {
     ...(port ? { AGENTPIER_OPENCODE_PORT: String(port) } : {}),
     ...npmCacheEnvironment(launch.env),
-    ...temporaryEnvironment(launch.env, uid),
+    ...(await temporaryEnvironment(launch.env, uid, writes)),
   };
   const changed = Object.keys(set).length > 0;
   if (!grants.length && !changed) return launch;

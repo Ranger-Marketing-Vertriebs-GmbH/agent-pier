@@ -344,6 +344,8 @@ export class AccountStore {
     ]
       .filter(Boolean)
       .join(path.delimiter);
+    if (isCodingCli(account.tool))
+      Object.assign(env, cliDriver(account.tool).hostEnvironment?.(this.dataDir));
     if (account.kind === "local") return env;
     const root = this.profile(id);
     const secret = this.secret(account);

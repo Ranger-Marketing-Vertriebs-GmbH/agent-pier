@@ -1,4 +1,5 @@
 import { cliVersions } from "./cli-version.js";
+import { hostUnpackEnvironment, useUnpackFolder } from "../../lib/unpack-folder.js";
 import {
   nativeInstallers,
   nativeDestination,
@@ -100,6 +101,7 @@ export class ToolInstaller {
     browserHost = null,
   }) {
     this.dataDir = dataDir;
+    useUnpackFolder(dataDir);
     this.home = home;
     this.root = path.join(dataDir, "clis");
     this.file = path.join(dataDir, "tool-installations.json");
@@ -380,6 +382,7 @@ export class ToolInstaller {
         ),
         DISABLE_AUTOUPDATER: "1",
         OPENCODE_DISABLE_AUTOUPDATE: "true",
+        ...hostUnpackEnvironment(),
       };
       if (tool === "chromium") {
         const result = await this.installBrowser({

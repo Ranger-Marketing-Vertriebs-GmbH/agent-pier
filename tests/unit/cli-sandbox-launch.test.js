@@ -14,6 +14,9 @@ import {
 import { sandboxLaunch as opencodeSandboxLaunch } from "../../server/features/clis/opencode/sandbox.js";
 import { ownedDirectory } from "../../server/features/clis/owned-directory.js";
 import { NonoSandbox } from "../../server/features/nono/nono-launch.js";
+import { createCliVersionProbe } from "../../server/features/tools/cli-version.js";
+import { useUnpackFolder } from "../../server/lib/unpack-folder.js";
+import { profileWrites } from "../../server/features/nono/nono-profiles.js";
 import { OUTER_SANDBOX_VARIABLE } from "../../server/lib/sandbox.js";
 import { SESSION_TOOLS_CA_VARIABLE } from "../../server/lib/clean-environment.js";
 import {
@@ -345,8 +348,8 @@ test("a sandboxed OpenCode gets a temporary folder of its own", async (t) => {
   // Inside the folder the session is already granted: nothing further is.
   assert.equal(first.sandboxGrants, undefined);
   assert.equal(path.dirname(first.env.TMPDIR), own);
-  // Bun unpacks into TMPDIR too: no variable of its own is needed.
-  assert.equal(first.env.BUN_TMPDIR, undefined);
+  // Bun unpacks into BUN_TMPDIR and reuses a library of the expected size unchecked.
+  assert.equal(first.env.BUN_TMPDIR, first.env.TMPDIR);
   assert.equal(fs.lstatSync(first.env.TMPDIR).mode & 0o777, 0o700);
   assert.match(path.basename(first.env.TMPDIR), /^t-[A-Za-z0-9]{6}$/);
   assert.equal(launch.env.TMPDIR, root);
@@ -363,6 +366,102 @@ test("a sandboxed OpenCode gets a temporary folder of its own", async (t) => {
   assert.notEqual(next.env.TMPDIR, first.env.TMPDIR);
   assert.deepEqual(fs.readdirSync(own), [path.basename(next.env.TMPDIR)]);
   assert.deepEqual(fs.readdirSync(victim), ["kept"]);
+});
+
+// A profile that grants the temporary folder shares it between its sessions: sockets
+// stay short there, but nothing OpenCode loads may come from it.
+test("under a profile with the temporary folder only the libraries are private", async (t) => {
+  const { root, victim } = temporaryRoot(t);
+  const own = path.join(root, "native-sessions", "s");
+  fs.mkdirSync(own, { recursive: true });
+  const env = {
+    TMPDIR: root,
+    // What the account's environment names for a run outside a sandbox.
+    BUN_TMPDIR: "/data/opencode-unpack",
+    AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
+  };
+  const asked = [];
+  const prepared = await opencodeSandboxLaunch(
+    { command: "/bin/opencode", env },
+    { writes: async (folder) => asked.push(folder) > 0 },
+  );
+  assert.deepEqual(asked, [root]);
+  assert.equal(prepared.env.TMPDIR, root);
+  assert.equal(path.dirname(prepared.env.BUN_TMPDIR), own);
+  assert.equal(prepared.sandboxGrants, undefined);
+  // A link another session planted where OpenCode's folder belongs: OpenCode would
+  // not start behind it ("EEXIST"), so the session brings its own temporary folder.
+  fs.symlinkSync(victim, path.join(root, "opencode"));
+  const planted = await opencodeSandboxLaunch(
+    { command: "/bin/opencode", env },
+    { writes: async () => true },
+  );
+  assert.equal(planted.env.TMPDIR, planted.env.BUN_TMPDIR);
+  assert.equal(planted.sandboxGrants, undefined);
+});
+
+test("the nono adapter asks nono whether a profile writes a folder", async () => {
+  const calls = [];
+  const answer = (status) => async (executable, args, options) => {
+    calls.push({ executable, args, env: options.env });
+    return `{ "status": "${status}" }`;
+  };
+  const input = { executable: "/bin/nono", profile: "dev", path: "/var/t", env: {} };
+  assert.equal(await profileWrites({ ...input, run: answer("allowed") }), true);
+  assert.equal(await profileWrites({ ...input, run: answer("denied") }), false);
+  // Unknown counts as denied: the launch then brings a folder of its own.
+  const fails = async () => {
+    throw Error("no nono");
+  };
+  assert.equal(await profileWrites({ ...input, run: fails }), false);
+  // prettier-ignore
+  assert.deepEqual(calls[0].args, ["why", "-s", "--profile", "dev", "--path", "/var/t",
+    "--op", "readwrite", "--json"]);
+  let context;
+  const sandbox = new NonoSandbox({
+    detect: () => [{ id: "nono", installed: true, path: "/bin/nono" }],
+    readProfiles: async () => ["dev"],
+    prepareCli: (tool, launch, given) => ((context = given), launch),
+  });
+  const launch = { command: "/bin/opencode", args: [], env: {} };
+  await sandbox.prepare({ launch, profile: "dev", tool: "opencode" });
+  assert.equal(typeof context.writes, "function");
+});
+
+// Outside a sandbox the shared temporary folder is every sandboxed session's to write,
+// and Bun would load what one of them put there.
+test("every OpenCode of an account unpacks into a folder of AgentPier's own", (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, "data");
+  const accounts = new AccountStore({ dataDir, home: root });
+  const folder = path.join(dataDir, "bun-unpack");
+  for (const id of [
+    "local-opencode",
+    accounts.create({ name: "one", tool: "opencode" }).id,
+  ])
+    assert.equal(accounts.environment(id).BUN_TMPDIR, folder);
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+  assert.equal(accounts.environment("local-codex").BUN_TMPDIR, process.env.BUN_TMPDIR);
+});
+
+// `opencode --version` already unpacks one, and AgentPier runs it outside any sandbox
+// and outside any account.
+test("a version probe unpacks into AgentPier's folder too", async (t) => {
+  const { root } = temporaryRoot(t);
+  const binary = path.join(root, "cli");
+  const seen = path.join(root, "seen");
+  fs.writeFileSync(binary, `#!/bin/sh\necho "$BUN_TMPDIR" >'${seen}'\necho 2.7.0\n`, {
+    mode: 0o755,
+  });
+  t.after(() => useUnpackFolder(null));
+  useUnpackFolder(path.join(root, "data"));
+  fs.mkdirSync(path.join(root, "data"));
+  assert.equal(await createCliVersionProbe().read(binary), "2.7.0");
+  assert.equal(
+    fs.readFileSync(seen, "utf8").trim(),
+    path.join(root, "data", "bun-unpack"),
+  );
 });
 
 test("a sandboxed OpenCode never cleans or fills a swapped session folder", async (t) => {

@@ -258,6 +258,7 @@ export function cliDriver(id) {
     // One deep freeze over every member: no caller can change another's driver.
     const members = frozen({
       profileEnv: profile.profileEnv,
+      hostEnvironment: profile.hostEnvironment,
       configRoot: profile.configRoot,
       dataRoot: profile.dataRoot,
       addMcpServer: sessions[id].addMcpServer,

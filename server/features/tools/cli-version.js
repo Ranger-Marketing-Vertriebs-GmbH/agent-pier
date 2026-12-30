@@ -1,4 +1,5 @@
 import fsp from "node:fs/promises";
+import { hostUnpackEnvironment } from "../../lib/unpack-folder.js";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { serverMessages } from "../../lib/i18n/de.js";
@@ -52,7 +53,7 @@ function runVersion(command, args, { timeout }) {
     try {
       child = spawn(command, args, {
         stdio: ["ignore", "pipe", "ignore"],
-        env: { PATH: process.env.PATH || "/usr/bin:/bin" },
+        env: { PATH: process.env.PATH || "/usr/bin:/bin", ...hostUnpackEnvironment() },
       });
     } catch {
       return resolve(null);
