@@ -4,17 +4,16 @@ import { problem } from "../../../lib/storage.js";
 import { providerId } from "../../chat/history-files.js";
 import { observeOpenCode } from "../../chat/opencode-observability.js";
 import {
+  listOpenCodeSessions,
   readOpenCodePage,
   readOpenCodeSubagent,
 } from "../../chat/opencode-history-api.js";
 import { normalizeOpenCode } from "../../chat/opencode-rows.js";
 import { discoverOpenCode } from "../../chat/slash-discovery-others.js";
 import { configRoot } from "./profile.js";
-import { oneShot } from "./definition.js";
 
-// OpenCode history, page by page over a server: the session's own while it runs, else
-// one started for the read (read-server.js). `history` is the ProviderHistory instance
-// that knows the servers and tracks what it started.
+// OpenCode history, page by page: over the session's server while it runs, else from the
+// account's database. `history` is the ProviderHistory instance that knows the servers.
 
 export const normalize = normalizeOpenCode;
 export const observe = observeOpenCode;
@@ -27,14 +26,12 @@ export async function readSubagent(history, session, parentId, childId) {
 }
 
 export async function list(history, session) {
-  const result = await history.opencode(session, oneShot.sessionList);
-  return (Array.isArray(result) ? result : [])
-    .filter((entry) => entry?.directory === session.cwd)
-    .map(({ id, title, updated }) => ({
-      id,
-      title: title || id,
-      updatedAt: new Date(updated || Date.now()).toISOString(),
-    }));
+  const found = await listOpenCodeSessions(history, session);
+  return found.map(({ id, title, time }) => ({
+    id,
+    title: title || id,
+    updatedAt: new Date(time.updated || Date.now()).toISOString(),
+  }));
 }
 
 export const readPage = readOpenCodePage;

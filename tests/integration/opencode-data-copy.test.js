@@ -330,22 +330,22 @@ test("a history read copies before it runs the CLI", async (t) => {
     `#!${process.execPath}
      const fs = require("node:fs"), path = require("node:path");
      const data = path.join(process.env.XDG_DATA_HOME);
-     console.log(JSON.stringify(fs.readdirSync(data)));`,
+     fs.writeFileSync(${JSON.stringify(path.join(root, "seen"))}, JSON.stringify(fs.readdirSync(data)));`,
     { mode: 0o700 },
   );
   const history = new ProviderHistory({ accounts, home: root });
   history.executable = () => cli;
   const session = { tool: "opencode", accountId: account.id, cwd: root };
-  const seen = await history.opencode(session, []);
+  await assert.rejects(history.readPage(session, "ses_a"), { status: 409 });
+  const seen = JSON.parse(fs.readFileSync(path.join(root, "seen"), "utf8"));
   assert.equal(seen.filter((name) => name.includes(".opencode1-")).length, 1);
-  // The server for a read passes the same guard, and a refusal starts none.
+  // A refusal starts nothing.
+  fs.rmSync(path.join(root, "seen"));
   accounts.prepareData = async () => {
     throw Object.assign(Error("in use"), { inUse: true });
   };
-  await assert.rejects(
-    history.openCodeServer(session, () => assert.fail("read")),
-    { inUse: true },
-  );
+  await assert.rejects(history.readPage(session, "ses_a"), { inUse: true });
+  assert.equal(fs.existsSync(path.join(root, "seen")), false);
 });
 
 test("the local account's copies are listed where the guard put them", async (t) => {

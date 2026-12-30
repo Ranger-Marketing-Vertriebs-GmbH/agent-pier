@@ -1,5 +1,5 @@
 // OpenCode's messages as chat rows. A row's id comes from its message, so the same
-// message gives the same rows on every page, over the server and from an export.
+// message gives the same rows on every page, over the server and from the database.
 import { list, object } from "./observability-values.js";
 import {
   join,

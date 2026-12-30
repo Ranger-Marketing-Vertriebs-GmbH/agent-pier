@@ -1,11 +1,12 @@
 // An OpenCode session's history as AgentPier reads it: ProviderHistory with the fake
-// server of 2.7.0 (opencode-server-fixture.js) as the session's running server, and an
-// `opencode` whose `serve --stdio` answers from what was stored once that is gone.
+// server of 2.7.0 (opencode-server-fixture.js) as the session's running server, and
+// the database that 2.7.0 would have written once that is gone.
 // The recorded session comes from tests/fixtures/opencode2: made with a real 2.7.0 and
 // a scripted model, only the project folder replaced (`/work`).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
 import { fakeOpenCodeServer } from "./opencode-server-fixture.js";
@@ -37,35 +38,106 @@ export const reply = (id, content = [{ type: "text", text: id }], extra = {}) =>
   ...extra,
 });
 
+// `session list`, which brings an OpenCode 1 database up to date on the way.
 const cliSource = `#!${process.execPath}
 import fs from "node:fs";
 import path from "node:path";
-import { fakeOpenCodeServer } from ${JSON.stringify(
-  new URL("./opencode-server-fixture.js", import.meta.url).href,
-)};
 const dir = path.dirname(process.argv[1]);
-const args = process.argv.slice(2);
-const password = process.env.OPENCODE_SERVER_PASSWORD;
 fs.appendFileSync(
   path.join(dir, "calls"),
-  JSON.stringify({
-    args,
-    pid: process.pid,
-    protected: /^[0-9a-f]{64}$/.test(password),
-    config: process.env.XDG_CONFIG_HOME,
-    data: process.env.XDG_DATA_HOME,
-  }) + "\\n",
+  JSON.stringify({ args: process.argv.slice(2), config: process.env.XDG_CONFIG_HOME }) + "\\n",
 );
 if (fs.existsSync(path.join(dir, "broken"))) process.exit(1);
-const server = await fakeOpenCodeServer({ password });
-for (const name of fs.readdirSync(dir).filter((name) => name.endsWith(".json"))) {
-  const stored = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
-  const session = { permissions: [], forms: [], inbox: [], running: false, ...stored };
-  server.sessions.set(stored.info.id, session);
-}
-process.stdin.resume().once("end", () => process.exit(0));
-console.log(JSON.stringify({ url: server.url }));
+const file = path.join(process.env.XDG_DATA_HOME, "opencode", "opencode.db");
+fs.rmSync(file, { force: true });
+fs.copyFileSync(path.join(dir, "migrated.db"), file);
+console.log("[]");
 `;
+
+/** The tables of 2.7.0 that AgentPier reads, as it creates them (without foreign keys). */
+const SCHEMA = `
+  CREATE TABLE session_v2 (id text PRIMARY KEY, project_id text NOT NULL, parent_id text,
+    directory text NOT NULL, title text, cost real DEFAULT 0 NOT NULL,
+    tokens_input integer DEFAULT 0 NOT NULL, tokens_output integer DEFAULT 0 NOT NULL,
+    tokens_reasoning integer DEFAULT 0 NOT NULL,
+    tokens_cache_read integer DEFAULT 0 NOT NULL,
+    tokens_cache_write integer DEFAULT 0 NOT NULL, revert text, agent text, model text,
+    time_created integer NOT NULL, time_updated integer NOT NULL, time_busy integer,
+    time_idle integer, time_archived integer, idle_outcome text);
+  CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL,
+    type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL,
+    time_updated integer NOT NULL, data text NOT NULL);
+  CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message (session_id, seq);
+  CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL,
+    ordinal integer NOT NULL, type text NOT NULL, call_id text,
+    time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL,
+    PRIMARY KEY (message_id, ordinal));`;
+
+const json = (value) => (value === undefined ? null : JSON.stringify(value));
+
+/** Writes `sessions` (`{ info, messages }`) to a new database the way 2.7.0 does. */
+export function writeOpenCodeDatabase(file, sessions) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.rmSync(file, { force: true });
+  const db = new DatabaseSync(file);
+  db.exec(SCHEMA);
+  const insert = (table, row) => {
+    const names = Object.keys(row);
+    db.prepare(`INSERT INTO ${table} (${names}) VALUES (${names.map(() => "?")})`).run(
+      ...Object.values(row).map((value) => value ?? null),
+    );
+  };
+  for (const { info, messages } of sessions) {
+    if (typeof info.id !== "string") continue;
+    insert("session_v2", {
+      id: info.id,
+      project_id: info.projectID,
+      parent_id: info.parentID,
+      directory: info.location.directory,
+      title: info.title,
+      cost: info.cost,
+      tokens_input: info.tokens.input,
+      tokens_output: info.tokens.output,
+      tokens_reasoning: info.tokens.reasoning,
+      tokens_cache_read: info.tokens.cache.read,
+      tokens_cache_write: info.tokens.cache.write,
+      revert: json(info.revert),
+      agent: info.agent,
+      model: json(info.model),
+      time_created: info.time.created,
+      time_updated: info.time.updated,
+      time_busy: info.time.busy,
+      time_idle: info.time.idle,
+      time_archived: info.time.archived,
+      idle_outcome: info.outcome,
+    });
+    const stored = messages.filter((message) => typeof message?.id === "string");
+    stored.forEach(({ id, type, content, ...data }, seq) => {
+      const at = { time_created: data.time.created, time_updated: data.time.created };
+      const parts = Array.isArray(content) ? content : [];
+      insert("session_message", {
+        id,
+        session_id: info.id,
+        type,
+        seq,
+        ...at,
+        data: json({ ...data, ...(content && { content: [] }) }),
+      });
+      parts.forEach(({ type: kind, id: call, ...part }, ordinal) =>
+        insert("session_part", {
+          message_id: id,
+          session_id: info.id,
+          ordinal,
+          type: kind,
+          call_id: call,
+          ...at,
+          data: json(part),
+        }),
+      );
+    });
+  }
+  db.close();
+}
 
 export async function openCodeHistory(t) {
   const root = fs.realpathSync(
@@ -99,6 +171,11 @@ export async function openCodeHistory(t) {
     await server.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
+  const database = path.join(
+    history.environment(session).XDG_DATA_HOME,
+    "opencode",
+    "opencode.db",
+  );
   const add = (info = {}, messages = []) => {
     const id = info.id ?? NATIVE;
     const time = { created: 1, updated: 2 };
@@ -133,20 +210,27 @@ export async function openCodeHistory(t) {
     history,
     session,
     add,
-    /** The CLI's calls so far, as `{ args, pid, protected, config, data }`. */
+    /** The CLI's calls so far, as `{ args, config }`. */
     calls,
+    database,
     /** Points the session's server elsewhere, or nowhere. */
     serve: (next) => (state = next),
-    /** From now on the CLI cannot start a server. */
+    /** From now on the CLI fails. */
     breakCli: () => fs.writeFileSync(path.join(bin, "broken"), ""),
     /** Stores the sessions as they are; the session's server goes unless `running`. */
     store({ running = false } = {}) {
-      for (const [id, { info, messages }] of server.sessions)
-        fs.writeFileSync(
-          path.join(bin, `${id}.json`),
-          JSON.stringify({ info, messages }, null, 2),
-        );
+      writeOpenCodeDatabase(database, server.sessions.values());
       if (running) return;
+      state = null;
+      session.status = "stopped";
+    },
+    /** As `store()`, but OpenCode 2 has not been at the data of OpenCode 1 yet. */
+    storeUnmigrated() {
+      writeOpenCodeDatabase(path.join(bin, "migrated.db"), server.sessions.values());
+      fs.mkdirSync(path.dirname(database), { recursive: true });
+      const db = new DatabaseSync(database);
+      db.exec("CREATE TABLE session (id text PRIMARY KEY, directory text NOT NULL)");
+      db.close();
       state = null;
       session.status = "stopped";
     },

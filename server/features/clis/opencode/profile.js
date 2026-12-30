@@ -52,10 +52,10 @@ export function parseAuthStatus(stdout, _stderr, exitCode) {
 }
 
 /**
- * `env` for a read AgentPier makes by itself, outside a sandbox (sign-in state, session
- * list, export). OpenCode runs the plugins and MCP commands of the account's
+ * `env` for a run AgentPier makes by itself, outside a sandbox (sign-in state, bringing
+ * the data of OpenCode 1 up to date). OpenCode runs the plugins and MCP commands of the account's
  * configuration and of the folder it is started in even then, and a sandboxed session may
- * write both. Neither says anything about stored sessions, so such a run gets an empty
+ * write both. Such a run needs neither, so it gets an empty
  * configuration no session is granted. Stored credentials: `storedCredential`.
  */
 export function readEnvironment(env, dataDir) {

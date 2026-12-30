@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serverMessages } from "../../server/lib/i18n/de.js";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
 import { transcriptRows, visibleReplies } from "../../web/features/chat/reply-stream.js";
@@ -181,39 +184,119 @@ test("one message with many parts is paged without losing a row", async (t) => {
   );
 });
 
-test("a stopped session is read over a server of its own that ends with the read", async (t) => {
+test("a stopped session is read from the database, without starting a program", async (t) => {
   const f = await openCodeHistory(t);
-  const messages = Array.from({ length: 120 }, (_, i) => user(`m${i}`));
-  f.add({}, messages);
+  const { info, children } = recordedSession();
+  const at = { location: { directory: f.cwd } };
+  f.add({ ...info, ...at }, recordedMessages());
+  for (const child of children) f.add({ ...child, ...at });
+  const running = await f.history.readPage(f.session, NATIVE);
   f.store();
-  const first = await f.history.readPage(f.session, NATIVE);
-  const [{ pid, config, ...call }, ...more] = f.calls();
-  assert.deepEqual(more, []);
-  assert.deepEqual(call, {
-    args: ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"],
-    protected: true,
-    data: f.history.environment(f.session).XDG_DATA_HOME,
-  });
-  // Nothing a session may write is loaded (readEnvironment).
-  assert.match(config, /opencode-no-config$/);
-  const gone = (id) => assert.throws(() => process.kill(id, 0), { code: "ESRCH" });
-  gone(pid);
-  assert.equal(first.messages.length, 50);
-  assert.equal((await f.pages(first)).flat().length, 120);
-  // Starting a server writes to the database: watching that would read without end.
-  assert.deepEqual(first.sources, []);
-  f.calls().forEach((each) => gone(each.pid));
-  // One that runs still ends with the service.
-  const reading = f.history.readPage(f.session, NATIVE);
+  const before = fs.statSync(f.database);
+  const stopped = await f.history.readPage(f.session, NATIVE);
+  // The same page as from the server; only nobody writes what it would watch.
+  assert.deepEqual(stopped, { ...running, sources: [] });
+  assert.deepEqual((await f.pages(stopped)).flat().length, 39);
+  assert.deepEqual(f.calls(), []);
+  assert.equal(fs.statSync(f.database).mtimeMs, before.mtimeMs);
+  assert.deepEqual(fs.readdirSync(path.dirname(f.database)), ["opencode.db"]);
   await f.history.close();
-  await assert.rejects(reading, { status: 503 });
-  f.calls().forEach((each) => gone(each.pid));
+  await assert.rejects(f.history.readPage(f.session, NATIVE), { status: 503 });
+});
+
+test("a database another process still writes is read as it is now", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask")]);
+  f.store();
+  const writer = new DatabaseSync(f.database);
+  writer.exec(`PRAGMA journal_mode=WAL; UPDATE session_v2 SET title='x'; BEGIN IMMEDIATE;
+    INSERT INTO session_message VALUES
+      ('msg_new','${NATIVE}','user',9,1,1,'{"time":{"created":1},"text":"new"}')`);
+  const texts = async () =>
+    (await f.history.readPage(f.session, NATIVE)).messages.map(({ text }) => text);
+  assert.deepEqual(await texts(), ["ask"]);
+  writer.exec("COMMIT");
+  assert.deepEqual(await texts(), ["ask", "new"]);
+  // As an OpenCode that was killed leaves it: one of the two files beside it is gone.
+  const wal = fs.readFileSync(`${f.database}-wal`);
+  const main = fs.readFileSync(f.database);
+  writer.close();
+  fs.writeFileSync(f.database, main);
+  fs.writeFileSync(`${f.database}-wal`, wal);
+  fs.rmSync(`${f.database}-shm`, { force: true });
+  assert.deepEqual(await texts(), ["ask", "new"]);
+  for (const name of ["-wal", "-shm"]) fs.rmSync(f.database + name, { force: true });
+  fs.writeFileSync(`${f.database}-shm`, "");
+  assert.deepEqual(await texts(), ["ask"]);
 });
 
 test("a history that cannot be read says so", async (t) => {
   const f = await openCodeHistory(t);
   f.add({}, [user("ask")]);
   f.store();
+  const unavailable = {
+    status: 409,
+    message: serverMessages.chat.openCodeHistoryUnavailable,
+  };
+  const refused = async (sql) => {
+    const intact = fs.readFileSync(f.database);
+    const db = new DatabaseSync(f.database);
+    db.exec(sql);
+    db.close();
+    await assert.rejects(f.history.readPage(f.session, NATIVE), unavailable, sql);
+    fs.writeFileSync(f.database, intact);
+  };
+  await refused("UPDATE session_message SET data='{'");
+  await refused("ALTER TABLE session_message RENAME COLUMN seq TO place");
+  // A session writes this file: a view could compute without end.
+  await refused(`ALTER TABLE session_message RENAME TO kept;
+    CREATE VIEW session_message AS SELECT * FROM kept`);
+  fs.writeFileSync(f.database, "no database at all");
+  await assert.rejects(f.history.readPage(f.session, NATIVE), unavailable);
+  const elsewhere = path.join(f.root, "elsewhere.db");
+  fs.renameSync(f.database, elsewhere);
+  fs.symlinkSync(elsewhere, f.database);
+  await assert.rejects(f.history.readPage(f.session, NATIVE), unavailable);
+  assert.deepEqual(f.calls(), []);
+});
+
+test("data of OpenCode 1 is brought up to date once, by the CLI", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask")]);
+  f.storeUnmigrated();
+  const prepared = [];
+  f.history.accounts.prepareData = async (id) => prepared.push(id);
+  for (let i = 0; i < 2; i++) {
+    const { messages } = await f.history.readPage(f.session, NATIVE);
+    assert.deepEqual(
+      messages.map(({ text }) => text),
+      ["ask"],
+    );
+  }
+  const [{ args, config }, ...more] = f.calls();
+  assert.deepEqual(more, []);
+  assert.deepEqual(args, ["--standalone", "session", "list", "--format", "json"]);
+  // Nothing a session may write is loaded (readEnvironment).
+  assert.match(config, /opencode-no-config$/);
+  // After the copy of the old data.
+  assert.deepEqual(prepared, [f.session.accountId]);
+});
+
+test("a database locked for its copy waits for that copy", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask")]);
+  f.storeUnmigrated();
+  const db = new DatabaseSync(f.database);
+  db.exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
+  f.history.accounts.prepareData = async () => db.close();
+  assert.equal((await f.history.readPage(f.session, NATIVE)).messages.length, 1);
+});
+
+test("data of OpenCode 1 the CLI cannot bring up to date is unavailable", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask")]);
+  f.storeUnmigrated();
+  f.history.accounts.prepareData = async () => {};
   f.breakCli();
   const unavailable = {
     status: 409,
@@ -223,9 +306,14 @@ test("a history that cannot be read says so", async (t) => {
   f.history.executable = () => "/no/such/opencode";
   await assert.rejects(f.history.readPage(f.session, NATIVE), unavailable);
   assert.equal(f.history.openCodeJobs.size, 0);
+  // Its refusal is the answer.
+  f.history.accounts.prepareData = async () => {
+    throw Object.assign(Error("in use"), { inUse: true });
+  };
+  await assert.rejects(f.history.readPage(f.session, NATIVE), { inUse: true });
 });
 
-test("a server that is gone, fails or answers nonsense is replaced for the read", async (t) => {
+test("a server that is gone, fails or answers nonsense gives way to the database", async (t) => {
   const f = await openCodeHistory(t);
   const session = f.add({}, [user("ask"), reply("answer")]);
   f.store({ running: true });
@@ -245,7 +333,7 @@ test("a server that is gone, fails or answers nonsense is replaced for the read"
   f.serve({ url, password });
   session.info.time = null;
   assert.deepEqual(await read(), ["ask", "answer"], "no session");
-  assert.equal(f.calls().length, 5);
+  assert.deepEqual(f.calls(), []);
 });
 
 test("a server that lists no subagents still gives the page", async (t) => {
@@ -283,7 +371,7 @@ test("a session moved to another project does not continue a page", async (t) =>
   await assert.rejects(f.history.readPage(f.session, NATIVE, next), { status: 409 });
 });
 
-test("a server that never answers is replaced after the time limit", async (t) => {
+test("a server that never answers gives way to the database after the time limit", async (t) => {
   const f = await openCodeHistory(t);
   f.add({}, [user("ask")]);
   f.store({ running: true });
@@ -304,7 +392,7 @@ test("a server that never answers is replaced after the time limit", async (t) =
     );
     f.server.stalled.delete(path);
   }
-  assert.equal(f.calls().length, 2);
+  assert.deepEqual(f.calls(), []);
   // The whole read has one limit, below that of a single call.
   assert.equal(Math.min(...limits), 8000);
 });
@@ -425,7 +513,7 @@ test("a subagent is read from both sources, and only as the session's own", asyn
   f.add({ id: "ses_foreign", parentID: "ses_other" }, [user("private")]);
   const { readSubagent } = await import("../../server/features/clis/opencode/history.js");
   const read = (id) => readSubagent(f.history, f.session, NATIVE, id);
-  for (const source of ["its own server", "one for the read"]) {
+  for (const source of ["its own server", "the database"]) {
     const { messages } = await read("ses_child");
     assert.deepEqual(
       messages.map(({ text }) => text),
@@ -467,19 +555,18 @@ test("subagents show the server's current state and their usage", async (t) => {
   assert.deepEqual(await status(), { [stopped.id]: "stopped", [done.id]: "completed" });
 });
 
-test("the session list comes from a standalone call and keeps to the project", async (t) => {
+test("the session list keeps to the project and starts no program", async (t) => {
   const f = await openCodeHistory(t);
-  f.history.opencode = async (_session, args) => {
-    assert.deepEqual(args, ["--standalone", "session", "list", "--format", "json"]);
-    return [
-      { id: "ses_a", title: "A", updated: 1798563655139, directory: f.cwd },
-      { id: "ses_b", title: "", updated: 1798563655139, directory: f.cwd },
-      { id: "ses_c", title: "C", updated: 1, directory: "/elsewhere" },
-    ];
-  };
-  const updatedAt = new Date(1798563655139).toISOString();
+  assert.deepEqual(await f.history.list(f.session), []);
+  const time = (updated) => ({ created: 1, updated });
+  f.add({ id: "ses_a", title: "A", time: time(1798563655139) });
+  f.add({ id: "ses_b", title: undefined, time: time(1798563655140) });
+  f.add({ id: "ses_c", location: { directory: "/elsewhere" } });
+  f.add({ id: "ses_child", parentID: "ses_a" });
+  f.store();
   assert.deepEqual(await f.history.list(f.session), [
-    { id: "ses_a", title: "A", updatedAt },
-    { id: "ses_b", title: "ses_b", updatedAt },
+    { id: "ses_b", title: "ses_b", updatedAt: new Date(1798563655140).toISOString() },
+    { id: "ses_a", title: "A", updatedAt: new Date(1798563655139).toISOString() },
   ]);
+  assert.deepEqual(f.calls(), []);
 });
