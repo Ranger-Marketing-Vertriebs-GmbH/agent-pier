@@ -292,6 +292,19 @@ test("a database locked for its copy waits for that copy", async (t) => {
   assert.equal((await f.history.readPage(f.session, NATIVE)).messages.length, 1);
 });
 
+test("bringing data up to date ends with the service", async (t) => {
+  const f = await openCodeHistory(t);
+  f.storeUnmigrated();
+  f.history.accounts.prepareData = async () => {};
+  f.stallCli();
+  const reading = f.history.readPage(f.session, NATIVE);
+  const refused = assert.rejects(reading, { status: 503 });
+  while (!f.calls().length) await new Promise((resolve) => setTimeout(resolve, 20));
+  await f.history.close();
+  await refused;
+  assert.throws(() => process.kill(f.calls()[0].pid, 0), { code: "ESRCH" });
+});
+
 test("data of OpenCode 1 the CLI cannot bring up to date is unavailable", async (t) => {
   const f = await openCodeHistory(t);
   f.add({}, [user("ask")]);

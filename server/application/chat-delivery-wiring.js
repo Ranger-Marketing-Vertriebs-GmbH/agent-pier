@@ -1,4 +1,5 @@
 import { ChatDelivery } from "../features/chat/chat-delivery.js";
+import { deliveryOfPrompt } from "../features/chat/delivery-prompt-id.js";
 import { DeliveryAcceptance } from "../features/chat/delivery-acceptance.js";
 
 /**
@@ -36,14 +37,20 @@ export function claudeModAcceptance(current) {
 
 /**
  * The prompt pushes of a native channel (Codex proxy, OpenCode's server follower:
- * `prompt-ready`, `prompt`), routed like the bridge mod's reports. The event's time is when the server hears it. Advisory: it never
- * throws, so the rest of the push's handling runs (a push before the chat delivery
+ * `prompt-ready`, `prompt`), routed like the bridge mod's reports; one that names its
+ * prompt (`promptId`) confirms that delivery alone. The event's time is when the server
+ * hears it. Advisory: it never throws, so the rest of the push's handling runs (a push before the chat delivery
  * exists, or a failing matcher, leaves the delivery to its timeout).
  */
 export function nativeChannelAcceptance(sessionId, push, current) {
   if (push.type !== "prompt-ready" && push.type !== "prompt") return;
   try {
-    const acceptance = current()?.acceptance;
+    const delivery = current();
+    if (push.promptId)
+      return void delivery?.accept(sessionId, deliveryOfPrompt(push.promptId), {
+        kind: push.kind,
+      });
+    const acceptance = delivery?.acceptance;
     if (!acceptance) return;
     acceptance.ready(sessionId, "native-channel");
     if (push.type === "prompt")

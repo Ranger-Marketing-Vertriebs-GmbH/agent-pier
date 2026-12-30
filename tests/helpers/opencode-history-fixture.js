@@ -45,9 +45,10 @@ import path from "node:path";
 const dir = path.dirname(process.argv[1]);
 fs.appendFileSync(
   path.join(dir, "calls"),
-  JSON.stringify({ args: process.argv.slice(2), config: process.env.XDG_CONFIG_HOME }) + "\\n",
+  JSON.stringify({ args: process.argv.slice(2), pid: process.pid, config: process.env.XDG_CONFIG_HOME }) + "\\n",
 );
 if (fs.existsSync(path.join(dir, "broken"))) process.exit(1);
+if (fs.existsSync(path.join(dir, "slow"))) await new Promise((r) => setTimeout(r, 60000));
 const file = path.join(process.env.XDG_DATA_HOME, "opencode", "opencode.db");
 fs.rmSync(file, { force: true });
 fs.copyFileSync(path.join(dir, "migrated.db"), file);
@@ -210,11 +211,13 @@ export async function openCodeHistory(t) {
     history,
     session,
     add,
-    /** The CLI's calls so far, as `{ args, config }`. */
+    /** The CLI's calls so far, as `{ args, pid, config }`. */
     calls,
     database,
     /** Points the session's server elsewhere, or nowhere. */
     serve: (next) => (state = next),
+    /** From now on the CLI does not come to an end. */
+    stallCli: () => fs.writeFileSync(path.join(bin, "slow"), ""),
     /** From now on the CLI fails. */
     breakCli: () => fs.writeFileSync(path.join(bin, "broken"), ""),
     /** Stores the sessions as they are; the session's server goes unless `running`. */

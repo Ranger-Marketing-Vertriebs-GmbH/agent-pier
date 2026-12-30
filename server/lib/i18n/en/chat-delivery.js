@@ -16,6 +16,9 @@ export const chatDeliveryCopy = {
   recoveryReadySubmit:
     'The full text is still in the TUI. "Deliver again" only completes the submission.',
   recoveryReadyResend: "The message has not been written yet and can be delivered again.",
+  recoveryReadyServer:
+    'The CLI\'s server may already have the message. "Deliver again" asks it and only sends the message if it is missing.',
+  recoveryTaken: "The CLI's server has accepted the message.",
   recoveryHandedOff: "The message was handed off to the TUI.",
   unknownDelivery: "This delivery is unknown.",
   dismissed: "This delivery was dismissed and is not delivered again.",

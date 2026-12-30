@@ -304,7 +304,8 @@ member is used.
 
 **History** (`history`; each call gets the owning `ProviderHistory` as `history`)
 
-- `list(history, session)`, `read(history, session, id)`.
+- `list(history, session)`, `read?(history, session, id)`: the whole conversation (Claude
+  Code and Codex; OpenCode is only read page by page).
 - `readPage(history, session, id, state)`: the native page, or `null` to fall back to a
   full read.
   Codex lists its turns without items, one turn per request, and reads each turn's
@@ -348,9 +349,10 @@ member is used.
   (`{ state: "empty" | "draft", rows }`, `{ state: "dialog" }` or
   `{ state: "unknown" }`) for CLIs without image chips (Codex, OpenCode); `undefined`
   reads as unknown.
-- `shownPrompt?(raw)`: `{ agent, model }` named below a prompt box, also one
-  `promptState` cannot read, or null without one; with an `agent`, the open
-  conversation's own server can take a chat message instead (OpenCode only, see
+- `shownPrompt?(raw, pane)`: `{ agent, model, title }`: agent and model named below a
+  prompt box, also one `promptState` cannot read, and the conversation the terminal's
+  title (`pane.title`) names, or null without a prompt box; with an `agent` and a `title`
+  no other conversation has, that conversation's own server can take a chat message instead (OpenCode only, see
   [native chat delivery](native-chat-delivery.md#when-the-prompt-box-cannot-be-read)).
 - `promptProof?(rows, text)`: whether the draft rows show `text` in another form than its
   lines (Codex joins wrapped rows).

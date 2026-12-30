@@ -253,7 +253,7 @@ export async function chatInputSnapshot(manager, session) {
     "-p",
     "-t",
     `${manager.target(session.id)}:0.0`,
-    "#{pane_id}|#{pane_pid}|#{session_created}|#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}|#{pane_dead}",
+    "#{pane_id}|#{pane_pid}|#{session_created}|#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}|#{pane_dead}|#{pane_title}",
     ";",
     "capture-pane",
     "-e",
@@ -262,7 +262,7 @@ export async function chatInputSnapshot(manager, session) {
     `${manager.target(session.id)}:0.0`,
   ]);
   const newline = captured.indexOf("\n");
-  const [paneId, pid, started, x, y, width, height, dead] = captured
+  const [paneId, pid, started, x, y, width, height, dead, ...title] = captured
     .slice(0, newline)
     .split("|");
   if (
@@ -297,6 +297,7 @@ export async function chatInputSnapshot(manager, session) {
     cursorY: Number(y),
     width: Number(width),
     height: Number(height),
+    title: title.join("|"),
   };
   return {
     raw,

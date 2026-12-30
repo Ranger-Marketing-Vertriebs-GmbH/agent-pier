@@ -577,6 +577,34 @@ test("a chat message under an unreadable theme goes to the open conversation at 
       ({ type }) => type === "user",
     );
 
+  // The terminal's title must name the conversation, and no other one.
+  const retitle = async (id, title) => {
+    const { url, password } = f.app.requests.commands.serverState(session.id);
+    const answer = await fetch(`${url}/api/session/${id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Basic ${btoa(`opencode:${password}`)}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ title }),
+    });
+    assert.ok(answer.ok);
+  };
+  const titled = (title) =>
+    until(
+      async () =>
+        (await f.app.sessions.tmux([
+          "display-message",
+          "-p",
+          "-t",
+          target,
+          "#{pane_title}",
+        ])) === `OC | ${title}\n`,
+      () => `the title "${title}"`,
+    );
+  await retitle(s.id, "Größe der ersten Unterhaltung");
+  await titled("Größe der ersten Unterhaltung");
+
   // A draft in the terminal stays, and the agent picked there is the one that runs.
   await type("-l", "typed draft");
   await shows("typed draft");
@@ -613,6 +641,47 @@ test("a chat message under an unreadable theme goes to the open conversation at 
   const [, slow, looked] = await users();
   assert.deepEqual([slow.text, looked.text], ["SLOW work", "[Image 1] look"]);
   assert.equal(looked.files[0].mime, "image/png");
+
+  // The server does not hear of a switch to a conversation that was open before: the
+  // message goes where the terminal types, and the first one keeps its agent.
+  await type("C-u");
+  await until(
+    async () => !(await s.screen()).includes("typed draft"),
+    () => "the draft to go",
+  );
+  const open = async (title) => {
+    await send("/sessions");
+    await shows("all projects");
+    await type("-l", title);
+    // The one entry left is the chosen one.
+    await until(
+      async () => (await s.screen()).includes(`┃   ${title}`),
+      async () => `"${title}" in the list; the pane shows:\n${await s.screen()}`,
+    );
+    await type("Enter");
+    await titled(title);
+  };
+  const { data: other } = await s.client.post("/api/session", {
+    title: "Zweite",
+    location: {
+      directory: (await s.client.get(`/api/session/${s.id}`)).data.location.directory,
+    },
+  });
+  await open("Zweite");
+  await open("Größe der ersten Unterhaltung");
+  await open("Zweite");
+  await type("BTab");
+  await shows("Build · Spike");
+  const before = (await s.client.get(`/api/session/${s.id}`)).data;
+  assert.equal(before.agent, "plan");
+  const moved = await send("for the second");
+  assert.deepEqual(moved.notices, ["CHAT_PROMPT_UNREADABLE"]);
+  await until(
+    async () => (await users(other.id)).length === 1,
+    async () => `the message there; the pane shows:\n${await s.screen()}`,
+  );
+  assert.equal((await users()).length, 3);
+  assert.equal((await s.client.get(`/api/session/${s.id}`)).data.agent, "plan");
 
   // Commands are the terminal's, and so is what follows on its start screen.
   await type("C-u");

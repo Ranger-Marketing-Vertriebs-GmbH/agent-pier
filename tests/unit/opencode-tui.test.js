@@ -119,6 +119,13 @@ test("the line below the prompt box names agent and model, not on the start scre
   for (const name of ["gruvbox-home", "gruvbox-light-home", "github-light-home"])
     assert.equal(shown(name).agent, null, name);
   assert.equal(shownPrompt("Starting\n\n"), null);
+  // Its line at the top edge: nothing above it says that it belongs to a prompt box.
+  assert.equal(shownPrompt("┃  Build · Spike"), null);
+  const { raw, pane } = themed["lucent-orng-idle"];
+  const titled = (title) => shownPrompt(raw, { ...pane, title }).title;
+  assert.equal(titled("OC | A | B…"), "A | B…");
+  for (const title of ["OpenCode", "", undefined, "host"])
+    assert.equal(titled(title), null);
   assert.equal(shownPrompt(frames.permission.raw), null);
 });
 
