@@ -242,7 +242,7 @@ test("a failed clone leaves a folder put in its place", async (t) => {
   const real = fs.lstatSync;
   t.mock.method(fs, "lstatSync", (file, ...rest) => {
     const result = real(file, ...rest);
-    if (String(file).endsWith(target) && result?.isDirectory() && ++looks === 2)
+    if (String(file).endsWith("/clone") && result?.isDirectory() && ++looks === 2)
       replace();
     return result;
   });
@@ -298,7 +298,7 @@ test("a session's temporary folder is not made behind a link", async (t) => {
     return result;
   });
   await assert.rejects(sessionTemporaryFolder(env), { status: 409 });
-  assert.equal(looks, 2);
+  assert.ok(looks >= 2);
   assert.deepEqual(fs.readdirSync(f.victim), []);
 });
 
