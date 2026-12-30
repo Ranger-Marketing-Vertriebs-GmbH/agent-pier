@@ -2,7 +2,7 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeGrants } from "./sandbox-grants.js";
-import { readSandboxProfiles } from "./nono-profiles.js";
+import { profileWrites, readSandboxProfiles } from "./nono-profiles.js";
 import {
   ENVIRONMENT_PROGRAM,
   cliCommand,
@@ -199,8 +199,9 @@ export function wrapWithNono({
  * What the CLI itself needs inside the sandbox, beyond AgentPier's integrations: a
  * trust store it can read, a folder it may bind its socket in (`<id>/sandbox.js`).
  */
-const cliSandboxLaunch = async (tool, launch) =>
-  (isCodingCli(tool) && (await cliDriver(tool).sandboxLaunch?.(launch))) || launch;
+const cliSandboxLaunch = async (tool, launch, context) =>
+  (isCodingCli(tool) && (await cliDriver(tool).sandboxLaunch?.(launch, context))) ||
+  launch;
 /**
  * The last adapter of the launch chain. It rejects a sandboxed launch it cannot
  * honour instead of starting the CLI unconfined: an operator who asked for a
@@ -235,7 +236,16 @@ export class NonoSandbox {
       throw problem(serverMessages.sessions.sandboxProfileUnknown);
     if (cwd) this.onSandboxed({ cwd, profile });
     return wrapWithNono({
-      launch: await this.prepareCli(tool, launch),
+      // `writes(folder)`: whether the profile itself shares that folder.
+      launch: await this.prepareCli(tool, launch, {
+        writes: (path) =>
+          profileWrites({
+            executable,
+            profile,
+            path,
+            env: separateEnvironment(launch.env).outer,
+          }),
+      }),
       executable,
       profile,
       cwd,

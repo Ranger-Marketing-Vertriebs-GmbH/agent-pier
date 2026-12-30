@@ -1,5 +1,6 @@
 import path from "node:path";
 import { privateDirectory } from "../../../lib/storage.js";
+import { unpackEnvironment } from "../../../lib/unpack-folder.js";
 
 const FOLDERS = {
   XDG_CONFIG_HOME: "config",
@@ -48,3 +49,7 @@ export function parseAuthStatus(stdout, _stderr, exitCode) {
   );
   return stored ? "authenticated" : "unauthenticated";
 }
+
+// Every run of an account outside a sandbox unpacks into AgentPier's own folder; a
+// sandboxed session brings its own (sandbox.js).
+export { unpackEnvironment as hostEnvironment };

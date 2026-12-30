@@ -630,24 +630,38 @@ the variable, so an `npm install` the agent runs uses that cache too.
 
 **OpenCode: a temporary folder of its own and the server's port.**
 
-- OpenCode does not start without a temporary folder it may write: it creates
-  `opencode` there and unpacks the terminal UI's native library into it. Every sandboxed
-  session launch gets a new, private one (mode 700) as `TMPDIR`, inside a folder it is
-  granted already: the session's own folder `native-sessions/<session id>/t-XXXXXX`, which
-  no other session may write. Earlier ones are removed at the next launch, and with the
-  session; where none can be created, the launch is refused with that reason. It is not
-  part of a backup, and the storage cleanup does not read it. The shared temporary
-  folders (`$TMPDIR`, `/tmp`) are not granted for OpenCode: whoever can write them could
-  plant a link, and a grant would follow it. No folder is shared between sessions,
-  accounts or with an unsandboxed OpenCode. Programs the session starts inherit
-  `TMPDIR`.
-- **A Unix socket below that `TMPDIR` cannot be bound in a default installation.** A
-  socket path holds at most 104 bytes on macOS (measured under nono 0.79.0 and without
-  it: 104 binds, 105 fails with `EINVAL`). The folder's path is the data directory plus
-  62 bytes, and `~/Library/Application Support/AgentPier` alone is 38 bytes plus the
-  home folder, so it is over the limit already (115 bytes for a home of 15). A program
-  the agent runs that binds a socket there fails (not measured with a particular tool); with `TMPDIR` set to a
-  shorter folder it may write, it works.
+- OpenCode does not start without a temporary folder it may write (it creates
+  `opencode` there), and it loads native libraries that Bun unpacks: into
+  `BUN_TMPDIR`, else the temporary folder. AgentPier grants neither: what the profile
+  says about the temporary folders decides, asked with `nono why` at every launch.
+- **A profile that shares the temporary folder** (`$TMPDIR` read and write; all of
+  nono's built-in profiles on macOS, checked with 0.79.0): the session keeps `TMPDIR`, as
+  a Claude Code or Codex session under that profile does, and Unix sockets work. Such
+  sessions can read and write each other's temporary files, and those of programs
+  outside a sandbox. OpenCode's libraries are the exception, see below.
+- **A profile that does not**, or where another process left a link or a file at
+  `<temporary folder>/opencode`: the session gets a new, private folder (mode 700) as
+  `TMPDIR`, inside its own `native-sessions/<session id>/t-XXXXXX`, which no other
+  session may write. **Known limitation: a Unix socket below it cannot be bound in a
+  default installation.** A socket path holds at most 104 bytes on macOS (measured
+  under nono and without it: 104 binds, 105 fails with `EINVAL`). The folder's path is
+  the data directory plus 62 bytes, and `~/Library/Application Support/AgentPier` alone
+  is 38 bytes plus the home folder (115 bytes for a home of 15). A program the agent
+  runs that binds a socket there fails (not measured with a particular tool).
+- **The unpacked libraries are never shared.** Bun names a library by its content and
+  loads a file of the expected size that is already there, without checking what it
+  holds (measured with OpenCode 2.7.0: a library of our own, padded to that size, ran in
+  the terminal UI and in `opencode run`). In a shared temporary folder any sandboxed
+  session could so run code in another OpenCode, one outside a sandbox included.
+  Therefore a sandboxed session always gets its private folder as `BUN_TMPDIR`, and
+  everything AgentPier runs outside a sandbox (sessions, pipeline stages, one-shot
+  commands, version probes) unpacks into `<data directory>/bun-unpack`, which no
+  sandbox is granted. An OpenCode started outside AgentPier still unpacks into the
+  temporary folder, which a sandbox of any tool that may write it can prepare.
+- The private folders: earlier ones are removed at the next launch, and with the
+  session; where none can be created, the launch is refused with that reason. They are
+  not part of a backup, and the storage cleanup does not read them. Programs the session
+  starts inherit the variables.
 - A profile that reads only the system folders also needs `/dev/null` writable, or
   OpenCode cannot start its processes ("spawn EPERM").
 - A session is a private `opencode serve` on loopback, and its terminal UI and
@@ -673,13 +687,14 @@ nono's built-in `default` profile: the TUI starts, the AgentBus, project memory,
 session tools and SSH MCP servers connect, the agent's shell commands run through
 AgentPier's wrapper without the server password, the inline configuration, the
 provider key and the request and binding variables (the session's secrets file stays
-readable: it holds the secrets assigned to that session), the request folder is readable and not writable, and stopping the
-session leaves no process and no listening port. A headless `opencode run --standalone` under nono runs its
+readable: it holds the secrets assigned to that session), the request folder is readable
+and not writable, and stopping the session leaves no process and no listening port. A headless `opencode run --standalone` under nono runs its
 tools; it fails under a profile that blocks the network (pipeline stages are never
 sandboxed; they also run without AgentPier's shell wrapper, so a stage's shell sees the
 inline configuration, with the MCP bearer tokens of its own tools, and the stage
-account's provider key, as it did with OpenCode 1). `tests/matrix/nono-opencode-needs.test.js` runs the grants and a whole
-session through a real nono. Not checked: nono 0.81.0 or later, Linux (Landlock), a
+account's provider key, as it did with OpenCode 1).
+`tests/matrix/nono-opencode-needs.test.js` runs the grants and whole sessions through a
+real nono, with a profile that shares the temporary folder and one that does not. Not checked: nono 0.81.0 or later, Linux (Landlock), a
 signed-in provider login and its token refresh, and an OAuth login of an MCP server.
 nono's own OpenCode profile names `opencode --standalone`; AgentPier does not use
 nono's profile for it.

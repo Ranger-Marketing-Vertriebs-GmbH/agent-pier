@@ -24,9 +24,9 @@ export function parseSandboxProfiles(output) {
   }
   return names;
 }
-function runNono(executable, args) {
+function runNono(executable, args, options) {
   return new Promise((resolve, reject) => {
-    execFile(executable, args, { timeout: 5000 }, (error, stdout) => {
+    execFile(executable, args, { ...options, timeout: 5000 }, (error, stdout) => {
       if (error) reject(error);
       else resolve(stdout);
     });
@@ -42,5 +42,21 @@ export async function readSandboxProfiles({ executable, run = runNono }) {
     return parseSandboxProfiles(await run(executable, ["profile", "list", "--silent"]));
   } catch {
     return [];
+  }
+}
+
+/**
+ * Whether the sandbox profile itself lets a session read and write `path`, as nono
+ * resolves it for the environment `env` it is started with. False when nono cannot
+ * say.
+ */
+export async function profileWrites({ executable, profile, path, env, run = runNono }) {
+  const args = ["why", "-s", "--profile", profile, "--path", path];
+  args.push("--op", "readwrite", "--json");
+  try {
+    const output = await run(executable, args, { env });
+    return JSON.parse(output.slice(output.indexOf("{"))).status === "allowed";
+  } catch {
+    return false;
   }
 }

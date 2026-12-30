@@ -269,35 +269,59 @@ const listening = (port) =>
     socket.once("error", () => resolve(false));
   });
 
-test("a headless OpenCode 2 run works under the sandbox", options, async (t) => {
-  const opencode = await realOpenCode(t);
-  if (!opencode) return;
-  const { home, cwd, profile, folder, launch } = managedAccount(t);
-  const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
-  const call = { command: 'echo "TMP:$TMPDIR" > made.txt', description: "w" };
-  // The folder a session's binding would give it (native-session-binding.js).
-  const own = path.join(folder, "session");
-  fs.mkdirSync(own, { recursive: true });
-  const composed = await launch(
-    opencode.bin,
-    ["run", "--standalone", "--auto", `TOOL:shell ${JSON.stringify(call)}`],
-    {
-      ...{ PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT, HOME: home },
-      OPENCODE_DISABLE_AUTOUPDATE: "true",
-      OPENCODE_DISABLE_MODELS_FETCH: "true",
-      AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
-    },
-  );
-  const output = await run({ launch: composed, profile, cwd });
-  assert.match(output, /^STATUS:0 /, output);
-  const made = fs.readFileSync(path.join(cwd, "made.txt"), "utf8");
-  assert.ok(made.startsWith(`TMP:${path.join(own, "t-")}`), made);
+// Whether a profile shares the temporary folder decides what a session gets as TMPDIR.
+const KINDS = [
+  { kind: "without the temporary folder", shared: false },
+  { kind: "with the temporary folder", shared: true },
+];
+/** The profile, with `folder` granted where the kind shares the temporary folder. */
+const profileOf = (shared, folder) => ({
+  ...restrictive,
+  filesystem: { ...restrictive.filesystem, allow: shared ? [folder] : [] },
 });
+/** The libraries Bun unpacked into `folder`. */
+const unpacked = (folder) =>
+  fs.readdirSync(folder).filter((name) => name.startsWith(".bun-"));
 
-test(
-  "a sandboxed OpenCode 2 session starts, connects its tools and stops",
-  options,
-  async (t) => {
+for (const { kind, shared } of KINDS)
+  test(`a headless OpenCode 2 run works under a profile ${kind}`, options, async (t) => {
+    const opencode = await realOpenCode(t);
+    if (!opencode) return;
+    const { root, home, cwd, profile, folder, launch } = managedAccount(t);
+    const temporary = path.join(root, "t");
+    fs.mkdirSync(temporary);
+    fs.writeFileSync(profile, JSON.stringify(profileOf(shared, temporary)));
+    const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
+    const call = { command: 'echo "TMP:$TMPDIR" > made.txt', description: "w" };
+    // The folder a session's binding would give it (native-session-binding.js).
+    const own = path.join(folder, "session");
+    fs.mkdirSync(own, { recursive: true });
+    const composed = await launch(
+      opencode.bin,
+      ["run", "--standalone", "--auto", `TOOL:shell ${JSON.stringify(call)}`],
+      {
+        ...{ PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT, HOME: home },
+        OPENCODE_DISABLE_AUTOUPDATE: "true",
+        OPENCODE_DISABLE_MODELS_FETCH: "true",
+        AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
+        TMPDIR: temporary,
+      },
+    );
+    const output = await run({ launch: composed, profile, cwd });
+    assert.match(output, /^STATUS:0 /, output);
+    const made = fs.readFileSync(path.join(cwd, "made.txt"), "utf8");
+    const expected = shared ? `TMP:${temporary}\n` : `TMP:${path.join(own, "t-")}`;
+    assert.ok(made.startsWith(expected), made);
+    assert.deepEqual(unpacked(temporary), []);
+  });
+
+// `planted`: another session put a link where OpenCode's folder belongs.
+for (const { kind, shared, planted } of [
+  { ...KINDS[0], planted: true },
+  { ...KINDS[1], planted: false },
+  { ...KINDS[1], planted: true, kind: "with it, where a link was planted" },
+])
+  test(`a sandboxed OpenCode 2 session under a profile ${kind}`, options, async (t) => {
     const opencode = await realOpenCode(t);
     if (!opencode) return;
     // Asked without a HOME, the real binary would read the developer's own folders.
@@ -319,18 +343,20 @@ test(
     for (const folder of [home, temporary, victim]) fs.mkdirSync(folder);
     fs.writeFileSync(path.join(victim, "secret"), "VICTIM");
     const profile = path.join(outside, "profile.json");
-    fs.writeFileSync(profile, JSON.stringify(restrictive));
+    fs.writeFileSync(profile, JSON.stringify(profileOf(shared, temporary)));
     app.nonoSandbox.readProfiles = async () => [profile];
     // An earlier sandboxed session that may write the temporary folder plants a link
     // where OpenCode's temporary folder would be.
-    const planted = spawnSync(
-      executable,
-      // prettier-ignore
-      ["wrap", "-s", "-p", profile, "--allow-cwd", "--allow", temporary, "--",
-        "/bin/ln", "-s", victim, path.join(temporary, "opencode")],
-      { cwd: f.project, encoding: "utf8", timeout: 60000 },
-    );
-    assert.equal(planted.status, 0, planted.stderr);
+    if (planted) {
+      const linked = spawnSync(
+        executable,
+        // prettier-ignore
+        ["wrap", "-s", "-p", profile, "--allow-cwd", "--allow", temporary, "--",
+          "/bin/ln", "-s", victim, path.join(temporary, "opencode")],
+        { cwd: f.project, encoding: "utf8", timeout: 60000 },
+      );
+      assert.equal(linked.status, 0, linked.stderr);
+    }
     let composed;
     const prepare = app.nonoSandbox.prepare.bind(app.nonoSandbox);
     app.nonoSandbox.prepare = async (input) => (composed = await prepare(input));
@@ -480,16 +506,28 @@ test(
     assert.match(delivered, /^HA_TOKEN='assigned-value'$/m);
     assert.doesNotMatch(delivered, /connection-key/);
     // The temporary folder is the launch's own, and the planted link leads nowhere.
+    const own = path.join(f.dataDir, "native-sessions", session.id);
     const temporaryUse = await shell(
-      `echo "TMP:$TMPDIR"; ls "$TMPDIR"; (ls '${victim}'; echo x >'${victim}/x') 2>&1`,
+      `echo "TMP:$TMPDIR"; echo "BUN:$BUN_TMPDIR"; (ls '${victim}'; echo x >'${victim}/x') 2>&1`,
     );
-    assert.ok(
-      temporaryUse.includes(
-        `TMP:${path.join(f.dataDir, "native-sessions", session.id, "t-")}`,
-      ),
-      temporaryUse,
-    );
-    assert.match(temporaryUse, /^opencode$/m);
+    const lines = temporaryUse.split("\n");
+    const given = (name) =>
+      lines.find((line) => line.startsWith(`${name}:`)).slice(name.length + 1);
+    assert.ok(given("BUN").startsWith(path.join(own, "t-")), temporaryUse);
+    const kept = shared && !planted;
+    assert.equal(given("TMP"), kept ? temporary : given("BUN"));
+    // The terminal UI's libraries are the session's own, never the shared folder's.
+    assert.ok(unpacked(given("BUN")).length > 0);
+    assert.deepEqual(unpacked(temporary), []);
+    if (kept) {
+      const probe =
+        'require("net").createServer().listen(process.env.TMPDIR+"/s.sock",' +
+        "function(){console.log('BOUND');this.close()})";
+      assert.match(
+        await shell(`'${process.execPath}' -e '${probe.replaceAll("'", '"')}'`),
+        /BOUND/,
+      );
+    }
     assert.match(temporaryUse, /not permitted/);
     assert.doesNotMatch(temporaryUse, /^secret$/m);
     assert.equal(fs.existsSync(path.join(victim, "x")), false);
@@ -534,5 +572,4 @@ test(
       15000,
     );
     assert.equal(await listening(Number(new URL(state.url).port)), false);
-  },
-);
+  });
