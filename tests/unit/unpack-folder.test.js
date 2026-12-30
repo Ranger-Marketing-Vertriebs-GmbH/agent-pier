@@ -73,6 +73,20 @@ test("the unpack folder is refused when it is a link or another user's", (t) => 
   assert.throws(() => unpackEnvironment(own), unsafe);
 });
 
+test("a folder the system refuses is not called somebody else's", (t) => {
+  const data = temporary(t);
+  for (const code of ["ENOSPC", "EROFS", "EACCES"]) {
+    const mock = t.mock.method(fs, "mkdirSync", () => {
+      throw Object.assign(new Error(`${code}: /private/path`), { code });
+    });
+    assert.throws(() => unpackEnvironment(data), {
+      message: serverMessages.tools.unpackFolderUnavailable(code),
+      status: 409,
+    });
+    mock.mock.restore();
+  }
+});
+
 test("a run without an account fails closed rather than unpack in /tmp", async (t) => {
   const { root, data } = planted(t);
   t.after(() => useUnpackFolder(null));

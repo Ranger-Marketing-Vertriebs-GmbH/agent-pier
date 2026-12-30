@@ -37,6 +37,9 @@ import {
 // CLIs whose queued wake stands for the whole unread batch. An OpenCode session gets one
 // per message: its turn may end without a read, and the next message must wake it again.
 const batchWake = (tool) => tool === "codex";
+// Wakes that run at once, and those that wait for one of them to end.
+const MAX_WAKES = 32;
+const MAX_WAITING_WAKES = 256;
 
 class PublicError extends Error {
   constructor(code, message, peers) {
@@ -112,6 +115,7 @@ export class AgentBusBroker {
     this.hostRegistration = new AgentBusHostRegistration(this);
     this.openCode = new AgentBusOpenCodePrompts(this);
     this.wakes = new Map();
+    this.waitingWakes = [];
     // Injectable for tests; send budgets use the stored message timestamps.
     this.now = Date.now;
     this.sendBudget = SEND_BUDGET;
@@ -204,7 +208,16 @@ export class AgentBusBroker {
         unregister(ctx.h, peer.key);
   }
   scheduleWake(ctx, target, from, message) {
-    if (this.closed || this.wakes.size >= 32) return;
+    if (this.closed) return;
+    if (this.wakes.size >= MAX_WAKES) {
+      if (this.waitingWakes.length < MAX_WAITING_WAKES)
+        this.waitingWakes.push([ctx, target, from, message]);
+      else
+        this.log(
+          `AgentBus: session ${target.agentpierSessionId} was not woken for a message, too many wakes wait. The message stays unread in its inbox.`,
+        );
+      return;
+    }
     const noticeId = target.agentpierSessionId;
     const previous = this.queuedNotices.get(noticeId);
     if (previous && samePeer(previous.target, target)) return;
@@ -221,17 +234,26 @@ export class AgentBusBroker {
       .then(async () => {
         delivered = await this.wake(ctx, target, from, message, controller.signal);
       })
-      .catch(() => {}) // Delivery is durable; an advisory wake may fail.
+      .catch((error) => {
+        // Delivery is durable; an advisory wake may fail.
+        if (!this.closed)
+          this.log(
+            `AgentBus: session ${target.agentpierSessionId} could not be woken for a message (${error?.code || error?.name || "error"}). The message stays unread in its inbox.`,
+          );
+      })
       .finally(() => {
         clearTimeout(timer);
         this.wakes.delete(task);
         if (!delivered && this.queuedNotices.get(noticeId) === notice)
           this.queuedNotices.delete(noticeId);
+        // One that finds a wake for its session queued starts none: go on to the next.
+        while (this.waitingWakes.length && this.wakes.size < MAX_WAKES)
+          this.scheduleWake(...this.waitingWakes.shift());
       });
     this.wakes.set(task, controller);
   }
   async drainWakes() {
-    await Promise.all([...this.wakes.keys()]);
+    while (this.wakes.size) await Promise.all([...this.wakes.keys()]);
   }
   async wake(ctx, target, from, message, signal) {
     if (this.closed || signal.aborted) return false;
@@ -557,6 +579,7 @@ export class AgentBusBroker {
   }
   async close() {
     this.closed = true;
+    this.waitingWakes = [];
     for (const controller of this.wakes.values()) controller.abort();
     this.queuedNotices.clear();
     await this.transport.close();

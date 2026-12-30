@@ -7,18 +7,23 @@ import path from "node:path";
 import { privateFolder, problem } from "./storage.js";
 import { serverMessages } from "./i18n/de.js";
 
+// Errors that say nothing about whose folder it is.
+const SYSTEM_CODES = new Set(["EACCES", "EPERM", "EROFS", "ENOSPC", "EDQUOT", "EIO"]);
+
 /**
  * `{ BUN_TMPDIR }` of the data directory `dataDir`, the folder created private. Throws
  * when it is not a folder of this user's (a link, another owner): then nothing may run,
- * as without the variable the libraries come from the shared temporary folder.
+ * as without the variable the libraries come from the shared temporary folder. The same
+ * holds, with the system's reason, when it cannot be created or opened.
  */
 export function unpackEnvironment(dataDir) {
   const unsafe = () => problem(serverMessages.tools.unsafeUnpackFolder, 409);
   try {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     return { BUN_TMPDIR: privateFolder(path.join(dataDir, "bun-unpack"), unsafe) };
-  } catch {
-    throw unsafe();
+  } catch (error) {
+    if (!SYSTEM_CODES.has(error.code)) throw unsafe();
+    throw problem(serverMessages.tools.unpackFolderUnavailable(error.code), 409);
   }
 }
 

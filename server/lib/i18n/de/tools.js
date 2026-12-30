@@ -6,6 +6,8 @@ export const tools = Object.freeze({
     `${name} ${found} ist installiert, AgentPier braucht aber ${minimum} oder neuer und arbeitet mit dieser älteren Hauptversion nicht. Installiere sie mit \`${installer}\` oder \`${npm}\` und starte die Session dann erneut.`,
   unsafeUnpackFolder:
     "Der Ordner bun-unpack im Datenverzeichnis ist kein eigener Ordner von AgentPier (Link oder fremder Besitzer). Das CLI wird deshalb nicht gestartet. Entferne ihn und versuche es erneut.",
+  unpackFolderUnavailable: (code) =>
+    `AgentPier kann den Ordner bun-unpack im Datenverzeichnis nicht anlegen oder öffnen (${code}). Das CLI wird deshalb nicht gestartet. Prüfe freien Speicherplatz und Schreibrechte des Datenverzeichnisses und versuche es erneut.`,
   nativeUpdateRequired:
     "Für Updates ist eine native oder von AgentPier verwaltete npm-Installation erforderlich.",
   installationChanged: "Die CLI-Installation wurde während des Updates geändert.",
