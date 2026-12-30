@@ -165,6 +165,8 @@ const modelArgument = (launch, modelId) => {
  * requests: { launchRecord?(env): extra fields of the launch file (Claude Code's hook
  *   version, dispatcher and trust file); launchEnvironment?(broker): variables the
  *   launch names before that file is written (Claude Code's hook dispatcher),
+ *   prepareHeadless?({ folder, env }, launch): what a pipeline turn needs of it,
+ *   changing `env` in place (OpenCode's agent shell),
  *   wrapsEveryLaunch: a task-profile launch goes through prepareRequests too and pins
  *   its session id, as the CLI must not run without its wrapper (OpenCode) }.
  * defaultAllowed?(tool, { agentBus }): whether AgentPier allows a request for `tool`
@@ -290,6 +292,7 @@ export function cliDriver(id) {
       requests: {
         launchRecord: requests[id].launchRecord,
         launchEnvironment: requests[id].launchEnvironment,
+        prepareHeadless: requests[id].prepareHeadless,
         wrapsEveryLaunch: requests[id].wrapsEveryLaunch === true,
       },
       startupDialogs: { ...requests[id].startupDialogs },

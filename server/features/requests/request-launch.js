@@ -8,7 +8,15 @@ export async function prepareRequests(
   broker,
   { id, account, cwd, launch, purpose, headless } = {},
 ) {
-  if (purpose === "login" || headless || !isCodingCli(account?.tool)) return launch;
+  if (purpose === "login" || !isCodingCli(account?.tool)) return launch;
+  if (headless) {
+    // Nobody answers a pipeline turn: only what the CLI needs without the relay.
+    const { prepareHeadless } = cliDriver(account.tool).requests;
+    if (!prepareHeadless) return launch;
+    const env = { ...launch.env };
+    prepareHeadless({ folder: path.dirname(await broker.claim(id)), env }, launch);
+    return { ...launch, env };
+  }
   const token = randomBytes(32).toString("hex");
   const file = await broker.claim(id);
   const folder = path.dirname(file);

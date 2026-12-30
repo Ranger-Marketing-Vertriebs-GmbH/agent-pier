@@ -773,9 +773,7 @@ provider key and the request and binding variables (the session's secrets file s
 readable: it holds the secrets assigned to that session), the request folder is readable
 and not writable, and stopping the session leaves no process and no listening port. A headless `opencode run --standalone` under nono runs its
 tools; it fails under a profile that blocks the network (pipeline stages are never
-sandboxed; they also run without AgentPier's shell wrapper, so a stage's shell sees the
-inline configuration, with the MCP bearer tokens of its own tools, and the stage
-account's provider key, as it did with OpenCode 1).
+sandboxed; their commands run through the same shell wrapper).
 `tests/matrix/nono-opencode-needs.test.js` runs the grants and whole sessions through a
 real nono, with a profile that shares the temporary folder and one that does not. Not checked: nono 0.81.0 or later, Linux (Landlock), a
 signed-in provider login and its token refresh, and an OAuth login of an MCP server.
