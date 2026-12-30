@@ -6,7 +6,6 @@ import path from "node:path";
 import { optionLabel } from "./option-labels.js";
 import { questionAnswers, questionsView } from "./native-questions.js";
 import { requestValue } from "./request-validation.js";
-import { requestCopy as copy } from "../../lib/i18n/de/requests.js";
 import { shellToolName } from "../clis/opencode/requests.js";
 
 // Ends before the broker's 10 s (request-delivery.js).
@@ -24,13 +23,16 @@ const MAX_FOLDER = 500;
 const MAX_COMMAND = 10000;
 const MAX_INPUT = 12000;
 const MAX_PATTERNS = 3000;
+// Ended requests that are remembered; the oldest go first.
+const MAX_ENDED = 256;
 // The field types a question of the chat can fill.
 const FIELD_TYPES = ["string", "multiselect"];
 // A folder on another machine (`box:/srv`), or one the shell would expand.
 const ELSEWHERE = /^(~|[^/]*:)/;
 
+// A description reads the same in every UI language: it holds no sentence.
 const cut = (text, max) =>
-  text.length > max ? `${text.slice(0, max)}\n${copy.truncated(text.length)}` : text;
+  text.length > max ? `${text.slice(0, max)}\n[… ${text.length} chars]` : text;
 const fits = (text) => text.length <= MAX_FIELD && !text.includes("\0");
 const gone = () => Object.assign(Error("Native request resolved"), { stale: true });
 const at = (sessionID, ...rest) =>
@@ -57,7 +59,7 @@ function permissionView({ action, resources, save = [], metadata = {} }, shell =
         ...(Object.keys(metadata).length
           ? [cut(JSON.stringify(metadata, null, 2), MAX_INPUT)]
           : []),
-        ...(save.length ? [copy.alwaysRules, cut(save.join("\n"), MAX_PATTERNS)] : []),
+        ...(save.length ? ["always:", cut(save.join("\n"), MAX_PATTERNS)] : []),
       ]
         .filter(Boolean)
         .join("\n")
@@ -138,9 +140,13 @@ export function relayOpenCodeRequests({
     open.delete(item.id);
     channel.resolve(item.key);
   }
+  function remember(id) {
+    ended.add(id);
+    if (ended.size > MAX_ENDED) ended.delete(ended.values().next().value);
+  }
   /** The server ended a request; while its answer is under way that decides. */
   function settle(id) {
-    ended.add(id);
+    remember(id);
     drop(id);
     const item = open.get(id);
     if (item?.answering) item.settled = true;
@@ -156,7 +162,7 @@ export function relayOpenCodeRequests({
         signal,
         timeoutMs: REPLY_TIMEOUT_MS,
       });
-      ended.add(item.id);
+      remember(item.id);
       open.delete(item.id);
     } catch (error) {
       item.answering = false;

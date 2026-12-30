@@ -3,11 +3,10 @@
 // (codex-activity.js, codex-tasks.js): activity, the live reply, the tool call being
 // written and the subagents that can be stopped.
 import { promptTextHash } from "../chat/delivery-acceptance.js";
+import { SESSION_ID } from "../clis/opencode/server-state.js";
 import { maxReplyText } from "./native-push.js";
 import { relayOpenCodeRequests } from "./opencode-requests.js";
 
-// Only such an id goes into a route or a `tasks` push.
-const SESSION = /^ses_[A-Za-z0-9]{1,96}$/;
 // The most a `tasks` push may carry (codex-tasks.js).
 const MAX_TASKS = 64;
 const MAX_KNOWN = 256;
@@ -139,7 +138,7 @@ export function followOpenCode({
   }
   /** What is known about a session, asked once; null when the server has none. */
   async function lookup(id) {
-    if (!SESSION.test(id)) return null;
+    if (!SESSION_ID.test(id)) return null;
     if (!known.has(id))
       try {
         remember(id, (await client.get(`/api/session/${id}`, { signal })).data);
@@ -210,7 +209,7 @@ export function followOpenCode({
       client.get("/api/session/active", { signal }),
       lookup(current),
     ]);
-    running = new Set(Object.keys(active).filter((id) => SESSION.test(id)));
+    running = new Set(Object.keys(active).filter((id) => SESSION_ID.test(id)));
     for (const id of running) await trace(id);
     reportState();
     await rereadRequests();
@@ -274,7 +273,7 @@ export function followOpenCode({
   }
   async function observe({ type, data }) {
     const id = data?.sessionID ?? data?.form?.sessionID;
-    if (!SESSION.test(id)) return;
+    if (!SESSION_ID.test(id)) return;
     // Whose request it is must be known; the lists have what this event cannot tell.
     if (type === "permission.asked" || type === "form.created")
       try {

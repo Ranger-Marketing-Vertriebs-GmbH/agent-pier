@@ -8,6 +8,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { dataRoot } from "../clis/opencode/profile.js";
 import { openCodeClient } from "../clis/opencode/server-client.js";
+import { SESSION_ID } from "../clis/opencode/server-state.js";
 import { splitPage } from "./history-page-split.js";
 import { list, object } from "./observability-values.js";
 import { endsRefused } from "./opencode-error-message.js";
@@ -25,7 +26,6 @@ const MAX_REQUESTS = 60;
 const MAX_CHILDREN = 512;
 const READ_TIMEOUT_MS = 8000;
 const MAX_CURSOR = 2048;
-const SESSION_ID = /^ses_[A-Za-z0-9_-]{1,115}$/;
 const MESSAGE_ID = /^msg_[A-Za-z0-9_-]{1,115}$/;
 
 const mismatch = () => problem(serverMessages.chat.sessionHistoryMismatch, 409);

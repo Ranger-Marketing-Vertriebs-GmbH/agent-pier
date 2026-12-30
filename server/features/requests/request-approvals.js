@@ -38,8 +38,10 @@ const allowedTool = (cli, tool, session) =>
     agentBus: session?.agentbus?.enabled === true,
   }) === true;
 // The tool a stored rule covers: an older version may have named the shell tool otherwise.
-const ruleTool = ({ cli, tool }) =>
-  isCodingCli(cli) && tool === cliDriver(cli).formerShellToolName ? shellTool(cli) : tool;
+const ruleTool = ({ cli, tool }) => {
+  const { formerShellToolName } = isCodingCli(cli) ? cliDriver(cli) : {};
+  return formerShellToolName && tool === formerShellToolName ? shellTool(cli) : tool;
+};
 // Requests that grant more than one call (Codex sandbox permissions) or are not
 // tool calls at all are never remembered.
 const unremembered = new Set([
