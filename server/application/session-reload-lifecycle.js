@@ -70,9 +70,15 @@ export function createReloadLifecycle(services) {
           },
         ];
     }
+    const launchModel = isCodingCli(session.tool)
+      ? cliDriver(session.tool).history.launchModel
+      : undefined;
     const { modelId, reasoningEffort, unresolved } = resolveReloadModel({
       tool: session.tool,
-      displayedModel,
+      displayedModel:
+        launchModel && displayedModel
+          ? launchModel(session, displayedModel)
+          : displayedModel,
       models: listed,
       observedModel: content.observability?.context?.modelId,
       fallbackModel:
@@ -327,7 +333,9 @@ export function createReloadLifecycle(services) {
               409,
             );
           const raw = await screen();
-          const latestModel = currentModel(session.tool, raw);
+          const latestModel = services.models?.shown
+            ? await services.models.shown(current, raw)
+            : currentModel(session.tool, raw);
           if (plan.displayedModel && latestModel && plan.displayedModel !== latestModel)
             throw problem(serverMessages.sessionReload.modelChangedBeforeReload, 409);
           // Recheck under the manager lock, after earlier queued input/model operations,

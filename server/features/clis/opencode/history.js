@@ -38,10 +38,12 @@ export async function list(history, session) {
 export const readPage = readOpenCodePage;
 
 /**
- * What a launch takes for the observed `provider/model`: with a provider connection
- * the model's id in that connection, and nothing for another provider's model.
+ * What a launch takes for the observed or shown `provider/model`: with a provider
+ * connection the model's id in that connection, and nothing for another provider's model.
+ * A `#variant` stays out: OpenCode keeps it with the conversation.
  */
-function launchModel(session, modelId) {
+export function launchModel(session, shown) {
+  const modelId = shown?.replace(/#[^#/]*$/, "");
   const own = session.provider?.cliModelId?.split("/")[0];
   if (!own || !modelId) return modelId;
   return modelId.startsWith(`${own}/`) ? modelId.slice(own.length + 1) : null;

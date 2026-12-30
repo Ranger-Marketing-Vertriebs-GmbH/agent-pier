@@ -694,6 +694,10 @@ test("session.model switches the followed session's model", async (t) => {
     });
   assert.deepEqual(f.server.requests, []);
   // Only the followed session, whatever the command names.
+  await assert.rejects(
+    onCommand("session.model", { providerID: "a", id: "b", variant: 5 }),
+    { message: "invalid model" },
+  );
   await onCommand("session.model", { sessionID: OTHER, providerID: "a", id: "b/c" });
   assert.deepEqual(
     f.server.requests.map(({ method, path, body }) => [method, path, body]),

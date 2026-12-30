@@ -76,6 +76,16 @@ export class ModelController {
           : null,
     };
   }
+  /**
+   * The model `session` shows right now, or null when the CLI does not say. For a caller
+   * that holds the session lock, with the screen `raw`.
+   */
+  async shown(session, raw) {
+    const api = this.apis[session.tool];
+    if (!api) return currentModel(session.tool, raw);
+    const { currentModel: model, currentSource } = await api.state(session);
+    return currentSource === "cli" ? model : null;
+  }
   assertModelChangeAllowed(session) {
     if (session.provider?.modelChangeRequiresRestart) {
       throw problem(serverMessages.models.providerContextAtStartup, 409);

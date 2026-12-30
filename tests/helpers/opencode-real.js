@@ -17,6 +17,8 @@ import { freePort } from "./ssh-openssh-fixture.js";
 
 export const MODEL = { providerID: "spike", id: "spike-model" };
 export const OTHER_MODEL = { providerID: "spike", id: "other-model" };
+/** The variant `OTHER_MODEL` has. */
+export const VARIANT = "high";
 const SLOW_MS = 6000;
 /** The pieces a prompt with `STREAM` is answered in, one every `STREAM_STEP_MS`. */
 export const STREAM_PARTS = Array.from({ length: 12 }, (_, i) => `part${i + 1} `);
@@ -132,7 +134,8 @@ async function end(child) {
 
 /**
  * Sets up one isolated OpenCode, or skips `t` and returns null without
- * AGENTPIER_TEST_OPENCODE. `env` is for one-shot commands; `serve()` starts a private
+ * AGENTPIER_TEST_OPENCODE. `env` is for one-shot commands (`env1` for those of an
+ * OpenCode 1); `serve()` starts a private
  * server in `work` and resolves `{ url, password, client, stop() }`. `config` is
  * merged over the inline configuration. Servers, provider and folders go with `t`.
  */
@@ -155,25 +158,43 @@ export async function realOpenCode(t, { config = {} } = {}) {
   const work = path.join(fs.realpathSync(isolated.root), "work");
   fs.mkdirSync(work);
   const limit = { context: 100000, output: 4000 };
+  const apiKey = "{env:SPIKE_KEY}";
+  const inline = (values) =>
+    JSON.stringify({ $schema: "https://opencode.ai/config.json", ...values });
   const env = {
     ...isolated.env,
     SPIKE_KEY: "sk-spike",
     OPENCODE_DISABLE_AUTOUPDATE: "true",
     OPENCODE_DISABLE_MODELS_FETCH: "true",
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      $schema: "https://opencode.ai/config.json",
-      model: `${MODEL.providerID}/${MODEL.id}`,
-      provider: {
+    // The format AgentPier writes (clis/opencode/config-format.js).
+    OPENCODE_CONFIG_CONTENT: inline({
+      model: { providerID: MODEL.providerID, model: MODEL.id },
+      providers: {
         [MODEL.providerID]: {
-          npm: "@ai-sdk/openai-compatible",
-          options: { baseURL: provider.url, apiKey: "{env:SPIKE_KEY}" },
+          name: "Spike provider",
+          package: "aisdk:@ai-sdk/openai-compatible",
+          settings: { baseURL: provider.url, apiKey },
           models: {
             [MODEL.id]: { name: "Spike", limit },
-            [OTHER_MODEL.id]: { name: "Other", limit },
+            [OTHER_MODEL.id]: { name: "Other", limit, variants: [{ id: VARIANT }] },
           },
         },
       },
       ...config,
+    }),
+  };
+  // For an OpenCode 1 binary, which reads only its own format.
+  const env1 = {
+    ...env,
+    OPENCODE_CONFIG_CONTENT: inline({
+      model: `${MODEL.providerID}/${MODEL.id}`,
+      provider: {
+        [MODEL.providerID]: {
+          npm: "@ai-sdk/openai-compatible",
+          options: { baseURL: provider.url, apiKey },
+          models: { [MODEL.id]: { name: "Spike", limit } },
+        },
+      },
     }),
   };
 
@@ -222,5 +243,5 @@ export async function realOpenCode(t, { config = {} } = {}) {
     }
   }
 
-  return { bin, env, home: isolated.home, work, serve, provider };
+  return { bin, env, env1, home: isolated.home, work, serve, provider };
 }

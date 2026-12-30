@@ -120,6 +120,40 @@ test("lists, searches and switches through the session.model command", async (t)
   assert.doesNotThrow(() => f.models.guardInput("s1", f.record, "anything"));
 });
 
+test("a model's variants are shown, listed and chosen", async (t) => {
+  const f = await setup(t);
+  f.server.models[1].variants = [{ id: "low" }, { id: "high" }, null, { id: 5 }];
+  const { info } = f.server.sessions.get(SESSION);
+  info.model = { providerID: "spike", id: "two", variant: "default" };
+  assert.equal((await f.models.read("s1")).currentModel, "spike/two");
+  info.model.variant = "low";
+  const { currentModel, picker } = await f.models.open("s1");
+  assert.equal(currentModel, "spike/two#low");
+  assert.deepEqual(
+    picker.options.map(({ id, label, current }) => [id, label, current]),
+    [
+      ["spike/one", "One", false],
+      ["spike/two", "Two", false],
+      ["spike/two#low", "Two · low", true],
+      ["spike/two#high", "Two · high", false],
+    ],
+  );
+  const chosen = await f.models.select("s1", {
+    token: picker.token,
+    optionId: "spike/two#high",
+  });
+  assert.equal(chosen.currentModel, "spike/two#high");
+  assert.deepEqual(f.sent.at(-1)[2], { providerID: "spike", id: "two", variant: "high" });
+});
+
+test("a caller with the session lock gets the model the server says now", async (t) => {
+  const f = await setup(t);
+  assert.equal(await f.models.shown(f.record, ""), "spike/one");
+  f.state.value = null;
+  // Remembered only: no proof of what is shown.
+  assert.equal(await f.models.shown(f.record, ""), null);
+});
+
 test("a refused switch keeps the picker, cancel closes it", async (t) => {
   const f = await setup(t);
   const { picker } = await f.models.open("s1");

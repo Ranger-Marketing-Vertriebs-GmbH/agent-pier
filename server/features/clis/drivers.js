@@ -183,7 +183,8 @@ const modelArgument = (launch, modelId) => {
  *   folders to watch while a chat has no known sources, slashCommands(scan, env,
  *   cwd): discovers custom commands, transcriptFiles(home): the transcript walk
  *   plan of a CLI with `capabilities.transcriptCleanup`, models?(history, session):
- *   the models its picker can display (Codex), readSubagent?(history, session,
+ *   the models its picker can display (Codex), launchModel?(session, shown): what a
+ *   launch takes for the model shown, null for none (OpenCode), readSubagent?(history, session,
  *   parentId, taskId): the normalized transcript of one of the session thread's own
  *   subagents (the task sheet). normalize and observe take what the
  *   CLI's own reader produced, so their arguments differ: Codex normalize(thread) and
@@ -312,6 +313,7 @@ export function cliDriver(id) {
         slashCommands: histories[id].slashCommands,
         transcriptFiles: histories[id].transcriptFiles,
         models: histories[id].models,
+        launchModel: histories[id].launchModel,
       },
       tui: {
         activity: tuis[id].activity,
