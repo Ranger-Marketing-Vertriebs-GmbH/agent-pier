@@ -142,6 +142,14 @@ from `launchModes` (`server/features/accounts/account-store.js`).
 - `profileEnv(root)`: the variables that isolate one account under `root` (`CODEX_HOME`;
   `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR`; OpenCode's four
   `XDG_*_HOME`).
+- `hostEnvironment?(dataDir)`: what every run of an account outside a sandbox gets on top
+  (`AccountStore.environment`). OpenCode returns `BUN_TMPDIR=<dataDir>/bun-unpack`, so no
+  run loads a native library from the shared temporary folder ([sandbox](sandbox.md)), and
+  throws when that folder is not the user's own. A process started without an account's
+  environment (version probes, installers, `doctor`) takes the folder from
+  `server/lib/unpack-folder.js` (`hostUnpackEnvironment()`, or `unpackEnvironment(dataDir)`).
+  `tests/unit/opencode-run-guard.test.js` lists the modules that start such processes and
+  how each gets the folder; a new spawn path is added there.
 - `configRoot(env, home)`: where the CLI keeps its configuration for `env`, falling back
   to `env.HOME || home`.
 - `dataRoot(env, home)`: where it keeps history and databases (OpenCode:

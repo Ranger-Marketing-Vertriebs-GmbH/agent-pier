@@ -100,7 +100,9 @@ registration and the default list share; see
 [Remembered and default approvals](inbox.md#remembered-and-default-approvals).
 In an OpenCode session started with AgentBus the same holds for the two tools under
 OpenCode's names (`agentpier_agentbus_peers_list`, `agentpier_agentbus_inbox_read`):
-OpenCode asks only where the user's own rules say so. AgentPier writes no rule for them
+in the launch mode **Standard · tool defaults** OpenCode asks only where the user's own
+rules say so, and in the preselected **Auto · approve requests automatically** those
+requests, `peer_send` included, are approved without asking. AgentPier writes no rule for them
 into the launch, because OpenCode reads the launch's configuration last and such a rule
 would override a `deny` of the user's.
 Codex approves MCP tools in its own terminal.

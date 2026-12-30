@@ -164,7 +164,9 @@ asks AgentPier about them again. The **Approvals** tab does not list them. An Op
 command that runs in a folder AgentPier cannot place, such as one on another machine,
 is never answered automatically. Which calls ask at all is up to OpenCode: AgentPier adds
 no permission rule, and OpenCode 2 runs most tools without asking unless its
-configuration has an `ask` rule for them.
+configuration has an `ask` rule for them. That holds in the launch mode **Standard · tool
+defaults**; in **Auto · approve requests automatically**, the mode preselected for
+OpenCode, those requests are approved without asking and only denials still apply.
 
 Codex's approvals stay with you. From 0.175.0 Codex lets a reviewer of its own
 (`approvals_reviewer = "auto_review"`) answer the approval requests of an OpenAI account
