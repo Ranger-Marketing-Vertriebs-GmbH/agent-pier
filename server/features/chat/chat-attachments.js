@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { removeTree } from "../../lib/remove-tree.js";
 import { privateDirectory, problem } from "../../lib/storage.js";
 import { rasterType } from "./chat-images.js";
 import { removeAttachmentTree } from "./chat-attachment-cleanup.js";
@@ -43,7 +44,11 @@ async function makeRoom(directory) {
   );
   entries.sort((a, b) => a.modified - b.modified || a.name.localeCompare(b.name));
   for (const entry of entries.slice(0, names.length - MAX_SESSION_ATTACHMENTS + 1))
-    await fs.rm(path.join(directory, entry.name), { recursive: true, force: true });
+    // The session may write `directory`, not the account folder above it.
+    await removeTree(
+      path.dirname(directory),
+      path.join(path.basename(directory), entry.name),
+    );
 }
 
 /** Owns uploaded chat images: validation, generated names and per-session cleanup. */
@@ -106,7 +111,10 @@ export class ChatAttachments {
     try {
       await fs.writeFile(file, body, { flag: "wx", mode: 0o600 });
     } catch (error) {
-      await fs.rm(directory, { recursive: true, force: true });
+      await removeTree(
+        path.dirname(folder),
+        path.join(path.basename(folder), path.basename(directory)),
+      );
       throw error;
     }
     return { name, path: file, size: body.length };

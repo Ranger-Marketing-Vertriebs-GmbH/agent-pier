@@ -40,17 +40,20 @@ function foldersOf(accounts, id) {
     .flatMap((entry) => {
       const folder = dataFolder(accounts, entry);
       if (!folder) return [];
-      return [{ entry, folder, own: entry.id === id }];
+      // A local account's folder is the user's own, wherever links put it.
+      const boundary = entry.kind === "local" ? undefined : accounts.profile(entry.id);
+      return [{ entry, folder, boundary, own: entry.id === id }];
     });
 }
 
 /** The copies listed with account `id`, each with the id that names it there. */
 function copiesOf(accounts, id) {
   return foldersOf(accounts, id)
-    .flatMap(({ entry, folder, own }) =>
+    .flatMap(({ entry, folder, boundary, own }) =>
       listCopies(folder).map((copy) => ({
         id: own ? copy.name : `${entry.id}~${copy.name}`,
         folder,
+        boundary,
         name: copy.name,
         ...(own ? {} : { account: entry.name }),
         createdAt: copy.createdAt,
@@ -82,7 +85,7 @@ export function openCodeCopies(accounts, id) {
   return {
     ...(failure ? { problem: failure } : {}),
     copies: copiesOf(accounts, id).map(
-      ({ folder: _folder, name: _name, ...copy }) => copy,
+      ({ folder: _folder, boundary: _boundary, name: _name, ...copy }) => copy,
     ),
   };
 }
@@ -90,5 +93,5 @@ export function openCodeCopies(accounts, id) {
 export async function deleteOpenCodeCopy(accounts, id, copyId) {
   const found = copiesOf(accounts, id).find((copy) => copy.id === copyId);
   if (!found) throw problem(serverMessages.accounts.openCodeDataCopyNotFound, 404);
-  await deleteCopy(found.folder, found.name);
+  await deleteCopy(found.folder, found.name, { boundary: found.boundary });
 }

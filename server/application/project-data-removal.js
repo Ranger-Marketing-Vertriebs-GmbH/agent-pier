@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { removeTree } from "../lib/remove-tree.js";
 import { dormantProjectGrants } from "../features/assistants/dormant-project-grants.js";
 import { purgeProjects } from "../features/memory/project-deletions.js";
 import { inside } from "../features/projects/deletion-paths.js";
@@ -42,7 +43,7 @@ export async function removeProjectData(
     workflows?.sessions.store.delete(id);
   }
   for (const busId of body.busIds)
-    await fs.promises.rm(busFolder(services, busId), { recursive: true, force: true });
+    await removeTree(path.join(services.agentbus.root, "projects"), busId);
   for (const id of body.runIds) {
     services.pipelines?.store.remove(id);
     services.pipelineWorkspace?.forget(id);

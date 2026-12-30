@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { removeTree } from "../../lib/remove-tree.js";
 import { ownFolder } from "../sessions/session-own-folder.js";
 import { validSession } from "./request-validation.js";
 
@@ -54,7 +55,7 @@ export async function claimLaunchFolder(directory, id) {
 export async function removeLaunchFiles(directory, id) {
   // Removes recursively: never for a name that is not a session id.
   if (!validSession(id)) throw Error("Unsafe native request storage");
-  await fs.rm(ownFolder(directory, id), { force: true, recursive: true });
+  await removeTree(directory, id);
   for (const suffix of [".launch.json", ".claude", ".claude-bridge", ".tui.json"])
-    await fs.rm(path.join(directory, `${id}${suffix}`), { force: true, recursive: true });
+    await removeTree(directory, `${id}${suffix}`);
 }

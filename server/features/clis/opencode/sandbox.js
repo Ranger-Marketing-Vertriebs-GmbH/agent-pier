@@ -5,11 +5,11 @@ import path from "node:path";
 import { randomInt } from "node:crypto";
 import { serverMessages } from "../../../lib/i18n/de.js";
 import { closeConnection } from "../../../lib/socket-errors.js";
+import { removeTree } from "../../../lib/remove-tree.js";
 import { problem } from "../../../lib/storage.js";
 import {
   TEMPORARY_PREFIX,
   isTemporaryFolder,
-  removeSessionTree,
 } from "../../sessions/session-own-folder.js";
 import { bundleGrants } from "../ca-files.js";
 import { SHARED_FOLDERS, linkedFolderGrants } from "../linked-folders.js";
@@ -113,7 +113,7 @@ async function temporaryEnvironment(env = {}, uid, writes) {
       .readdirSync(sessionOwned(parent, uid))
       .filter(isTemporaryFolder))
       try {
-        await removeSessionTree(path.join(sessionOwned(parent, uid), name));
+        await removeTree(path.dirname(parent), path.join(path.basename(parent), name));
       } catch {
         // What stays is removed with the session.
       }

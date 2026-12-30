@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { projectDir } from "../lib/config.js";
 import { serverMessages } from "../lib/i18n/de.js";
+import { removeTree } from "../lib/remove-tree.js";
 import { problem } from "../lib/storage.js";
 import { auditActor } from "../features/audit/audit-actor.js";
 import {
@@ -338,7 +339,8 @@ export class ProjectDeletion {
       // A reused inode number: the creation time tells the folders apart.
       (!body.birth || !found.birth || found.birth === body.birth);
     if (!same) throw coded("PROJECT_FOLDER_CHANGED");
-    await fs.promises.rm(key, { recursive: true, force: false, maxRetries: 2 });
+    // A session's program may still be changing it; a folder the owner locked stays.
+    await removeTree(path.dirname(key), path.basename(key), { repair: false });
   }
 
   // Running work, and for a folder that still exists any process using it; a scan

@@ -14,6 +14,7 @@ import {
   quitHelper,
   vaultGitConfig,
 } from "./github-vault-launch.js";
+import { removeTreeSync } from "../../lib/remove-tree.js";
 import { problem, writePrivateText } from "../../lib/storage.js";
 import {
   ensureDir,
@@ -271,7 +272,7 @@ export class GithubCredentials {
     ensureDir(this.directory);
     if (fs.existsSync(folder) && !replace)
       throw problem(serverMessages.repositories.sessionConfigAlreadyExists, 409);
-    if (replace) fs.rmSync(folder, { recursive: true, force: true });
+    if (replace) removeTreeSync(this.directory, id);
     ensureDir(folder);
     const env = { ...launch.env };
     if (!shell) {
@@ -452,8 +453,7 @@ export class GithubCredentials {
     const id = agentFolderName(agentId);
     const folder = this.folder(id);
     try {
-      if (fs.lstatSync(folder).isDirectory())
-        fs.rmSync(folder, { recursive: true, force: true });
+      if (fs.lstatSync(folder).isDirectory()) removeTreeSync(this.directory, id);
     } catch {
       /* Absent. */
     }
@@ -547,7 +547,7 @@ export class GithubCredentials {
     try {
       const stat = fs.lstatSync(folder);
       if (stat.isSymbolicLink() || !stat.isDirectory()) return;
-      fs.rmSync(folder, { recursive: true, force: true });
+      removeTreeSync(this.directory, id);
     } catch (error) {
       if (error.code !== "ENOENT")
         throw problem(serverMessages.repositories.sessionConfigRemoveFailed, 409);

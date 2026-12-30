@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { removeTreeSync } from "../../lib/remove-tree.js";
 import { readJSON, problem, privateDirectory, writePrivate } from "../../lib/storage.js";
 
 const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
@@ -84,9 +85,9 @@ export function authorizeSsh(dataDir, capability) {
   }
 }
 export function revokeSsh(dataDir, id) {
-  fs.rmSync(capabilityFolder(dataDir, id), { recursive: true, force: true });
+  removeTreeSync(path.dirname(capabilityFolder(dataDir, id)), id);
   fs.rmSync(capabilityRecordFile(dataDir, id), { force: true });
-  fs.rmSync(path.join(capabilitiesRoot(dataDir), id), { recursive: true, force: true });
+  removeTreeSync(capabilitiesRoot(dataDir), id);
 }
 /** Removes the folders the old layout kept below `ssh/capabilities` (token in plain). */
 export function sweepLegacyCapabilities(dataDir) {
@@ -99,7 +100,5 @@ export function sweepLegacyCapabilities(dataDir) {
     if (error.code === "ENOENT" || error.code === "ENOTDIR") return;
     throw error;
   }
-  for (const entry of entries)
-    if (entry.isDirectory())
-      fs.rmSync(path.join(root, entry.name), { recursive: true, force: true });
+  for (const entry of entries) if (entry.isDirectory()) removeTreeSync(root, entry.name);
 }
