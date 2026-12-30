@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { applicationFixture } from "../helpers/application.js";
+import { applicationFixture as fixture } from "../helpers/application.js";
 import { openLive } from "../helpers/live-socket.js";
 import { signedInUser } from "../helpers/users.js";
 import { annotateFolders } from "../../server/application/project-folder-annotations.js";
@@ -11,6 +11,7 @@ import { deletionScope } from "../../server/application/project-deletion-scope.j
 const timeout = 90000;
 // A file system call can hold up this process, the application included, for seconds.
 const frameMs = 20000;
+const applicationFixture = (t) => fixture(t, { requestTimeoutMs: 30000 });
 const enc = encodeURIComponent;
 const changedFrame = (frame) =>
   frame.topic === "projects.changed" && frame.type === "changed";

@@ -86,6 +86,7 @@ export async function applicationFixture(t, overrides = {}) {
     listenPort = 0,
     prepareDataDir,
     realCliOAuthStatus = false,
+    requestTimeoutMs = 10000,
     ...configuration
   } = overrides;
   if (!realCliOAuthStatus) {
@@ -118,9 +119,11 @@ export async function applicationFixture(t, overrides = {}) {
   let listOwnedSessions;
   let url;
   let disposed = false;
+  let starting;
   const expectedSocket = tmuxSocketPath(dataDir);
 
   async function start() {
+    if (disposed) throw new Error("The test ended before its application started.");
     application = await fixtureStep("createApplication", () =>
       createApplication({ ...configuration, dataDir, home, port: listenPort }),
     );
@@ -156,6 +159,9 @@ export async function applicationFixture(t, overrides = {}) {
   async function dispose() {
     if (disposed) return;
     disposed = true;
+    // A test that times out ends while its application still starts: started after
+    // this, it would never be closed and keep the test process alive.
+    await starting?.catch(() => {});
     authenticatedOrigins.delete(url);
     // Local brokers keep their sockets in /tmp folders hashed from this data directory;
     // closing removes only the socket, so the fixture removes the folders too.
@@ -219,8 +225,11 @@ export async function applicationFixture(t, overrides = {}) {
   t.after(dispose);
   try {
     // Seeds the disposable data directory before the first start, e.g. feature state.
-    await prepareDataDir?.(dataDir);
-    await start();
+    starting = (async () => {
+      await prepareDataDir?.(dataDir);
+      await start();
+    })();
+    await starting;
   } catch (error) {
     await dispose();
     throw error;
@@ -249,9 +258,7 @@ export async function applicationFixture(t, overrides = {}) {
         throw new Error("Fixture requests must target their own application origin.");
       }
       return fetch(target, {
-        // The application runs in this process: while the whole suite writes, one file
-        // system call can hold both up for seconds.
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(requestTimeoutMs),
         ...options,
         method,
         headers: {
@@ -266,7 +273,7 @@ export async function applicationFixture(t, overrides = {}) {
     async restart() {
       authenticatedOrigins.delete(url);
       await application.close();
-      await start();
+      await (starting = start());
     },
     dispose,
   };
