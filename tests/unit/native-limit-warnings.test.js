@@ -241,6 +241,45 @@ test("Claude's notice on the row above the composer is reported (live captures)"
   ])
     assert.deepEqual(above(149, "❯ hello", last, row), [whole], last);
 });
+test("a tip or a task list under the spinner does not hide the notice", () => {
+  // Composed: spinner and tip are the captured rows of queueTwo in
+  // tui-input/claude-2.1.280-screens.json, the notice is the live capture. No capture
+  // has both. The task list follows the tip's layout; no fixture holds one.
+  const notice = "You've used 95% of your Fable limit · resets …";
+  const spinner = "✻ Schlepping… ";
+  const row = notice.padStart(118);
+  for (const block of [
+    ["  ⎿  Tip: Use /memory to view and manage Claude memory"],
+    ["  ⎿  Tip: Use /memory to view", "     and manage Claude memory"],
+    ["  ⎿  ◼ Read the code", "     ◻ Write the test", "       with two screens"],
+  ]) {
+    assert.deepEqual(above(120, "", spinner, ...block, row), [notice], block[0]);
+    // The same block below a prompt, a tool call or a paragraph is transcript.
+    for (const owner of ["❯ /model", "⏺ Bash(ls)", "  Creating marker", ""])
+      assert.deepEqual(above(120, "", owner, ...block, row), [], owner);
+  }
+});
+test("every known notice counts above the composer, also when it is cut", () => {
+  // Composed: known wordings on the row of the live capture.
+  for (const [width, text] of [
+    [120, "You've used your included Fable usage for this week"],
+    [120, "⚠ You've used your included Fable usage for this week. Continuing on Opus 5"],
+    [120, "Approaching your 5-hour usage limit — Claude will wrap up the current step."],
+    [50, "Approaching your 5-hour usage limit — Claude …"],
+    [40, "You've used 95% of your Fable li…"],
+    [36, "You've used 95% of your F…"],
+    [44, "You've used 95% of your monthly sp…"],
+    [40, "You've used 95% of your Opus 5 l…"],
+  ])
+    assert.deepEqual(above(width, "", text.padStart(width - 2)), [text], text);
+  for (const text of [
+    "You've used 95% of your context w…",
+    "You've used 95% of your F",
+    "Approaching your…",
+    "Note · You've used your included Fable usage for this week",
+  ])
+    assert.deepEqual(above(100, "", text.padStart(98)), [], text);
+});
 test("transcript text above the composer is no limit notice", () => {
   // Live capture: a conversation about limit notices.
   assert.deepEqual(

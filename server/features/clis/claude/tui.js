@@ -1,10 +1,6 @@
 // How AgentPier reads the Claude Code terminal: activity, composer, model picker
 // and limit warnings. Pure screen parsing; the shared callers dispatch here.
-import {
-  claudeComposerBox,
-  claudePlaceholder,
-  colorlessScreen,
-} from "../../sessions/claude-composer.js";
+import { claudePlaceholder, colorlessScreen } from "../../sessions/claude-composer.js";
 import {
   claudeChipsOnly,
   claudeImageDraft,
@@ -13,12 +9,12 @@ import {
 import { startupScreen } from "../../requests/claude-startup-prompts.js";
 import { addedFolders } from "../../requests/claude-added-folder.js";
 import {
-  KNOWN_FAMILIES,
   displayedLabel,
   footerNamesModel,
   headerLabel,
   leadingLabel,
 } from "./model-label.js";
+import { limitNotices } from "./limit-notices.js";
 import {
   clean,
   nativePromptRow,
@@ -343,103 +339,8 @@ export const modelPicker = {
   resolveDisplayed,
 };
 
-// Claude Code assembles its usage notices at run time and the order of the parts
-// is not fixed, so a row counts when it holds one of them anywhere.
-const claudeFamily = `(?:${KNOWN_FAMILIES.join("|")})(?: \\d+(?:\\.\\d+)?)?`;
-// What a usage limit is named after; "Context limit" or "Time limit" are none.
-const claudeKind = `(?:[Uu]sage credit|[Uu]sage|[Ss]ession|[Ww]eekly|5-hour|[Mm]onthly spend|${claudeFamily})`;
-const claudeNamed = `(?:${claudeKind} limit|usage credits)`;
-const claudeShare = `(?<![\\d.,])(?:100|[1-9][0-9]?)%`;
-const claudeNotice = new RegExp(
-  [
-    `${claudeShare} of your (?:${claudeNamed}|usage)\\b`,
-    // A share needs a limit's name: a status line's "12% used · resets" is none.
-    `\\b${claudeNamed}\\b[^%]{0,80}?${claudeShare} used\\b`,
-    `${claudeShare} used\\b[^%]{0,80}?\\b${claudeNamed}\\b`,
-    `\\bApproaching (?:${claudeNamed}|usage(?! \\w))`,
-    `\\bYou['’]re close to your ${claudeNamed}\\b`,
-    // "org's monthly spend", "weekly Opus": up to four words name the limit.
-    `\\bYou['’]ve hit your (?:[^\\s·]+ ){0,4}limit\\b`,
-    `\\b(?:${claudeKind}) limit reached\\b`,
-    `\\bYou['’]ve reached your ${claudeKind} limit\\b`,
-    `\\bYou['’]ve used your included ${claudeFamily} usage for this week\\b`,
-  ].join("|"),
-);
-const claudeWrapUp =
-  "Approaching your 5-hour usage limit — Claude will wrap up the current step.";
-// Task rows of subagents and slash-command menu rows carry free descriptions.
-const claudeTaskRow = /^\s*◯/;
-const claudeMenuRow = /^\s*\/\S+\s{2,}/;
-// A row ending like this goes on in the next one.
-const claudeGoesOn = /(?:·|[Cc]ontinuing on|You['’]ve used)$/;
-
-// The rows a notice may be on, trimmed; a blank string for the free descriptions
-// of subagent tasks and slash commands, with the rows a description wraps onto.
-function claudeNoticeRows(lines) {
-  let described = Infinity;
-  return lines.map((line) => {
-    if (line.search(/\S/) >= described) return "";
-    const menu = claudeMenuRow.exec(line);
-    described = menu ? menu[0].length : Infinity;
-    return menu || claudeTaskRow.test(line) ? "" : line.trim();
-  });
-}
-
-// Nothing but its own mark and "You've used" comes before the notice on that row.
-const claudeSlotStart = /^(?:[^\w\s]\s+)?(?:You['’]ve used\s+)?/;
-
-/**
- * The notice on the row directly above the composer's top rule, or "" for none.
- *
- * Claude Code keeps that row for its own hints (effort, "Ctrl+Y to paste …",
- * usage) and draws them right-aligned, ending two cells before the pane's edge;
- * one that does not fit is cut with "…". The transcript ends above it, with a blank
- * row, the spinner or the queue's send-now hint. So a row counts only when it ends
- * at that column, begins with the notice and does not go on from transcript text:
- * a quoted notice is left-aligned, inside a sentence or below its paragraph.
- */
-function claudeSlotNotice(lines, top, width) {
-  const row = (lines[top - 1] || "").trimEnd();
-  if (!/^ {2}/.test(row) || row.length !== width - 2) return "";
-  const above = lines[top - 2] || "";
-  if (above.trim() && !/^[^\s❯⏺⎿] \S/.test(above) && !queueHint(above)) return "";
-  const value = row.trim();
-  const start = claudeSlotStart.exec(value)[0].length;
-  return claudeNotice.exec(value)?.index === start ? value : "";
-}
-
 /** `{ raw, pane, lines }`: the visible screen. */
-export function limitWarning({ raw, pane, lines }) {
-  // Claude 2.1.x draws notices on the row above its ruled composer or below it.
-  // The transcript and drafts (even multiline drafts) are outside these regions.
-  const box = claudeComposerBox(raw, pane);
-  if (!box || box.clipped) return [];
-  const rows = claudeNoticeRows(lines);
-  const joined = (start, end) => rows.slice(start, end + 1).join(" ");
-  const slot = claudeSlotNotice(lines, box.top, pane.width);
-  const warnings = new Set(slot ? [slot] : []);
-  // The first row not yet part of a reported notice.
-  let floor = box.bottom + 1;
-  for (let last = floor; last < rows.length; last++) {
-    // The shortest run of rows ending here, so no footer row joins a notice.
-    for (let first = last; first >= Math.max(floor, last - 5); first--) {
-      if (!rows[first]) break;
-      let value = joined(first, last);
-      if (value.length > 700) break;
-      if (!claudeNotice.test(value) && !value.includes(claudeWrapUp)) continue;
-      let start = first;
-      let end = last;
-      while (start > floor && claudeGoesOn.test(rows[start - 1])) start--;
-      while (claudeGoesOn.test(rows[end]) && rows[end + 1]) end++;
-      value = joined(start, end);
-      if (value.length <= 700) warnings.add(value);
-      floor = end + 1;
-      last = end;
-      break;
-    }
-  }
-  return warnings;
-}
+export const limitWarning = (screen) => limitNotices(screen, queueHint);
 
 /**
  * `{ raw, styled, lines, row, pane, hashes }`: the hashes of the prompts Claude Code
