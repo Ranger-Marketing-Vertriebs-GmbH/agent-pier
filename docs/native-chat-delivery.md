@@ -87,7 +87,7 @@ replies count as limit notices too.
 
 ## Current terminal limit warnings
 
-Chat mirrors recognized Codex and Claude Code advance usage warnings in a single
+Chat mirrors recognized Codex usage warnings and Claude Code usage and limit notices in a single
 status area above the composer. It reuses the existing read-only terminal observer;
 no provider requests, keystrokes or terminal resizing are added. Warnings retain
 the native wording and reset time when present. Identical visible warnings are
@@ -96,6 +96,15 @@ observer disconnects, or the conversation/session/account changes.
 
 Recognition is deliberately limited to known native UI: Codex's styled warning
 cell (including wrapped lines and its model-switch dialog) and Claude's notifications below its ruled prompt.
+Claude Code assembles those from parts in an order AgentPier does not rely on, so a
+row (or a wrapped run of rows) counts when it holds one of them: a share from 1 to
+100 next to a limit name or before "used · resets", "Approaching" or "You're close
+to your" a limit, "You've hit your … limit", "… limit reached", "You've reached your
+… limit" and "You've used your included … usage for this week". Context usage
+figures, subagent task rows and slash-command menu rows are not reported. The whole
+row is shown, including anything else Claude Code or a custom status line drew on
+it. A limit notice that Claude Code draws in the transcript or in a dialog that
+replaces the prompt is not read here.
 Drafts, ordinary transcript text and unknown/clipped formats are not interpreted
 as quota data. This is a live mirror of currently visible warnings, not an archive
 or an independently calculated account usage meter. Existing provider failures

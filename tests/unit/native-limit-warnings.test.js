@@ -62,7 +62,6 @@ test("Claude recognizes native warning variants only below the composer", () => 
   ])
     assert.deepEqual(read("claude", claudeFrame(text)), [text]);
   assert.deepEqual(read("claude", claudeFrame("", claude)), []);
-  assert.deepEqual(read("claude", claudeFrame("A discussion of " + claude)), []);
   assert.deepEqual(
     read(
       "claude",
@@ -74,6 +73,90 @@ test("Claude recognizes native warning variants only below the composer", () => 
   const frame = claudeFrame(claude);
   assert.deepEqual(read("claude", { ...frame, pane: { ...frame.pane, height: 3 } }), []);
 });
+function below(...rows) {
+  const border = "─".repeat(100);
+  return nativeLimitWarnings("claude", [border, "❯ ", border, ...rows, ""].join("\n"), {
+    width: 100,
+    height: rows.length + 4,
+    cursorX: 2,
+    cursorY: 1,
+  });
+}
+test("Claude reports notices assembled from the current CLI's parts in any order", () => {
+  for (const text of [
+    "90% of your weekly limit · resets 3pm",
+    "resets 3pm · 90% of your weekly limit",
+    "⚠ 5% of your Fable limit",
+    "weekly limit · 90% used · resets Oct 4 at 12pm",
+    "90% used · resets 3pm · weekly limit",
+    "session limit: 100% used",
+    "90% used · resets 3pm",
+    "resets soon · 1% used · resets 3pm",
+    "Approaching weekly limit · /usage for details",
+    "● Approaching 5-hour limit",
+    "Heads up · Approaching usage credits",
+    "You're close to your Sonnet limit",
+    "resets 3pm · You're close to your session limit",
+    "You've hit your limit · resets 3pm",
+    "⎿ You've hit your usage limit",
+    "You've hit your session limit · /upgrade to continue",
+    "/usage-credits to finish · You've hit your monthly spend limit",
+    "Fable limit reached · continuing on Opus 5",
+    "continuing on Opus 5 · Opus limit reached",
+    "Usage limit reached · resets 3pm",
+    "⚠ Usage limit reached",
+    "You've reached your Fable limit for this week. Switch models?",
+    "⚠ You've reached your Fable limit for this week.",
+    "You've used your included Fable usage for this week. Continuing on Opus 5",
+    "Note · You've used your included Fable usage for this week",
+    "⏵⏵ auto mode on          You've used 88% of your weekly limit",
+    "Approaching usage limit · resets at 5pm",
+  ])
+    assert.deepEqual(below("  ? for shortcuts", "  " + text), [text], text);
+});
+test("Claude's ordinary footer rows are no limit notices", () => {
+  for (const text of [
+    "12% context used",
+    "Context left until auto-compact: 8%",
+    "Context low (8% remaining) · Run /compact to compact & continue",
+    "90% used",
+    "0% of your weekly limit",
+    "101% of your weekly limit",
+    "weekly limit · 12% context used",
+    "12% of your context",
+    "? for shortcuts · ← for agents",
+    "⏸ manual mode on · esc to interrupt · ← for agents",
+    "⏵⏵ accept edits on (shift+tab to cycle)",
+    "↓ 67.2k tokens",
+    "Opus 5 · Claude Max",
+    "Opus limit",
+    "Approaching some limit",
+    "◯ general-purpose  Explain why the Usage limit reached notice hides      7s",
+    "/rate-limit-options     Show options when Usage limit reached",
+  ])
+    assert.deepEqual(below("  " + text), [], text);
+});
+test("a wrapped Claude notice is joined without the rows around it", () => {
+  const footer = "  ⏵⏵ auto mode on (shift+tab to cycle)";
+  for (const [first, second] of [
+    ["You've used your included Fable usage for", "this week. Continuing on Opus 5"],
+    ["weekly limit · 90% used ·", "resets 3pm"],
+    ["weekly limit ·", "90% used · resets 3pm"],
+    ["Fable limit reached · continuing on", "Opus 5"],
+    ["90% used ·", "resets 3pm"],
+  ])
+    assert.deepEqual(below(footer, "  " + first, "  " + second), [first + " " + second]);
+  assert.deepEqual(below("  You've hit your limit", "", footer), [
+    "You've hit your limit",
+  ]);
+});
+test("a changed Claude counter replaces the shown notice", () => {
+  for (const percent of [88, 89])
+    assert.deepEqual(below(`  ${percent}% of your weekly limit`), [
+      `${percent}% of your weekly limit`,
+    ]);
+});
+
 test("unsupported tools, malformed screens and missing composer evidence stay silent", () => {
   const frame = claudeFrame(claude);
   for (const tool of ["shell", "opencode", undefined])

@@ -140,7 +140,7 @@ test("a limit warning names any model family", () => {
     "Approaching some limit",
     "Approaching The Speed limit",
     "Mythos limit",
-    "You've used 5% of your Mythos limit",
+    "5% context used",
   ])
     assert.deepEqual(read(text), [], text);
 });
