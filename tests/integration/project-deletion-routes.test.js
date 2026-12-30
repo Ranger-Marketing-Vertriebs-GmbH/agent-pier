@@ -8,7 +8,9 @@ import { signedInUser } from "../helpers/users.js";
 import { annotateFolders } from "../../server/application/project-folder-annotations.js";
 import { deletionScope } from "../../server/application/project-deletion-scope.js";
 
-const timeout = 60000;
+const timeout = 90000;
+// A file system call can hold up this process, the application included, for seconds.
+const frameMs = 20000;
 const enc = encodeURIComponent;
 const changedFrame = (frame) =>
   frame.topic === "projects.changed" && frame.type === "changed";
@@ -53,9 +55,9 @@ test(
     const f = await applicationFixture(t);
     const { folder } = await projectIn(f, "doomed");
     const live = openLive(f);
-    await live.next((frame) => frame.type === "hello");
+    await live.next((frame) => frame.type === "hello", frameMs);
     live.send({ op: "sub", topic: "projects.changed" });
-    await live.next((frame) => frame.topic === "projects.changed", 5000);
+    await live.next((frame) => frame.topic === "projects.changed", frameMs);
 
     const report = await (
       await f.request(`/api/project-deletion?path=${enc(folder)}`)
@@ -66,11 +68,11 @@ test(
     assert.equal(before.deletion, null);
 
     live.send({ op: "sub", topic: "project-groups.changed" });
-    await live.next((frame) => frame.topic === "project-groups.changed", 5000);
-    const signalled = live.next(changedFrame, 5000);
+    await live.next((frame) => frame.topic === "project-groups.changed", frameMs);
+    const signalled = live.next(changedFrame, frameMs);
     const groups = live.next(
       (frame) => frame.topic === "project-groups.changed" && frame.type === "changed",
-      5000,
+      frameMs,
     );
     const started = await post(f, "/api/project-deletion", {
       path: folder,
