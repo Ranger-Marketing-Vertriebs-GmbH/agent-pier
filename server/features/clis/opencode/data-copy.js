@@ -456,6 +456,9 @@ async function folderBytes(folder) {
  * does, and holds the database itself.
  */
 async function checkCopy(dataDir, { others, running: holds }) {
+  // It holds the database, which would read as "in use".
+  if (running.has(dataDir))
+    throw refused(serverMessages.accounts.openCodeDataCopying, { pending: true });
   forget(dataDir);
   if (!(await whenFree(() => needsCopy(dataDir)))) return;
   if (others) throw refused(serverMessages.accounts.openCodeDataInUse, { inUse: true });

@@ -140,6 +140,8 @@ export function applyShared(location, values) {
 export function mergeShared(primary, fallback) {
   const result = { ...fallback };
   for (const [key, value] of Object.entries(primary)) {
+    // `null` in one file must not take away what another one holds.
+    if (value === null && fallback[key] !== undefined) continue;
     if (key === "mcp" && value && typeof value === "object") {
       result[key] = mergeMcpSections(value, fallback[key]);
       continue;

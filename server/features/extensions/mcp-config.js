@@ -60,7 +60,9 @@ export function mcpUrl(value) {
     throw problem(serverMessages.extensions.mcpUrlCredentialsForbidden);
   return url.href;
 }
-export function publicMcp(name, entry, source, tool) {
+export function publicMcp(name, native, source, tool) {
+  // A file may hold a server that is no object.
+  const entry = record(native) ? native : {};
   let origin = "";
   try {
     origin = new URL(entry.url).origin;

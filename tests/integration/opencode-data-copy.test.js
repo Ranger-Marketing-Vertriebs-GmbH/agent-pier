@@ -552,6 +552,22 @@ test("before a reload, what would stop the copy is found", async (t) => {
   assert.deepEqual(listCopies(dataDir), []);
 });
 
+test("a reload during a copy is told of the copy, not of other sessions", async (t) => {
+  const { dataDir, accounts, account } = fixture(t);
+  v1Data(dataDir);
+  const copy = copyBeforeMigration(dataDir);
+  await assert.rejects(
+    accounts.prepareData(
+      account.id,
+      "/usr/local/bin/opencode",
+      accounts.environment(account.id),
+      { check: { others: true, running: true } },
+    ),
+    { message: serverMessages.accounts.openCodeDataCopying, pending: true },
+  );
+  await copy;
+});
+
 test(
   "a reload onto a folder that takes no copy is refused before it",
   { skip: skipRoot },
