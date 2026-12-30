@@ -111,11 +111,23 @@ export const requestCopy = {
     "Always allow saves these rules for this Claude account, in every project:",
   planTitle: "Plan ready for review",
   plan: "Proposed plan",
-  planHint: "Keep planning stops Claude so you can send feedback in chat.",
+  planHint:
+    "Keep planning stops Claude so you can send feedback in chat. With a note, Claude revises the plan right away.",
   planOptions: {
     acceptEdits: "Approve and auto-accept edits",
     approve: "Approve and review each edit",
     keep: "Keep planning",
+  },
+  // Denying with a note the model reads.
+  rejectNote: {
+    open: "Deny with a note",
+    label: "Note for the model",
+    send: "Deny and send note",
+  },
+  planNote: {
+    open: "Keep planning with a note",
+    label: "Feedback on the plan",
+    send: "Send note and keep planning",
   },
   cwd: "Working directory",
   fromAgent: (agent) => `From the ${agent} agent`,

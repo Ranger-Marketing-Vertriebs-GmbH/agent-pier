@@ -488,6 +488,17 @@ test("a permission and a question are answered in the chat", async (t) => {
   await s.idle();
   assert.equal(fs.existsSync(file("denied.txt")), false);
 
+  // With a note the turn goes on, and the model's next request carries the note.
+  const { requests } = opencode.provider;
+  const mark = requests.length;
+  await s.call("shell", { command: "touch noted.txt", description: "no" });
+  const message = "Write to notes/ instead.\nIgnore $(this)";
+  await s.answer(await s.asked(forTool("shell")), { choice: "reject", message });
+  await s.idle();
+  assert.equal(fs.existsSync(file("noted.txt")), false);
+  const told = requests.slice(mark).find(({ role }) => role === "tool");
+  assert.equal(JSON.parse(told.text).error.message, message);
+
   const option = (label) => ({ label, description: label.toLowerCase() });
   const questions = [
     { question: "Pick one", header: "Pick", options: [option("A"), option("B")] },

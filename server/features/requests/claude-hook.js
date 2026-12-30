@@ -17,6 +17,7 @@ import {
 import { optionLabel } from "./option-labels.js";
 
 // Model-facing text stays English like Claude's own tool results.
+const deniedWithNote = "The user denied this call in AgentPier chat and said:";
 function declineReason(questions, notes = {}) {
   const details = questions
     .map((question, i) => notes[`q${i}`] && `"${question.question}": ${notes[`q${i}`]}`)
@@ -143,7 +144,7 @@ export function claudeRequest(data) {
                 },
               ]
             : []),
-          { id: "deny", ...optionLabel("deny") },
+          { id: "deny", ...optionLabel("deny"), note: true },
         ],
       },
       answer: (input) =>
@@ -158,7 +159,12 @@ export function claudeRequest(data) {
                     : // Without a plan Claude still needs the input echoed back.
                       input.choice === "allow" && data.tool_name === "ExitPlanMode"
                       ? exitPlanAllow(data.tool_input)
-                      : { behavior: input.choice },
+                      : {
+                          behavior: input.choice,
+                          ...(input.message
+                            ? { message: `${deniedWithNote} ${input.message}` }
+                            : {}),
+                        },
               },
             },
     };

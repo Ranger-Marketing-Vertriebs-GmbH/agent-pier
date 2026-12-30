@@ -26,6 +26,8 @@ export function requestValue(value) {
         ...(["once", "turn", "session", "persistent"].includes(option.scope)
           ? { scope: option.scope }
           : {}),
+        // The CLI passes a note of the owner's with this option on to the model.
+        ...(option.note === true ? { note: true } : {}),
       };
     });
     if (new Set(result.map((x) => x.id)).size !== result.length) throw invalid();
@@ -91,12 +93,16 @@ export function requestValue(value) {
 export function answerValue(request, input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
   if (request.kind === "permission") {
-    if (
-      !request.options.some((o) => o.id === input.choice) ||
-      input.answers !== undefined
-    )
+    const option = request.options.find((o) => o.id === input.choice);
+    if (!option || input.answers !== undefined) throw invalid();
+    const { message } = input;
+    // Refused where no model would read it, never dropped.
+    if (message !== undefined && (!option.note || !string(message, notesLimit)))
       throw invalid();
-    return { choice: input.choice };
+    return {
+      choice: input.choice,
+      ...(message?.trim() ? { message: message.trim() } : {}),
+    };
   }
   if (input.choice !== undefined) throw invalid();
   const notes = notesValue(request, input.notes);

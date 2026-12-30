@@ -111,11 +111,23 @@ export const requestCopy = {
     "Dauerhaft erlauben speichert diese Regeln für diesen Claude-Account, in allen Projekten:",
   planTitle: "Plan zur Freigabe",
   plan: "Vorgeschlagener Plan",
-  planHint: "Weiter planen hält Claude an, damit du im Chat Feedback geben kannst.",
+  planHint:
+    "Weiter planen hält Claude an, damit du im Chat Feedback geben kannst. Mit einer Notiz überarbeitet Claude den Plan sofort.",
   planOptions: {
     acceptEdits: "Annehmen, Änderungen automatisch erlauben",
     approve: "Annehmen, Änderungen einzeln freigeben",
     keep: "Weiter planen",
+  },
+  // Ablehnen mit einer Notiz, die das Modell liest.
+  rejectNote: {
+    open: "Mit Notiz ablehnen",
+    label: "Notiz an das Modell",
+    send: "Ablehnen und Notiz senden",
+  },
+  planNote: {
+    open: "Mit Notiz weiter planen",
+    label: "Feedback zum Plan",
+    send: "Notiz senden und weiter planen",
   },
   cwd: "Arbeitsverzeichnis",
   fromAgent: (agent) => `Vom Agenten ${agent}`,

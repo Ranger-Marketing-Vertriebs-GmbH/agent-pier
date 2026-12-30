@@ -17,8 +17,8 @@ const skip = !enabled
   ? "set AGENTPIER_CLI_HOOK_CONTRACT=1 to run the installed Claude Code against a mock API"
   : !claude && "claude is not installed";
 const key = "sk-ant-api03-agentpier-contract-mock-0000000000000000000000";
-const permissionModule = new URL(
-  "../../server/features/requests/claude-permission.js",
+const hookModule = new URL(
+  "../../server/features/requests/claude-hook.js",
   import.meta.url,
 ).href;
 
@@ -33,7 +33,7 @@ async function until(read, accept, timeout = 30000, context = () => "") {
   assert.fail(`timed out; last value ${JSON.stringify(value)}\n${context()}`);
 }
 
-function planSession(t, choice) {
+function hookSession(t, input, tool) {
   // Hooks run in the order they were added: stop Claude before its HOME goes.
   const stops = [];
   t.after(async () => {
@@ -57,10 +57,10 @@ function planSession(t, choice) {
     hook,
     [
       `import fs from "node:fs";`,
-      `import { planRequest } from ${JSON.stringify(permissionModule)};`,
+      `import { claudeRequest } from ${JSON.stringify(hookModule)};`,
       `const data = JSON.parse(fs.readFileSync(0, "utf8"));`,
       `fs.writeFileSync(${JSON.stringify(path.join(cwd, "hook-input.json"))}, JSON.stringify(data));`,
-      `const answer = planRequest(data)?.answer({ choice: ${JSON.stringify(choice)} });`,
+      `const answer = claudeRequest(data)?.answer(${JSON.stringify(input)});`,
       `process.stdout.write(JSON.stringify(answer ?? {}));`,
     ].join("\n"),
   );
@@ -70,7 +70,7 @@ function planSession(t, choice) {
       hooks: {
         PermissionRequest: [
           {
-            matcher: "ExitPlanMode",
+            matcher: tool,
             hooks: [{ type: "command", command: `node ${shellQuote(hook)}` }],
           },
         ],
@@ -80,9 +80,13 @@ function planSession(t, choice) {
   return { ctx, cwd, project, stops };
 }
 
-async function runPlan(t, choice) {
-  const { ctx, cwd, project, stops } = planSession(t, choice);
-  const api = await anthropicMock();
+async function runClaude(
+  t,
+  input,
+  { tool = "ExitPlanMode", mode = "plan", prompt = "PLANEXIT please", bash } = {},
+) {
+  const { ctx, cwd, project, stops } = hookSession(t, input, tool);
+  const api = await anthropicMock({ command: bash });
   t.after(() => api.close());
   const env = {
     ...ctx.env,
@@ -105,7 +109,7 @@ async function runPlan(t, choice) {
     ...Object.entries(env).map(([name, value]) => `${name}=${value}`),
     claude,
     "--permission-mode",
-    "plan",
+    mode,
     "--model",
     "claude-sonnet-4-5",
   ]
@@ -134,10 +138,10 @@ async function runPlan(t, choice) {
     await new Promise((resolve) => setTimeout(resolve, 500));
   });
   const screen = () => tmux("capture-pane", "-p", "-t", "plan");
-  await until(screen, (text) => /plan mode on/i.test(text));
-  tmux("send-keys", "-t", "plan", "-l", "PLANEXIT please");
+  await until(screen, (text) => /plan mode on|\? for shortcuts/i.test(text));
+  tmux("send-keys", "-t", "plan", "-l", prompt);
   tmux("send-keys", "-t", "plan", "Enter");
-  // The model's next request carries the ExitPlanMode result.
+  // The model's next request carries the tool's result.
   const blocks = () =>
     api.requests
       .flatMap((request) => request.messages ?? [])
@@ -150,7 +154,7 @@ async function runPlan(t, choice) {
     until(
       () => {
         const call = blocks().find(
-          (block) => block.type === "tool_use" && block.name === "ExitPlanMode",
+          (block) => block.type === "tool_use" && block.name === tool,
         );
         return blocks().find(
           (block) => block.type === "tool_result" && block.tool_use_id === call?.id,
@@ -182,7 +186,7 @@ for (const [choice, mode] of [
     `the ${choice} plan answer leaves plan mode without Claude's own dialog`,
     { skip, timeout: 120000 },
     async (t) => {
-      const run = await runPlan(t, choice);
+      const run = await runClaude(t, { choice });
       const input = await run.hookInput();
       assert.equal(input.tool_name, "ExitPlanMode");
       assert.equal(input.tool_input.plan, "# Plan\n\n1. Write the file");
@@ -202,11 +206,50 @@ test(
   "the keep-planning answer stays in plan mode",
   { skip, timeout: 120000 },
   async (t) => {
-    const { hookInput, screen } = await runPlan(t, "keep");
+    const { hookInput, screen } = await runClaude(t, { choice: "keep" });
     assert.equal((await hookInput()).tool_name, "ExitPlanMode");
     // The deny interrupts the turn: Claude waits for feedback, still planning.
     const after = await until(screen, (value) => /Rejected Claude's plan/.test(value));
     assert.match(after, /plan mode on/i);
     assert.doesNotMatch(after, /Ready to code\?/);
+  },
+);
+
+test(
+  "a note on a plan reaches Claude, which goes on planning",
+  { skip, timeout: 120000 },
+  async (t) => {
+    const { result, screen } = await runClaude(t, {
+      choice: "keep",
+      message: "Add a rollback step",
+    });
+    const denied = await result();
+    assert.equal(denied.is_error, true);
+    assert.match(text(denied), /The user said: Add a rollback step/);
+    // The turn went on: the mock answered the result.
+    const after = await until(screen, (value) => /Hello from the mock/.test(value));
+    assert.match(after, /plan mode on/i);
+  },
+);
+
+test(
+  "a note on a denied call reaches Claude as the reason",
+  { skip, timeout: 120000 },
+  async (t) => {
+    const options = {
+      tool: "Bash",
+      mode: "default",
+      prompt: "BGRUN please",
+      bash: "touch denied.txt",
+    };
+    const { result, screen } = await runClaude(
+      t,
+      { choice: "deny", message: "Use the test database" },
+      options,
+    );
+    const denied = await result();
+    assert.equal(denied.is_error, true);
+    assert.match(text(denied), /in AgentPier chat and said: Use the test database/);
+    await until(screen, (value) => /Hello from the mock/.test(value));
   },
 );

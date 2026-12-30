@@ -71,7 +71,8 @@ function permissionView({ action, resources, save = [], metadata = {} }, shell =
       ...(save.length
         ? [{ id: "always", ...optionLabel("always"), scope: "persistent" }]
         : []),
-      { id: "reject", ...optionLabel("deny") },
+      // With a note the turn goes on and the model reads it; without one it ends.
+      { id: "reject", ...optionLabel("deny"), note: true },
     ],
   };
 }

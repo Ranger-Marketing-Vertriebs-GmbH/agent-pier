@@ -1,10 +1,12 @@
-import React from "react";
+import React, { useState } from "react";
 import api from "../../lib/api.js";
 import useAsyncAction from "../../lib/useAsyncAction.js";
+import Button from "../../components/Button.jsx";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { requestCopy as copy } from "../../lib/i18n/messages/requests.js";
 import QuestionDialog from "./QuestionDialog.jsx";
 import ClaudePlan from "./ClaudePlan.jsx";
+import RejectNote from "./RejectNote.jsx";
 import { touchRequest, settleNotice } from "./request-interaction.js";
 import { isCodingCli, cliDefinition } from "../../../server/features/clis/catalog.js";
 import "./requests.css";
@@ -12,6 +14,7 @@ import "./requests.css";
 const handoffSource = (source) =>
   isCodingCli(source) && cliDefinition(source).capabilities.requestHandoff;
 export default function NativeRequest({ request, updated, openTerminal }) {
+  const [note, setNote] = useState({ open: false, text: "" });
   const action = useAsyncAction(),
     pending = request.status === "pending",
     // After an uncertain delivery the answer may not have arrived; the
@@ -31,6 +34,7 @@ export default function NativeRequest({ request, updated, openTerminal }) {
     alwaysRules = claudeApproval
       ? request.options?.find((option) => option.id === "always")?.description
       : undefined,
+    noteOption = request.options?.find((option) => option.note),
     startupCopy = startup
       ? copy.startup[request.subject?.dialog] || copy.startup.unknown
       : null,
@@ -149,6 +153,26 @@ export default function NativeRequest({ request, updated, openTerminal }) {
               {option.scope && <small>{copy.scopes[option.scope] || option.scope}</small>}
             </button>
           ))}
+          {/* Only where the CLI passes the note on to the model. */}
+          {noteOption && (
+            <Button
+              aria-expanded={note.open}
+              disabled={action.busy}
+              onClick={() => setNote({ ...note, open: !note.open })}
+            >
+              {(plan ? copy.planNote : copy.rejectNote).open}
+            </Button>
+          )}
+          {noteOption && note.open && (
+            <RejectNote
+              plan={Boolean(plan)}
+              busy={action.busy}
+              text={note.text}
+              onChange={(text) => setNote({ ...note, text })}
+              send={(message) => answer({ choice: noteOption.id, message })}
+              onInteract={() => touchRequest(request)}
+            />
+          )}
         </div>
       ) : null}
       {request.kind === "question" && (

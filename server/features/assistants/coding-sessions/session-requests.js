@@ -31,8 +31,10 @@ export async function listPrompts(w, ctx, input) {
     kind: e.kind,
     presentation: e.presentation ?? null,
     revision: e.revision,
-    // Remembering an approval is the owner's choice alone (request-broker.js).
-    options: (e.options ?? []).filter((option) => !option.remember),
+    // Remembering an approval and a note with a denial are the owner's alone.
+    options: (e.options ?? [])
+      .filter((option) => !option.remember)
+      .map(({ note: _note, ...option }) => option),
     questions: e.questions ?? [],
     subject: e.subject ?? null,
     escalated: !!w.store.byKey(escalationKey(record.sessionId, e.id)),
