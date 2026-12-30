@@ -66,5 +66,7 @@ export function followAccountWrites(services, hub) {
     services.accountAuthStatus.forget?.();
     hub.invalidate("account.auth");
     hub.invalidate("account.opencodeCopies");
+    // An account marked as sandboxed, renamed or removed.
+    hub.invalidate("account.heldExtensions");
   });
 }

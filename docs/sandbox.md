@@ -876,7 +876,7 @@ the sign-in state and to read history. Those runs must not run what a session wr
 
 - **OpenCode** runs the plugins and local MCP commands of the account's and the
   project's configuration even for `auth list` (measured with 2.7.0). The sign-in state,
-  the session list and the export therefore run with an empty configuration folder
+  the session list and the history server therefore run with an empty configuration folder
   (`<dataDir>/opencode-no-config`, granted to no session) and without the project's
   configuration. Cache, data and state stay the account's: packages, plugins, programs,
   a `bunfig.toml`, a `.env` and a configuration planted there, in `~/.opencode` and in
@@ -900,13 +900,18 @@ check this with the real CLIs.
 An action you take on an account in AgentPier (sign in, install a plugin) runs the CLI
 with the account's own configuration, like an unsandboxed session.
 
-**Other accounts.** Two ways lead from one account to the others. Both are features, not
-gaps a sandbox closes: `~/.claude/plugins/data` is writable for every sandboxed Claude
-Code session of a managed account ([above](#what-claude-code-and-codex-need-in-a-sandbox)),
-and the [shared CLI extensions](shared-cli-extensions.md) copy MCP servers and plugin
-settings from one account's configuration to the CLI's own profile and the other
-accounts. An MCP server a sandboxed session adds to its account can so start in a session
-of another account.
+**Other accounts.** The [shared CLI extensions](shared-cli-extensions.md) copy MCP servers,
+plugin settings and marketplaces between the accounts of a CLI. An account in which a
+sandboxed session has run is left out of that in one direction: it still gets the shared
+extensions, but what is added or changed in it reaches neither the CLI's own profile nor
+another account until you take it over
+([Accounts with sandboxed sessions](shared-cli-extensions.md#accounts-with-sandboxed-sessions)).
+Of `~/.claude/plugins/data` a sandboxed Claude Code session may write only the folders of
+AgentPier's own plugins ([above](#what-claude-code-and-codex-need-in-a-sandbox)).
+
+This does not cover a sandbox that may write the shared profile itself: a session of the
+**local** account, or a profile that grants the CLI's own folder (`~/.claude`,
+`~/.codex`, `~/.config/opencode`), as some published nono profiles do.
 
 **Programs every account uses.** The CLIs AgentPier installed (`<dataDir>/clis`), the hook
 dispatcher (`request-runtime`), the launch files in `requests/<session id>` and the plugin

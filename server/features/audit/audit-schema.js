@@ -14,7 +14,7 @@ import { sessionTalkAuditDetails } from "./audit-session-talk-details.js";
 import { requestAuditDetails } from "./audit-request-details.js";
 import { hookAuditDetails } from "./audit-hook-details.js";
 import { storageAuditDetails } from "./audit-storage-details.js";
-import { SCAN_RULES, SCAN_VERDICTS } from "../extensions/skill-scan.js";
+import { extensionAuditDetails } from "./audit-extension-details.js";
 import { resources, verbs } from "./audit-vocabulary.js";
 import { mailAuditDetails } from "./audit-mail-details.js";
 import { agentProjectAuditDetails } from "./audit-agent-project-details.js";
@@ -210,6 +210,8 @@ export function auditEvent(input) {
       "talk",
       "speech-output",
       "skill-import",
+      // An entry of a sandboxed account taken over or discarded (held-extensions.js).
+      "held-extension",
       // A catalog skill for agents (agent-skill-catalog.js): ids and counts only.
       "catalog-skill",
       "spec",
@@ -530,19 +532,7 @@ export function auditEvent(input) {
         )
         .map(({ projectId, from, to }) => ({ projectId, from, to }));
   }
-  // A skill import names the scan verdict, how it arrived and the rules that found
-  // something (skill-scan.js); never a path, excerpt or file content.
-  if (input.resourceType === "extension") {
-    if (SCAN_VERDICTS.includes(details.verdict)) event.details.verdict = details.verdict;
-    if (["zip", "skill-md", "github"].includes(details.importKind))
-      event.details.importKind = details.importKind;
-    if (Array.isArray(details.scanRules))
-      event.details.scanRules = SCAN_RULES.filter((rule) =>
-        details.scanRules.includes(rule),
-      );
-    // A catalog update that needed the override of a blocking rule.
-    if (details.overridden === true) event.details.overridden = true;
-  }
+  if (input.resourceType === "extension") extensionAuditDetails(details, event);
   // How a lead's team acted: routines, follow-up writes, shared folders.
   if (input.resourceType === "assistant") {
     teamAuditDetails(details, event, auditId);

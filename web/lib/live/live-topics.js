@@ -495,6 +495,13 @@ export const liveTopics = Object.freeze({
     path: (id) => `/accounts/${encodeURIComponent(id)}/opencode-copies`,
     interval: 30000,
   }),
+  // What sandboxed accounts of a CLI hold back from the shared extensions; pushed on
+  // AgentPier's writes and sampled by the server, as a CLI writes its files itself.
+  "account.heldExtensions": Object.freeze({
+    mode: "state",
+    path: (id) => `/accounts/${encodeURIComponent(id)}/extensions/held`,
+    interval: 30000,
+  }),
   // A restricted user's app (server live-me-topics.js): each value is what her own
   // /api/me route answers.
   "me.agents": Object.freeze({ mode: "state", path: () => "/me/agents", interval: 5000 }),

@@ -67,7 +67,10 @@ import {
   watchMemoryWrites,
   watchProjectWrites,
 } from "../features/memory/live-topics.js";
-import { openCodeCopiesTopic } from "../features/accounts/live-copy-topics.js";
+import {
+  heldExtensionsTopic,
+  openCodeCopiesTopic,
+} from "../features/accounts/live-copy-topics.js";
 import {
   accountAuthTopic,
   followAccountWrites,
@@ -180,6 +183,7 @@ export function createLiveHub(services, options = {}) {
   hub.define(ticketRulesTopic(services));
   hub.define(accountAuthTopic(services));
   hub.define(openCodeCopiesTopic(services));
+  hub.define(heldExtensionsTopic(services));
   followAccountWrites(services, hub);
   // A restricted user's own topics, each scoped to her (route-access.js userTopics).
   for (const topic of meTopics(services)) hub.define(topic);
