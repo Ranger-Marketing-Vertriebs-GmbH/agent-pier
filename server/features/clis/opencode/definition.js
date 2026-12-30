@@ -55,6 +55,8 @@ const definition = {
   configFormat: "jsonc",
   // OpenCode 2 keeps the MCP servers in `mcp.servers` (mcp-section.js).
   mcpServersKey: "servers",
+  // The key by which an MCP entry turns itself off, besides `enabled: false`.
+  mcpDisabledKey: "disabled",
   // The file a binding from Connections › MCP servers writes: the built-in local
   // profile, i.e. the owner's own home configuration that every account shares.
   mcpHomeConfig: "~/.config/opencode/opencode.json",
