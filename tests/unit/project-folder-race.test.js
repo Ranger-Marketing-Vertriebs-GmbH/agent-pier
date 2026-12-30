@@ -95,6 +95,21 @@ for (const [kind, name, directory] of [
   });
 }
 
+// The latest moment there is: every check has passed, the call itself comes next.
+test("a parent swapped with the unlink itself never loses an outside file", async (t) => {
+  const f = fixture(t);
+  const target = localRoot({ root: f.root, raw: "", write: true });
+  const restore = swapOn(t, f, "unlink");
+  const outcome = await settle(removeLocal(target, "sub/notes.txt"));
+  assert.equal(restore(), true);
+  assert.ok(
+    fs.existsSync(path.join(f.outside, "notes.txt")),
+    "the outside file survives",
+  );
+  assert.equal(fs.existsSync(path.join(f.sub, "notes.txt")), !linux);
+  if (!linux) assert.ok(refused(outcome.error), String(outcome.error));
+});
+
 test("a folder listing never shows names from a folder swapped in after the check", async (t) => {
   const f = fixture(t);
   const restore = swapOn(t, f, "readdir");

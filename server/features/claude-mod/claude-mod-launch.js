@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTree } from "../../lib/remove-tree.js";
 import { isCliVersion } from "../tools/cli-version.js";
 
 export const claudeBridgeName = "agentpier-bridge";
@@ -17,7 +18,7 @@ export async function addClaudeBridge(broker, id, { launch, args, env }) {
   if (!isCliVersion(launch.cliVersion)) return [];
   // Validated and kept inside the broker's directory before anything is removed.
   const directory = broker.sessionPath(id, ".claude-bridge");
-  await fs.rm(directory, { recursive: true, force: true });
+  await removeTree(path.dirname(directory), path.basename(directory));
   for (const folder of [".claude-plugin", "hooks"])
     await fs.mkdir(path.join(directory, folder), { recursive: true, mode: 0o700 });
   const write = (file, content) =>

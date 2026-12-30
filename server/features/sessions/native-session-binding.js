@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { removeTree, removeTreeSync } from "../../lib/remove-tree.js";
 import { problem } from "../../lib/storage.js";
 import { providerId } from "../chat/provider-history.js";
 import {
@@ -25,7 +26,7 @@ import {
 import { maxReplyText, pushNative } from "../requests/native-push.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
-import { ownFolder, removeSessionTree, sessionFolder } from "./session-own-folder.js";
+import { ownFolder, sessionFolder } from "./session-own-folder.js";
 import {
   activityPath,
   claimNativeSession,
@@ -84,7 +85,7 @@ export class NativeSessionBinding {
     for (const file of [flat, receiptPath(flat), activityPath(flat)])
       fs.rmSync(file, { force: true });
     for (const plugin of [`${id}.claude`, `${id}.claude-activity`, `${id}.claude-stream`])
-      fs.rmSync(path.join(this.directory, plugin), { recursive: true, force: true });
+      removeTreeSync(this.directory, plugin);
     fs.rmSync(path.join(this.directory, `${id}.tui.json`), { force: true });
   }
   async prepare({ id, account, cwd, launch, purpose, replace = false } = {}) {
@@ -265,7 +266,7 @@ export class NativeSessionBinding {
     try {
       if (!validId(id)) return;
       this.discardShared(id);
-      await removeSessionTree(ownFolder(this.directory, id));
+      await removeTree(this.directory, id);
     } catch {}
   }
 }

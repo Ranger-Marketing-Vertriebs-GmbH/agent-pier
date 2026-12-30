@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { removeTreeSync } from "../../lib/remove-tree.js";
 import { problem } from "../../lib/storage.js";
 import {
   trustedIdentities,
@@ -189,7 +190,7 @@ export class AgentBus {
     } catch (error) {
       this.broker.revoke(id);
       try {
-        fs.rmSync(path.join(home, "adapters", id), { recursive: true, force: true });
+        removeTreeSync(path.join(home, "adapters"), id);
       } catch {}
       throw error;
     }
@@ -295,10 +296,7 @@ export class AgentBus {
       return;
     this.broker.revoke(id);
     fs.rmSync(path.join(home, "launches", `${id}.json`), { force: true });
-    fs.rmSync(path.join(home, "adapters", id), {
-      recursive: true,
-      force: true,
-    });
+    removeTreeSync(path.join(home, "adapters"), id);
   }
   async messages(projectId, { page = 1 } = {}) {
     if (

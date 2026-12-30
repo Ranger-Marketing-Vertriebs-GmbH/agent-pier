@@ -16,6 +16,7 @@ import { vaultLaunchInputs } from "../providers/vault-launch.js";
 import { withLoopbackNoProxy } from "../providers/adapter-launch.js";
 import { addGrant } from "../nono/sandbox-grants.js";
 import { cleanEnvironment } from "../../lib/clean-environment.js";
+import { removeTreeSync } from "../../lib/remove-tree.js";
 import { resolveShell, shellExecutable } from "../../lib/user-shell.js";
 import {
   cliVersions,
@@ -320,7 +321,7 @@ export class AccountStore {
     const dir = this.profile(id);
     // The keychain item is named after this folder, so nothing else would find it.
     this.logins?.forget(this.get(id), dir);
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeTreeSync(path.dirname(dir), path.basename(dir));
     this.accounts = this.accounts.filter((a) => a.id !== id);
     this.save();
   }

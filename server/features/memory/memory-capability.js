@@ -2,6 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import { removeTreeSync } from "../../lib/remove-tree.js";
 import {
   failure,
   identifier,
@@ -79,5 +80,5 @@ export function revokeCapability(memory, id) {
     if (error.code === "ENOENT") return;
     throw error;
   }
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTreeSync(path.dirname(folder), id);
 }

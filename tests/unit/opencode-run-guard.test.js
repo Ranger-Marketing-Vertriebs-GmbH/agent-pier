@@ -91,7 +91,6 @@ const runners = {
   "features/operations/doctor.js": { unpack: "unpackEnvironment(this.dataDir)" }, // `--version`
   "features/sessions/native-session-process.js": {}, // Codex only, reads
   "features/sessions/session-activity.js": {}, // process list
-  "features/sessions/session-own-folder.js": {}, // chmod
   "features/tools/cli-version.js": { unpack: host }, // `--version` migrates nothing
   "features/tools/native-installer.js": { unpack: installer }, // installers, `--version`
   "features/tools/rea-checks.js": {}, // REA

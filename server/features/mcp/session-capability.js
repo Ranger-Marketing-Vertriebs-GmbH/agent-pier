@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { removeTreeSync } from "../../lib/remove-tree.js";
 import { readJSON, problem } from "../../lib/storage.js";
 import { safePath } from "../extensions/mcp-config.js";
 
@@ -43,7 +44,7 @@ export function revokeSessionMcp(dataDir, id) {
     grantDirectory(dataDir, id),
   ]) {
     safePath(directory, dataDir);
-    fs.rmSync(directory, { recursive: true, force: true });
+    removeTreeSync(path.dirname(directory), id);
   }
 }
 /** A session's capability record as the server keeps it, or throws. */

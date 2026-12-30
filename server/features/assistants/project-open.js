@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import path from "node:path";
+import { entryPath, escaped, unlinkedPath } from "../../lib/held-folder.js";
 
 /*
  * Opens a resolved path inside a project folder so that no link on the way is
@@ -23,8 +23,6 @@ const darwin = process.platform === "darwin";
 
 const flagsFor = (flags) =>
   darwin ? (flags & ~O_NOFOLLOW) | O_NOFOLLOW_ANY : flags | O_NOFOLLOW;
-const escaped = () =>
-  Object.assign(new Error("Path left the folder."), { code: "ELOOP" });
 
 // The path the descriptor refers to, or null when it is not readable.
 function openedPath(fd) {
@@ -84,6 +82,8 @@ async function openFolder(folder) {
   }
 }
 
+const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
+
 // The folder's identity (dev/ino), opened again without following any link.
 async function folderIdentity(folder) {
   const handle = await openFolder(folder);
@@ -101,37 +101,64 @@ async function folderIdentity(folder) {
  * - Linux: `/proc/self/fd/<fd>/<name>`. The kernel resolves the descriptor's link to
  *   the opened folder itself, so a folder on the way swapped for a link after the
  *   open changes nothing: the call still names the entry in the opened folder.
- * - macOS has no such path and Node no unlinkat: `at` opens the folder again
- *   (O_NOFOLLOW_ANY) and returns the plain path only while it is still the same
- *   folder (dev/ino); after `act` the folder is checked once more. A swap seen by
- *   either check is refused (ELOOP). This narrows the race to the instant between
- *   the last check and the call using the path; it does not close it.
+ * - macOS: `at` opens the folder again and returns a path only while it is still the
+ *   same folder (dev/ino); after `act` the folder is checked once more. A swap seen by
+ *   either check is refused (ELOOP). For a swap between the last check and the call,
+ *   the path itself refuses links (`unlinkedPath`, held-folder.js); only a macOS
+ *   release without such paths leaves that instant open.
  * A folder that is a link when opened is refused (ELOOP) on both platforms.
  * `folder` must be a real path, `name` a single entry name.
  */
 export async function inFolder(folder, act) {
   const handle = await openFolder(folder);
-  const entry = (base, name) => {
-    if (name.includes("/") || name === "." || name === "..") throw escaped();
-    return name ? path.join(base, name) : base;
-  };
   try {
     if (!darwin) {
       const base = `/proc/self/fd/${handle.fd}`;
-      return await act(async (name = "") => entry(base, name));
+      return await act(async (name) => entryPath(base, name));
     }
     const opened = await handle.stat();
     const check = async () => {
-      const now = await folderIdentity(folder);
-      if (now.dev !== opened.dev || now.ino !== opened.ino) throw escaped();
+      if (!same(await folderIdentity(folder), opened)) throw escaped();
     };
-    const result = await act(async (name = "") => {
+    const result = await act(async (name) => {
       await check();
-      return entry(folder, name);
+      return entryPath(unlinkedPath(folder), name);
     });
     await check();
     return result;
   } finally {
     await handle.close();
+  }
+}
+
+function openFolderSync(folder) {
+  try {
+    return openInsideSync(folder, O_RDONLY | O_DIRECTORY);
+  } catch (error) {
+    if (error.code === "ENOTDIR" && isLink(folder)) throw escaped();
+    throw error;
+  }
+}
+
+/** inFolder for synchronous callers: `at(name)` as there, until `close()`. */
+export function holdFolderSync(folder) {
+  const fd = openFolderSync(folder);
+  const close = () => fs.closeSync(fd);
+  try {
+    if (!darwin) return { at: (name) => entryPath(`/proc/self/fd/${fd}`, name), close };
+    const opened = fs.fstatSync(fd);
+    const at = (name) => {
+      const again = openFolderSync(folder);
+      try {
+        if (!same(fs.fstatSync(again), opened)) throw escaped();
+      } finally {
+        fs.closeSync(again);
+      }
+      return entryPath(unlinkedPath(folder), name);
+    };
+    return { at, close };
+  } catch (error) {
+    close();
+    throw error;
   }
 }

@@ -10,7 +10,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { backup, DatabaseSync } from "node:sqlite";
 import { serverMessages } from "../../../lib/i18n/de.js";
+import { removeTree } from "../../../lib/remove-tree.js";
 import { problem } from "../../../lib/storage.js";
+import { inFolder, openInside } from "../../assistants/project-open.js";
 import { safePath } from "../../plugins/plugin-schema.js";
 import { dataRoot } from "./profile.js";
 
@@ -190,30 +192,56 @@ export function listCopies(dataDir) {
   }
 }
 
+/**
+ * Removes a copy, finished or not. A managed account's sessions can write the folder it
+ * lies in: `boundary` is the account's folder, which none of them can replace.
+ */
+const removeCopy = (folder, boundary = path.dirname(folder)) =>
+  removeTree(boundary, path.relative(boundary, folder));
+
 /** Deletes the copy `name`, one `listCopies` returned. */
-export async function deleteCopy(dataDir, name) {
+export async function deleteCopy(dataDir, name, { boundary } = {}) {
   const found = listCopies(dataDir).find((copy) => copy.name === name);
   if (!found) throw problem(serverMessages.accounts.openCodeDataCopyNotFound, 404);
   try {
-    await fsp.rm(found.path, { recursive: true, force: true });
+    await removeCopy(found.path, boundary);
   } catch (error) {
     throw refusal(error);
   }
   changed();
 }
 
-/** Owner-only modes for the whole copy; returns the bytes of its files. */
+/** `act` on the entry `file` as opened, never on what a link there names. */
+async function opened(file, act) {
+  // Not waiting for the other end of a pipe.
+  const handle = await openInside(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    return await act(handle);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Owner-only modes for the whole copy; returns the bytes of its files. `folder` is a
+ * real path. The account's sessions may be changing the tree: modes change only on
+ * what was opened without following a link.
+ */
 async function secure(folder) {
-  await fsp.chmod(folder, 0o700);
+  await opened(folder, (handle) => handle.chmod(0o700));
   let bytes = 0;
-  for (const entry of await fsp.readdir(folder, { withFileTypes: true })) {
+  const entries = await inFolder(folder, async (at) =>
+    fsp.readdir(await at(), { withFileTypes: true }),
+  );
+  for (const entry of entries) {
     const target = path.join(folder, entry.name);
     if (entry.isDirectory()) bytes += await secure(target);
-    else if (entry.isFile()) {
-      const { mode, size } = await fsp.stat(target);
-      await fsp.chmod(target, (mode & 0o700) | 0o400);
-      bytes += size;
-    }
+    else if (entry.isFile())
+      bytes += await opened(target, async (handle) => {
+        const { mode, size } = await handle.stat();
+        await handle.chmod((mode & 0o700) | 0o400);
+        return size;
+      });
   }
   return bytes;
 }
@@ -265,7 +293,7 @@ async function lock(dataDir) {
   return null;
 }
 
-async function lockedCopy(dataDir) {
+async function lockedCopy(dataDir, boundary) {
   const before = fingerprint(dataDir);
   const parent = path.dirname(dataDir);
   let temporary = null;
@@ -278,11 +306,11 @@ async function lockedCopy(dataDir) {
     if (done) return shown(done);
     for (const entry of entries(parent))
       if (entry.name.startsWith(partialPrefix(dataDir)))
-        await fsp.rm(path.join(parent, entry.name), { recursive: true, force: true });
+        await removeCopy(path.join(parent, entry.name), boundary);
     temporary = path.join(parent, `${partialPrefix(dataDir)}${randomUUID()}`);
     await fsp.mkdir(temporary, { mode: 0o700 });
     await write(dataDir, db, temporary);
-    const bytes = await secure(temporary);
+    const bytes = await secure(await fsp.realpath(temporary));
     // Closing folds the WAL into the database: only now is its state settled.
     db.close();
     open = false;
@@ -300,7 +328,7 @@ async function lockedCopy(dataDir) {
     return { name: path.basename(target), path: target, ...record };
   } finally {
     if (open) db.close();
-    if (temporary) await fsp.rm(temporary, { recursive: true, force: true });
+    if (temporary) await removeCopy(temporary, boundary);
   }
 }
 
@@ -359,7 +387,7 @@ export function copyBeforeMigration(dataDir, { boundary } = {}) {
     job = (async () => {
       try {
         confine(key, boundary);
-        const copy = await lockedCopy(key);
+        const copy = await lockedCopy(key, boundary);
         forget(key);
         return copy;
       } catch (error) {

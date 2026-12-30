@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import path from "node:path";
+import { removeTreeSync } from "../../lib/remove-tree.js";
 import {
   accountAttachmentDirectory,
   attachmentDirectory,
@@ -51,6 +53,6 @@ export function grantAttachmentAccess({
  * it is shared across that account's sessions and still valid.
  */
 export function discardAttachmentAccess(attachments) {
-  if (attachments?.directory)
-    fs.rmSync(attachments.directory, { recursive: true, force: true });
+  const directory = attachments?.directory;
+  if (directory) removeTreeSync(path.dirname(directory), path.basename(directory));
 }
