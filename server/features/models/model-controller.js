@@ -81,21 +81,39 @@ export class ModelController {
       throw problem(serverMessages.models.providerContextAtStartup, 409);
     }
   }
-  read(id) {
-    return this.sessions.control(
+  /**
+   * Runs `native(tx)` under the lock all sessions share, or `remote(api, session)` for
+   * a CLI with a model API: only its session is read under the lock, as its server may
+   * take seconds to answer.
+   */
+  async control(id, { native, remote }, options) {
+    let call = null;
+    const result = await this.sessions.control(
       id,
       async (tx) => {
         const api = this.apis[tx.session.tool];
-        const state = api
-          ? await api.state(tx.session)
-          : this.state(id, tx.session.tool, await tx.screen());
-        if (!tx.session.provider) return state;
-        return {
-          ...state,
-          configuration: tx.session.provider,
-          modelChangeRequiresRestart:
-            tx.session.provider.modelChangeRequiresRestart === true,
-        };
+        if (!api) return native(tx);
+        call = () => remote(api, tx.session);
+      },
+      options,
+    );
+    return call ? call() : result;
+  }
+  read(id) {
+    const shown = ({ provider }, state) =>
+      provider
+        ? {
+            ...state,
+            configuration: provider,
+            modelChangeRequiresRestart: provider.modelChangeRequiresRestart === true,
+          }
+        : state;
+    return this.control(
+      id,
+      {
+        native: async (tx) =>
+          shown(tx.session, this.state(id, tx.session.tool, await tx.screen())),
+        remote: async (api, session) => shown(session, await api.state(session)),
       },
       { allowStopped: true },
     );
@@ -118,10 +136,13 @@ export class ModelController {
     return raw;
   }
   open(id) {
-    return this.sessions.control(id, async (tx) => {
+    const remote = (api, session) => {
+      this.assertModelChangeAllowed(session);
+      return api.open(session);
+    };
+    const native = async (tx) => {
       this.assertModelChangeAllowed(tx.session);
       const tool = tx.session.tool;
-      if (this.apis[tool]) return this.apis[tool].open(tx.session);
       const resized = tool === "claude" && (await tx.prepareModelPicker?.());
       const raw = resized
         ? await this.wait(tx, (menu, screen) => !!menu || modelPromptReady(tool, screen))
@@ -150,7 +171,8 @@ export class ModelController {
       );
       if (!result.picker) result.notice = serverMessages.models.nativePickerNotRecognized;
       return result;
-    });
+    };
+    return this.control(id, { native, remote });
   }
   /**
    * Opens a collapsed "More models" row so the chat lists every model: arrows to
@@ -214,10 +236,13 @@ export class ModelController {
     return screen;
   }
   select(id, { token, optionId } = {}) {
-    return this.sessions.control(id, async (tx) => {
+    const remote = (api, session) => {
+      this.assertModelChangeAllowed(session);
+      return api.select(session, { token, optionId });
+    };
+    const native = async (tx) => {
       this.assertModelChangeAllowed(tx.session);
       const tool = tx.session.tool;
-      if (this.apis[tool]) return this.apis[tool].select(tx.session, { token, optionId });
       let raw = await tx.screen();
       let menu = parseModelPicker(tool, raw);
       if (!menu || typeof token !== "string" || menu.signature !== token)
@@ -265,12 +290,12 @@ export class ModelController {
             (!!next || modelPromptReady(tool, screen)),
         ),
       );
-    });
+    };
+    return this.control(id, { native, remote });
   }
   cancel(id, { token } = {}) {
-    return this.sessions.control(id, async (tx) => {
-      const api = this.apis[tx.session.tool];
-      if (api) return api.cancel(tx.session, { token });
+    const remote = (api, session) => api.cancel(session, { token });
+    const native = async (tx) => {
       const raw = await tx.screen();
       const menu = parseModelPicker(tx.session.tool, raw);
       if (!menu || menu.signature !== token)
@@ -284,13 +309,16 @@ export class ModelController {
       );
       // Esc in a reasoning list leads back to the model list.
       return this.state(id, tx.session.tool, await this.reveal(id, tx, shown));
-    });
+    };
+    return this.control(id, { native, remote });
   }
   search(id, { token, query } = {}) {
-    return this.sessions.control(id, async (tx) => {
+    const remote = (api, session) => {
+      this.assertModelChangeAllowed(session);
+      return api.search(session, { token, query });
+    };
+    const native = async (tx) => {
       this.assertModelChangeAllowed(tx.session);
-      const api = this.apis[tx.session.tool];
-      if (api) return api.search(tx.session, { token, query });
       const raw = await tx.screen();
       const menu = parseModelPicker(tx.session.tool, raw);
       if (!menu?.searchable || menu.signature !== token)
@@ -305,7 +333,8 @@ export class ModelController {
         tx.session.tool,
         await this.wait(tx, (next) => !!next?.searchable),
       );
-    });
+    };
+    return this.control(id, { native, remote });
   }
   /**
    * `nativeMenus`: the caller handles a picker opened in the terminal (close

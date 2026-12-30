@@ -33,12 +33,19 @@ async function setup(t, { session = {} } = {}) {
     cwd: "/fake/project",
     ...session,
   };
+  // One lock for every session, as SessionManager#control has.
+  let queue = Promise.resolve();
   const sessions = {
-    control: (_id, run) =>
-      run({
-        session: record,
-        screen: () => assert.fail("the screen is not read"),
-      }),
+    control(_id, run) {
+      const result = queue.then(() =>
+        run({
+          session: record,
+          screen: () => assert.fail("the screen is not read"),
+        }),
+      );
+      queue = result.catch(() => {});
+      return result;
+    },
   };
   const state = { value: { url: server.url, password: server.password } };
   const models = new ModelController({
@@ -51,7 +58,7 @@ async function setup(t, { session = {} } = {}) {
       }),
     },
   });
-  return { server, models, sent, commands, state, record };
+  return { server, models, sessions, sent, commands, state, record };
 }
 
 test("shows the default model, then the session's own", async (t) => {
@@ -140,4 +147,42 @@ test("without a server the list is refused, and provider rules still apply", asy
     session: { provider: { modelChangeRequiresRestart: true } },
   });
   await assert.rejects(pinned.models.open("s1"), { status: 409 });
+});
+
+test("a server that does not answer holds no session lock", async (t) => {
+  const f = await setup(t);
+  const { picker } = await f.models.open("s1");
+  f.server.stalled.add(`/api/session/${SESSION}`);
+  f.server.stalled.add("/api/model");
+  const waiting = [
+    f.models.read("s1"),
+    f.models.search("s1", { token: picker.token, query: "" }),
+    f.models.open("s1"),
+  ].map((call) => call.catch(() => {}));
+  const locked = new Promise((resolve) => setTimeout(resolve, 2000, "locked"));
+  const free = f.sessions.control("s2", async () => "free");
+  assert.equal(await Promise.race([free, locked]), "free");
+  await f.server.close();
+  await Promise.all(waiting);
+});
+
+test("only bounded texts of the server's models reach the browser", async (t) => {
+  const f = await setup(t);
+  f.server.models.push(
+    null,
+    { providerID: "spike", id: { a: 1 }, name: "Object id" },
+    { providerID: 7, id: "x", name: "Number provider" },
+    { providerID: "spike", id: "i".repeat(5000), name: "Long id" },
+    { providerID: "spike", id: "unnamed", name: { html: "x" } },
+    { providerID: "spike", id: "long", name: "n".repeat(5000) },
+  );
+  const { picker } = await f.models.open("s1");
+  assert.deepEqual(
+    picker.options.map(({ id }) => id),
+    ["spike/one", "spike/two", "spike/unnamed", "spike/long"],
+  );
+  assert.equal(picker.options[2].label, "unnamed");
+  assert.equal(picker.options[3].label, "n".repeat(200));
+  f.server.sessions.get(SESSION).info.model = { providerID: "spike", id: { a: 1 } };
+  assert.equal((await f.models.read("s1")).currentModel, "spike/one");
 });

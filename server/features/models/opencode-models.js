@@ -8,8 +8,17 @@ import { openCodeClient } from "../clis/opencode/server-client.js";
 
 const READ_TIMEOUT_MS = 5000;
 const MAX_QUERY = 80;
+const MAX_ID = 300;
+const MAX_NAME = 200;
 
 const label = (model) => `${model.providerID}/${model.id}`;
+const isId = (value) =>
+  typeof value === "string" && value !== "" && value.length <= MAX_ID;
+/** A model of the server's answers as texts for the browser, or null when it is none. */
+const modelOf = ({ providerID, id, name } = {}) =>
+  isId(providerID) && isId(id)
+    ? { providerID, id, name: typeof name === "string" ? name.slice(0, MAX_NAME) : "" }
+    : null;
 const changed = () => problem(serverMessages.models.pickerChangedReopen, 409);
 
 /**
@@ -36,19 +45,18 @@ export class OpenCodeModels {
       /** The session's model; without a choice of its own, the default one. */
       async current() {
         const { data } = await client.get(`/api/session/${id}`, { signal });
-        if (data?.model) return label(data.model);
-        const fallback = await client.get(`/api/model/default?${folder}`, { signal });
-        return fallback.data ? label(fallback.data) : null;
+        const own = modelOf(data?.model ?? undefined);
+        if (own) return label(own);
+        const answer = await client.get(`/api/model/default?${folder}`, { signal });
+        const fallback = modelOf(answer.data ?? undefined);
+        return fallback && label(fallback);
       },
       async models() {
         const { data } = await client.get(`/api/model?${folder}`, { signal });
         return data
-          .filter((model) => model.enabled !== false)
-          .map(({ providerID, id: modelId, name }) => ({
-            providerID,
-            id: modelId,
-            name,
-          }));
+          .filter((model) => model && model.enabled !== false)
+          .map(modelOf)
+          .filter(Boolean);
       },
     };
   }
