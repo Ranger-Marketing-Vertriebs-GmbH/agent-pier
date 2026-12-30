@@ -33,10 +33,54 @@ export function readShared(location) {
           location.account.tool === "codex" && key === "plugins"
             ? scopedCodexPlugins(config.data[key], false)
             : config.data[key];
-        output[name] = merge(value, output[name]);
+        const usable = repaired(
+          { [name]: value },
+          { [name]: output[name] },
+          location.account.tool,
+        );
+        output[name] = merge(usable[name], output[name]);
       }
   }
   return output;
+}
+const isRecord = (value) =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+/**
+ * The shared `values` with everything of a wrong type (`null`, a text where a map
+ * belongs, a server that is no object) replaced by what `other` has there, when that is
+ * usable. Merged or synchronized as it is, a slip in one file would delete the valid
+ * entries of another.
+ */
+export function repaired(values, other, tool) {
+  const { sharedLists, sharedObjects } = cliDriver(tool).profileFiles;
+  const mend = (map, valid, objects) => {
+    if (!isRecord(valid)) return map;
+    if (!isRecord(map)) return valid;
+    return Object.fromEntries(
+      Object.entries(map).map(([name, entry]) => {
+        const usable = objects(name) ? isRecord(entry) : entry !== null;
+        const kept = valid[name];
+        const better = objects(name) ? isRecord(kept) : (kept ?? null) !== null;
+        return [name, !usable && better ? kept : entry];
+      }),
+    );
+  };
+  return Object.fromEntries(
+    Object.entries(values).map(([field, value]) => {
+      const valid = other[field];
+      if (sharedLists.includes(field.replace(/^tui:/, "")))
+        return [field, !Array.isArray(value) && Array.isArray(valid) ? valid : value];
+      const objects = sharedObjects.includes(field);
+      const nested = field === "mcp" && isRecord(value) && isRecord(value.servers);
+      const section = mend(value, valid, (name) =>
+        field === "mcp" ? name !== "timeout" : objects,
+      );
+      if (!nested || !isRecord(valid) || !isRecord(valid.servers))
+        return [field, section];
+      const servers = mend(value.servers, valid.servers, () => true);
+      return [field, { ...section, servers }];
+    }),
+  );
 }
 // Curated remote installation state belongs to the authenticated profile, even
 // though Codex's downloaded plugin cache and local plugin settings are shared.
