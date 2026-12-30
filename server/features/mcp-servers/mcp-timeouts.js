@@ -53,41 +53,63 @@ export const publicTimeouts = (definition) =>
 /**
  * The native keys of a definition's timeouts (docs/cli-mcp-qualification.md). Codex has
  * both in seconds. Claude Code has one per-server `timeout` in milliseconds that bounds
- * each tool call, OpenCode `timeout.execution`; it carries the tool timeout. OpenCode's
- * startup and catalog timeouts and Claude Code's startup timeout are not managed.
+ * each tool call; it carries the tool timeout. OpenCode has `timeout.startup` and
+ * `timeout.execution` in milliseconds. Its catalog timeout and Claude Code's startup
+ * timeout are not managed.
  */
 export function nativeTimeouts(cli, definition) {
-  return Object.fromEntries(
-    Object.entries(cliDriver(cli).mcp.timeouts).flatMap(
-      ([key, { field, scale, member }]) => {
+  const written = (fields) =>
+    Object.fromEntries(
+      Object.entries(fields).flatMap(([key, { members, field, scale }]) => {
+        if (members) {
+          const value = written(members);
+          return Object.keys(value).length ? [[key, value]] : [];
+        }
         const value = definition[field] ?? null;
-        if (value === null) return [];
-        return [[key, member ? { [member]: value * scale } : value * scale]];
-      },
-    ),
-  );
+        return value === null ? [] : [[key, value * scale]];
+      }),
+    );
+  return written(cliDriver(cli).mcp.timeouts);
 }
+
+/** The central timeouts `cli` can express. */
+export const expressedTimeouts = (cli) =>
+  Object.values(cliDriver(cli).mcp.timeouts).flatMap(({ members, field }) =>
+    members ? Object.values(members).map((member) => member.field) : [field],
+  );
 
 /** The native timeout keys of `cli`, read by `timeoutsFromNative`. */
 export const nativeTimeoutKeys = (cli) => Object.keys(cliDriver(cli).mcp.timeouts);
 
 /**
  * The central timeouts of a native entry, `{ values }`, or `{ key }` naming the first
- * key AgentPier cannot hold: a value outside the bounds or not in whole seconds.
+ * key AgentPier cannot hold: a value outside the bounds or not in whole seconds, or a
+ * member it has no field for (`timeout.catalog`).
  */
 export function timeoutsFromNative(cli, entry) {
   const values = { startupTimeoutSec: null, toolTimeoutSec: null };
-  for (const [key, { field, scale, member }] of Object.entries(
-    cliDriver(cli).mcp.timeouts,
-  )) {
-    let native = entry[key];
-    if (native === undefined) continue;
-    // Another member (OpenCode's `startup` or `catalog`) is a setting AgentPier lacks.
-    if (member && native && typeof native === "object")
-      native = Object.keys(native).join() === member ? native[member] : null;
+  const read = (native, { field, scale }) => {
     const value = typeof native === "number" ? native / scale : NaN;
-    if (!within(field, value)) return { key };
+    if (!within(field, value)) return false;
     values[field] = value;
+    return true;
+  };
+  for (const [key, timeout] of Object.entries(cliDriver(cli).mcp.timeouts)) {
+    const native = entry[key];
+    if (native === undefined) continue;
+    const { members } = timeout;
+    if (!members) {
+      if (!read(native, timeout)) return { key };
+    } else if (native && typeof native === "object" && !Array.isArray(native)) {
+      for (const [name, value] of Object.entries(native))
+        if (!Object.hasOwn(members, name) || !read(value, members[name]))
+          return { key: `${key}.${name}` };
+    } else {
+      // One number for all of them. As a tool timeout it may exceed what a start may
+      // take; the start then keeps the CLI's default.
+      const taken = Object.values(members).filter((member) => read(native, member));
+      if (!taken.some(({ field }) => field === "toolTimeoutSec")) return { key };
+    }
   }
   return { values };
 }

@@ -107,6 +107,8 @@ export const mcpCliCopy = {
   adopted: (names) => `Adopted: ${names}.`,
   envReferences: (names) =>
     `Uses references to environment variables or files (in ${names}); another CLI or an agent would read them differently, so it stays in the CLI.`,
+  unsupportedSettings: (names) =>
+    `Uses settings AgentPier does not manage (${names}); it stays in the CLI.`,
   foundNone: "Nothing else found in the CLIs.",
   foundIn: (clis) => `in ${clis}`,
   valueNames: (names) => `Values: ${names}`,

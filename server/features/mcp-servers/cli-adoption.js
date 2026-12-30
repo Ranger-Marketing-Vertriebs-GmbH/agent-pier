@@ -3,7 +3,7 @@ import { problem } from "../../lib/storage.js";
 import { cliDriver } from "../clis/drivers.js";
 import { record } from "../extensions/mcp-config.js";
 import { ENV_REFERENCES, adoptFailure } from "./cli-status.js";
-import { publicTimeouts } from "./mcp-timeouts.js";
+import { expressedTimeouts, publicTimeouts } from "./mcp-timeouts.js";
 
 const messages = serverMessages.mcpServers;
 // Only a stable error code is logged, never a message, path or value.
@@ -131,8 +131,7 @@ export function changeRefusal(parsed) {
  * `cli`. OpenCode's `remote` cannot tell SSE from HTTP, and Claude Code and Codex
  * write an OAuth server like a header server without headers: both keep the server's
  * own kind. A field the CLI cannot express keeps the server's value: Claude Code's
- * native form has no OAuth scope, Claude Code's and OpenCode's no startup timeout. A
- * different connection type or settings AgentPier does not manage: 409.
+ * native form has no OAuth scope and no startup timeout. A different connection type or settings AgentPier does not manage: 409.
  */
 export function patchFromNative(server, cli, parsed) {
   if (!parsed?.ok) throw changeRefusal(parsed);
@@ -145,9 +144,8 @@ export function patchFromNative(server, cli, parsed) {
       : definition.transport;
   if (transport !== server.transport) throw problem(messages.cliChangeNotAdoptable, 409);
   // Only the timeouts the CLI can express and the edit changed.
-  const expressed = Object.values(cliDriver(cli).mcp.timeouts).map(({ field }) => field);
   const timeouts = Object.fromEntries(
-    expressed
+    expressedTimeouts(cli)
       .filter((field) => (definition[field] ?? null) !== (server[field] ?? null))
       .map((field) => [field, definition[field] ?? null]),
   );

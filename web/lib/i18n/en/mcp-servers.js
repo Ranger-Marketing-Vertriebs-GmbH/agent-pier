@@ -48,10 +48,9 @@ export const mcpServerCopy = {
   timeoutsHint: "Leave a field empty to keep the coding CLI's default.",
   startupTimeoutLabel: "Startup timeout in seconds (1 to 600)",
   startupTimeoutHint:
-    "How long Codex waits for the server to start. Only Codex has this setting.",
+    "How long Codex and OpenCode wait for the server to start. Claude Code has no such setting.",
   toolTimeoutLabel: "Tool timeout in seconds (1 to 3600)",
-  toolTimeoutHint:
-    "How long one tool call may run in Codex, Claude Code and OpenCode. OpenCode also waits this long to connect.",
+  toolTimeoutHint: "How long one tool call may run in Codex, Claude Code and OpenCode.",
   headersLabel: "Headers",
   envLabel: "Environment variables",
   headerNames: "Headers",

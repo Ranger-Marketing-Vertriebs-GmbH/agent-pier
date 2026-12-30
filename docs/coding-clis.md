@@ -215,7 +215,7 @@ directory, key, description, adapterRoute, adapterToken })` returns the launch
 - `mcp`: the CLI's native MCP entry. `toNative(entry)` builds it from a central server;
   `fromNative(entry, shape)` reads the central fields back, with the parse helpers
   passed in as `shape`; `timeouts` (`{ [nativeKey]: { field, scale } }`, in read and
-  write order), `remoteSseAsHttp` (its remote entry cannot tell SSE from HTTP) and
+  write order; `{ members }` of that form for a key that holds an object), `remoteSseAsHttp` (its remote entry cannot tell SSE from HTTP) and
   `keepsOAuthScope` (its native form has no OAuth scope).
 
 **Session launch**

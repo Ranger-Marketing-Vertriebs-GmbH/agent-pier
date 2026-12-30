@@ -197,7 +197,14 @@ test("mcp codec member shape", () => {
       tool_timeout_sec: { field: "toolTimeoutSec", scale: 1 },
     },
     claude: { timeout: { field: "toolTimeoutSec", scale: 1000 } },
-    opencode: { timeout: { field: "toolTimeoutSec", scale: 1000, member: "execution" } },
+    opencode: {
+      timeout: {
+        members: {
+          startup: { field: "startupTimeoutSec", scale: 1000 },
+          execution: { field: "toolTimeoutSec", scale: 1000 },
+        },
+      },
+    },
   };
   for (const id of CODING_CLI_IDS) {
     const { mcp } = cliDriver(id);

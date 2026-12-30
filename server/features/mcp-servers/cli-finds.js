@@ -25,8 +25,8 @@ const headerless = ({ ok, definition, secrets }) =>
  * What two finds must share to be one server. The URL is compared normalised (a
  * trailing slash or letter case of the host does not matter). Claude Code and Codex
  * write an OAuth server without a scope like a remote server without headers, so the
- * two compare equal; a scope or a header keeps them apart. Only Codex has a startup
- * timeout, so it is left out; the tool timeout must match.
+ * two compare equal; a scope or a header keeps them apart. Claude Code has no
+ * startup timeout, so it is left out; the tool timeout must match.
  */
 function groupKey(parsed) {
   const { startupTimeoutSec: _startup, ...definition } = parsed.definition;
@@ -40,7 +40,7 @@ function groupKey(parsed) {
  * to adopt. The same name with the same content in several CLIs is one group, which
  * becomes one server bound to each of them; anything else stays separate. A merged
  * group adopts as OAuth when any of its entries says so, and with the startup timeout
- * of its Codex entry. A name that is invalid or
+ * of its first entry that has one. A name that is invalid or
  * already used centrally gets a proposal, assigned in CLI order and clear of the
  * other finds' names. Groups hold values and never leave the server; `publicFind` is
  * what responses show.
@@ -89,7 +89,8 @@ export function groupFinds(results, centralNames) {
 /**
  * A find as responses show it: header and environment names, never a value; the URL
  * without query. A stdio find shows its command as found and, as `resolvedCommand`,
- * the absolute path adoption stores and writes back (null when it is not found).
+ * the absolute path adoption stores and writes back (null when it is not found). One with
+ * settings AgentPier does not manage names those (`settings`).
  */
 export function publicFind(group, { resolve = null } = {}) {
   const base = {
@@ -103,6 +104,9 @@ export function publicFind(group, { resolve = null } = {}) {
       ...base,
       reason: group.parsed.reason,
       ...(group.parsed.names ? { referenceNames: group.parsed.names } : {}),
+      ...(group.parsed.keys
+        ? { settings: group.parsed.keys.slice(0, 10).map((key) => key.slice(0, 80)) }
+        : {}),
       ...reasonIdentity(group.parsed.reason),
     };
   const { definition, secrets } = group.parsed;

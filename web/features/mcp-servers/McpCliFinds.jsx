@@ -31,6 +31,7 @@ function FindTarget({ find }) {
 function notAdoptableText(find) {
   if (find.reason === "env-references")
     return copy.envReferences((find.referenceNames || []).join(", "));
+  if (find.settings?.length) return copy.unsupportedSettings(find.settings.join(", "));
   return copy.notAdoptable[find.reason] || copy.notAdoptable.invalid;
 }
 
