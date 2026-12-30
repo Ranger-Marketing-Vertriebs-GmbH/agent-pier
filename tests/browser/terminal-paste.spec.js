@@ -70,3 +70,42 @@ test("selecting the active Terminal tab restores the paste target", async ({ pag
   await pasteAtFocus(page, "synthetic-login-code#state");
   await expect.poll(() => input.join("")).toBe("synthetic-login-code#state");
 });
+
+// Chromium has no iOS keyboard. This proves what the user agent alone decides: xterm's
+// hidden field always holds a character iOS can delete, and none of it is ever sent.
+test.describe("on an iPhone", () => {
+  test.use({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1",
+  });
+
+  test("a held delete key always finds a character and sends one delete per repeat", async ({
+    page,
+  }) => {
+    const input = await loginTerminal(page);
+    const field = page.locator(".xterm-helper-textarea");
+    const expectReady = () =>
+      expect
+        .poll(() =>
+          field.evaluate((node) => [
+            node.value,
+            node.selectionStart,
+            getComputedStyle(node).whiteSpace,
+          ]),
+        )
+        .toEqual([" ", 1, "pre"]);
+    await page.getByLabel("Interaktives Terminal").click();
+    await expectReady();
+    await page.keyboard.type("ab");
+    // Playwright marks a second down without an up as an automatic repeat.
+    for (let tick = 0; tick < 3; tick++) await page.keyboard.down("Backspace");
+    await page.keyboard.up("Backspace");
+    await expectReady();
+    await page.keyboard.press("Enter");
+    await expectReady();
+    await pasteAtFocus(page, "code");
+    await expectReady();
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => input.join("")).toBe("ab\x7f\x7f\x7f\rcode\x7f");
+  });
+});

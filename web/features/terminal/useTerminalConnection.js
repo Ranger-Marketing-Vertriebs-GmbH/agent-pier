@@ -10,6 +10,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { terminalKey } from "./terminal-keyboard.js";
 import { attachTouchScroll } from "./terminal-touch.js";
+import { attachDeleteRepeat, isIosDevice } from "./terminal-delete-repeat.js";
 import { takesFocus } from "./terminal-focus.js";
 import { artifactLink } from "../artifacts/artifact-return-link.js";
 import { writeClipboard } from "../../lib/clipboard.js";
@@ -85,6 +86,9 @@ export default function useTerminalConnection({
         container.current.querySelector(".xterm-rows > div").getBoundingClientRect()
           .height,
     );
+    const detachDeleteRepeat = isIosDevice(navigator)
+      ? attachDeleteRepeat(terminal)
+      : undefined;
     terminalRef.current = terminal;
     focusRef.current = () => terminal.focus();
     const resize = () => {
@@ -163,6 +167,7 @@ export default function useTerminalConnection({
       observer.disconnect();
       dataListener.dispose();
       detachTouchScroll();
+      detachDeleteRepeat?.();
       connection?.dispose();
       terminal.dispose();
       terminalRef.current = null;
