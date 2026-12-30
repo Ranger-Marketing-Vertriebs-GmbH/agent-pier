@@ -49,7 +49,14 @@ function resolve(command) {
 function version(command) {
   const file = command && resolve(command);
   if (!file) return null;
-  const result = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 20_000 });
+  // A disposable home: OpenCode writes into its folders even for `--version`.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-smoke-version-"));
+  const result = spawnSync(file, ["--version"], {
+    encoding: "utf8",
+    timeout: 20_000,
+    env: { PATH: process.env.PATH, HOME: home },
+  });
+  fs.rmSync(home, { recursive: true, force: true });
   return result.status === 0 ? result.stdout.trim().split("\n")[0] : null;
 }
 const opencodeCandidates = [
@@ -275,8 +282,9 @@ const codexRows = [
   ["messages", "exec_command", { cmd: "cat smoke.txt" }, SMOKE_FILE_CONTENT],
   ["chatCompletions", "exec_command", { cmd: "cat smoke.txt" }, SMOKE_FILE_CONTENT],
   // Fact R6: a call without argument text must reach Codex as "{}", or Codex answers the
-  // call itself with a parse error instead of running the tool.
-  ["chatCompletions", "get_goal", {}, null],
+  // call itself with a parse error instead of running the tool. `get_goal` belongs to
+  // Codex's `goals` tool namespace, which the adapter flattens into the name.
+  ["chatCompletions", "goals__get_goal", {}, null],
 ];
 for (const [source, toolName, toolInput, expectResult] of codexRows)
   test(
@@ -292,7 +300,7 @@ for (const [source, toolName, toolInput, expectResult] of codexRows)
         ...CODEX_NO_PLUGIN_SYNC,
       ]);
       const prompt =
-        toolName === "get_goal"
+        toolName === "goals__get_goal"
           ? "Check the current goal and answer."
           : "Run cat smoke.txt and answer.";
       const result = await runThroughLauncher(t, launch, ws.cwd, [prompt]);
