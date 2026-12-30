@@ -207,7 +207,14 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
-.native-request-rules {
+.native-request-rules,
+.native-request-note {
   flex-basis: 100%;
   min-width: 0;
+}
+.native-request-note textarea {
+  margin: var(--space-2) 0;
+  min-height: 70px;
+  max-height: 150px;
+  resize: vertical;
 }

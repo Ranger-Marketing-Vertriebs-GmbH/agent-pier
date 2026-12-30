@@ -114,7 +114,7 @@ When Claude leaves plan mode (`ExitPlanMode`), the card shows the proposed plan 
 Markdown with **Approve and auto-accept edits**, **Approve and review each edit** and
 **Keep planning**. Approving switches the session to the chosen permission mode for the
 rest of the session; Keep planning stops Claude in plan mode so you can send feedback
-in chat. Switching the permission mode outside such a plan approval stays in the
+in chat, or [with a note](#denying-with-a-note) right on the card. Switching the permission mode outside such a plan approval stays in the
 terminal (Shift+Tab).
 
 Claude Code (2.1.329 and later) reads the plan from its plan file and passes it to the
@@ -130,6 +130,22 @@ notice or ten minutes pass. While Claude's dialog is on screen, the session read
 **Waiting**, also when the bridge mod last reported a running turn. A handed-off
 approval shows as **Waiting in the terminal** in the inbox until you answer it there
 (see [waiting sessions](#waiting-sessions)).
+
+## Denying with a note
+
+**Deny** is one click. Beside it, **Deny with a note** opens a text field; **Deny and
+send note** denies the call and passes the text to the model, which goes on with it. The
+session's chat, the inbox and an agent's escalation card offer it. The note holds up to
+8,000 characters, is passed on as plain text and is not written to the audit log.
+
+| CLI         | With a note                                                                                                                       | Without one            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Claude Code | The reason of the denied call. On a plan, **Keep planning with a note** gives Claude the feedback at once and it goes on planning | The call is denied     |
+| OpenCode 2  | The error of the denied call; the turn goes on                                                                                    | OpenCode ends the turn |
+| Codex       | Not offered: its approval answers carry only a decision                                                                           | As Codex handles it    |
+
+Denying from a push notification or from Telegram, and an agent answering for you, carry
+no note.
 
 ## Option labels
 

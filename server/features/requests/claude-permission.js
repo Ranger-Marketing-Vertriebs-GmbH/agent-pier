@@ -61,7 +61,7 @@ export const alwaysDecision = (rules) => ({
 // Model-facing text stays English like Claude's own tool results.
 const keepPlanning =
   "The user reviewed this plan in AgentPier chat and wants to keep planning. " +
-  "Stay in plan mode and do not implement anything yet; wait for the user's feedback.";
+  "Stay in plan mode and do not implement anything yet; ";
 const planModes = { acceptEdits: "acceptEdits", approve: "default" };
 
 /**
@@ -80,10 +80,20 @@ export const exitPlanAllow = (toolInput, mode) => ({
     : {}),
 });
 
-const planDecision = (choice, toolInput) =>
-  choice === "keep"
-    ? { behavior: "deny", message: keepPlanning, interrupt: true }
-    : exitPlanAllow(toolInput, planModes[choice]);
+// With a note Claude has its feedback and goes on planning; without one it stops.
+const planDecision = ({ choice, message }, toolInput) => {
+  if (choice !== "keep") return exitPlanAllow(toolInput, planModes[choice]);
+  return message
+    ? {
+        behavior: "deny",
+        message: `${keepPlanning}revise the plan. The user said: ${message}`,
+      }
+    : {
+        behavior: "deny",
+        message: `${keepPlanning}wait for the user's feedback.`,
+        interrupt: true,
+      };
+};
 
 /** ExitPlanMode: show the plan itself and Claude's three answers. */
 export function planRequest(data) {
@@ -100,7 +110,7 @@ export function planRequest(data) {
       options: [
         { id: "acceptEdits", ...optionLabel("planAcceptEdits"), scope: "session" },
         { id: "approve", ...optionLabel("planApprove"), scope: "session" },
-        { id: "keep", ...optionLabel("planKeep") },
+        { id: "keep", ...optionLabel("planKeep"), note: true },
       ],
     },
     answer: (input) =>
@@ -109,7 +119,7 @@ export function planRequest(data) {
         : {
             hookSpecificOutput: {
               hookEventName: "PermissionRequest",
-              decision: planDecision(input.choice, data.tool_input),
+              decision: planDecision(input, data.tool_input),
             },
           },
   };

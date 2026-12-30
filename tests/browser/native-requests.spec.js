@@ -540,3 +540,91 @@ test("escalation cards of one session share one requests topic", async ({ page }
   const gaps = reads.slice(1).map((at, index) => at - reads[index]);
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1400);
 });
+
+for (const [locale, words] of Object.entries({
+  "de-DE": {
+    deny: "Ablehnen",
+    open: "Mit Notiz ablehnen",
+    label: "Notiz an das Modell",
+    send: "Ablehnen und Notiz senden",
+  },
+  "en-GB": {
+    deny: "Deny",
+    open: "Deny with a note",
+    label: "Note for the model",
+    send: "Deny and send note",
+  },
+}))
+  test.describe(`rejecting with a note (${locale})`, () => {
+    test.use({ locale });
+    const permission = {
+      ...request,
+      kind: "permission",
+      source: "opencode",
+      questions: undefined,
+      subject: { tool: "shell", command: "touch notes.txt" },
+      options: [
+        { id: "once", label: "x", labelKey: "once", scope: "once" },
+        { id: "reject", label: "x", labelKey: "deny", note: true },
+      ],
+    };
+    const open = async (page, requests, viewport) => {
+      if (viewport) await page.setViewportSize(viewport);
+      const state = await operationsFixture(page);
+      state.requests = requests;
+      await page.goto(baseURL + "/sessions/fixture-session/chat");
+      return state;
+    };
+    const button = (page, name) => page.getByRole("button", { name, exact: true });
+    const answers = (state) =>
+      state.calls.filter((call) => call.path.endsWith("/answer")).map(({ body }) => body);
+
+    test("the note goes with the rejection and survives a failure", async ({ page }) => {
+      const state = await open(page, [permission], { width: 390, height: 844 });
+      await expect(page.getByLabel(words.label)).toHaveCount(0);
+      await button(page, words.open).click();
+      const field = page.getByLabel(words.label);
+      await expect(field).toBeFocused();
+      await expect(button(page, words.send)).toBeDisabled();
+      await field.fill("Use the other file.\nThanks");
+      state.fail = "/sessions/fixture-session/requests/request-one/answer";
+      await button(page, words.send).click();
+      await expect(page.getByRole("alert")).toContainText("Fixture conflict");
+      await expect(field).toHaveValue("Use the other file.\nThanks");
+      state.fail = "";
+      await button(page, words.send).scrollIntoViewIfNeeded();
+      await expect(button(page, words.send)).toBeInViewport();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      ).toBe(true);
+      await button(page, words.send).click();
+      await expect(button(page, words.open)).toHaveCount(0);
+      expect(answers(state).at(-1)).toEqual({
+        expectedRevision: 1,
+        choice: "reject",
+        message: "Use the other file.\nThanks",
+      });
+    });
+
+    test("rejecting without a note stays one click", async ({ page }) => {
+      const state = await open(page, [permission]);
+      await button(page, words.deny).click();
+      await expect(button(page, words.deny)).toHaveCount(0);
+      expect(answers(state)).toEqual([{ expectedRevision: 1, choice: "reject" }]);
+    });
+
+    test("a CLI that takes no note offers none", async ({ page }) => {
+      await open(page, [
+        {
+          ...permission,
+          source: "codex",
+          options: [
+            { id: "accept", label: "x", labelKey: "once", scope: "once" },
+            { id: "decline", label: "x", labelKey: "deny" },
+          ],
+        },
+      ]);
+      await expect(button(page, words.deny)).toBeVisible();
+      await expect(button(page, words.open)).toHaveCount(0);
+    });
+  });

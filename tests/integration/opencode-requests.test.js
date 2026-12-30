@@ -390,7 +390,7 @@ test("the chat's decision is the reply; a note goes along with a denial", async 
   await f.answer("per_1", { choice: "once" });
   await f.answer("per_2", { choice: "always" });
   await f.answer("per_3", { choice: "reject" });
-  await f.requests.get("per_4").deliver({ choice: "reject", message: "Not here" });
+  await f.answer("per_4", { choice: "reject", message: "Not here" });
   assert.deepEqual(f.replies(), [
     [`${OWN}/permission/per_1/reply`, { decision: "once" }],
     [`${OWN}/permission/per_2/reply`, { decision: "always" }],

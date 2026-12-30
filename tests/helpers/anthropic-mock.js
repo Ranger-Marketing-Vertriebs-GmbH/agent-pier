@@ -3,7 +3,7 @@ import http from "node:http";
 /**
  * A local stand-in for the Anthropic Messages API, enough for Claude Code to run
  * turns without an account. A prompt containing SLOW streams its reply over
- * `slowMs` per word; one containing BGRUN asks for a background Bash command, and
+ * `slowMs` per word; one containing BGRUN asks to run `command` in the background, and
  * one containing PLANEXIT plans like Claude does in plan mode: it writes `plan` to the
  * plan file that plan mode's reminder names, then calls ExitPlanMode without
  * arguments. `requests` keeps every streamed request body for the test to read.
@@ -11,7 +11,7 @@ import http from "node:http";
 const planFile = (messages) =>
   JSON.stringify(messages).match(/create your plan at ([^\s"\\]+\.md)/)?.[1];
 
-function toolCall(request, plan) {
+function toolCall(request, plan, command) {
   const messages = request.messages ?? [];
   const last = JSON.stringify(messages.at(-1) || "");
   const answered = last.includes("tool_result");
@@ -19,7 +19,7 @@ function toolCall(request, plan) {
     return {
       name: "Bash",
       input: {
-        command: "sleep 4",
+        command,
         description: "Sleep in background",
         run_in_background: true,
       },
@@ -44,6 +44,7 @@ function toolCall(request, plan) {
 export async function anthropicMock({
   slowMs = 4000,
   plan = "# Plan\n\n1. Write the file",
+  command = "sleep 4",
 } = {}) {
   const requests = [];
   const server = http.createServer(async (req, res) => {
@@ -88,7 +89,7 @@ export async function anthropicMock({
     requests.push(request);
     const slow = JSON.stringify(request.messages?.at(-1) || "").includes("SLOW");
     send("message_start", { message });
-    const call = toolCall(request, plan);
+    const call = toolCall(request, plan, command);
     if (call) {
       send("content_block_start", {
         index: 0,
