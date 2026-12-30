@@ -1,7 +1,7 @@
 // The reply a session's CLI is generating right now, from the chat stream's `stream`
 // and `stream-end` frames (server/features/chat/reply-streams.js). It lives only in
 // the browser and gives way to the transcript: a run is shown until the synced
-// history holds its message.
+// history holds its whole message.
 
 // An ended run stays this long at most, until the transcript sync shows its text.
 export const endedReplyGraceMs = 5000;
@@ -52,19 +52,23 @@ const claudeInterrupt = /^\[Request interrupted by user(?: for tool use)?\]$/;
 const prompt = (row) =>
   row.role === "user" && !claudeInterrupt.test(normalized(row.text || ""));
 
+/** Whether `text` continues what the history holds of the same reply. */
+const outgrew = (text, stored) => text !== stored && text.startsWith(stored);
+
 /**
  * The runs still to show below the transcript, in reply order. A run gives way to
- * the history when a row has its id (Codex items and OpenCode parts keep it), when
- * the current turn (the rows after the last prompt) already holds as many
- * assistant messages as precede it (`order`, Claude: its message ids are not the
+ * the history when a row has its id (Codex items and OpenCode parts keep it), unless
+ * the run is further on: OpenCode's history also holds a text that is still being
+ * written, as far as it was when read (transcriptRows leaves that row out). It also
+ * gives way when the current turn (the rows after the last prompt) already holds as
+ * many assistant messages as precede it (`order`, Claude: its message ids are not the
  * transcript's; narration rows do not count), or when a reply of that turn starts
- * with its text. Runs of
- * another conversation (a Codex sub-agent thread) never show.
+ * with its text. Runs of another conversation (a Codex sub-agent thread) never show.
  */
 export function visibleReplies(runs, snapshot) {
   if (!runs?.size || !snapshot) return [];
   const messages = Array.isArray(snapshot.messages) ? snapshot.messages : [];
-  const ids = new Set(messages.map((row) => row.id));
+  const stored = new Map(messages.map((row) => [row.id, row]));
   const lastUser = messages.findLastIndex(prompt);
   const replies = messages
     .slice(lastUser + 1)
@@ -75,7 +79,9 @@ export function visibleReplies(runs, snapshot) {
   return [...runs.values()]
     .filter((run) => {
       const text = normalized(run.text);
-      if (!text || ids.has(run.runId)) return false;
+      if (!text) return false;
+      const own = stored.get(run.runId);
+      if (own && !outgrew(text, normalized(own.text || ""))) return false;
       if (
         run.thread &&
         snapshot.providerSessionId &&
@@ -90,4 +96,12 @@ export function visibleReplies(runs, snapshot) {
         ? a.order - b.order
         : 0,
     );
+}
+
+/** The transcript rows without those a run of `live` (visibleReplies) shows further on. */
+export function transcriptRows(messages, live) {
+  const ids = new Set(live.map((run) => run.runId));
+  return messages.some((row) => ids.has(row.id))
+    ? messages.filter((row) => !ids.has(row.id))
+    : messages;
 }

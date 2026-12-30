@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { once } from "node:events";
 import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
-import { visibleReplies } from "../../web/features/chat/reply-stream.js";
+import { transcriptRows, visibleReplies } from "../../web/features/chat/reply-stream.js";
 import {
   NATIVE,
   openCodeHistory,
@@ -112,11 +112,19 @@ test("a text row has the id of its live run, whatever else the reply holds", () 
     ["msg_ask", "msg_answer:0", "msg_answer:tool:call_1", "msg_answer:1"],
   );
   const run = (runId, text) => [runId, { runId, text }];
-  const live = new Map([run("msg_answer:1", "Second and mo"), run("msg_next:0", "New")]);
-  assert.deepEqual(
-    visibleReplies(live, { messages }).map(({ runId }) => runId),
-    ["msg_next:0"],
-  );
+  const shown = (text) => {
+    const runs = new Map([run("msg_answer:1", text), run("msg_next:0", "New")]);
+    const live = visibleReplies(runs, { messages });
+    const rows = transcriptRows(messages.slice(1), live);
+    return [rows.map(({ id }) => id), live.map(({ runId }) => runId)];
+  };
+  const [first, tool, second] = messages.slice(1).map(({ id }) => id);
+  assert.deepEqual(shown("Second"), [[first, tool, second], ["msg_next:0"]]);
+  // Read while the reply was written: the live run has more of it.
+  assert.deepEqual(shown("Second and mo"), [
+    [first, tool],
+    [second, "msg_next:0"],
+  ]);
 });
 
 test("a running session is read from its server, without a CLI call", async (t) => {

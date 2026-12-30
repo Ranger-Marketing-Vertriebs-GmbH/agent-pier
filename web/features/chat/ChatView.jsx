@@ -27,6 +27,7 @@ import { sessionActivity } from "../sessions/sessionPresentation.js";
 import ChatObservability from "./ChatObservability.jsx";
 import useChatController from "./useChatController.js";
 import { groupTasks, tasksLine } from "./background-tasks.js";
+import { transcriptRows, visibleReplies } from "./reply-stream.js";
 import useScrollbarWidth from "./useScrollbarWidth.js";
 import { usePageAction } from "../../app/page-action.js";
 export default function ChatView({
@@ -111,7 +112,13 @@ export default function ChatView({
     data,
     session.restartGeneration || 0,
   );
-  const history = resetHistory(delivery.reset, data?.messages || [], resetStatus);
+  const liveReplies =
+    restored || session.status !== "running" ? [] : visibleReplies(replies, data);
+  const history = resetHistory(
+    delivery.reset,
+    transcriptRows(data?.messages || [], liveReplies),
+    resetStatus,
+  );
   const historyLoader = data?.history?.cursor && (
     <div className="chat-history-loader">
       <button
@@ -321,13 +328,7 @@ export default function ChatView({
               session.pipeline?.headless
             }
           />
-          <ChatLiveReplies
-            replies={replies}
-            data={data}
-            session={session}
-            restored={restored}
-            openFile={openFile}
-          />
+          <ChatLiveReplies runs={liveReplies} session={session} openFile={openFile} />
           {data &&
             !resetStatus &&
             !delivery.outbox &&
