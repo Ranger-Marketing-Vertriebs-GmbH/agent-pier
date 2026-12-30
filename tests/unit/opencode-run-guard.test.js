@@ -68,7 +68,7 @@ const runners = {
     unpack: "this.accounts.environment(",
   },
   // Started by provider-history.js, with the environment that passed its guard.
-  "features/clis/opencode/read-server.js": { unpack: "{ env, cwd }" },
+  "features/clis/opencode/read-server.js": { unpack: "...own" },
   "features/plugins/plugin-process.js": {
     guard: "accounts.prepareData(",
     unpack: "...ctx.env",
