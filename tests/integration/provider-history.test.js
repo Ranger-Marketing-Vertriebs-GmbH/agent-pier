@@ -286,47 +286,6 @@ test("reading Codex history runs no sign-in command of the account's configurati
   }
   assert.fail("the control ran no sign-in command");
 });
-test("history shutdown kills and awaits OpenCode exports and prevents new history processes", async (t) => {
-  const { dir, history, cwd } = await fixture(t);
-  const binary = path.join(dir, "opencode-fixture");
-  await fs.writeFile(
-    binary,
-    `#!${process.execPath}\nconst fs = require('node:fs');
-const file = process.env.HOME + '/export.pid';
-fs.writeFileSync(file, '');
-// Expose the file-creation/write interval deterministically.
-setTimeout(() => fs.writeFileSync(file, String(process.pid)), 50);
-setInterval(() => {}, 1000);\n`,
-    { mode: 0o700 },
-  );
-  history.executable = () => binary;
-  const operation = history.list({ tool: "opencode", accountId: "local-opencode", cwd });
-  const rejected = assert.rejects(operation);
-  let pid;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try {
-      pid = Number(await fs.readFile(path.join(dir, "export.pid"), "utf8"));
-      if (Number.isSafeInteger(pid) && pid > 1) break;
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  assert.ok(Number.isSafeInteger(pid) && pid > 1);
-  t.after(() => {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {}
-  });
-  await history.close();
-  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-  await rejected;
-  await assert.rejects(
-    history.list({ tool: "opencode", accountId: "local-opencode", cwd }),
-    { status: 503 },
-  );
-});
-
 test("Codex reload catalog reads are scoped, paginated and return only model identity", async (t) => {
   const { history, cwd, accounts } = await fixture(t);
   const account = accounts.create({ name: "Catalog fixture", tool: "codex" });

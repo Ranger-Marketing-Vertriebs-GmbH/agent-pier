@@ -303,6 +303,8 @@ test("bringing data up to date ends with the service", async (t) => {
   await f.history.close();
   await refused;
   assert.throws(() => process.kill(f.calls()[0].pid, 0), { code: "ESRCH" });
+  await assert.rejects(f.history.list(f.session), { status: 503 });
+  assert.equal(f.calls().length, 1);
 });
 
 test("data of OpenCode 1 the CLI cannot bring up to date is unavailable", async (t) => {
