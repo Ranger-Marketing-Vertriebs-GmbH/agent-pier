@@ -27,6 +27,9 @@ export const backupAllowlist = {
 export const configFiles = ["settings.json"];
 // The shared keys that hold a list; every other one holds a map.
 export const sharedLists = [];
+// The shared maps in which every entry is an object (Codex's `agents` and Claude Code's
+// `enabledPlugins` hold plain values too).
+export const sharedObjects = ["mcpServers", "extraKnownMarketplaces"];
 export const sharedDocuments = (root, env) => [
   {
     file: env.CLAUDE_CONFIG_DIR

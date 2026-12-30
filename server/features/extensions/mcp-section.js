@@ -18,6 +18,33 @@ export const isOldServer = (section, name) =>
   own(section, name) &&
   (!["servers", "timeout"].includes(name) || typeof section[name]?.type === "string");
 
+/** A server of the old format in the current one, as OpenCode 2 itself reads it. */
+export function currentServer({ enabled, timeout, oauth, ...server }) {
+  return {
+    ...server,
+    ...(isRecord(oauth)
+      ? {
+          oauth: Object.fromEntries(
+            Object.entries(oauth).map(([key, value]) => [OAUTH_KEYS[key] ?? key, value]),
+          ),
+        }
+      : oauth !== undefined && { oauth }),
+    ...(enabled !== undefined && { disabled: !enabled }),
+    ...(timeout !== undefined && {
+      timeout:
+        typeof timeout === "number"
+          ? { startup: timeout, catalog: timeout, execution: timeout }
+          : timeout,
+    }),
+  };
+}
+const OAUTH_KEYS = {
+  clientId: "client_id",
+  clientSecret: "client_secret",
+  callbackPort: "callback_port",
+  redirectUri: "redirect_uri",
+};
+
 /** The nested server map of `section`, or an empty one. */
 export const nestedServers = (section, nested) =>
   isRecord(section?.[nested]) && !isOldServer(section, nested) ? section[nested] : {};

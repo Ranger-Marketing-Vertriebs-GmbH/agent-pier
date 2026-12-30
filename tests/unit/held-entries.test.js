@@ -5,6 +5,7 @@ import {
   entryHashes,
   publicEntry,
   withEntry,
+  withTakenOver,
 } from "../../server/features/cli-profiles/held-entries.js";
 import { keepOwned } from "../../server/features/cli-profiles/shared-profiles.js";
 import { fingerprint } from "../../server/features/cli-profiles/synchronization.js";
@@ -205,10 +206,14 @@ for (const [field, tool, shared] of sections)
         });
         assert.deepEqual([held, values, conflicts], [[], ours, [field]]);
       }
-    // The other way round, an entry never changes the type of the shared section.
-    const broken = { [field]: list ? { x: "y" } : ["x"] };
-    const entry = { [field]: shared };
-    assert.deepEqual(compare(entry, broken, {}, { tool }).values, broken);
+    // The other way round, the account keeps what is its own; none of it can be taken
+    // over into the shared section.
+    for (const wrong of [list ? { x: "y" } : ["x"], "x", null]) {
+      const own = { [field]: shared };
+      const { held, values, conflicts } = compare(own, { [field]: wrong }, {}, { tool });
+      assert.ok(held.length > 0 && held.every((entry) => entry.blocked));
+      assert.deepEqual([values, conflicts], [own, []]);
+    }
   });
 
 test("opencode: mcp.servers of another type leaves the shared servers alone", () => {
@@ -230,6 +235,39 @@ test("opencode: mcp.servers of another type leaves the shared servers alone", ()
   const old = { mcp: { servers: server } };
   const result = compare({ mcp: { servers: { added: server } } }, old, old, { tool });
   assert.deepEqual([result.held, result.values], [[], old]);
+});
+
+test("opencode: a shared mcp.servers of another type keeps the account's servers", () => {
+  const account = { mcp: { servers: { a: { type: "local", command: ["x"] } } } };
+  for (const servers of [["x"], "x", null]) {
+    const { held, values, conflicts } = compare(
+      account,
+      { mcp: { servers } },
+      {},
+      { tool: "opencode" },
+    );
+    assert.deepEqual(
+      held.map(({ name, blocked }) => [name, blocked]),
+      [["a", true]],
+    );
+    assert.deepEqual([values, conflicts], [account, []]);
+  }
+});
+
+test("a Codex plugin or OpenCode subagent that is no object is not held", () => {
+  for (const [tool, field] of [
+    ["codex", "plugins"],
+    ["opencode", "agent"],
+    ["opencode", "agents"],
+  ]) {
+    const canonical = { [field]: { own: {} } };
+    const account = { [field]: { own: {}, wrong: "x", list: [], fine: { a: 1 } } };
+    const { held, conflicts } = compare(account, canonical, canonical, { tool });
+    assert.deepEqual([names(held), conflicts], [["fine"], [field]], field);
+  }
+  // Plain values are ordinary there.
+  const threads = { agents: { max_threads: 5 } };
+  assert.equal(compare(threads, {}, {}, { tool: "codex" }).held.length, 1);
 });
 
 test("a server or marketplace that is no object is not held", () => {
@@ -262,6 +300,44 @@ test("a server that hides the shared one of the other OpenCode format replaces i
   );
 });
 
+test("an old-format server that is taken over replaces the current one", () => {
+  const tool = "opencode";
+  const old = { type: "local", command: ["b"], enabled: false, timeout: 5000 };
+  const canonical = {
+    mcp: { timeout: { startup: 1 }, servers: { foo: { type: "local", command: ["a"] } } },
+  };
+  const { held } = compare({ mcp: { foo: old } }, canonical, canonical, { tool });
+  assert.deepEqual(
+    held.map(({ name, replaces }) => [name, replaces]),
+    [["foo", true]],
+  );
+  const taken = withTakenOver(canonical, held[0], tool);
+  assert.deepEqual(taken, {
+    mcp: {
+      timeout: { startup: 1 },
+      servers: {
+        foo: {
+          type: "local",
+          command: ["b"],
+          disabled: true,
+          timeout: { startup: 5000, catalog: 5000, execution: 5000 },
+        },
+      },
+    },
+  });
+  // The account's file still has the old format: no longer a change.
+  const after = compare({ mcp: { foo: old } }, taken, canonical, { tool });
+  assert.deepEqual([after.held, after.values, after.conflicts], [[], taken, []]);
+});
+
+test("a server named like a setting of the mcp section has nothing to replace", () => {
+  const server = { type: "local", command: ["x"] };
+  const canonical = { mcp: { timeout: { startup: 1 } } };
+  const account = { mcp: { timeout: { startup: 1 }, servers: { timeout: server } } };
+  const { held } = compare(account, canonical, canonical, { tool: "opencode" });
+  assert.deepEqual([held[0].replaces, held[0].otherFormat], [false, false]);
+});
+
 test("an entry that names something in the account's folder says so", () => {
   const folder = "/data/profiles/a";
   const inFolder = (value) => {
@@ -275,4 +351,10 @@ test("an entry that names something in the account's folder says so", () => {
   );
   assert.equal(inFolder({ command: "x", env: { HOME: folder } }), true);
   assert.equal(inFolder({ command: "/data/profiles/ab/x" }), false);
+  for (const command of ["/data/profiles/./a/x", "/data//profiles/.//./a/x"])
+    assert.equal(inFolder({ command }), true, command);
+  assert.equal(
+    inFolder({ command: "/Data/Profiles/A/x" }),
+    process.platform === "darwin",
+  );
 });

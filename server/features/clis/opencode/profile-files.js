@@ -51,6 +51,8 @@ export const configFiles = [
 ];
 // The shared keys that hold a list; every other one holds a map.
 export const sharedLists = ["plugin", "plugins"];
+// The shared maps in which every entry is an object (in `mcp`, every server).
+export const sharedObjects = ["mcp", "agent", "agents"];
 export const sharedDocuments = (root) =>
   configFiles.map((name) => ({
     file: path.join(root, name),
