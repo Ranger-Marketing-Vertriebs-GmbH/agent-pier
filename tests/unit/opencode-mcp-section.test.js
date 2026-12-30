@@ -9,6 +9,7 @@ import {
 } from "../../server/features/extensions/mcp-section.js";
 import { mergeShared } from "../../server/features/cli-profiles/configuration.js";
 import { withoutForeignEntries } from "../../server/features/cli-profiles/foreign-entries.js";
+import { publicMcp } from "../../server/features/extensions/mcp-config.js";
 import { centralFromNative } from "../../server/features/mcp-servers/cli-native.js";
 
 const local = (command) => ({ type: "local", command: [command] });
@@ -83,4 +84,14 @@ test("adoption reads both formats and refuses a disabled or other timeout entry"
   assert.deepEqual(read({ disabled: true }).keys, ["disabled"]);
   assert.deepEqual(read({ enabled: false }).keys, ["enabled"]);
   assert.deepEqual(read({ timeout: { startup: 5000 } }).keys, ["timeout"]);
+});
+
+test("`disabled` turns a server off for OpenCode alone, the CLI that reads it", () => {
+  const entry = { command: "node", args: ["a.js"], disabled: true };
+  const enabled = (tool, value) => publicMcp("a", value, "/config", tool).enabled;
+  assert.equal(enabled("opencode", entry), false);
+  for (const tool of ["claude", "codex"]) {
+    assert.equal(enabled(tool, entry), true, tool);
+    assert.equal(enabled(tool, { ...entry, enabled: false }), false, tool);
+  }
 });

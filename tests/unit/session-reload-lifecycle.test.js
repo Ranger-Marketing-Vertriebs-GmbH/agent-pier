@@ -573,3 +573,18 @@ test("an OpenCode reload is refused before the stop when its data cannot be copi
     false,
   );
 });
+
+test("a session of no coding CLI is refused as that, without a data check", async () => {
+  const f = fixture();
+  Object.assign(f.session, { tool: "shell" });
+  f.services.accounts.get = () => ({ id: "account", tool: "shell" });
+  f.services.accounts.command = async () => ({ command: "/bin/sh", args: [], env: {} });
+  f.services.tools = () => [{ id: "shell", path: "/bin/sh", installed: true }];
+  await assert.rejects(f.prepareReload(f.session, "native-exact"), {
+    message: reload.notReloadable,
+  });
+  assert.equal(
+    f.calls.some(([name]) => name === "prepareData" || name === "stop"),
+    false,
+  );
+});

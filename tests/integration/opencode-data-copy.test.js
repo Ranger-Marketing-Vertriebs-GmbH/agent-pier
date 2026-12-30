@@ -252,6 +252,36 @@ test("deleteCopy takes only names of listed copies", async (t) => {
   assert.equal(fs.existsSync(copy.path), false);
 });
 
+test(
+  "a copy that cannot be read or deleted is refused without a path",
+  { skip: skipRoot },
+  async (t) => {
+    const { dataDir } = fixture(t);
+    v1Data(dataDir);
+    const copy = await copyBeforeMigration(dataDir);
+    const parent = path.dirname(dataDir);
+    t.mock.method(console, "error", () => {});
+    const refused = {
+      status: 409,
+      code: "OPENCODE_DATA_COPY_FAILED",
+      message: serverMessages.accounts.openCodeDataCopyNoAccess,
+    };
+    try {
+      fs.chmodSync(parent, 0o500);
+      await assert.rejects(deleteCopy(dataDir, copy.name), refused);
+      fs.chmodSync(parent, 0o300);
+      assert.throws(() => listCopies(dataDir), refused);
+      await assert.rejects(deleteCopy(dataDir, copy.name), refused);
+    } finally {
+      // Before the fixture removes the folder.
+      fs.chmodSync(parent, 0o700);
+    }
+    // The detail, with its path, is in the server log.
+    assert.equal(console.error.mock.callCount(), 3);
+    assert.match(console.error.mock.calls[0].arguments[0], /EACCES/);
+  },
+);
+
 test("a managed account's data folder that is a link is refused", async (t) => {
   const { root, dataDir, launch } = fixture(t);
   const elsewhere = path.join(root, "elsewhere", "opencode");
