@@ -153,6 +153,7 @@ export function claudeModelManager(model, session = {}) {
           pane_width: pane.width,
           pane_height: pane.height,
           pane_dead: 0,
+          pane_title: pane.title ?? "",
         };
         const format = args[args.indexOf("-p") + 3];
         return `${format.replace(/#\{(\w+)\}/g, (_, key) => fields[key])}\n${raw}`;

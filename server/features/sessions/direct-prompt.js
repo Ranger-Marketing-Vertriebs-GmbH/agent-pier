@@ -14,9 +14,15 @@ import { nativePromptState } from "./native-prompt.js";
 export function directPrompt(tool, fresh, text, message) {
   if (!isCodingCli(tool) || nativePromptState(tool, fresh).state !== "unknown")
     return null;
-  const shown = cliDriver(tool).tui.shownPrompt?.(fresh.raw);
+  const shown = cliDriver(tool).tui.shownPrompt?.(fresh.raw, fresh.pane);
   const words = message ? message.text : text;
-  if (!shown?.agent || /^\s*[/!]/.test(words)) return null;
+  if (!shown?.agent || !shown.title || /^\s*[/!]/.test(words)) return null;
+  return { shown, ...serverPrompt(text, message) };
+}
+
+/** `{ text, files }` of a message as the terminal UI would send it. */
+export function serverPrompt(text, message) {
+  const words = message ? message.text : text;
   const files = [];
   let start = 0;
   for (const [index, file] of (message?.images ?? []).entries()) {
@@ -26,5 +32,5 @@ export function directPrompt(tool, fresh, text, message) {
     start = mention.end + 1;
   }
   const chips = files.map(({ mention }) => `${mention.text} `).join("");
-  return { shown, text: chips + words, ...(files.length ? { files } : {}) };
+  return { text: chips + words, ...(files.length ? { files } : {}) };
 }

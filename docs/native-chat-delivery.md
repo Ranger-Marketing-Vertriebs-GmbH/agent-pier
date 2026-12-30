@@ -292,13 +292,21 @@ terminal. The terminal UI shows it like a typed one, a draft typed there stays, 
 receipt is `accepted` as soon as the server has it. A message sent while a turn runs is
 taken as a typed one is (`delivery: "steer"`): with the turn's next model call. Images
 are attached under the same `[Image N]` placeholders. Each message has a fixed id that
-OpenCode takes once, so asking again after an unclear answer cannot send it twice; if
-that stays unclear, the message is unconfirmed and nothing is typed.
+OpenCode takes once, so asking again after an unclear answer cannot send it twice. The
+server's event about that id confirms the message too, when the answer got lost. If it
+stays unclear, the message is unconfirmed and nothing is typed. **Deliver again** then asks
+the server for the id first, also after a restart of AgentPier or a reload of the session,
+and sends the message only if it is missing. It never types one the server may have.
 
 The terminal stays the way for what only it can do, at once and unread, at the cursor of
 whatever the box holds, with the notice that the prompt could not be read:
 
 - slash commands and `!` lines;
+- a conversation the screen does not prove to be the one AgentPier follows. The server
+  hears nothing when the user opens a conversation that was already seen (`/sessions`),
+  but the terminal's title names the open one (`OC | <title>`). It has to be the followed
+  conversation's title, and no other conversation of the account may show the same. One
+  without a title yet, two of one name, or titles turned off in OpenCode are no proof;
 - the start screen after `/new`: the server does not learn of it, and a message over the
   API would land in the conversation before;
 - an agent or model below the prompt box that AgentPier cannot match to the server's,
@@ -310,6 +318,4 @@ This is the fallback, not the usual way, because the terminal UI keeps some of i
 to itself. An agent or model picked there (`shift+tab`, `/models`) reaches the server only
 with the next typed prompt: after a switch to Plan, a plain API prompt would still run as
 Build. AgentPier therefore reads the line below the prompt box and sets that agent, model
-and variant first, as the terminal UI does. The server also hears nothing when the user
-opens a conversation that was already seen (`/sessions`); a message over the API then goes
-to the conversation the chat still shows.
+and variant first, as the terminal UI does.

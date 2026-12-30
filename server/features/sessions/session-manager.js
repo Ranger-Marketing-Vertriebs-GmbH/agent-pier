@@ -103,7 +103,8 @@ export class SessionManager {
   tmux(args, options) {
     return execute(
       this.tmuxPath,
-      ["-S", this.socketPath, "-f", this.configPath, ...args],
+      // -u: a title comes back as it is, without a UTF-8 locale too.
+      ["-u", "-S", this.socketPath, "-f", this.configPath, ...args],
       { cwd: this.directory, ...options },
     );
   }

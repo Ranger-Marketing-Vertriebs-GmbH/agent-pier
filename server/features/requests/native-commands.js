@@ -6,6 +6,7 @@ import { serverRuns } from "../clis/opencode/server-state.js";
 const DEFAULT_TIMEOUT_MS = 8000;
 const MAX_REASON = 500;
 const MAX_PENDING = 64;
+const unsent = () => Object.assign(taskStopError.channelDown(), { unsent: true });
 
 /**
  * Commands AgentPier sends to the owner of a session's native request channel
@@ -130,12 +131,13 @@ export class NativeCommands {
   /**
    * Send `{ name, params }` to the session's commands socket. Resolves the
    * owner's `{ ok, reason?, data? }`; rejects TASK_STOP_CHANNEL_DOWN without such a
-   * socket or when it closes first, and TASK_STOP_TIMEOUT after `timeoutMs`.
+   * socket or when it closes first, and TASK_STOP_TIMEOUT after `timeoutMs`. The error
+   * is `unsent` when the command never left.
    */
   send(sessionId, { name, params } = {}, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     const socket = this.sockets.get(sessionId);
     if (!socket || socket.destroyed || this.pending.size >= MAX_PENDING)
-      return Promise.reject(taskStopError.channelDown());
+      return Promise.reject(unsent());
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
@@ -145,7 +147,7 @@ export class NativeCommands {
       timer.unref?.();
       this.pending.set(id, { socket, resolve, reject, timer });
       if (!write(socket, { type: "command", id, name, params: params ?? {} }))
-        this.settle(id, null, taskStopError.channelDown());
+        this.settle(id, null, unsent());
     });
   }
   settle(id, result, error) {

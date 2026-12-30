@@ -2,6 +2,7 @@ import net from "node:net";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { messages, send } from "./wire.js";
+import { deliveryOfPrompt } from "../chat/delivery-prompt-id.js";
 import { codexTasksValue } from "./codex-tasks.js";
 import { serverStateValue } from "../clis/opencode/server-state.js";
 
@@ -147,6 +148,7 @@ export function nativePushValue(message) {
   if (message.type === "prompt-ready") return { type: "prompt-ready" };
   if (message.type === "prompt") {
     if (
+      (message.promptId !== undefined && !deliveryOfPrompt(message.promptId)) ||
       !["accepted", "dropped"].includes(message.kind) ||
       !Number.isInteger(message.imageCount) ||
       message.imageCount < 0 ||
@@ -162,6 +164,7 @@ export function nativePushValue(message) {
       kind: message.kind,
       imageCount: message.imageCount,
       ...(message.textHash ? { textHash: message.textHash } : {}),
+      ...(message.promptId ? { promptId: message.promptId } : {}),
       ...(message.kind === "dropped" && text(message.reason, 500) && message.reason
         ? { reason: message.reason }
         : {}),

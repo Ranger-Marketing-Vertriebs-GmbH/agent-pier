@@ -131,10 +131,12 @@ export async function fakeOpenCodeServer({
         return [400, { _tag: "InvalidRequestError", message: "Expected a session id" }];
       if (method === "POST") return data(createSession(body));
       const parent = query.get("parentID");
+      const search = query.get("search")?.toLowerCase() ?? "";
       return data(
         [...sessions.values()]
           .map((session) => session.info)
           .filter((info) => !parent || (info.parentID ?? "null") === parent)
+          .filter(({ title }) => !search || title?.toLowerCase().includes(search))
           .slice(0, Number(query.get("limit") ?? 50)),
         { cursor: {} },
       );

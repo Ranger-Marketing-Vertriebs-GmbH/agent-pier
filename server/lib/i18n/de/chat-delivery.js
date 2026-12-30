@@ -18,6 +18,9 @@ export const chatDeliveryCopy = {
     "Der vollständige Text steht noch in der TUI. Mit Neu zustellen wird nur das Abschicken nachgeholt.",
   recoveryReadyResend:
     "Die Nachricht wurde noch nicht geschrieben und kann neu zugestellt werden.",
+  recoveryReadyServer:
+    "Der Server der CLI hat die Nachricht möglicherweise schon. Mit Neu zustellen fragt AgentPier dort nach und sendet sie nur, wenn sie fehlt.",
+  recoveryTaken: "Der Server der CLI hat die Nachricht angenommen.",
   recoveryHandedOff: "Die Nachricht wurde an die TUI übergeben.",
   unknownDelivery: "Diese Zustellung ist nicht bekannt.",
   dismissed: "Diese Zustellung wurde verworfen und wird nicht erneut zugestellt.",

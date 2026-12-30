@@ -172,18 +172,27 @@ export function promptState({ raw, pane }) {
  * What the line below the prompt box names, `{ agent, model }`, or null without a prompt
  * box. Also read where the theme gives the box no edge. `agent` is null when a narrow
  * terminal leaves it out, and on the start screen: a prompt there opens a conversation
- * the server does not know yet.
+ * the server does not know yet. `title` is the open conversation's as the terminal's title
+ * has it (`shownTitle`), or null.
  */
-export function shownPrompt(raw) {
+export function shownPrompt(raw, pane) {
   const lines = raw.split("\n").map(clean);
   const row = lines.findLastIndex((line) => /^ *┃/.test(line));
   const [, indent, label] = /^( *)┃ +(\S.*)$/.exec(lines[row] ?? "") ?? [];
-  if (!label || lines[row - 1].slice(0, indent.length + 4).trim() !== "┃") return null;
+  if (!label || lines[row - 1]?.slice(0, indent.length + 4).trim() !== "┃") return null;
   const home = /\+ New session\b/.test(lines[0]) || lines.some((line) => LOGO.test(line));
   // A wide terminal has a sidebar to the right.
   const [, agent, model] = /^(.+?) · (.+)$/.exec(label.split(/ {3,}/)[0].trim()) ?? [];
-  return { agent: (!home && agent) || null, model: model ?? null };
+  return {
+    agent: (!home && agent) || null,
+    model: model ?? null,
+    title: /^OC \| (.+)$/.exec(pane?.title ?? "")?.[1] ?? null,
+  };
 }
+
+/** How the terminal's title shortens a conversation's title. */
+export const shownTitle = (title) =>
+  title.length > 40 ? `${title.slice(0, 37)}…` : title;
 
 /**
  * The slash commands (with aliases) the OpenCode 2.7.0 terminal UI runs itself: they

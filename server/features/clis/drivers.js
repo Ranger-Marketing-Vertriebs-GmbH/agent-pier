@@ -177,7 +177,7 @@ const modelArgument = (launch, modelId) => {
  *   dialogs AgentPier answers in the terminal itself.
  * history: reads the CLI's own chat history. `history` in each call is the
  *   ProviderHistory that owns the shared state (clients, caches, running jobs).
- *   list(history, session), read(history, session, id),
+ *   list(history, session), read?(history, session, id) (not OpenCode),
  *   readPage(history, session, id, state): the native page or null for a page over
  *   a full read, readReloadContext(history, session, id), watchRoots(env, home, cwd):
  *   folders to watch while a chat has no known sources, slashCommands(scan, env,
@@ -206,8 +206,9 @@ const modelArgument = (launch, modelId) => {
  *   rows } or { state: "dialog" | "unknown" }; undefined reads as unknown.
  *   promptProof?(rows, text): whether the draft rows show `text` in a form other
  *   than its lines (Codex joins wrapped rows).
- *   shownPrompt?(raw): `{ agent, model }` the screen names below a prompt box, also one
- *   promptState cannot read, or null without one. With an `agent`, the open
+ *   shownPrompt?(raw, pane): `{ agent, model, title }` the screen names below a prompt
+ *   box, also one promptState cannot read, or null without one, and the terminal's title
+ *   the conversation. With an `agent` and a `title` no other conversation has, the open
  *   conversation's server can take a message instead (sessions/direct-prompt.js).
  *   blockingScreen?(raw, { cwd, started, session }): a screen that holds chat input as
  *   a pending request (Codex hook review, Claude Code startup dialogs, among them the

@@ -2,6 +2,7 @@
 // the launch's native request channel in the terms the Codex proxy uses there
 // (codex-activity.js, codex-tasks.js): activity, the live reply, the tool call being
 // written and the subagents that can be stopped.
+import { once } from "node:events";
 import { sendChatPrompt } from "./opencode-chat-prompt.js";
 import { promptTextHash } from "../chat/delivery-acceptance.js";
 import { SESSION_ID } from "../clis/opencode/server-state.js";
@@ -21,7 +22,7 @@ const MAX_OWN_PROMPTS = 64;
 // Ends before the stop service's 10 s (chat/task-control.js).
 const COMMAND_TIMEOUT_MS = 8000;
 // All calls of one chat message together.
-const MESSAGE_MS = 5000;
+const MESSAGE_MS = 3000;
 // The errors of a turn that the account's quota or rate limit ended.
 const USAGE_LIMITS = new Set(["provider.quota", "provider.rate-limit"]);
 
@@ -115,7 +116,7 @@ export function followOpenCode({
   // Every session seen, as `{ parentID, directory }`, and those running now.
   const known = new Map();
   // Prompts AgentPier sent over the API: no one typed them.
-  const own = new Set();
+  const own = new Map();
   let running = new Set();
   let current = sessionId;
   let state = null;
@@ -235,7 +236,19 @@ export function followOpenCode({
    * placeholder.
    */
   function accepted({ inboxID, item }) {
-    if (own.delete(inboxID)) return;
+    if (own.has(inboxID)) {
+      const message = own.get(inboxID);
+      own.delete(inboxID);
+      // Its id names the chat message, also when the answer to the command got lost.
+      if (message)
+        channel.prompt({
+          type: "prompt",
+          kind: "accepted",
+          imageCount: 0,
+          promptId: inboxID,
+        });
+      return;
+    }
     const { text, files } = item.payload ?? {};
     channel.prompt({
       type: "prompt",
@@ -313,10 +326,13 @@ export function followOpenCode({
     return done;
   }
 
-  /** Remembers a prompt sent from here, whose inbox event no one typed (`accepted`). */
-  function ownPrompt(id) {
-    own.add(id);
-    if (own.size > MAX_OWN_PROMPTS) own.delete(own.values().next().value);
+  /**
+   * Remembers a prompt sent from here, whose inbox event no one typed (`accepted`);
+   * `message` for one of the chat.
+   */
+  function ownPrompt(id, message = false) {
+    own.set(id, message);
+    if (own.size > MAX_OWN_PROMPTS) own.delete(own.keys().next().value);
   }
 
   /** The commands AgentPier may send (native-commands.js), a closed set. */
@@ -359,17 +375,21 @@ export function followOpenCode({
     },
     /**
      * A chat message for the conversation `sessionID` as the agent and model `shown` on
-     * the screen; resolves `{ taken }` (opencode-chat-prompt.js).
+     * the screen; resolves `{ taken }` (opencode-chat-prompt.js). `again`: an earlier
+     * command with this id may have sent it.
      */
-    async "session.message"({ sessionID, id, text, files, shown }) {
+    async "session.message"({ sessionID, id, text, files, shown, again }) {
       const isOpen = () => sessionID === current;
-      if (typeof text !== "string" || !text || typeof id !== "string" || !isOpen())
-        return { taken: false };
-      ownPrompt(id);
       const call = { signal: AbortSignal.any([signal, AbortSignal.timeout(MESSAGE_MS)]) };
+      if (typeof text !== "string" || !text || typeof id !== "string")
+        return { taken: false };
+      // What the events before this command say about the open conversation.
+      await Promise.race([inOrder(() => {}), once(call.signal, "abort")]);
+      if (!again && (call.signal.aborted || !isOpen())) return { taken: false };
+      ownPrompt(id, true);
       const prompt = { id, text, files };
       const target = { sessionID, directory, isOpen };
-      return sendChatPrompt({ client, target, shown, prompt, call });
+      return sendChatPrompt({ client, target, shown, prompt, call, again });
     },
   };
   // From here on the chat can wait for the server to take a typed prompt.

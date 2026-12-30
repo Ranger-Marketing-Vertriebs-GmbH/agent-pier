@@ -1,4 +1,6 @@
 import { nativeImageDraft } from "../sessions/native-image-paste.js";
+import { sendDirect } from "./chat-delivery-direct.js";
+import { serverPrompt } from "../sessions/direct-prompt.js";
 import { nativeInputQueue } from "./native-input-queue.js";
 import { createHash } from "node:crypto";
 import {
@@ -57,6 +59,8 @@ export const heldMode = { reserved: "send", "images-pasted": "text", pasted: "su
  */
 async function recoveryPlan(tool, phase, { composer, raw, pane }, text) {
   if (phase === "reserved") return { plan: "resend" };
+  // Only the CLI's server may have it, and that takes a message once: never the terminal.
+  if (phase === "server-intent") return { plan: "server" };
   if (!["pasted", "images-pasted", "text-intent"].includes(phase))
     return { reason: copy.recoveryUncertain };
   const message = await claudeImageMessage(text);
@@ -85,6 +89,30 @@ async function recoveryPlan(tool, phase, { composer, raw, pane }, text) {
   if (result.reason && (await missingClaudeImages(text)))
     return { reason: copy.recoveryAttachmentMissing };
   return result;
+}
+
+/**
+ * Whether the runtime a journal belongs to is the current one. For a message the CLI's
+ * server may have, the conversation decides: that knows it after a reload too.
+ */
+const sameRuntime = ({ journal, observation }, tx) =>
+  journal?.phase === "reserved" ||
+  (journal?.phase === "server-intent"
+    ? Boolean(tx.providerSessionId) &&
+      observation?.providerSessionId === tx.providerSessionId
+    : Boolean(journal?.generation) && journal.generation === tx.recoveryGeneration);
+
+/** Asks the CLI's server for a message it may have, which takes it if it does not. */
+async function askServer(delivery, id, tx, receipt, text) {
+  const { raw, pane, session, providerSessionId: sessionID } = tx;
+  const shown = cliDriver(session.tool).tui.shownPrompt?.(raw, pane) ?? {};
+  const prompt = { shown, ...serverPrompt(text, await claudeImageMessage(text)) };
+  const { commands } = delivery.requests;
+  try {
+    return await sendDirect({ commands, id, sessionID, receipt, prompt, again: true });
+  } catch {
+    return false;
+  }
 }
 
 /** Whether the journal allows that Enter reached the terminal. */
@@ -188,12 +216,7 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
     const current = receipt.attemptId || receipt.deliveryId;
     let reason;
     if (current !== expectedAttemptId.toLowerCase()) reason = copy.recoveryChanged;
-    else if (
-      receipt.journal?.phase !== "reserved" &&
-      (!receipt.journal?.generation ||
-        receipt.journal.generation !== tx.recoveryGeneration)
-    )
-      reason = copy.recoveryRuntime;
+    else if (!sameRuntime(receipt, tx)) reason = copy.recoveryRuntime;
     const normalized = text.replace(/\r\n?/g, "\n");
     let plan;
     if (!reason) {
@@ -241,6 +264,26 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
       return finish("held", copy.recoveryHeld);
     };
     if (reason) return finish("blocked", reason);
+    if (plan === "server" && mode === "check")
+      return finish("none", copy.recoveryReadyServer);
+    if (plan === "server") {
+      receipt.recoveries ||= {};
+      receipt.recoveries[requestId] = { requestHash };
+      receipt.attemptId = requestId;
+      delivery.write(file, receipt);
+      delivery.active.add(file);
+      let taken;
+      try {
+        taken = await askServer(delivery, id, tx, receipt, normalized);
+      } finally {
+        delivery.active.delete(file);
+      }
+      if (taken) confirm(receipt, {});
+      delivery.settleAcceptance(file, receipt);
+      return receipt.status === "accepted"
+        ? finish("resent", copy.recoveryTaken)
+        : finish("blocked", copy.recoveryUncertain);
+    }
     // Never overtake held messages: their pasted text could be cleared or
     // submitted out of order. Redelivery waits in the same queue.
     if (mode === "retry" && delivery.held.busy(id)) return hold("queue", "CHAT_QUEUED");
