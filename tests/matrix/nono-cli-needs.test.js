@@ -90,7 +90,7 @@ server.listen(file, () => { console.log("BIND:ok"); server.close(); });
 test(
   "a sandboxed Claude Code may bind its socket only with the folder AgentPier grants",
   options,
-  (t) => {
+  async (t) => {
     const { profile, cwd } = workspace(t);
     // Short, like the /tmp the CLI uses: a socket address holds about 100 bytes.
     // On Linux the profile leaves /tmp writable, so the folder lies in the home
@@ -107,7 +107,7 @@ test(
       args: ["-e", bindScript, directory],
       env: { CLAUDE_CODE_TMPDIR: temporary },
     };
-    const prepared = cliDriver("claude").sandboxLaunch(launch);
+    const prepared = await cliDriver("claude").sandboxLaunch(launch);
     assert.deepEqual(prepared.sandboxGrants, [
       { access: "socket-dir-bind", path: directory },
     ]);
@@ -181,7 +181,7 @@ test("a sandboxed Codex can read the CA file the operator names", options, (t) =
 test(
   "a sandboxed managed Claude account reaches the linked plugin folder and no more of the profile",
   options,
-  (t) => {
+  async (t) => {
     const { root, profile, cwd } = workspace(t);
     const home = path.join(root, "home");
     const shared = path.join(home, ".claude");
@@ -214,7 +214,7 @@ test(
       sandboxGrants: [{ access: "allow", path: path.dirname(config) }],
     };
     const granted = run({
-      launch: cliDriver("claude").sandboxLaunch(launch),
+      launch: await cliDriver("claude").sandboxLaunch(launch),
       profile,
       cwd,
     });
@@ -508,5 +508,41 @@ test(
     assert.match(granted, /ROOT:.*(not permitted|denied)/i);
     // The control: a session that reads only the release it started from.
     assert.doesNotMatch(wrap(null), /HOOK-OF-2\.0\.0/);
+  },
+);
+
+test(
+  "a sandboxed Claude Code session unpacks libraries only into its own folder",
+  options,
+  async (t) => {
+    const { root, profile, cwd } = workspace(t);
+    const own = path.join(root, "native-sessions", "s");
+    const shared = path.join(root, "shared");
+    for (const folder of [own, shared]) fs.mkdirSync(folder, { recursive: true });
+    const sockets = fs.realpathSync(fs.mkdtempSync("/tmp/apcn-"));
+    t.after(() => fs.rmSync(sockets, { recursive: true, force: true }));
+    const launch = await cliDriver("claude").sandboxLaunch({
+      command: "/bin/sh",
+      args: [
+        "-c",
+        // What Bun does with a library: into BUN_TMPDIR, else the temporary folder.
+        'echo x > "${BUN_TMPDIR:-$TMPDIR}/.bun-lib.node" && echo "LIB:$BUN_TMPDIR"',
+      ],
+      env: {
+        CLAUDE_CODE_TMPDIR: sockets,
+        TMPDIR: shared,
+        BUN_TMPDIR: path.join(root, "bun-unpack"),
+        AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
+      },
+      sandboxGrants: [{ access: "allow", path: own }],
+    });
+    const folder = launch.env.BUN_TMPDIR;
+    const output = run({ launch, profile, cwd });
+    assert.ok(output.includes(`LIB:${folder}\n`), output);
+    assert.equal(path.dirname(folder), own);
+    assert.deepEqual(fs.readdirSync(folder), [".bun-lib.node"]);
+    // nono keeps a file of its own there.
+    const libraries = fs.readdirSync(shared).filter((name) => name.startsWith(".bun"));
+    assert.deepEqual(libraries, []);
   },
 );

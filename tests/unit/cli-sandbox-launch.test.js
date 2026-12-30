@@ -157,11 +157,11 @@ test("Claude Code's socket folder is resolved the way the CLI resolves it", () =
   ]);
 });
 
-test("a sandboxed Claude Code gets its socket folder created and granted", (t) => {
+test("a sandboxed Claude Code gets its socket folder created and granted", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const launch = { command: "/bin/claude", env: { CLAUDE_CODE_TMPDIR: root } };
-  const prepared = claudeSandboxLaunch(launch);
+  const prepared = await claudeSandboxLaunch(launch);
   const directory = path.join(root, "cc-socks");
   assert.deepEqual(prepared.sandboxGrants, [
     { access: "socket-dir-bind", path: directory },
@@ -170,16 +170,16 @@ test("a sandboxed Claude Code gets its socket folder created and granted", (t) =
   assert.equal(launch.sandboxGrants, undefined);
 });
 
-test("a socket folder that is not the server user's is not granted", (t) => {
+test("a socket folder that is not the server user's is not granted", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const launch = { command: "/bin/claude", env: { CLAUDE_CODE_TMPDIR: root } };
-  assert.equal(claudeSandboxLaunch(launch, { uid: process.getuid() + 1 }), launch);
+  assert.equal(await claudeSandboxLaunch(launch, { uid: process.getuid() + 1 }), launch);
   // A file in the way cannot become the folder either.
   const blocked = path.join(root, "blocked");
   fs.writeFileSync(blocked, "");
   const other = { command: "/bin/claude", env: { CLAUDE_CODE_TMPDIR: blocked } };
-  assert.equal(claudeSandboxLaunch(other), other);
+  assert.equal(await claudeSandboxLaunch(other), other);
 });
 
 test("the drivers expose what each CLI needs in a sandbox", () => {
@@ -259,10 +259,10 @@ function sharedProfile(t) {
   return { root, home, config, env, own };
 }
 
-test("a sandboxed managed Claude account reads the folders linked to the CLI's own profile", (t) => {
+test("a sandboxed managed Claude account reads the folders linked to the CLI's own profile", async (t) => {
   const { home, env, own } = sharedProfile(t);
   const shared = path.join(home, ".claude");
-  const prepared = claudeSandboxLaunch({ command: "/bin/claude", env });
+  const prepared = await claudeSandboxLaunch({ command: "/bin/claude", env });
   assert.deepEqual(own(prepared), [
     { access: "read", path: path.join(shared, "agents") },
     { access: "read", path: path.join(shared, "commands") },
@@ -279,7 +279,7 @@ test("a sandboxed managed Claude account reads the folders linked to the CLI's o
   );
 });
 
-test("only a link to the CLI's own profile is granted, not wherever a link points", (t) => {
+test("only a link to the CLI's own profile is granted, not wherever a link points", async (t) => {
   const { root, home, config, env, own } = sharedProfile(t);
   // A session may write its account folder: a link it re-pointed grants nothing.
   const secret = path.join(root, "secret");
@@ -290,13 +290,16 @@ test("only a link to the CLI's own profile is granted, not wherever a link point
   fs.rmSync(path.join(config, "skills"));
   fs.mkdirSync(path.join(config, "skills"));
   fs.rmSync(path.join(config, "agents"));
-  assert.deepEqual(own(claudeSandboxLaunch({ command: "/bin/claude", env })), [
+  assert.deepEqual(own(await claudeSandboxLaunch({ command: "/bin/claude", env })), [
     { access: "read", path: path.join(home, ".claude/commands") },
   ]);
   assert.equal(fs.existsSync(path.join(secret, "data")), false);
   // A local account has no account folder: its profile is the operator's to grant.
   const local = { HOME: home, CLAUDE_CODE_TMPDIR: root };
-  assert.deepEqual(own(claudeSandboxLaunch({ command: "/bin/claude", env: local })), []);
+  assert.deepEqual(
+    own(await claudeSandboxLaunch({ command: "/bin/claude", env: local })),
+    [],
+  );
 });
 
 test("a sandboxed managed OpenCode account keeps its npm cache in its own cache folder", async () => {
@@ -368,6 +371,36 @@ test("a sandboxed OpenCode gets a temporary folder of its own", async (t) => {
   assert.deepEqual(fs.readdirSync(victim), ["kept"]);
 });
 
+// Claude Code unpacks a library when a feature needs one; only that moves.
+test("a sandboxed Claude Code unpacks into a folder of its session's own", async (t) => {
+  const { root, victim } = temporaryRoot(t);
+  const own = path.join(root, "native-sessions", "s");
+  fs.mkdirSync(own, { recursive: true });
+  const launch = {
+    command: "/bin/claude",
+    env: {
+      TMPDIR: root,
+      CLAUDE_CODE_TMPDIR: root,
+      BUN_TMPDIR: "/data/bun-unpack",
+      AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
+    },
+  };
+  const first = await claudeSandboxLaunch(launch);
+  assert.equal(path.dirname(first.env.BUN_TMPDIR), own);
+  assert.equal(fs.lstatSync(first.env.BUN_TMPDIR).mode & 0o777, 0o700);
+  assert.equal(first.env.TMPDIR, root);
+  assert.deepEqual(first.sandboxGrants, [
+    { access: "socket-dir-bind", path: path.join(root, "cc-socks") },
+  ]);
+  const next = await claudeSandboxLaunch(launch);
+  assert.deepEqual(fs.readdirSync(own), [path.basename(next.env.BUN_TMPDIR)]);
+  // Never behind a link in place of the session's folder.
+  fs.rmSync(own, { recursive: true });
+  fs.symlinkSync(victim, own);
+  await assert.rejects(claudeSandboxLaunch(launch), { status: 409 });
+  assert.deepEqual(fs.readdirSync(victim), []);
+});
+
 // A profile that grants the temporary folder shares it between its sessions: sockets
 // stay short there, but nothing OpenCode loads may come from it.
 test("under a profile with the temporary folder only the libraries are private", async (t) => {
@@ -430,17 +463,15 @@ test("the nono adapter asks nono whether a profile writes a folder", async () =>
 
 // Outside a sandbox the shared temporary folder is every sandboxed session's to write,
 // and Bun would load what one of them put there.
-test("every OpenCode of an account unpacks into a folder of AgentPier's own", (t) => {
+test("every Bun CLI of an account unpacks into a folder of AgentPier's own", (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dataDir = path.join(root, "data");
   const accounts = new AccountStore({ dataDir, home: root });
   const folder = path.join(dataDir, "bun-unpack");
-  for (const id of [
-    "local-opencode",
-    accounts.create({ name: "one", tool: "opencode" }).id,
-  ])
-    assert.equal(accounts.environment(id).BUN_TMPDIR, folder);
+  for (const tool of ["opencode", "claude"])
+    for (const id of [`local-${tool}`, accounts.create({ name: "one", tool }).id])
+      assert.equal(accounts.environment(id).BUN_TMPDIR, folder, id);
   assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
   assert.equal(accounts.environment("local-codex").BUN_TMPDIR, process.env.BUN_TMPDIR);
 });
@@ -534,16 +565,16 @@ test("a granted folder outside a launch is a real folder of the user's own", (t)
   assert.deepEqual(fs.readdirSync(victim), []);
 });
 
-test("a planted link in place of Claude Code's socket folder is not granted", (t) => {
+test("a planted link in place of Claude Code's socket folder is not granted", async (t) => {
   const { root, victim } = temporaryRoot(t);
   fs.symlinkSync(victim, path.join(root, "cc-socks"));
   const launch = { command: "/bin/claude", env: { CLAUDE_CODE_TMPDIR: root } };
-  assert.equal(claudeSandboxLaunch(launch), launch);
+  assert.equal(await claudeSandboxLaunch(launch), launch);
 });
 
 // Owner and modes cannot tell the user's own link from one a sandboxed session made in
 // a folder its profile lets it write (docs/sandbox.md): neither is followed.
-test("Claude Code's socket folder is not granted behind a link of the user's", (t) => {
+test("Claude Code's socket folder is not granted behind a link of the user's", async (t) => {
   const { root, victim } = temporaryRoot(t);
   const private700 = path.join(root, "own");
   fs.mkdirSync(private700, { mode: 0o700 });
@@ -554,7 +585,7 @@ test("Claude Code's socket folder is not granted behind a link of the user's", (
   });
   for (const name of ["CLAUDE_CODE_TMPDIR", "XDG_RUNTIME_DIR"]) {
     const launch = behind(name);
-    assert.equal(claudeSandboxLaunch(launch), launch, name);
+    assert.equal(await claudeSandboxLaunch(launch), launch, name);
   }
   assert.deepEqual(fs.readdirSync(victim), []);
 });

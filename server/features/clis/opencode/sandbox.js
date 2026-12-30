@@ -3,16 +3,10 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { randomInt } from "node:crypto";
-import { serverMessages } from "../../../lib/i18n/de.js";
 import { closeConnection } from "../../../lib/socket-errors.js";
-import { removeTree } from "../../../lib/remove-tree.js";
-import { problem } from "../../../lib/storage.js";
-import {
-  TEMPORARY_PREFIX,
-  isTemporaryFolder,
-} from "../../sessions/session-own-folder.js";
 import { bundleGrants } from "../ca-files.js";
 import { SHARED_FOLDERS, linkedFolderGrants } from "../linked-folders.js";
+import { sessionTemporaryFolder } from "../session-temporary.js";
 import { assetDirectories } from "./profile-files.js";
 
 /**
@@ -68,13 +62,6 @@ export function trustStoreGrants(env = {}) {
   return bundleGrants(env, CA_VARIABLES);
 }
 
-// The session's folder as AgentPier made it: a real folder of the user's, no link.
-function sessionOwned(folder, uid) {
-  const stat = fs.lstatSync(folder);
-  if (!stat.isDirectory() || stat.uid !== uid) throw Error("Not the session's folder");
-  return folder;
-}
-
 // Whether OpenCode can use its folder in the shared temporary folder `temporary`: it
 // does not start behind a link or a file another session put there.
 function usable(temporary, uid) {
@@ -103,26 +90,11 @@ function usable(temporary, uid) {
  * launch without a session folder is left alone.
  */
 async function temporaryEnvironment(env = {}, uid, writes) {
-  const record = env.AGENTPIER_NATIVE_BINDING_FILE;
-  if (!record) return null;
+  if (!env.AGENTPIER_NATIVE_BINDING_FILE) return null;
   const temporary = env.TMPDIR || "/tmp";
   const shared = (await writes(temporary)) && usable(temporary, uid);
-  const parent = path.dirname(record);
-  try {
-    for (const name of fs
-      .readdirSync(sessionOwned(parent, uid))
-      .filter(isTemporaryFolder))
-      try {
-        await removeTree(path.dirname(parent), path.join(path.basename(parent), name));
-      } catch {
-        // What stays is removed with the session.
-      }
-    const prefix = path.join(sessionOwned(parent, uid), TEMPORARY_PREFIX);
-    const folder = fs.mkdtempSync(prefix);
-    return { BUN_TMPDIR: folder, ...(shared ? {} : { TMPDIR: folder }) };
-  } catch {
-    throw problem(serverMessages.sessions.sandboxTemporaryFolder, 409);
-  }
+  const folder = await sessionTemporaryFolder(env, uid);
+  return { BUN_TMPDIR: folder, ...(shared ? {} : { TMPDIR: folder }) };
 }
 
 /** Whether nothing listens on the loopback port. */

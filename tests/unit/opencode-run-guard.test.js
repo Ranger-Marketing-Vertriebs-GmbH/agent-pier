@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { cliDefinition, codingCliIds } from "../../server/features/clis/catalog.js";
 import { createCliVersionProbe } from "../../server/features/tools/cli-version.js";
 import { ToolInstaller } from "../../server/features/tools/tool-installer.js";
 import { useUnpackFolder } from "../../server/lib/unpack-folder.js";
@@ -133,11 +134,17 @@ function fixture(t) {
 }
 const lines = (file) => fs.readFileSync(file, "utf8").trim().split("\n");
 
-test("an OpenCode account's environment names the unpack folder", async (t) => {
+test("the account of every Bun CLI names the unpack folder", async (t) => {
   const { root, data, unpack } = fixture(t);
   const accounts = new AccountStore({ dataDir: data, home: root });
-  const { id } = accounts.create({ name: "a", tool: "opencode", kind: "local" });
-  assert.equal(accounts.environment(id).BUN_TMPDIR, unpack);
+  for (const tool of codingCliIds()) {
+    const { id } = accounts.create({ name: tool, tool, kind: "local" });
+    assert.equal(
+      accounts.environment(id).BUN_TMPDIR,
+      cliDefinition(tool).bunBinary ? unpack : process.env.BUN_TMPDIR,
+      tool,
+    );
+  }
 });
 
 test("a version probe starts the binary with the unpack folder", async (t) => {
