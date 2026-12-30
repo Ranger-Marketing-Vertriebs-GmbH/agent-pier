@@ -30,7 +30,7 @@ const environments = {
   "application/session-account-transfer.js": 2, // folders only; OpenCode: no transfer
   "application/session-reload-lifecycle.js": 1, // passes it to prepareData (check)
   "features/chat/chat-source-watch.js": 1, // watches files
-  "features/chat/provider-history.js": 1, // `opencode()` calls prepareData
+  "features/chat/provider-history.js": 1, // `openCodeRead()` calls prepareData
   "features/chat/slash-command-service.js": 1, // reads files
   "features/cli-profiles/configuration.js": 1, // reads paths
   "features/clis/opencode/account-copies.js": 1, // names the data folder, runs nothing
@@ -67,6 +67,8 @@ const runners = {
     guard: "accounts.prepareData(",
     unpack: "this.accounts.environment(",
   },
+  // Started by provider-history.js, with the environment that passed its guard.
+  "features/clis/opencode/read-server.js": { unpack: "{ env, cwd }" },
   "features/plugins/plugin-process.js": {
     guard: "accounts.prepareData(",
     unpack: "...ctx.env",

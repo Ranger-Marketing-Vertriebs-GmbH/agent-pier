@@ -3,9 +3,7 @@ import { storedFolder } from "./data-copy.js";
 import { problem } from "../../../lib/storage.js";
 import { providerId } from "../../chat/history-files.js";
 import { observeOpenCode } from "../../chat/opencode-observability.js";
-import { activeOpenCodeExport } from "../../chat/opencode-revert.js";
 import {
-  openCodeExport,
   readOpenCodePage,
   readOpenCodeSubagent,
 } from "../../chat/opencode-history-api.js";
@@ -14,23 +12,18 @@ import { discoverOpenCode } from "../../chat/slash-discovery-others.js";
 import { configRoot } from "./profile.js";
 import { oneShot } from "./definition.js";
 
-// OpenCode history: from the session's own server while it runs, else from
-// `opencode session export`. `history` is the ProviderHistory instance that knows the
-// servers and runs and tracks the CLI calls.
+// OpenCode history, page by page over a server: the session's own while it runs, else
+// one started for the read (read-server.js). `history` is the ProviderHistory instance
+// that knows the servers and tracks what it started.
 
 export const normalize = normalizeOpenCode;
 export const observe = observeOpenCode;
-
-const exported = async (history, session, id) =>
-  openCodeExport(await history.opencode(session, oneShot.sessionExport(id)), id);
 
 /** The rows of a subagent whose parent is the session's own OpenCode session. */
 export async function readSubagent(history, session, parentId, childId) {
   providerId(childId);
   history.environment(session);
-  return readOpenCodeSubagent(history, session, { parentId, childId }, () =>
-    exported(history, session, childId),
-  );
+  return readOpenCodeSubagent(history, session, { parentId, childId });
 }
 
 export async function list(history, session) {
@@ -44,25 +37,7 @@ export async function list(history, session) {
     }));
 }
 
-export async function read(history, session, id) {
-  const content = activeOpenCodeExport(await exported(history, session, id));
-  if (content.info.location.directory !== session.cwd)
-    throw problem(serverMessages.chat.historyProjectMismatch, 409);
-  return {
-    ...normalizeOpenCode(content),
-    observability: observeOpenCode(content),
-    // Nothing to watch: only its server changes a session, and each export writes to
-    // the database, which would lead to the next read.
-    sources: [],
-  };
-}
-
-/** The page over the session's server, or null when it comes from a full read. */
-export async function readPage(history, session, id, state) {
-  return readOpenCodePage(history, session, id, state, () =>
-    exported(history, session, id),
-  );
-}
+export const readPage = readOpenCodePage;
 
 /**
  * What a launch takes for the observed `provider/model`: with a provider connection
@@ -82,8 +57,7 @@ export async function readReloadContext(history, session, id) {
   providerId(id);
   history.environment(session);
   try {
-    const content =
-      (await readPage(history, session, id, null)) ?? (await history.read(session, id));
+    const content = await readPage(history, session, id, null);
     const { modelId } = content.observability.context;
     return { observability: { context: { modelId: launchModel(session, modelId) } } };
   } catch (error) {
@@ -103,7 +77,7 @@ export async function readReloadContext(history, session, id) {
   }
 }
 
-/** None: a session's server and launch report its changes (see `read`). */
+/** None: a session's server and launch report its changes. */
 export function watchRoots() {
   return [];
 }

@@ -1,7 +1,7 @@
-// The history of an OpenCode session: from the session's private server while that
-// runs, else from what `opencode session export` printed. The session can influence
-// both, so nothing they answer names a place to read from, and shapes and sizes are
-// checked before anything else sees them.
+// The history of an OpenCode session over a private server: the session's own while that
+// runs, else one started for the read. The session can influence what either answers, so
+// nothing in it names a place to read from, and shapes and sizes are checked before
+// anything else sees them.
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
@@ -13,7 +13,7 @@ import { splitPage } from "./history-page-split.js";
 import { list, object } from "./observability-values.js";
 import { endsRefused } from "./opencode-error-message.js";
 import { observeOpenCode } from "./opencode-observability.js";
-import { activeOpenCodeExport, openCodeRevert } from "./opencode-revert.js";
+import { openCodeRevert } from "./opencode-revert.js";
 import { normalizeOpenCode } from "./opencode-rows.js";
 
 const PAGE_MESSAGES = 50;
@@ -32,7 +32,7 @@ const mismatch = () => problem(serverMessages.chat.sessionHistoryMismatch, 409);
 const pending = () => problem(serverMessages.chat.sessionHistoryPending, 404);
 const tooLarge = () => problem(serverMessages.chat.historyTooLarge, 413);
 
-/** The server gave no usable answer; the export can still tell. */
+/** The server gave no usable answer; one started for the read can still tell. */
 class ServerUnusable extends Error {}
 
 const hasId = (value, shape) => {
@@ -41,7 +41,7 @@ const hasId = (value, shape) => {
 };
 const isTime = (time) => Number.isFinite(object(time).created);
 
-/** The session `id` as the server or the export describes it, or null. */
+/** The session `id` as the server describes it, or null. */
 function sessionInfo(value, id) {
   const info = object(value);
   if (info.id !== id || !isTime(info.time)) return null;
@@ -49,13 +49,6 @@ function sessionInfo(value, id) {
 }
 const isMessage = (value) =>
   hasId(value, MESSAGE_ID) && typeof value.type === "string" && isTime(value.time);
-
-/** An export with only the messages the chat can read; throws for another session. */
-export function openCodeExport(value, id) {
-  const info = sessionInfo(object(value).info, id);
-  if (!info || !Array.isArray(value.messages)) throw mismatch();
-  return { info, messages: value.messages.filter(isMessage) };
-}
 
 /** What a cursor belongs to: a reverted, changed or foreign session ends it. */
 function scopeOf(session, info) {
@@ -71,10 +64,8 @@ function scopeOf(session, info) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
-/** GET calls to the session's server, all within one time limit; null without one. */
-function serverReader(history, session) {
-  const state = history.serverState?.(session.id);
-  if (!state) return null;
+/** GET calls to the server behind `state`, all within one time limit. */
+function serverReader(state) {
   const client = openCodeClient(state);
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   /** `refused` maps an HTTP status to the problem it means here. */
@@ -170,7 +161,22 @@ async function readSubagents(get, id) {
   }
 }
 
-async function serverPage(get, history, session, id, before) {
+/**
+ * What `read(get, own)` gives over the session's own server (`own`), or over one started
+ * for it when the session has none that answers.
+ */
+async function overServer(history, session, read) {
+  const state = history.serverState?.(session.id);
+  if (state)
+    try {
+      return await read(serverReader(state), true);
+    } catch (error) {
+      if (!(error instanceof ServerUnusable)) throw error;
+    }
+  return history.openCodeServer(session, (started) => read(serverReader(started), false));
+}
+
+async function serverPage(get, own, { history, session, id, before }) {
   const info = await readInfo(get, id);
   ownProject(session, info);
   const scope = scopeOf(session, info);
@@ -195,52 +201,30 @@ async function serverPage(get, history, session, id, before) {
     ...page,
     tasks,
     observability: observeOpenCode({ info, messages, ...subagents }),
-    // OpenCode writes through its WAL first; reading over the server touches neither.
-    sources: [database, `${database}-wal`],
+    // OpenCode writes through its WAL first; reading over the session's server touches
+    // neither. Starting one writes, so watching would lead to the next read, and nobody
+    // else changes a session without a server.
+    sources: own ? [database, `${database}-wal`] : [],
   };
 }
 
 /**
- * A page over the session's server, or null when the caller reads the whole export
- * instead: for a first page without a server, and for the pages after such a one.
- * `state.opencode` continues a page of the server, from the export if it is gone.
+ * A page, newest first: `state.opencode` continues an earlier one, over another server
+ * too. Null for rows the caller still holds (`state` of splitPage).
  */
-export async function readOpenCodePage(history, session, id, state, readExport) {
+export async function readOpenCodePage(history, session, id, state) {
   const before = state?.opencode;
   if (state && !before) return null;
-  const get = serverReader(history, session);
-  if (get)
-    try {
-      return await serverPage(get, history, session, id, before);
-    } catch (error) {
-      if (!(error instanceof ServerUnusable)) throw error;
-    }
-  if (!before) return null;
-  const exported = await readExport();
-  ownProject(session, exported.info);
-  const { messages } = activeOpenCodeExport(exported);
-  const end = messages.findIndex((message) => message.id === before.id);
-  if (end < 0 || scopeOf(session, exported.info) !== before.scope) throw mismatch();
-  const older = normalizeOpenCode({ messages: messages.slice(0, end) });
-  return { ...splitPage(older.messages, null), tasks: [], observability: {} };
+  return overServer(history, session, (get, own) =>
+    serverPage(get, own, { history, session, id, before }),
+  );
 }
 
 /** The newest messages of `childId`, a subagent that `parentId` started. */
-export async function readOpenCodeSubagent(history, session, ids, readExport) {
-  const { parentId, childId } = ids;
-  const own = (info) => {
+export async function readOpenCodeSubagent(history, session, { parentId, childId }) {
+  return overServer(history, session, async (get) => {
+    const info = await readInfo(get, childId);
     if (info.parentID !== parentId) throw problem(serverMessages.chat.taskUnknown, 404);
-  };
-  const get = serverReader(history, session);
-  if (get)
-    try {
-      const info = await readInfo(get, childId);
-      own(info);
-      return normalizeOpenCode(await readBatch(get, info, { limit: MAX_PAGE_MESSAGES }));
-    } catch (error) {
-      if (!(error instanceof ServerUnusable)) throw error;
-    }
-  const exported = await readExport();
-  own(exported.info);
-  return normalizeOpenCode(activeOpenCodeExport(exported));
+    return normalizeOpenCode(await readBatch(get, info, { limit: MAX_PAGE_MESSAGES }));
+  });
 }

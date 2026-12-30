@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { serverMessages } from "../../server/lib/i18n/de.js";
 import http from "node:http";
 import { once } from "node:events";
 import { normalizeOpenCode } from "../../server/features/chat/opencode-rows.js";
@@ -180,28 +181,54 @@ test("one message with many parts is paged without losing a row", async (t) => {
   );
 });
 
-test("a stopped session is read with a standalone export in the account's environment", async (t) => {
+test("a stopped session is read over a server of its own that ends with the read", async (t) => {
   const f = await openCodeHistory(t);
   const messages = Array.from({ length: 120 }, (_, i) => user(`m${i}`));
   f.add({}, messages);
-  f.export();
+  f.store();
   const first = await f.history.readPage(f.session, NATIVE);
-  assert.deepEqual(f.calls(), [
-    {
-      args: ["--standalone", "session", "export", NATIVE],
-      cwd: f.cwd,
-      data: f.history.environment(f.session).XDG_DATA_HOME,
-    },
-  ]);
+  const [{ pid, config, ...call }, ...more] = f.calls();
+  assert.deepEqual(more, []);
+  assert.deepEqual(call, {
+    args: ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"],
+    protected: true,
+    data: f.history.environment(f.session).XDG_DATA_HOME,
+  });
+  // Nothing a session may write is loaded (readEnvironment).
+  assert.match(config, /opencode-no-config$/);
+  const gone = (id) => assert.throws(() => process.kill(id, 0), { code: "ESRCH" });
+  gone(pid);
+  assert.equal(first.messages.length, 50);
   assert.equal((await f.pages(first)).flat().length, 120);
-  // An export writes to the database: watching that would read again without end.
+  // Starting a server writes to the database: watching that would read without end.
   assert.deepEqual(first.sources, []);
+  f.calls().forEach((each) => gone(each.pid));
+  // One that runs still ends with the service.
+  const reading = f.history.readPage(f.session, NATIVE);
+  await f.history.close();
+  await assert.rejects(reading, { status: 503 });
+  f.calls().forEach((each) => gone(each.pid));
 });
 
-test("a server that is gone, fails or answers nonsense leaves the export", async (t) => {
+test("a history that cannot be read says so", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [user("ask")]);
+  f.store();
+  f.breakCli();
+  const unavailable = {
+    status: 409,
+    message: serverMessages.chat.openCodeHistoryUnavailable,
+  };
+  await assert.rejects(f.history.readPage(f.session, NATIVE), unavailable);
+  f.history.executable = () => "/no/such/opencode";
+  await assert.rejects(f.history.readPage(f.session, NATIVE), unavailable);
+  assert.equal(f.history.openCodeJobs.size, 0);
+});
+
+test("a server that is gone, fails or answers nonsense is replaced for the read", async (t) => {
   const f = await openCodeHistory(t);
   const session = f.add({}, [user("ask"), reply("answer")]);
-  f.export({ running: true });
+  f.store({ running: true });
   const read = async () =>
     (await f.history.readPage(f.session, NATIVE)).messages.map(({ text }) => text);
   const { url, password } = f.server;
@@ -231,12 +258,12 @@ test("a server that lists no subagents still gives the page", async (t) => {
   assert.deepEqual(f.calls(), []);
 });
 
-test("a page of the server continues from the export once the session stopped", async (t) => {
+test("a page of the server continues once the session stopped", async (t) => {
   const f = await openCodeHistory(t);
   const messages = Array.from({ length: 130 }, (_, i) => user(`m${i}`));
   f.add({}, messages);
   const first = await f.history.readPage(f.session, NATIVE);
-  f.export();
+  f.store();
   const pages = await f.pages(first);
   assert.deepEqual(
     pages.flat().map(({ id }) => id),
@@ -244,7 +271,7 @@ test("a page of the server continues from the export once the session stopped", 
   );
 });
 
-test("an export of another project does not continue a page of the server", async (t) => {
+test("a session moved to another project does not continue a page", async (t) => {
   const f = await openCodeHistory(t);
   const session = f.add(
     {},
@@ -252,14 +279,14 @@ test("an export of another project does not continue a page of the server", asyn
   );
   const { next } = await f.history.readPage(f.session, NATIVE);
   session.info.location = { directory: f.root };
-  f.export();
+  f.store();
   await assert.rejects(f.history.readPage(f.session, NATIVE, next), { status: 409 });
 });
 
-test("a server that never answers leaves the export after the time limit", async (t) => {
+test("a server that never answers is replaced after the time limit", async (t) => {
   const f = await openCodeHistory(t);
   f.add({}, [user("ask")]);
-  f.export({ running: true });
+  f.store({ running: true });
   const limits = [];
   const timeout = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, "timeout", (ms) => {
@@ -317,7 +344,7 @@ test("another project's session is refused, in both sources", async (t) => {
   const f = await openCodeHistory(t);
   f.add({ location: { directory: f.root } }, [user("private")]);
   await assert.rejects(f.history.readPage(f.session, NATIVE), { status: 409 });
-  f.export();
+  f.store();
   await assert.rejects(f.history.readPage(f.session, NATIVE), { status: 409 });
 });
 
@@ -366,7 +393,7 @@ test("malformed messages are skipped and a redirect is not followed", async (t) 
     { ...user("list"), id: ["msg_list"] },
     { ...reply("odd"), content: "text", tokens: "many" },
   ]);
-  f.export({ running: true });
+  f.store({ running: true });
   const read = async () =>
     (await f.history.readPage(f.session, NATIVE)).messages.map(({ text }) => text);
   assert.deepEqual(await read(), ["good"]);
@@ -398,7 +425,7 @@ test("a subagent is read from both sources, and only as the session's own", asyn
   f.add({ id: "ses_foreign", parentID: "ses_other" }, [user("private")]);
   const { readSubagent } = await import("../../server/features/clis/opencode/history.js");
   const read = (id) => readSubagent(f.history, f.session, NATIVE, id);
-  for (const source of ["server", "export"]) {
+  for (const source of ["its own server", "one for the read"]) {
     const { messages } = await read("ses_child");
     assert.deepEqual(
       messages.map(({ text }) => text),
@@ -407,7 +434,7 @@ test("a subagent is read from both sources, and only as the session's own", asyn
     );
     for (const id of ["ses_foreign", "ses_missing"])
       await assert.rejects(read(id), { status: 404 }, `${source} ${id}`);
-    f.export();
+    f.store();
   }
   await assert.rejects(read("../../etc"));
 });
@@ -436,7 +463,7 @@ test("subagents show the server's current state and their usage", async (t) => {
   // Continued: its last result is from before.
   f.server.sessions.get(done.id).running = true;
   assert.deepEqual(await status(), { [stopped.id]: "stopped", [done.id]: "running" });
-  f.export();
+  f.store();
   assert.deepEqual(await status(), { [stopped.id]: "stopped", [done.id]: "completed" });
 });
 

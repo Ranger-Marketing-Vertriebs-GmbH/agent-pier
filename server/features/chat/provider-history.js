@@ -13,6 +13,7 @@ import { MAX_HISTORY, providerId } from "./history-files.js";
 import { CodexHistoryClient } from "../clis/codex/history-client.js";
 import * as claudeHistory from "../clis/claude/history.js";
 import * as codexHistory from "../clis/codex/history.js";
+import { startReadServer } from "../clis/opencode/read-server.js";
 import { cliDriver } from "../clis/drivers.js";
 import { isCodingCli } from "../clis/catalog.js";
 export { providerId, readJsonLines } from "./history-files.js";
@@ -109,39 +110,59 @@ export class ProviderHistory {
   readCodexModels(session) {
     return codexHistory.requestModelList(this, session);
   }
-  async opencode(session, args) {
+  /** `{ command, env }` of a read outside the session's own server. */
+  async openCodeRead(session) {
     const env = this.environment(session);
     const command = this.executable("opencode");
     // Its refusal is the answer, not an unavailable history.
     await this.accounts.prepareData(session.accountId, command, env);
     if (this.closed) throw problem(serverMessages.chat.serviceStopping, 503);
     const { dataDir } = this.accounts;
+    return { command, env: cliDriver("opencode").readEnvironment(env, dataDir) };
+  }
+  openCodeUnavailable() {
+    return this.closed
+      ? problem(serverMessages.chat.serviceStopping, 503)
+      : problem(serverMessages.chat.openCodeHistoryUnavailable, 409);
+  }
+  /**
+   * What `use({ url, password })` reads from a server of its own on the account's data,
+   * which ends with it. An error of `use` without a status is an unavailable history.
+   */
+  async openCodeServer(session, use) {
+    const { command, env } = await this.openCodeRead(session);
+    // Not in the session's folder, which may be gone and needs no server.
+    const server = startReadServer(command, { env, cwd: env.XDG_CONFIG_HOME });
+    this.openCodeJobs.add(server);
+    try {
+      return await use(await server.ready);
+    } catch (error) {
+      throw error.status ? error : this.openCodeUnavailable();
+    } finally {
+      await server.stop();
+      this.openCodeJobs.delete(server);
+    }
+  }
+  async opencode(session, args) {
+    const { command, env } = await this.openCodeRead(session);
     let job;
     try {
       const operation = execute(command, args, {
-        env: cliDriver("opencode").readEnvironment(env, dataDir),
+        env,
         cwd: session.cwd,
         timeout: 15000,
         killSignal: "SIGKILL",
         maxBuffer: MAX_HISTORY,
       });
       job = {
-        child: operation.child,
+        stop: () => operation.child.kill("SIGKILL"),
         done: new Promise((resolve) => operation.child.once("close", resolve)),
       };
       this.openCodeJobs.add(job);
       const { stdout } = await operation;
       return JSON.parse(stdout);
-    } catch (error) {
-      // A session its CLI has not stored yet, as before its first launch finished.
-      if (!this.closed && /^Session not found/m.test(error.stderr))
-        throw problem(serverMessages.chat.sessionHistoryPending, 404);
-      throw problem(
-        this.closed
-          ? serverMessages.chat.serviceStopping
-          : serverMessages.chat.openCodeHistoryUnavailable,
-        this.closed ? 503 : 409,
-      );
+    } catch {
+      throw this.openCodeUnavailable();
     } finally {
       if (job) this.openCodeJobs.delete(job);
     }
@@ -173,7 +194,7 @@ export class ProviderHistory {
     this.closed = true;
     this.claudeUsage.close();
     const jobs = [...this.openCodeJobs];
-    for (const job of jobs) job.child.kill("SIGKILL");
+    for (const job of jobs) job.stop();
     this.closing = Promise.all(
       [...this.codexClients.values()]
         .map((client) => client.close())

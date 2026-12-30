@@ -67,11 +67,10 @@ test("the recorded session's totals are the sums OpenCode reports, in both sourc
       ["sub task", 15],
     ],
   );
-  f.export();
+  f.store();
   const stopped = await read();
   assert.deepEqual(stopped.totals, live.totals);
-  // An export names no subagent sessions: their usage is unknown, not zero.
-  assert.equal(stopped.subagentUsage, null);
+  assert.deepEqual(stopped.subagentUsage, live.subagentUsage);
 });
 
 test("only the first page has totals", async (t) => {

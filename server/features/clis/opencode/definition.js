@@ -7,11 +7,20 @@ export const oneShot = {
   authStatus: ["--standalone", "auth", "list", "--format", "json"],
   login: ["--standalone", "auth", "login"],
   sessionList: ["--standalone", "session", "list", "--format", "json"],
-  sessionExport: (id) => ["--standalone", "session", "export", id],
   run: (args) => ["run", "--standalone", "--format", "json", ...args],
   pluginAdd: (source) => ["plugin", "add", source],
   upgrade: ["upgrade", "--method", "curl"],
 };
+
+/** The server one read of stored sessions gets (read-server.js), never `--service`. */
+export const readServerArgs = [
+  "serve",
+  "--stdio",
+  "--hostname",
+  "127.0.0.1",
+  "--port",
+  "0",
+];
 
 const definition = {
   id: "opencode",

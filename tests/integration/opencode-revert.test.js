@@ -2,10 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
-import {
-  activeOpenCodeExport,
-  openCodeRevert,
-} from "../../server/features/chat/opencode-revert.js";
+import { openCodeRevert } from "../../server/features/chat/opencode-revert.js";
 import { NATIVE, openCodeHistory, user } from "../helpers/opencode-history-fixture.js";
 
 async function setup(t, count) {
@@ -55,16 +52,11 @@ test("a changed undo ends the cursors from before", async (t) => {
   await assert.rejects(f.history.readPage(f.session, NATIVE, next), { status: 409 });
 });
 
-test("an export hides the same messages and is not changed", async (t) => {
+test("a stopped session hides the same messages", async (t) => {
   const f = await setup(t, 6);
   await f.stage(4);
-  f.export();
+  f.store();
   assert.deepEqual(await f.ids(), upTo(4));
-  const exported = { info: { revert: { messageID: "b" } }, messages: [{ id: "a" }] };
-  assert.throws(() => activeOpenCodeExport(exported), { status: 409 });
-  exported.messages.push({ id: "b" }, { id: "c" });
-  assert.deepEqual(activeOpenCodeExport(exported).messages, [{ id: "a" }]);
-  assert.equal(exported.messages.length, 3);
   assert.equal(openCodeRevert(undefined), null);
   assert.throws(() => openCodeRevert({ messageID: 7 }), { status: 409 });
 });
