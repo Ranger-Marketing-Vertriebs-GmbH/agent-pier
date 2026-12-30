@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { parse as parseToml } from "smol-toml";
 import { serverMessages } from "../../../lib/i18n/de.js";
 import { problem } from "../../../lib/storage.js";
 import { inside, providerId, readJsonLines } from "../../chat/history-files.js";
@@ -15,6 +16,9 @@ import { readTurnItems } from "./turn-items.js";
 // Codex history: threads read through the read-only app-server client
 // (history-client.js), supplemented by the rollout files under CODEX_HOME.
 // `history` is the ProviderHistory instance that owns the clients and caches.
+
+const BUILT_IN = "openai";
+const MAX_CONFIG = 4 * 1024 * 1024;
 
 export const normalize = normalizeCodex;
 export const observe = observeCodex;
@@ -70,15 +74,35 @@ export async function requestModelList(history, session) {
   });
 }
 
+/**
+ * The provider the account's configuration names, whose sessions Codex lists by itself:
+ * one of another provider could not be resumed. Every provider ([]) when unreadable.
+ */
+async function configuredProvider(env) {
+  const file = path.join(configRoot(env, env.HOME), "config.toml");
+  try {
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || stat.size > MAX_CONFIG) return [];
+    const config = parseToml(await fs.readFile(file, "utf8"));
+    const name = config.profiles?.[config.profile]?.model_provider;
+    return [name ?? config.model_provider ?? BUILT_IN].filter(
+      (provider) => typeof provider === "string" && provider,
+    );
+  } catch (error) {
+    return error.code === "ENOENT" ? [BUILT_IN] : [];
+  }
+}
+
 export async function list(history, session) {
+  const modelProviders = await configuredProvider(history.environment(session));
   const result = await history.codexRequest(session, (client) =>
     client.request("thread/list", {
       cwd: session.cwd,
       limit: 100,
       sortKey: "updated_at",
       sourceKinds: ["cli", "appServer"],
-      // Every provider: without this only sessions of the client's own one are listed.
-      modelProviders: [],
+      // The client runs with the built-in provider (history-client.js).
+      modelProviders,
     }),
   );
   return (result.data || [])
