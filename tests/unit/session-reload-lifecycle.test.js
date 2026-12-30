@@ -351,6 +351,7 @@ test("a sandbox nono refuses is found before the running CLI is stopped", async 
     id: "session",
     profile: "claude-default",
     cwd: f.session.cwd,
+    grants: plan.launch.sandboxGrants,
   });
   assert.equal(env, plan.launch.env);
   // Nothing is asked for a session without a sandbox.

@@ -28,4 +28,6 @@ export const sessionReload = Object.freeze({
   conversationChangedWhileWaiting: "The native conversation changed while waiting.",
   alreadyRestarting: "The session is already restarting.",
   intentMissing: "Reload intent is missing.",
+  failed:
+    "The session could not be reloaded. Its conversation is kept for another attempt.",
 });

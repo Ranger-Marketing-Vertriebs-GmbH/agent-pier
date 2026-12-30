@@ -6,8 +6,7 @@ import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
 import { SANDBOX_REFUSED } from "../nono/sandbox-refusal.js";
 
-const failureMessage =
-  "Die Session konnte nicht neu geladen werden. Die bisherige Unterhaltung bleibt für einen erneuten Versuch erhalten.";
+const failureMessage = serverMessages.sessionReload.failed;
 // An outdated or unsupported CLI, or a sandbox that cannot start, names itself instead
 // of the general failure.
 const named = ["CLI_UPDATE_REQUIRED", "CLI_VERSION_UNSUPPORTED", SANDBOX_REFUSED];
@@ -131,6 +130,10 @@ export class SessionReload {
         activity: await activity.read(session),
         state: session.reload?.state || "idle",
         error: session.reload?.error || null,
+        // What a retry alone does not change; the general failure is the state itself.
+        cause: [undefined, failureMessage].includes(session.reload?.error)
+          ? null
+          : session.reload.error,
         requestId: session.reload?.requestId || null,
         routeChange: routeChange(this.services, session),
         modelFallback: session.reload?.modelFallback || null,

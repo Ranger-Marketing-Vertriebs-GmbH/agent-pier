@@ -3,6 +3,7 @@ import { sessionAction } from "../helpers/session-actions.js";
 import { baseURL } from "../helpers/browser.js";
 import { docScreenshot } from "../helpers/doc-screenshots.js";
 import { recordApiRequests } from "../helpers/visibility.js";
+import { serverMessages } from "../../server/lib/i18n/de.js";
 
 async function fixture(page, language = "en", configure = () => {}) {
   const state = {
@@ -547,6 +548,26 @@ test("a failed account startup can retry the current target without switching ag
   expect(state.posts[1].targetAccountId).toBeUndefined();
   await expect(dialog(page)).not.toBeVisible();
 });
+
+const refusals = {
+  de: "nono hat ihr Sandbox-Profil nicht bestätigt",
+  en: "nono did not confirm its sandbox profile",
+};
+for (const [language, text] of Object.entries(refusals))
+  test(`a failed reload says why the sandbox refused it (${language})`, async ({
+    page,
+  }) => {
+    await fixture(page, language, (state) => {
+      Object.assign(state.reload, {
+        state: "failed",
+        cause: serverMessages.sessions.sandboxProfileUnverified,
+      });
+      state.session.reload = { state: "failed" };
+    });
+    await page.locator(".session-reload-notice button").click();
+    await expect(dialog(page).getByRole("alert")).toHaveCount(2);
+    await expect(dialog(page).getByRole("alert").last()).toContainText(text);
+  });
 
 // A reload passes through "reloading" for a moment even when nothing needs approval:
 // the view the user was in stays, and only a reload that keeps running opens the terminal.

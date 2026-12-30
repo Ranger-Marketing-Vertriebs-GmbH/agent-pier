@@ -260,17 +260,17 @@ export class NonoSandbox {
   }
   /**
    * Refuses, before a running CLI is stopped for a new launch, what `prepare` would
-   * refuse once it is gone. `env` is the launch's; its grants are not known yet, and
-   * the rules for them have the same form.
+   * refuse once it is gone. `env` is the launch's, `grants` those known by then; the
+   * rules for the others have the same form.
    */
-  async check({ id, profile, cwd, env }) {
+  async check({ id, profile, cwd, env, grants = [] }) {
     this.checked.delete(id);
     const executable = await this.available(profile);
     if (!this.dataDir) return;
-    checkGrantRoots([], { dataDir: this.dataDir, cwd });
+    const known = checkGrantRoots(grants, { dataDir: this.dataDir, cwd });
     if (this.platform !== "darwin") return;
     const probe = `check-${randomUUID()}`;
-    const pinned = pinnedPaths([], { cwd, env });
+    const pinned = pinnedPaths(known, { cwd, env });
     try {
       await this.support({ executable, id: probe, profile, pinned, env });
     } finally {
