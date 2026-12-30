@@ -40,9 +40,31 @@ export function nextReplies(runs, frame) {
   return next;
 }
 
-/** The runs without the ended ones (their grace is over). */
-export function withoutEnded(runs) {
-  return new Map([...runs].filter(([, run]) => !run.ended));
+/** The runs without `runId` if that one ended (its grace is over). */
+export function withoutEnded(runs, runId) {
+  return new Map([...runs].filter(([id, run]) => id !== runId || !run.ended));
+}
+
+/**
+ * The graces of ended runs, one per run: `start(runId)` begins one anew and calls
+ * `over(runId)` after it, `clear()` drops them all.
+ */
+export function replyGraces(over) {
+  const timers = new Map();
+  return {
+    start(runId) {
+      clearTimeout(timers.get(runId));
+      const timer = setTimeout(() => {
+        timers.delete(runId);
+        over(runId);
+      }, endedReplyGraceMs);
+      timers.set(runId, timer);
+    },
+    clear() {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    },
+  };
 }
 
 const normalized = (text) => String(text).replace(/\r\n?/g, "\n").trim();

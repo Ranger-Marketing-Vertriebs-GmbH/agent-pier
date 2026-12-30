@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { ReplyStreams } from "../../server/features/chat/reply-streams.js";
 import {
+  endedReplyGraceMs,
   nextReplies,
+  replyGraces,
   transcriptRows,
   visibleReplies,
   withoutEnded,
@@ -169,7 +171,7 @@ test("a quiet run expires while another reply keeps streaming", (t) => {
   t.mock.timers.tick(10);
 
   assert.equal(browser.get("stuck").ended, true);
-  assert.deepEqual([...withoutEnded(browser).keys()], ["active"]);
+  assert.deepEqual([...withoutEnded(browser, "stuck").keys()], ["active"]);
   assert.deepEqual(Object.keys(value.runs("s")), ["active"]);
   assert.deepEqual(ended, ["s"], "expiry refreshes the transcript");
 
@@ -203,7 +205,41 @@ test("the browser folds frames by offset and refuses a gap", () => {
   );
   runs = nextReplies(runs, { type: "stream-end", runId: "r" });
   assert.equal(runs.get("r").ended, true);
-  assert.equal(withoutEnded(runs).size, 0);
+  assert.equal(withoutEnded(runs, "r").size, 0);
+});
+
+test("each ended run keeps its own grace", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let runs = new Map();
+  const graces = replyGraces((runId) => (runs = withoutEnded(runs, runId)));
+  const frame = (value) => {
+    runs = nextReplies(runs, value);
+    if (value.type === "stream-end") graces.start(value.runId);
+  };
+  const say = (runId) => frame({ type: "stream", runId, from: 0, text: runId });
+  const end = (runId) => frame({ type: "stream-end", runId });
+  const shown = () => [...runs.keys()].join();
+  for (const runId of ["a", "b", "c"]) say(runId);
+  end("a");
+  t.mock.timers.tick(4000);
+  end("b");
+  t.mock.timers.tick(endedReplyGraceMs - 4000);
+  assert.equal(shown(), "b,c", "a's grace is over, b's is not");
+  t.mock.timers.tick(3999);
+  assert.equal(shown(), "b,c");
+  t.mock.timers.tick(1);
+  assert.equal(shown(), "c", "a run being written has none");
+
+  // A run that goes on after its end and ends again waits its full time again.
+  end("c");
+  t.mock.timers.tick(4000);
+  say("c");
+  end("c");
+  t.mock.timers.tick(4999);
+  assert.equal(shown(), "c");
+  graces.clear();
+  t.mock.timers.tick(endedReplyGraceMs);
+  assert.equal(shown(), "c", "nothing is left to run after clear()");
 });
 
 // OpenCode's history holds a text while it is written, under the id of its live run,
