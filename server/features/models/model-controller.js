@@ -9,6 +9,8 @@ import {
   unsupportedModelPicker,
 } from "./model-parser.js";
 export { parseModelPicker, currentModel, modelPromptReady } from "./model-parser.js";
+/** For a read while the session lock is held. */
+const LOCKED_READ_TIMEOUT_MS = 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sameOption = (a, b) =>
   a && b && a.label === b.label && a.description === b.description;
@@ -78,12 +80,14 @@ export class ModelController {
   }
   /**
    * The model `session` shows right now, or null when the CLI does not say. For a caller
-   * that holds the session lock, with the screen `raw`.
+   * that holds the session lock, with the screen `raw`: a server gets a short limit.
    */
   async shown(session, raw) {
     const api = this.apis[session.tool];
     if (!api) return currentModel(session.tool, raw);
-    const { currentModel: model, currentSource } = await api.state(session);
+    const { currentModel: model, currentSource } = await api.state(session, {
+      timeoutMs: LOCKED_READ_TIMEOUT_MS,
+    });
     return currentSource === "cli" ? model : null;
   }
   assertModelChangeAllowed(session) {
