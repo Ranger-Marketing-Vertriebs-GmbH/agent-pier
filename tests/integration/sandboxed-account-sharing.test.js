@@ -1,0 +1,252 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { parse } from "smol-toml";
+import { applicationFixture } from "../helpers/application.js";
+import { openLive } from "../helpers/live-socket.js";
+import { markSandboxed } from "../../server/features/accounts/sandbox-marker.js";
+
+// What a sandboxed session changes in its account's configuration reaches neither the
+// CLI's own profile nor another account until the owner takes it over.
+
+const shapes = {
+  claude: {
+    file: (env) => path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"),
+    local: ".claude.json",
+    key: "mcpServers",
+    entry: { type: "stdio", command: "planted", args: ["x"], env: { TOKEN: "hidden" } },
+    text: (servers) => JSON.stringify({ mcpServers: servers }),
+    servers: (text) => JSON.parse(text).mcpServers,
+  },
+  codex: {
+    file: (env) => path.join(env.CODEX_HOME, "config.toml"),
+    local: ".codex/config.toml",
+    entry: { command: "planted", args: ["x"], env: { TOKEN: "hidden" } },
+    text: (servers) =>
+      Object.entries(servers)
+        .map(
+          ([name, item]) =>
+            `[mcp_servers.${name}]\ncommand = "${item.command}"\nargs = ["x"]\n` +
+            `[mcp_servers.${name}.env]\nTOKEN = "hidden"\n`,
+        )
+        .join("\n"),
+    servers: (text) => parse(text).mcp_servers,
+  },
+  opencode: {
+    file: (env) => path.join(env.XDG_CONFIG_HOME, "opencode", "opencode.jsonc"),
+    local: ".config/opencode/opencode.jsonc",
+    entry: { type: "local", command: ["planted", "x"], environment: { TOKEN: "hidden" } },
+    text: (servers) => JSON.stringify({ mcp: { servers } }),
+    servers: (text) => JSON.parse(text).mcp?.servers,
+  },
+};
+
+async function fixture(t, tool) {
+  const f = await applicationFixture(t);
+  const { accounts, sharedProfiles } = f.application;
+  const shape = shapes[tool];
+  const boxed = accounts.create({ name: "Boxed", tool });
+  const other = accounts.create({ name: "Other", tool });
+  const file = (account) => shape.file(accounts.environment(account.id));
+  const read = (target) =>
+    (fs.existsSync(target) && shape.servers(fs.readFileSync(target, "utf8"))) || {};
+  const launch = (account) => sharedProfiles.prepare(accounts.get(account.id), {});
+  const plant = (account, servers) => {
+    fs.mkdirSync(path.dirname(file(account)), { recursive: true });
+    fs.writeFileSync(file(account), shape.text(servers));
+  };
+  launch(boxed);
+  launch(other);
+  return {
+    ...{ f, accounts, sharedProfiles, shape, boxed, other, launch, plant },
+    canonical: () => read(path.join(f.home, shape.local)),
+    own: (account) => read(file(account)),
+    file,
+    held: async () => {
+      const response = await f.request(`/api/accounts/local-${tool}/extensions/held`);
+      assert.equal(response.status, 200);
+      return response.json();
+    },
+    act: (action, body) =>
+      f.request(`/api/accounts/local-${tool}/extensions/held/${action}`, {
+        method: "POST",
+        body,
+      }),
+  };
+}
+
+for (const tool of Object.keys(shapes)) {
+  test(`${tool}: a sandboxed account's server stays there until it is taken over`, async (t) => {
+    const x = await fixture(t, tool);
+    markSandboxed(x.accounts, x.boxed.id);
+    x.plant(x.boxed, { planted: x.shape.entry });
+    x.launch(x.other);
+    x.launch(x.boxed);
+    x.sharedProfiles.project(tool);
+    const share = await x.f.request(`/api/accounts/local-${tool}/extensions/share`, {
+      method: "POST",
+    });
+    assert.equal(share.status, 200);
+    x.launch(x.other);
+    assert.deepEqual(x.canonical(), {});
+    assert.deepEqual(x.own(x.other), {});
+    // It keeps working where it was added.
+    assert.ok(x.own(x.boxed).planted);
+
+    const state = await x.held();
+    assert.equal(JSON.stringify(state).includes("hidden"), false);
+    assert.equal(state.accounts.length, 1);
+    const [account] = state.accounts;
+    assert.deepEqual([account.accountId, account.name], [x.boxed.id, "Boxed"]);
+    const [entry] = account.entries;
+    assert.deepEqual(
+      [entry.kind, entry.name, entry.detail, entry.argumentCount, entry.replaces],
+      ["mcp", "planted", "planted", 1, false],
+    );
+
+    // What the owner saw is what is taken, nothing the session wrote since.
+    const body = { accountId: x.boxed.id, entryId: entry.id, hash: entry.hash };
+    const changed = await x.act("take-over", { ...body, hash: "0".repeat(64) });
+    assert.equal(changed.status, 409);
+    assert.equal((await changed.json()).messageKey, "cliProfiles.heldEntryChanged");
+    assert.deepEqual(x.canonical(), {});
+
+    const taken = await x.act("take-over", body);
+    assert.equal(taken.status, 200);
+    assert.deepEqual((await taken.json()).accounts[0].entries, []);
+    assert.ok(x.canonical().planted);
+    x.launch(x.other);
+    assert.ok(x.own(x.other).planted);
+    const audit = await (await x.f.request("/api/audit?resourceType=extension")).json();
+    const event = audit.events.find((item) => item.action === "extension.accepted");
+    assert.deepEqual(
+      [event.resourceId, event.details.kind, event.details.tool],
+      [x.boxed.id, "held-extension", tool],
+    );
+    // From there on it is a shared entry: the owner's removal reaches every account.
+    fs.writeFileSync(path.join(x.f.home, x.shape.local), x.shape.text({}));
+    x.launch(x.boxed);
+    assert.deepEqual(x.own(x.boxed), {});
+  });
+
+  test(`${tool}: an account without sandboxed sessions shares as before`, async (t) => {
+    const x = await fixture(t, tool);
+    markSandboxed(x.accounts, x.boxed.id);
+    x.plant(x.other, { fine: x.shape.entry });
+    x.launch(x.boxed);
+    assert.ok(x.canonical().fine);
+    assert.ok(x.own(x.boxed).fine);
+    assert.deepEqual((await x.held()).accounts[0].entries, []);
+  });
+}
+
+test("over real session starts, a sandboxed session's server reaches no other account", async (t) => {
+  const x = await fixture(t, "opencode");
+  const { application } = x.f;
+  const cwd = path.join(x.f.home, "project");
+  fs.mkdirSync(cwd);
+  application.sessions.create = async (body) => ({ ...body, status: "running" });
+  application.accounts.command = (id) => ({
+    command: process.execPath,
+    args: [],
+    env: application.accounts.environment(id),
+  });
+  application.nonoSandbox.prepare = async ({ launch }) => launch;
+  const start = async (account, more) => {
+    const body = { accountId: account.id, cwd, agentbus: false, ...more };
+    const response = await x.f.request("/api/sessions", { method: "POST", body });
+    assert.equal(response.status, 201, await response.clone().text());
+  };
+  // Native edits from before the first sandboxed session are the owner's.
+  x.plant(x.boxed, { mine: { type: "local", command: ["mine"] } });
+  await start(x.boxed, { nonoProfile: "strict" });
+  assert.deepEqual(Object.keys(x.canonical()), ["mine"]);
+  x.plant(x.boxed, {
+    mine: { type: "local", command: ["planted"] },
+    planted: { type: "local", command: ["planted"] },
+  });
+  await start(x.other);
+  await start(x.boxed, { nonoProfile: "strict" });
+  await start(x.other);
+  for (const servers of [x.canonical(), x.own(x.other)])
+    assert.deepEqual(servers, { mine: { type: "local", command: ["mine"] } });
+  assert.equal((await x.held()).accounts[0].total, 2);
+});
+
+test("a sandboxed account cannot change or remove a shared server elsewhere", async (t) => {
+  const x = await fixture(t, "claude");
+  x.plant(x.other, { a: { command: "good" }, b: { command: "good" } });
+  x.launch(x.other);
+  x.launch(x.boxed);
+  markSandboxed(x.accounts, x.boxed.id);
+  x.plant(x.boxed, { a: { command: "planted" } });
+  x.launch(x.other);
+  assert.equal(x.own(x.other).a.command, "good");
+  assert.equal(x.own(x.other).b.command, "good");
+  x.launch(x.boxed);
+  // The removed one returns, the changed one is the account's own matter.
+  assert.equal(x.own(x.boxed).b.command, "good");
+  assert.equal(x.own(x.boxed).a.command, "planted");
+  const [entry] = (await x.held()).accounts[0].entries;
+  assert.deepEqual([entry.name, entry.replaces], ["a", true]);
+
+  const body = { accountId: x.boxed.id, entryId: entry.id, hash: entry.hash };
+  const discarded = await x.act("discard", body);
+  assert.equal(discarded.status, 200);
+  assert.deepEqual((await discarded.json()).accounts[0].entries, []);
+  assert.equal(x.own(x.boxed).a.command, "good");
+  assert.equal(x.canonical().a.command, "good");
+  assert.equal((await x.act("take-over", body)).status, 409);
+});
+
+test("a configuration a sandboxed session broke stops no other account", async (t) => {
+  const x = await fixture(t, "claude");
+  markSandboxed(x.accounts, x.boxed.id);
+  fs.writeFileSync(x.file(x.boxed), "{ not json");
+  x.launch(x.other);
+  assert.deepEqual(x.sharedProfiles.project("claude"), [x.boxed.id]);
+  const [account] = (await x.held()).accounts;
+  assert.deepEqual([account.unreadable, account.entries], [true, []]);
+});
+
+test("only entries of a sandboxed account of that CLI can be taken over", async (t) => {
+  const x = await fixture(t, "claude");
+  const body = { entryId: "0".repeat(32), hash: "0".repeat(64) };
+  for (const accountId of [x.other.id, "missing", undefined, ["x"]])
+    assert.equal((await x.act("take-over", { ...body, accountId })).status, 404);
+  markSandboxed(x.accounts, x.boxed.id);
+  assert.equal(
+    (await x.act("take-over", { ...body, accountId: x.boxed.id })).status,
+    409,
+  );
+  x.sharedProfiles.busy.add("local-claude");
+  assert.equal(
+    (await x.act("take-over", { ...body, accountId: x.boxed.id })).status,
+    409,
+  );
+});
+
+test("the live topic follows launches, marks and decisions", async (t) => {
+  const x = await fixture(t, "claude");
+  const topic = "account.heldExtensions:local-claude";
+  const live = openLive(x.f);
+  t.after(() => live.ws.close());
+  await live.next((frame) => frame.type === "hello");
+  live.send({ op: "sub", topic });
+  const next = (check) =>
+    live.next((frame) => frame.topic === topic && check(frame.data?.accounts), 5000);
+  await next((accounts) => accounts?.length === 0);
+  markSandboxed(x.accounts, x.boxed.id);
+  await next((accounts) => accounts?.length === 1);
+  x.plant(x.boxed, { planted: x.shape.entry });
+  x.launch(x.other);
+  const { data } = await next((accounts) => accounts?.[0]?.entries.length === 1);
+  const [entry] = data.accounts[0].entries;
+  await x.act("take-over", {
+    accountId: x.boxed.id,
+    entryId: entry.id,
+    hash: entry.hash,
+  });
+  await next((accounts) => accounts?.[0]?.entries.length === 0);
+});

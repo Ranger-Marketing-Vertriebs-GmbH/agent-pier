@@ -16,12 +16,16 @@ import {
 } from "./assets.js";
 import { readJSON, writePrivate, problem } from "../../lib/storage.js";
 import { safePath } from "../extensions/mcp-config.js";
+import { nestedServers } from "../extensions/mcp-section.js";
 import { fingerprint, synchronize } from "./synchronization.js";
 import { seedBundledSkills } from "./bundled-skills.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { withoutForeignEntries } from "./foreign-entries.js";
 import { cleanCopies } from "./first-sharing-copies.js";
 import { SANDBOX_REFUSED } from "../nono/sandbox-refusal.js";
+import { sandboxed } from "../accounts/sandbox-marker.js";
+import { entryHashes, withEntry } from "./held-entries.js";
+import { HeldExtensions } from "./held-extensions.js";
 
 /**
  * `incoming` with AgentPier's own MCP entries (`owned`: `{ key, names }`) as the
@@ -31,12 +35,22 @@ import { SANDBOX_REFUSED } from "../nono/sandbox-refusal.js";
  */
 export function keepOwned(incoming, current, owned) {
   if (!owned?.names?.length || !owned.key) return incoming;
-  const canonical = current[owned.key] || {};
-  const entries = { ...incoming[owned.key] };
-  for (const name of owned.names)
-    if (Object.hasOwn(canonical, name)) entries[name] = canonical[name];
-    else delete entries[name];
-  if (incoming[owned.key] === undefined && !Object.keys(entries).length) return incoming;
+  const section = current[owned.key] || {};
+  const theirs = incoming[owned.key];
+  /** `entries` with the owned names as `canonical` holds them. */
+  const ours = (entries, canonical) => {
+    const kept = { ...entries };
+    for (const name of owned.names)
+      if (Object.hasOwn(canonical, name)) kept[name] = canonical[name];
+      else delete kept[name];
+    return kept;
+  };
+  const entries = ours(theirs, section);
+  // OpenCode 2 keeps its servers one level deeper (extensions/mcp-section.js).
+  const servers = owned.key === "mcp" ? nestedServers(theirs, "servers") : {};
+  if (Object.keys(servers).length)
+    entries.servers = ours(servers, nestedServers(section, "servers"));
+  if (theirs === undefined && !Object.keys(entries).length) return incoming;
   return { ...incoming, [owned.key]: entries };
 }
 
@@ -60,6 +74,7 @@ export class SharedCliProfiles {
     this.accounts = accounts;
     this.ownedMcp = ownedMcp;
     this.busy = new Set();
+    this.held = new HeldExtensions(this);
     this.file = path.join(accounts.dataDir, "shared-cli-profiles.json");
   }
   resolve(id) {
@@ -103,7 +118,8 @@ export class SharedCliProfiles {
    * Imports each managed account of `id`'s CLI into the canonical profile (first
    * sharing), or reconciles the ones imported before; `sharedOnly` skips the accounts
    * never imported (`project`: first sharing waits for a launch, an extension change
-   * or an explicit import).
+   * or an explicit import). Nothing is read from an account in which a sandboxed session
+   * has run: its changes wait for the owner (held-extensions.js).
    */
   migrate(id, { allowBusy = false, sharedOnly = false } = {}) {
     if (!allowBusy && this.busy.has(this.resolve(id)))
@@ -116,6 +132,7 @@ export class SharedCliProfiles {
       (account) =>
         account.tool === target.account.tool &&
         account.kind === "managed" &&
+        !sandboxed(account) &&
         (!sharedOnly || state[account.id]),
     )) {
       const source = this.location(account, account.id === id);
@@ -166,6 +183,7 @@ export class SharedCliProfiles {
       saved.conflicts = [...new Set([...saved.conflicts, ...conflicts])];
       writePrivate(this.file, state);
     }
+    this.held.changed();
     return this.summary(id);
   }
   /**
@@ -233,19 +251,31 @@ export class SharedCliProfiles {
    * created itself, with MCP entries and their header values of that time, is never
    * copied (AGENTPIER-542). An account shared before that change (no `sharedAt`) may
    * hold such a file already: only a session start (`start`) copies it, as before,
-   * never a projection, which runs when header values move.
+   * never a projection, which runs when header values move. An account in which a
+   * sandboxed session has run keeps its held entries, except the one of key `discard`.
    */
-  share(account, source, { start = false } = {}) {
+  share(account, source, { start = false, discard = null } = {}) {
     const target = profileLocation(this.accounts, account.id);
-    const shared = readJSON(this.file, {})[account.id]?.profiles[target.root]?.sharedAt;
+    const before = readJSON(this.file, {})[account.id]?.profiles[target.root];
+    // An account never imported (sandboxed) was never written either.
+    const shared = before ? before.sharedAt : null;
     if (shared === null || (shared === undefined && start)) keepOriginals(target);
     // Another AgentPier instance's entries in the canonical profile stay there.
-    applyShared(target, withoutForeignEntries(readShared(source), this.accounts.dataDir));
+    const canonical = withoutForeignEntries(readShared(source), this.accounts.dataDir);
+    const { held, conflicts } = sandboxed(account)
+      ? this.held.compare(account, source)
+      : { held: [], conflicts: [] };
+    const kept = held.filter((entry) => entry.key !== discard);
+    applyShared(target, kept.reduce(withEntry, canonical));
     linkAssets(source, target);
     const state = readJSON(this.file, {});
-    const profile = state[account.id].profiles[target.root];
+    const saved = (state[account.id] ||= { profiles: {}, conflicts: [] });
+    const profile = (saved.profiles[target.root] ||= { conflicts: [] });
+    saved.conflicts = [...new Set([...saved.conflicts, ...conflicts])];
     profile.baseline = fingerprint(readShared(target));
+    profile.written = entryHashes(canonical);
     profile.sharedAt ??= new Date().toISOString();
     writePrivate(this.file, state);
+    this.held.changed();
   }
 }

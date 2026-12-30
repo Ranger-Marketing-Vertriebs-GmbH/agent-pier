@@ -1516,6 +1516,15 @@ test("a failing failure recorder does not escape a command either", async () => 
   await entry.target.run();
 });
 
+test("changes from sandboxed accounts are found in both languages on Extensions", () => {
+  const entry = index.find((item) => item.id === "page:extensions-held");
+  assert.equal(entry.label.de, "Änderungen aus Sandbox-Accounts");
+  assert.equal(entry.label.en, "Changes from sandboxed accounts");
+  for (const query of ["Änderungen aus Sandbox", "Changes from sandboxed accounts"])
+    assert.equal(first(query).id, "page:extensions-held", query);
+  assert.deepEqual(entry.target, { extensions: "skills" });
+});
+
 test("the OpenCode 1 data copies are found in both languages on the local profile", () => {
   const entry = index.find((item) => item.id === "page:opencode-data-copies");
   assert.equal(entry.label.de, "OpenCode-1-Datenkopien");

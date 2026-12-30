@@ -18,6 +18,7 @@ import MarketplacesTab from "../plugins/MarketplacesTab.jsx";
 import PluginsTab from "../plugins/PluginsTab.jsx";
 import useProfilePlugins from "../plugins/useProfilePlugins.js";
 import ExtensionPanels from "./ExtensionPanels.jsx";
+import HeldExtensions from "./HeldExtensions.jsx";
 import McpReferenceRow from "./McpReferenceRow.jsx";
 import SkillsTab from "./SkillsTab.jsx";
 import useProfileExtensions from "./useProfileExtensions.js";
@@ -190,6 +191,7 @@ export default function ExtensionWorkspace({
           </button>
         </div>
       </header>
+      <HeldExtensions account={account} request={request} />
       <UnderlineTabs
         label={hub.tabs}
         tabs={tabs}

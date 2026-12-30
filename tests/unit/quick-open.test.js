@@ -1014,6 +1014,17 @@ test("choosing a mod page navigates to its mod-page route", () => {
   assert.deepEqual(routes, [{ view: "mod-page", modId: "notes", page: "board" }]);
 });
 
+test("changes from sandboxed accounts are the owner's, found by quick open", () => {
+  const owners = buildSearchIndex({ agents: [], connections: null, agentsEnabled: true });
+  for (const query of ["Änderungen aus Sandbox", "Changes from sandboxed accounts"])
+    assert.equal(flat(searchEntries(owners, query))[0].id, "page:extensions-held", query);
+  const users = buildUserSearchIndex({ agents: [{ id: "lumi", name: "Lumi" }] });
+  assert.equal(
+    users.some((item) => item.id === "page:extensions-held"),
+    false,
+  );
+});
+
 test("the OpenCode 1 data copies are the owner's, found by quick open", () => {
   const owners = buildSearchIndex({ agents: [], connections: null, agentsEnabled: true });
   for (const query of ["OpenCode-1-Datenkopien", "OpenCode 1 data copies"]) {

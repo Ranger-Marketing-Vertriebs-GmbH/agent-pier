@@ -29,8 +29,27 @@ function auditSkillDecision(audit, skill) {
   }
 }
 
+/** The owner's decision on what a sandboxed session changed (held-extensions.js). */
+function auditHeldDecision(audit, action, { account, kind }) {
+  try {
+    audit?.append({
+      action,
+      resourceType: "extension",
+      resourceId: account.id,
+      source: "user",
+      outcome: "success",
+      details: { kind: "held-extension", tool: account.tool, extension: kind },
+    });
+  } catch (error) {
+    console.error(
+      `AgentPier could not audit ${action} (${error?.code || error?.message || "no code"}).`,
+    );
+  }
+}
+
 export function extensionsRoutes(services) {
   const { extensions } = services;
+  const { held } = services.sharedProfiles;
   const router = Router();
   router.post("/accounts/:id/extensions/share", (req, res) =>
     res.json(services.sharedProfiles.migrate(req.params.id)),
@@ -38,6 +57,19 @@ export function extensionsRoutes(services) {
   router.get("/accounts/:id/extensions", async (req, res) =>
     res.json(await extensions.list(req.params.id)),
   );
+  router.get("/accounts/:id/extensions/held", (req, res) =>
+    res.json(held.list(req.params.id)),
+  );
+  router.post("/accounts/:id/extensions/held/take-over", (req, res) => {
+    const decision = held.takeOver(req.params.id, req.body);
+    auditHeldDecision(services.audit, "extension.accepted", decision);
+    res.json(held.list(req.params.id));
+  });
+  router.post("/accounts/:id/extensions/held/discard", (req, res) => {
+    const decision = held.discard(req.params.id, req.body);
+    auditHeldDecision(services.audit, "extension.deleted", decision);
+    res.json(held.list(req.params.id));
+  });
   // Reads and scans an upload or GitHub link; nothing is written until confirmed.
   router.post("/accounts/:id/extensions/skills/preview", async (req, res) =>
     res.json(await extensions.previewSkill(req.params.id, req.body)),

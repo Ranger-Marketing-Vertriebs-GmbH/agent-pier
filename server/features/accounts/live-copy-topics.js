@@ -25,3 +25,31 @@ export function openCodeCopiesTopic(services) {
     watch: ({ invalidate }) => onCopiesChanged(invalidate),
   };
 }
+
+export const HELD_EXTENSIONS_SAMPLE_MS = 30000;
+/**
+ * The live `account.heldExtensions:<id>` topic, owner only: what GET
+ * /api/accounts/:id/extensions/held answers. AgentPier announces its own writes and
+ * launches; a CLI changes its configuration without telling, so the hub also samples
+ * the files while a visible tab watches.
+ */
+export function heldExtensionsTopic(services) {
+  const { held } = services.sharedProfiles;
+  return {
+    name: "account.heldExtensions",
+    mode: "state",
+    param: ACCOUNT_AUTH_PARAM,
+    sampleMs: HELD_EXTENSIONS_SAMPLE_MS,
+    authorize: (principal) => principal?.role === "owner",
+    scopeKey: () => "owner",
+    read: async (_principal, id) => {
+      try {
+        return held.list(id);
+      } catch (error) {
+        if (error?.status === 404) error.expected = true;
+        throw error;
+      }
+    },
+    watch: ({ invalidate }) => held.onChange(invalidate),
+  };
+}

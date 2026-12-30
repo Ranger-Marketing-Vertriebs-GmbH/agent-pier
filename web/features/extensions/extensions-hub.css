@@ -119,6 +119,12 @@
 .plugin-list {
   display: contents;
 }
+.extension-held {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 22px 0;
+}
 .extension-tabpanel {
   display: grid;
   gap: 12px;
@@ -312,6 +318,9 @@
   .extension-hub-card .underline-tabs-frame {
     margin: 0 -12px;
     background: #16171b;
+  }
+  .extension-held {
+    padding: 0 0 14px;
   }
   .extension-tabpanel {
     padding: 14px 0 0;
