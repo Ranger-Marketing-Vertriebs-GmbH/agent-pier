@@ -148,13 +148,46 @@ for the data directory: its install under `mcp-packages/installs/<id>` and the
 toolchain it runs with under `toolchains/` are granted read-only; nothing else in the
 data directory is opened.
 
+### Folders a session cannot replace
+
+nono resolves the path of a grant when it starts and follows links. On macOS a process
+that may write a folder may also move that folder away and leave a link in its place
+(measured with nono 0.79.0: the next launch granted the same path got read and write on
+the link's target). A process a session left running could so prepare the grants of a
+later session. AgentPier closes this in three places:
+
+- **At launch.** Right before nono starts, every writable grant below the data directory
+  must lead to its folder without a link and through folders of the same user, and the
+  working directory must still be the folder it was. Otherwise the launch, reload,
+  account switch or resume is refused with that reason. The data directory
+  itself may be a link.
+- **While the session runs, on macOS.** AgentPier starts nono with a profile of its own,
+  `<dataDir>/sandbox-profiles/<session id>.json`, which extends the chosen one by two
+  rules: the folders the session may write, its working directory, the CLIs' socket
+  folders and every folder above them cannot be moved, removed or replaced by a link.
+  Everything inside them stays as the chosen profile has it. A session therefore cannot
+  delete or rename its own working directory. If nono does not accept that profile, the
+  chosen one is used, the server logs a warning, and only the check at launch applies.
+  Linux ignores the rules and needs none: Landlock refused to move or remove a granted
+  folder (nono 0.79.0, kernel 7.0 in a container).
+- **When the server removes a session's files.** Removing a session's folders, and
+  opening a locked folder to do so, follows no link, also not one put in place during the
+  removal. While a process keeps swapping entries the removal can fail; the folder then
+  stays.
+
+What this does not cover: sessions started before this version have no such profile, so
+reload them; folders only your own sandbox profile makes writable; and the working
+directory of a central MCP server that lies in a project another session may write.
+`tests/matrix/nono-grant-roots.test.js` checks the rules with a real nono.
+
 ### An example launch
 
 A Claude Code session on sandbox profile `claude-default`, with project memory and
-AgentBus active and no other integration enabled, is launched as:
+AgentBus active and no other integration enabled, is launched as follows (the generated
+profile extends `claude-default`):
 
 ```
-nono wrap -p claude-default --allow-cwd \
+nono wrap -p <dataDir>/sandbox-profiles/<session id>.json --allow-cwd \
   --read      <installation root>/node_modules \
   --read-file <installation root>/package.json \
   --read      <installation root>/server \
@@ -440,7 +473,21 @@ example an `XDG_RUNTIME_DIR` or `CLAUDE_CODE_TMPDIR` that leads through a link, 
 grant, and AgentBus cannot wake the session where the profile denies the bind. AgentPier
 cannot tell such a link from one a sandboxed session planted, because both belong to the
 same user. Name the real folder instead. Sessions of the same user
-share this folder, as they do without a sandbox; each socket has its own key.
+share this folder, as they do without a sandbox; each socket has its own key. The grant
+is more than sockets: a session can list, read, write and delete every entry of that
+folder (measured with nono 0.79.0), so it can remove another session's socket or leave a
+link there. It cannot replace the folder itself
+([above](#folders-a-session-cannot-replace)). The folder cannot move into the session's
+own one: the socket path would be longer than macOS allows, and Claude Code then falls
+back to `/tmp/cc-socks-<uid>`.
+
+**Claude Code: unpacked libraries.** Claude Code is a Bun program too and carries native
+libraries for audio, voice and computer use, which Bun unpacks when a feature loads one
+([why that matters](#unpacked-libraries)). A sandboxed session gets a private folder in
+its own `native-sessions/<session id>` as `BUN_TMPDIR`, and a run outside a sandbox
+`<data directory>/bun-unpack`. `--version` and `--help` of Claude Code 2.1.358 unpacked
+nothing; loading one of the libraries was not measured. Codex 0.180.0 is no Bun program
+and unpacked nothing.
 
 **Claude Code: the shared extension folders.** A managed account's `skills`,
 `agents`, `commands` and `plugins` are links into the CLI's own profile
@@ -653,7 +700,7 @@ the variable, so an `npm install` the agent runs uses that cache too.
   the data directory plus 62 bytes, and `~/Library/Application Support/AgentPier` alone
   is 38 bytes plus the home folder (115 bytes for a home of 15). A program the agent
   runs that binds a socket there fails (not measured with a particular tool).
-- **The unpacked libraries are never shared.** Bun names a library by its content and
+- <a id="unpacked-libraries"></a>**The unpacked libraries are never shared.** Bun names a library by its content and
   loads a file of the expected size that is already there, without checking what it
   holds (measured with OpenCode 2.7.0: a library of our own, padded to that size, ran in
   the terminal UI, in `opencode run` and for `opencode --version`). In a shared temporary folder any sandboxed
@@ -775,6 +822,45 @@ remembered CLI and access. The working folder of the last launch is remembered t
 preselected unless the dialog opens for a project folder, and so is the model last
 launched with each provider connection. Until a connection has a model, the dialog says
 that one is needed to start.
+
+## What a session can leave for others to run
+
+A sandboxed session may write its account's folder: the CLI's configuration with its
+hooks, plugins and MCP server commands, the extensions it downloads and the npm cache.
+**A sandboxed session and an unsandboxed session of the same account are not isolated
+from each other**: what one writes there, the other runs. Use an account of its own for
+sessions whose sandbox matters. The same holds for a project both may write.
+
+**The server.** AgentPier runs a CLI on an account by itself, outside a sandbox, to show
+the sign-in state and to read history. Those runs must not run what a session wrote:
+
+- **OpenCode** runs the plugins and local MCP commands of the account's and the
+  project's configuration even for `auth list` (measured with 2.7.0). The sign-in state,
+  the session list and the export therefore run with an empty configuration folder
+  (`<dataDir>/opencode-no-config`, granted to no session) and without the project's
+  configuration.
+- **Codex** runs the sign-in command of the configured model provider when its app server
+  starts (measured with 0.180.0). The history reader therefore names the built-in
+  provider. `login status`, `plugin list`, `plugin marketplace list` and `mcp list` ran
+  nothing.
+- **Claude Code**: whether `auth status` runs a helper named in the account's
+  `settings.json` (`apiKeyHelper`) was not measured. **Known limitation:** treat it as
+  possible.
+
+An action you take on an account in AgentPier (sign in, install a plugin) runs the CLI
+with the account's own configuration, like an unsandboxed session.
+
+**Other accounts.** Two ways lead from one account to the others. Both are features, not
+gaps a sandbox closes: `~/.claude/plugins/data` is writable for every sandboxed Claude
+Code session of a managed account ([above](#what-claude-code-and-codex-need-in-a-sandbox)),
+and the [shared CLI extensions](shared-cli-extensions.md) copy MCP servers and plugin
+settings from one account's configuration to the CLI's own profile and the other
+accounts. An MCP server a sandboxed session adds to its account can so start in a session
+of another account.
+
+**Programs every account uses.** The CLIs AgentPier installed (`<dataDir>/clis`), the hook
+dispatcher (`request-runtime`), the launch files in `requests/<session id>` and the plugin
+code in the shared folders are read-only for a sandboxed session.
 
 ## Why the boundary is partial
 
