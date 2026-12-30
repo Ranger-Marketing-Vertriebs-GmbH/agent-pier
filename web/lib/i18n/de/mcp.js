@@ -27,9 +27,9 @@ export const mcpCopy = {
   opencodeHint:
     "Diesen Eintrag in die vorhandene opencode.json unter mcp.servers übernehmen; weitere Einstellungen behalten. Die Konfiguration verwendet das OpenCode-2-Format.",
   opencodeCheckNote:
-    "Dieser Befehl startet den eigenen Hintergrunddienst von OpenCode. Direkt nach diesem Start kann er keine Server melden; dann erneut ausführen.",
+    "Dieser Befehl startet den eigenen Hintergrunddienst von OpenCode, der weiterläuft, bis du opencode service stop ausführst. Der erste Aufruf nach dem Start meldet keine Server; einige Sekunden später erneut ausführen. Lief der Dienst schon bei der Anmeldung, meldet er weiter eine fehlende Anmeldung: opencode service restart ausführen.",
   opencodeLogoutNote:
-    "Dieser Befehl startet den eigenen Hintergrunddienst von OpenCode und meldet „MCP server not found“, bis dieser die Konfiguration gelesen hat. Zuerst die Verbindung prüfen.",
+    "Dieser Befehl nutzt denselben Hintergrunddienst und entfernt die gespeicherte Anmeldung. Der erste Aufruf nach dem Start meldet „MCP server not found“ und entfernt nichts; einige Sekunden später erneut ausführen.",
   opencodeRemove:
     "Danach den Eintrag mcp.servers.agentpier aus der opencode.json entfernen.",
   revokeHint:

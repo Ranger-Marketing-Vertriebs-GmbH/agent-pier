@@ -27,9 +27,9 @@ export const mcpCopy = {
   opencodeHint:
     "Add this entry under mcp.servers in your existing opencode.json; keep your other settings. This configuration uses the OpenCode 2 format.",
   opencodeCheckNote:
-    "This command starts OpenCode's own background service. Right after that start it can report no servers; run it again then.",
+    "This command starts OpenCode's own background service, which keeps running until you run opencode service stop. Its first run after a start reports no servers; run it again a few seconds later. If the service was already running when you signed in, it still reports that authentication is needed: run opencode service restart.",
   opencodeLogoutNote:
-    'This command starts OpenCode\'s own background service and answers "MCP server not found" until that has read the configuration. Run the connection check first.',
+    'This command uses the same background service and removes the stored sign-in. Its first run after a start answers "MCP server not found" and removes nothing; run it again a few seconds later.',
   opencodeRemove: "Then remove the mcp.servers.agentpier entry from opencode.json.",
   revokeHint:
     "Removing the connection in the CLI does not automatically revoke server access. Also revoke access below.",
