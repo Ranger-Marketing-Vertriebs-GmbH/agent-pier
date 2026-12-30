@@ -332,6 +332,7 @@ export function cliDriver(id) {
         resolve: bindings[id].resolve,
         reportedActivity: bindings[id].reportedActivity,
         hookActivity: bindings[id].hookActivity,
+        runtime: bindings[id].runtime,
       },
       credentials: profile.credentials ? { ...profile.credentials } : null,
       transfer: definition.capabilities.accountTransfer ? { ...transfers[id] } : null,

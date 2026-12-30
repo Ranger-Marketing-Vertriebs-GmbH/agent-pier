@@ -10,7 +10,10 @@ import { isMainModule } from "../../lib/is-main-module.js";
 import { closeConnection } from "../../lib/socket-errors.js";
 import { stopOwnedGroup } from "../pipelines/native-owned-group.js";
 import { recordNativeActivity } from "../sessions/native-session-activity.js";
-import { recordNativeSession } from "../sessions/native-session-receipt.js";
+import {
+  claimNativeSession,
+  recordNativeSession,
+} from "../sessions/native-session-receipt.js";
 import { NativeRequestChannel } from "./native-channel.js";
 import { followOpenCode } from "./opencode-events.js";
 import { openCodeClient } from "../clis/opencode/server-client.js";
@@ -130,7 +133,7 @@ function startServer(launch, { env, port, onGone }) {
  * reading and its session. Null when AgentPier cannot be told: the terminal UI runs
  * all the same.
  */
-function reportSession({ client, state, sessionId, cwd, args, env }) {
+function reportSession({ client, state, sessionId, cwd, args, env, terminalPid }) {
   const bound = Boolean(env.AGENTPIER_NATIVE_BINDING_FILE);
   let channel;
   try {
@@ -151,10 +154,7 @@ function reportSession({ client, state, sessionId, cwd, args, env }) {
       if (bound) recordNativeActivity(update, env);
     },
     // The receipt overrides the session the launch record names (opencode/binding.js).
-    onSession(id) {
-      if (bound) recordNativeSession({ session_id: id }, env, { pid: process.pid });
-      return bound;
-    },
+    onSession: (id) => bound && recordSession(id, env, terminalPid()),
   });
   return {
     close() {
@@ -162,6 +162,22 @@ function reportSession({ client, state, sessionId, cwd, args, env }) {
       channel.close();
     },
   };
+}
+
+/**
+ * Writes the receipt that binds AgentPier's session to the conversation `id`. A
+ * sandbox may deny reading the process list: the server then writes it, told the
+ * terminal UI's process `pid`, which runs below this wrapper.
+ */
+async function recordSession(id, env, pid) {
+  const data = { session_id: id };
+  try {
+    recordNativeSession(data, env, { pid: process.pid });
+    return true;
+  } catch (error) {
+    if (!error.processUnreadable || !pid) return false;
+    return claimNativeSession(data, env, { pid });
+  }
 }
 
 /** The last lines of a server's output, without control sequences and its password. */
@@ -229,8 +245,11 @@ export async function runOpenCodeLaunch(
   process.on("SIGHUP", stop);
 
   /** One attempt on a new port with a new password; `info` is null when it failed. */
+  // The first try takes the port a sandbox opened (clis/opencode/sandbox.js).
+  let opened = Number(env.AGENTPIER_OPENCODE_PORT) || 0;
   const attempt = async (deadline) => {
-    const url = `http://127.0.0.1:${await freePort()}`;
+    const url = `http://127.0.0.1:${opened || (await freePort())}`;
+    opened = 0;
     const password = randomBytes(32).toString("hex");
     // Server and terminal UI read the password here, never from argv.
     const serverEnv = { ...env, OPENCODE_SERVER_PASSWORD: password };
@@ -281,7 +300,15 @@ export async function runOpenCodeLaunch(
       return 127;
     }
     const state = { url, password, pid: started.info.pid };
-    if (sessionId) reports = reportSession({ ...launch, client, state, sessionId, env });
+    if (sessionId)
+      reports = reportSession({
+        ...launch,
+        client,
+        state,
+        sessionId,
+        env,
+        terminalPid: () => terminal?.pid,
+      });
     terminal = spawn(launch.command, ["--server", url, ...launch.args], {
       cwd: launch.cwd,
       env: started.env,

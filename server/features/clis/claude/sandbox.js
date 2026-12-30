@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { linkedFolderTargets } from "../linked-folders.js";
+import { ownedDirectory } from "../owned-directory.js";
 
 // sockaddr_un holds 104 bytes on macOS; Claude Code keeps its socket paths below that.
 const SOCKET_PATH_LIMIT = 103;
@@ -24,18 +25,6 @@ export function socketDirectories(env = {}, uid = 0) {
   return longest <= SOCKET_PATH_LIMIT
     ? [primary]
     : [primary, path.join("/tmp", `cc-socks-${uid}`)];
-}
-
-/** Creates a private folder and returns its real path, or null when it is not ours. */
-function privateSocketDirectory(directory, uid) {
-  try {
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const real = fs.realpathSync(directory);
-    const stat = fs.statSync(real);
-    return stat.isDirectory() && stat.uid === uid ? real : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -82,7 +71,7 @@ export function sharedFolderGrants(env = {}) {
  */
 export function sandboxLaunch(
   launch,
-  { uid = process.getuid?.() ?? 0, ensure = privateSocketDirectory } = {},
+  { uid = process.getuid?.() ?? 0, ensure = ownedDirectory } = {},
 ) {
   const grants = [
     ...socketDirectories(launch.env, uid)

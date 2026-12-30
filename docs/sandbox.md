@@ -24,7 +24,8 @@ self-update subcommand, so an update re-runs that same installer. Installing it 
 whichever copy is on the path. A new installation gets the latest nono; an existing
 one keeps the version it has until you update it under **CLIs and extensions › Installation**. Keep it
 current: nono 0.80 and 0.81 carry security fixes, and what this guide says about
-Claude Code, Codex and OpenCode was checked with nono 0.79.0 and 0.81.0. The launch
+Claude Code and Codex was checked with nono 0.79.0 and 0.81.0, about OpenCode 2 with
+nono 0.79.0 on macOS only. The launch
 dialog shows a sandbox-profile picker backed by `GET /api/sandbox-profiles`, which
 returns `{ available: false }` when nono is not installed and otherwise the list of
 sandbox profile names nono itself reports. The route answers at most 120 requests a
@@ -188,7 +189,7 @@ its wrappers call (`--read-file`), the session's own folder
 `<dataDir>/native-sessions/<session id>` (`--allow`), its own request folder
 `<dataDir>/requests/<session id>` (`--read`) with the session's own entries in it
 (`--allow` on `<session id>.claude` and `<session id>.claude-bridge` for Claude
-Code, `--allow-file` on `<session id>.tui.json` for OpenCode), for Claude
+Code), for Claude
 Code also `<dataDir>/request-runtime` (`--read`; it holds the hook dispatcher
 `claude-hook.sh` and nothing else) and, with the bridge mod, the mod's own
 `claude-mod.sock` beside the request socket, a chat attachment directory, and a managed account's own profile
@@ -216,7 +217,8 @@ get nothing of the bus folder.
 The SSH tools need no file of the SSH store either. Their MCP server reads only its
 capability token from the session's own folder `<dataDir>/ssh-tools/<session id>`
 (`--allow`; it writes its `ready.json` there), runs from its own script
-`server/features/ssh/ssh-mcp.js` with AgentPier's Node (both `--read-file`) and asks
+`server/features/ssh/ssh-mcp.js` with AgentPier's Node (both `--read-file`), needs no
+`ps` (which a sandbox may deny) and asks
 the server for everything
 else over the SSH management socket (`--allow-unix-socket`): the session, its hosts,
 the connection data of an SFTP access, the signature of an SFTP key sign-in, and every
@@ -471,8 +473,11 @@ the claim must carry the launch's token and project, a second live CLI cannot ta
 the binding over, and a CLI replaced while the claim ran gets none. With the server
 stopped no receipt is written; the next hook (each prompt) asks again.
 `tests/matrix/nono-binding-receipt.test.js` runs this through a real nono. OpenCode
-has no hook process: its TUI plugin (`native-session-opencode.js`) writes the receipt
-from inside OpenCode and asks the server the same way when the sandbox denies `ps`.
+has no hook process. AgentPier names its session at launch, which needs no receipt.
+When the user opens another conversation in the terminal UI, AgentPier's launch wrapper
+(`server/features/requests/opencode-launch.js`) writes the receipt, and where the
+sandbox denies `ps` it asks the server, which finds that wrapper in the session's pane
+(`tests/matrix/nono-opencode-needs.test.js`).
 
 **Codex: CA certificates from a file (macOS).** Codex verifies TLS certificates against
 the system trust store, which it reaches through the denied `SecurityServer` service.
@@ -518,8 +523,8 @@ three CLIs). Nothing in these folders is writable from the sandbox:
 - A local account (the CLI's own profile) has no links; what a sandboxed session of
   it reads is the sandbox profile's to grant.
 
-Checked with nono 0.79.0 and 0.81.0, Codex 0.164.0 and OpenCode 1.19.5 in a home
-folder that the profile does not read. nono's built-in `default` profile reads
+Checked with nono 0.79.0 and 0.81.0 and Codex 0.164.0 in a home folder that the profile
+does not read (OpenCode's links with OpenCode 1.19.5; not repeated for 2.x). nono's built-in `default` profile reads
 `/private` on macOS, so a home folder below the temporary folder hides a missing
 grant. `tests/matrix/nono-cli-needs.test.js` runs the grants through a real nono,
 and Codex's app server when `codex` is installed.
@@ -603,7 +608,7 @@ created no daemon files in its `CODEX_HOME`). A managed account also has a
 
 **OpenCode: login, certificates and the account's folders.** A managed OpenCode
 account keeps everything in its account folder, which the launch grants: the login
-(`data/opencode/auth.json`, a file, not a keychain item), the sessions database, the
+and the sessions (`data/opencode/opencode.db`, a file, not a keychain item), the
 state, the cache and the config. OpenCode verifies TLS certificates against the roots
 its runtime (Bun) carries, not the macOS trust store, so it reaches public hosts with
 the keychain service denied and gets no `SSL_CERT_FILE`. A CA of your own reaches it
@@ -614,46 +619,51 @@ OpenCode prints "Ignoring extra certs from …, load failed: Operation not permi
 and refuses that CA's certificates. For nono's own folders see
 [above](#nonos-own-folders).
 
-**OpenCode: an npm cache of the account's own.** OpenCode installs what plugins and
-custom tools import with a built-in npm: `@opencode-ai/plugin` into its config folder
-at every start, and the packages of npm plugins. npm's cache is `~/.npm`, which a
-sandbox profile does not make writable unless it says so, and without it the install
-ends with "background
-dependency install failed … EPERM: operation not permitted, mkdir '~/.npm'" in
-OpenCode's log; plugins and tools that import a package then fail to load. `~/.npm`
+**OpenCode: an npm cache of the account's own.** OpenCode installs the npm plugins of
+its configuration into its cache folder with a built-in npm, whose own cache is
+`~/.npm`. A sandbox profile does not make that writable unless it says so, and without
+it the plugin fails to load ("NpmInstallFailedError"). `~/.npm`
 is not granted, because every npm of the user trusts what lies there. A sandboxed
 launch of a managed account gets `npm_config_cache=<account folder>/cache/npm`
 instead, unless the launch already names a cache. Programs the session starts inherit
 the variable, so an `npm install` the agent runs uses that cache too.
 
-**OpenCode: AgentPier's plugins.** OpenCode loads AgentPier's plugins (AgentBus,
-project memory, SSH) into
-its own runtime. Bun finds a package named by a bare import only when it may list
-the folders above the importing file up to the one that holds `node_modules`, and a
-sandboxed session may not list the installation root
-([the grant model](#the-grant-model)); Node, which runs the hooks of the other CLIs,
-is not affected. The binding plugin used to
-reach the CLI drivers and their parsers and did not load in a sandbox ("Cannot find
-package 'smol-toml'"): the session had no binding receipt, no activity report and no
-streamed replies. The modules OpenCode loads now import relative files and `node:`
-builtins only (`server/features/sessions/native-session-receipt.js`).
+**OpenCode: the temporary folder, the unpack folder and the server's port.**
+
+- OpenCode creates `<temporary folder>/opencode` (`$TMPDIR`, else `/tmp`) at every
+  start and does not start without it. A sandboxed launch gets that folder
+  read-write. All OpenCode processes of the user share it, sandboxed or not.
+- The terminal UI unpacks its native library into Bun's temporary folder before loading
+  it ("Failed to open library" where that is not writable). A sandboxed launch of a
+  managed account gets `BUN_TMPDIR=<account folder>/cache/tmp`, unless the launch
+  already names one. Programs the session starts inherit the variable.
+- A session is a private `opencode serve` on loopback, and its terminal UI and
+  AgentPier's launch wrapper connect to it. A sandboxed launch names a random port
+  between 20000 and 29999 (`AGENTPIER_OPENCODE_PORT`) and opens it (`--open-port`), so
+  that a profile that blocks the network does not block the session itself. Such a
+  profile must still allow the way to the model provider. Server, terminal UI, tools and
+  MCP servers all run inside the sandbox; a session never uses OpenCode's per-user
+  background service.
 
 What a sandboxed OpenCode session is denied and does not need: listing the folders
-above its project, its account folder and the installation (`/Users`, the home
-folder, `<data dir>/profiles`), the keychain service (`com.apple.SecurityServer`),
-the setuid `ps` (the server writes the receipt), `~/.npm`, and the CLI's own profile
-beyond the linked folders. Checked with nono 0.79.0 and 0.81.0 and OpenCode 1.19.5,
-signed out, in a disposable AgentPier whose home folder lies outside `/private`, with
-nono's built-in `default` profile and with a profile that reads only the system
-folders: the TUI starts, loads the plugins above and a shared plugin, connects the
-AgentBus and memory MCP servers, gets its binding receipt, refreshes its model list
-over HTTPS and answers a prompt on OpenCode's free model.
-`tests/matrix/nono-opencode-needs.test.js` runs the composed launch through a real
-nono, and OpenCode itself where it is installed. Not checked: a signed-in provider
-login and its token refresh, an OAuth login of an MCP server, and OpenCode 2. nono
-names `opencode --standalone` for its own OpenCode profile; OpenCode 1.19.5 has no
-such flag and runs its server inside the TUI process, so everything a session
-starts is inside the sandbox.
+above its project, its account folder and the installation (also reported in OpenCode's
+log as "failed to watch directory"), the keychain service, the setuid `ps` (the server
+writes the receipt), `~/.npm`, and the CLI's own profile beyond the linked folders.
+
+Checked with nono 0.79.0 and OpenCode 2.7.0 on macOS, with a local stand-in for the
+model provider, in a disposable AgentPier whose home and temporary folders lie where
+the profile reads nothing, with a profile that reads only the system folders and with
+nono's built-in `default` profile: the TUI starts, the AgentBus, project memory,
+session tools and SSH MCP servers connect, the agent's shell commands run through
+AgentPier's wrapper without the server password, the inline configuration and the
+request variables, the request folder is readable and not writable, and stopping the
+session leaves no process. A headless `opencode run --standalone` under nono runs its
+tools; it fails under a profile that blocks the network (pipeline stages are never
+sandboxed). `tests/matrix/nono-opencode-needs.test.js` runs the grants and a whole
+session through a real nono. Not checked: nono 0.81.0 or later, Linux (Landlock), a
+signed-in provider login and its token refresh, and an OAuth login of an MCP server.
+nono's own OpenCode profile names `opencode --standalone`; AgentPier does not use
+nono's profile for it.
 
 **Not supported in a sandbox: a local Claude account.** A local account is the CLI's
 own profile outside AgentPier (`~/.claude`), with its login in the keychain. AgentPier
@@ -668,10 +678,10 @@ can read it depends on the sandbox profile granting `~/.claude`. Local Codex and
 OpenCode accounts keep their login in files; whether a sandboxed session reads them
 depends on the sandbox profile granting `~/.codex` or OpenCode's folders. A local
 OpenCode account needs all of them writable (`~/.local/share/opencode`,
-`~/.local/state/opencode`, `~/.cache/opencode`, `~/.config/opencode`): under a
-profile that grants none, nono's `default` among them, OpenCode ends at start and
-the terminal shows "EPERM: operation not permitted, mkdir '~/.local/share'". Use a
-managed account, which needs no entry in the profile.
+`~/.local/state/opencode`, `~/.cache/opencode`, `~/.config/opencode`); under a
+profile that grants none, nono's `default` among them, OpenCode does not start (seen
+with 1.19.5, not repeated for 2.x). Use a managed account, which needs no entry in the
+profile.
 
 Also outside this: a Claude Code login with a Console API key, which Claude Code keeps
 in a separate keychain item (`Claude Code-<hash>`). Give such an account its key in
@@ -787,13 +797,16 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    - **An OpenCode session can obtain its private server's password**, and with it
      answer its own permission requests. The shell the agent runs commands in does not
      inherit the password, and AgentPier writes it to no file, so there is none a
-     session could read, in a sandbox or without one. But OpenCode's server and
-     terminal UI carry it in their environment, and the session's local MCP servers
-     inherit it. Without a sandbox any process of the same user can read that
-     environment. A sandbox did not prevent it either on macOS with nono 0.79.0 and a
-     restrictive profile: `ps` was refused, but the `KERN_PROCARGS2` system call still
-     returned the environment of processes inside and outside the sandbox. Linux
-     (Landlock) was not checked.
+     session could read, in a sandbox or without one. But OpenCode's server,
+     terminal UI and launch wrapper carry it in their environment, and the session's
+     local MCP servers and OpenCode plugins inherit it or run inside the server. Without
+     a sandbox any process of the same user can read that environment. A sandbox does
+     not prevent it either on macOS: with nono 0.79.0 and OpenCode 2.7.0, under a
+     restrictive profile and under `default`, `ps` was refused, but a program the agent
+     compiled read the password of the real `opencode serve` with the
+     `KERN_PROCARGS2` system call, and the server accepted it. The same call returned
+     the environment of a process outside the sandbox. Linux (Landlock) was not
+     checked.
    - **Sessions started before this release** keep the files and the grants they were
      started with until they are reloaded: their files lie directly in
      `native-sessions/` and `requests/`, a sandboxed one among them can still write

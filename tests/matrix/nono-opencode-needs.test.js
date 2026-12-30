@@ -6,20 +6,26 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { stripVTControlCharacters } from "node:util";
 import {
   NonoSandbox,
   INSTALLATION_ROOT,
 } from "../../server/features/nono/nono-launch.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import { cliDriver } from "../../server/features/clis/drivers.js";
+import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
+import { cliVersions } from "../../server/features/tools/cli-version.js";
+import { applicationFixture } from "../helpers/application.js";
 import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
+import { realOpenCode } from "../helpers/opencode-real.js";
 
 /**
  * What a managed OpenCode account needs inside a sandbox, through a real nono and
  * the launch AgentPier really composes: the account store's launch (the four XDG
  * folders inside the account folder, the grant on that folder) handed to the nono
- * adapter. The CLI is a shell script that does what OpenCode does, and OpenCode
- * itself, signed out, where it is installed. Skipped without nono, like
- * nono-cli-needs.test.js.
+ * adapter. The CLI is a shell script that does what OpenCode does; the last test
+ * runs a whole session of the OpenCode 2 named by AGENTPIER_TEST_OPENCODE. Skipped
+ * without nono, like nono-cli-needs.test.js.
  *
  * The home folder lies in the workspace, which no grant and no group of the profile
  * reads: nono's built-in `default` profile reads `/private` on macOS, so a home below
@@ -41,8 +47,6 @@ const reason = !executable
     ? `nono does not support ${process.platform}`
     : null;
 const options = reason ? { skip: reason } : {};
-const opencode = onPath("opencode");
-const withOpenCode = reason || opencode ? options : { skip: "opencode is not installed" };
 
 // Grants nothing of its own beyond what lets a binary start (nono-cli-needs.test.js).
 const restrictive = {
@@ -52,7 +56,7 @@ const restrictive = {
     exclude: process.platform === "darwin" ? ["system_write_macos"] : [],
   },
   workdir: { access: "readwrite" },
-  filesystem: { allow: [], read: [], write: [], deny: [] },
+  filesystem: { allow: [], read: [], write: [], deny: [], allow_file: ["/dev/null"] },
   network: { block: false },
 };
 
@@ -169,11 +173,11 @@ test(
 );
 
 test(
-  "a sandboxed managed OpenCode account installs through an npm cache of its own",
+  "a sandboxed managed OpenCode account installs plugins through its own npm cache",
   options,
   async (t) => {
     const { home, cwd, profile, folder, launch } = managedAccount(t);
-    // What OpenCode's built-in npm does before it fetches a package.
+    // What OpenCode's built-in npm does before it fetches a plugin's package.
     const composed = await launch(
       "/bin/sh",
       shell([
@@ -222,39 +226,153 @@ test(
   },
 );
 
+async function until(check, what, timeout = 60000) {
+  for (const deadline = Date.now() + timeout; Date.now() < deadline;) {
+    const value = await check();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.fail(`timed out waiting for ${await what()}`);
+}
+
 test(
-  "a signed-out OpenCode starts in a sandbox with a managed account's folders",
-  withOpenCode,
+  "a sandboxed OpenCode 2 session starts, connects its tools and stops",
+  options,
   async (t) => {
-    const { home, cwd, profile, folder, launch } = managedAccount(t);
-    const paths = await run({
-      launch: await launch(opencode, ["debug", "paths"]),
-      profile,
-      cwd,
+    const opencode = await realOpenCode(t);
+    if (!opencode) return;
+    // Asked without a HOME, the real binary would read the developer's own folders.
+    const { read, peek } = cliVersions;
+    t.after(() => Object.assign(cliVersions, { read, peek }));
+    cliVersions.read = async () => "2.7.0";
+    cliVersions.peek = async () => ({ settled: true, version: "2.7.0" });
+    const f = await applicationFixture(t);
+    const app = f.application;
+    // The session's home and temporary folder lie where no group of the profile
+    // reaches: what OpenCode writes there, a grant of its launch has to cover.
+    const scratch = path.join(INSTALLATION_ROOT, ".cache");
+    fs.mkdirSync(scratch, { recursive: true });
+    const outside = fs.realpathSync(fs.mkdtempSync(path.join(scratch, "nono-oc2-")));
+    t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+    const home = path.join(outside, "h");
+    const temporary = path.join(outside, "t");
+    for (const folder of [home, temporary]) fs.mkdirSync(folder);
+    const profile = path.join(outside, "profile.json");
+    fs.writeFileSync(profile, JSON.stringify(restrictive));
+    app.nonoSandbox.readProfiles = async () => [profile];
+    const command = app.accounts.command.bind(app.accounts);
+    app.accounts.command = async (id, _binaries, login, mode, accountOptions) => {
+      const launch = await command(id, { opencode: opencode.bin }, login, mode, {
+        ...accountOptions,
+        cliVersion: "2.7.0",
+      });
+      const { PATH, BROWSER, SPIKE_KEY } = opencode.env;
+      Object.assign(launch.env, {
+        PATH,
+        BROWSER,
+        SPIKE_KEY,
+        HOME: home,
+        TMPDIR: temporary,
+        OPENCODE_DISABLE_AUTOUPDATE: "true",
+        OPENCODE_DISABLE_MODELS_FETCH: "true",
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({
+          ...JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT),
+          ...JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT || "{}"),
+        }),
+      });
+      assert.ok(launch.env.XDG_DATA_HOME.startsWith(f.dataDir));
+      return launch;
+    };
+    const account = app.accounts.create({ name: "one", tool: "opencode" });
+    const session = await app.launch({
+      accountId: account.id,
+      cwd: f.project,
+      nonoProfile: profile,
+      launchMode: "auto",
+      agentpierTools: true,
     });
-    assert.match(paths, /^STATUS:0 /);
-    for (const [name, directory] of [
-      ["data", "data/opencode"],
-      ["config", "config/opencode"],
-      ["state", "state/opencode"],
-      ["cache", "cache/opencode"],
-    ])
-      assert.match(
-        paths,
-        new RegExp(`^${name}\\s+${path.join(folder, directory)}$`, "m"),
-        paths,
+    const screen = async () =>
+      stripVTControlCharacters(
+        await app.sessions.tmux([
+          "capture-pane",
+          "-p",
+          "-t",
+          `${app.sessions.target(session.id)}:0.0`,
+        ]),
       );
-    // Its login is a file in the account's data folder, not the keychain.
-    const login = await run({
-      launch: await launch(opencode, ["auth", "list"]),
-      profile,
-      cwd,
-    });
-    assert.match(login, /^STATUS:0 /);
-    assert.ok(login.includes(path.join(folder, "data/opencode/auth.json")), login);
-    assert.match(login, /0 credentials/);
-    // Nothing of it lands in the home folder, which the sandbox does not grant.
-    assert.equal(fs.existsSync(path.join(home, ".local/share/opencode")), false);
-    assert.equal(fs.existsSync(path.join(folder, "state/nono")), false);
+    const state = await until(
+      () => app.requests.commands.serverState(session.id),
+      async () => `the server; the pane shows:\n${await screen()}`,
+    );
+    // The terminal UI: its native library was unpacked and loaded.
+    await until(
+      async () => /ctrl\+p|commands/i.test(await screen()),
+      async () => `the terminal UI; the pane shows:\n${await screen()}`,
+    );
+    const client = openCodeClient(state);
+    const location = encodeURIComponent(fs.realpathSync(f.project));
+    const servers = async () =>
+      (await client.get(`/api/mcp?location%5Bdirectory%5D=${location}`)).data;
+    await until(
+      async () =>
+        (await servers()).filter((s) => s.status.status === "connected").length === 3,
+      async () => JSON.stringify(await servers()),
+    );
+    assert.deepEqual((await servers()).map((server) => server.name).sort(), [
+      "agentpier_agentbus",
+      "agentpier_memory",
+      "agentpier_session",
+    ]);
+
+    const { id } = await app.bindings.resolve(session);
+    // The session is the one AgentPier named at launch: no receipt is needed for it.
+    assert.equal(id, cliDriver("opencode").binding.pinnedId(session.id));
+    const shell = async (line) => {
+      const asked = opencode.provider.requests.length;
+      await client.post(`/api/session/${id}/prompt`, {
+        text: `TOOL:shell ${JSON.stringify({ command: line, description: "probe" })}`,
+      });
+      const done = await until(
+        () => opencode.provider.requests.slice(asked).find((r) => r.role === "tool"),
+        async () => `${line}; the pane shows:\n${await screen()}`,
+      );
+      return done.text;
+    };
+    // The agent's shell wrapper runs under nono and hides what only OpenCode needs.
+    const hidden = await shell(
+      'echo "seen:${OPENCODE_SERVER_PASSWORD:-}${OPENCODE_CONFIG_CONTENT:-}${AGENTPIER_REQUEST_FILE:-}:end"',
+    );
+    assert.match(hidden, /seen::end/);
+    // The launch's own folder is readable, never writable.
+    const launchFile = path.join(
+      f.dataDir,
+      "requests",
+      session.id,
+      `${session.id}.launch.json`,
+    );
+    const access = await shell(
+      `head -c1 '${launchFile}' >/dev/null && echo READ; (echo x >>'${launchFile}') 2>&1`,
+    );
+    assert.match(access, /READ[\s\S]*not permitted/);
+
+    // A conversation the user opened in the terminal UI is followed, although the
+    // sandbox denies `ps`: the server writes the receipt.
+    const second = `ses_${"b".repeat(26)}`;
+    await client.post("/api/session", { id: second });
+    await client.post(`/api/session/${second}/prompt`, { text: "hello" });
+    await until(
+      async () =>
+        (await app.bindings.resolve(await app.sessions.get(session.id))).id === second,
+      () => "the second conversation's receipt",
+    );
+
+    await app.sessions.stop(session.id);
+    await assert.rejects(
+      until(
+        () => client.get("/api/info"),
+        () => "",
+        500,
+      ),
+    );
   },
 );

@@ -254,16 +254,70 @@ test("central frozen provider, connection and source drift cannot create a nativ
   });
   assert.equal(starts, 1);
 });
-test("OpenCode completion is reported only while no later step has started", async () => {
+// Lines `opencode run --standalone --format json` 2.7.0 printed (a shell call, a
+// background subagent, a provider that answers 400).
+const recorded = async (name) =>
+  (
+    await fs.readFile(
+      new URL(`../fixtures/opencode2/run-${name}.jsonl`, import.meta.url),
+      "utf8",
+    )
+  )
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+const openCodeStates = async (events) => {
   const { reduceNativeEvent } =
     await import("../../server/features/pipelines/native-events.js");
-  const finish = { type: "step_finish", sessionID: "ses", part: { reason: "stop" } };
-  let state = reduceNativeEvent("opencode", {}, { type: "step_start", sessionID: "ses" });
-  state = reduceNativeEvent("opencode", state, finish);
-  assert.equal(state.result, "completed");
-  state = reduceNativeEvent("opencode", state, { type: "step_start", sessionID: "ses" });
-  assert.equal(state.result, undefined);
-  assert.equal(reduceNativeEvent("opencode", state, finish).result, "completed");
+  let state = {};
+  return events.map((event) => (state = reduceNativeEvent("opencode", state, event)));
+};
+
+test("a recorded OpenCode turn completes on its final step and adds up its usage", async () => {
+  const events = await recorded("tool");
+  const states = await openCodeStates(events);
+  assert.deepEqual(
+    states.map((state) => state.result),
+    [undefined, undefined, undefined, undefined, undefined, "completed"],
+  );
+  const state = states.at(-1);
+  assert.equal(state.nativeId, events[0].sessionID);
+  assert.deepEqual(state.usage, { inputTokens: 24, outputTokens: 6 });
+});
+
+test("an OpenCode step's price is summed; an unpriced model has none", async () => {
+  const events = await recorded("tool");
+  const priced = events.map((event) =>
+    event.type === "step_finish"
+      ? { ...event, part: { ...event.part, cost: 0.25 } }
+      : event,
+  );
+  assert.equal((await openCodeStates(priced)).at(-1).usage.costUsd, 0.5);
+});
+
+// `run` waits for the parent's background work and starts the parent again with its
+// result; a stage taken on the step before would be stopped with the work unfinished.
+test("an OpenCode turn that waits for a background job completes only by its exit", async () => {
+  const events = await recorded("subagent");
+  const states = await openCodeStates(events);
+  assert.ok(events.some((event) => event.type === "background_wait"));
+  assert.ok(states.every((state) => state.result === undefined));
+  // The wait can also follow the step that ended the parent's turn.
+  const stop = events.findIndex((event) => event.part?.reason === "stop");
+  const wait = events.findIndex((event) => event.type === "background_wait");
+  const reordered = events.filter((_, at) => at !== wait);
+  reordered.splice(reordered.indexOf(events[stop]) + 1, 0, events[wait]);
+  const after = await openCodeStates(reordered);
+  assert.equal(after[reordered.indexOf(events[wait])].result, undefined);
+  assert.equal(after.at(-1).result, undefined);
+});
+
+test("a recorded OpenCode failure keeps its text and HTTP status", async () => {
+  const events = await recorded("error");
+  const state = (await openCodeStates(events)).at(-1);
+  assert.equal(state.result, "failed");
+  assert.equal(state.error, "scripted 400");
+  assert.equal(state.errorCode, 400);
 });
 test("a running native turn exposes its observed terminal event", async (t) => {
   const dataDir = await fs.mkdtemp(path.join(tmpdir(), "agentpier-native-running-"));

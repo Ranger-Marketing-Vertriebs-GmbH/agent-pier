@@ -27,8 +27,12 @@ export function reduceNativeEvent(tool, previous, event) {
     event.type === "error" || event.type === "turn.failed" || events.failed(event);
   if (failed) {
     state.result = "failed";
+    // OpenCode names the provider's HTTP status `error.status`.
     const errorCode =
-      event.error?.data?.statusCode ?? event.error?.code ?? event.api_error_status;
+      event.error?.data?.statusCode ??
+      event.error?.code ??
+      event.error?.status ??
+      event.api_error_status;
     if (typeof errorCode === "number" || typeof errorCode === "string")
       state.errorCode = errorCode;
     // Claude's failed result carries its text in `result`; its subtype may still

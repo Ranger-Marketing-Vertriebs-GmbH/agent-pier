@@ -11,7 +11,10 @@ import {
   sandboxLaunch as claudeSandboxLaunch,
   socketDirectories,
 } from "../../server/features/clis/claude/sandbox.js";
-import { sandboxLaunch as opencodeSandboxLaunch } from "../../server/features/clis/opencode/sandbox.js";
+import {
+  sandboxLaunch as openCodeLaunch,
+  temporaryDirectory,
+} from "../../server/features/clis/opencode/sandbox.js";
 import { NonoSandbox } from "../../server/features/nono/nono-launch.js";
 import { OUTER_SANDBOX_VARIABLE } from "../../server/lib/sandbox.js";
 import { SESSION_TOOLS_CA_VARIABLE } from "../../server/lib/clean-environment.js";
@@ -22,6 +25,8 @@ import {
 import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 const mac = { platform: "darwin", exists: () => true };
+// Its temporary folder has tests of its own; the others look at the rest.
+const opencodeSandboxLaunch = (launch) => openCodeLaunch(launch, { ensure: () => null });
 const flagValues = (args, flag) =>
   args.flatMap((value, index) => (args[index - 1] === flag ? [value] : []));
 
@@ -313,6 +318,60 @@ test("a sandboxed managed OpenCode account keeps its npm cache in its own cache 
   // A local account has no folder of its own; its launch stays as it is.
   const local = { command: "/bin/opencode", args: [], env: { HOME: "/home/me" } };
   assert.equal(opencodeSandboxLaunch(local), local);
+});
+
+test("a sandboxed OpenCode gets the temporary folder it cannot start without", (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const launch = { command: "/bin/opencode", env: { TMPDIR: `${root}/` } };
+  const directory = path.join(root, "opencode");
+  assert.deepEqual(openCodeLaunch(launch).sandboxGrants, [
+    { access: "allow", path: directory },
+  ]);
+  assert.equal(fs.statSync(directory).mode & 0o777, 0o700);
+  // Where OpenCode looks without the variable.
+  assert.equal(temporaryDirectory({}), "/tmp/opencode");
+  assert.equal(temporaryDirectory({ TMPDIR: "/var/t/" }), "/var/t/opencode");
+  // Another user's folder is left alone.
+  assert.equal(
+    openCodeLaunch(launch, { uid: process.getuid() + 1 }).sandboxGrants,
+    undefined,
+  );
+});
+
+// Bun unpacks the terminal UI's native library into its temporary folder before it
+// loads it: without a writable one the session ends with "Failed to open library".
+test("a sandboxed OpenCode unpacks its libraries into a folder of its own", (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { TMPDIR: root, XDG_CACHE_HOME: path.join(root, "account", "cache") };
+  const prepared = openCodeLaunch({ command: "/bin/opencode", env });
+  const own = path.join(env.XDG_CACHE_HOME, "tmp");
+  assert.equal(prepared.env.BUN_TMPDIR, own);
+  assert.equal(fs.statSync(own).mode & 0o777, 0o700);
+  // A local account has no folder of its own: the shared one, which is granted.
+  const local = openCodeLaunch({ command: "/bin/opencode", env: { TMPDIR: root } });
+  assert.equal(local.env.BUN_TMPDIR, path.join(root, "opencode"));
+  const named = { TMPDIR: root, BUN_TMPDIR: "/var/bun" };
+  assert.equal(
+    openCodeLaunch({ command: "/bin/opencode", env: named }).env.BUN_TMPDIR,
+    "/var/bun",
+  );
+});
+
+// Its server and terminal UI talk over loopback: a profile that blocks the network
+// denies that unless the port is opened.
+test("a sandboxed OpenCode session gets its server's loopback port opened", () => {
+  const env = { AGENTPIER_REQUEST_FILE: "/data/requests/s/s.launch.json" };
+  const prepared = opencodeSandboxLaunch({
+    command: "/bin/node",
+    env,
+    openPorts: [4000],
+  });
+  const port = Number(prepared.env.AGENTPIER_OPENCODE_PORT);
+  assert.ok(port >= 20000 && port < 30000);
+  assert.deepEqual(prepared.openPorts, [4000, port]);
+  assert.equal(env.AGENTPIER_OPENCODE_PORT, undefined);
 });
 
 test("a sandboxed OpenCode can read the CA file the operator names", (t) => {

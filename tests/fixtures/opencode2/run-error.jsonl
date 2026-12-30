@@ -1,0 +1,2 @@
+{"type":"step_start","timestamp":1798586932962,"sessionID":"ses_d3bdd61ccffeXX63y36xcnrV0K","part":{"id":"prt_2c4229ee2001T65kY51rezri7s","sessionID":"ses_d3bdd61ccffeXX63y36xcnrV0K","messageID":"msg_2c4229edc0019ni7NR2hJs4oRy","type":"step-start"}}
+{"type":"error","timestamp":1798586932969,"sessionID":"ses_d3bdd61ccffeXX63y36xcnrV0K","error":{"type":"provider.invalid-request","message":"scripted 400","status":400,"response":{"body":"{\"error\":{\"message\":\"scripted 400\",\"type\":\"invalid_request_error\",\"code\":\"bad\"}}"}}}

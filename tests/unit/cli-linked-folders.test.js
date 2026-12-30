@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { cliDriver } from "../../server/features/clis/drivers.js";
+import { temporaryDirectory } from "../../server/features/clis/opencode/sandbox.js";
 import {
   SHARED_FOLDERS,
   linkedFolderTargets,
@@ -42,8 +43,15 @@ function sharedProfile(t, tool) {
   }
   fs.writeFileSync(path.join(shared, "auth.json"), "{}");
   const launch = { command: `/bin/${tool}`, args: [], env: layout.env(home, account) };
+  // Without OpenCode's temporary folder, which is no link (cli-sandbox-launch.test.js).
+  const temporary = (value) => {
+    const folder = temporaryDirectory(value.env);
+    return fs.existsSync(folder) ? fs.realpathSync(folder) : folder;
+  };
   const grants = (value = launch) =>
-    cliDriver(tool).sandboxLaunch(value, linux).sandboxGrants || [];
+    (cliDriver(tool).sandboxLaunch(value, linux).sandboxGrants || []).filter(
+      (grant) => grant.path !== temporary(value),
+    );
   return { root, home, shared, config, launch, grants };
 }
 

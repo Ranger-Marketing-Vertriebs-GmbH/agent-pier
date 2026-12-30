@@ -21,7 +21,7 @@ import { englishServerMessages } from "../../server/lib/i18n/catalog-en.js";
 const script = fileURLToPath(
   new URL("../../server/features/ssh/ssh-mcp.js", import.meta.url),
 );
-function transport(t, dataDir, credential) {
+function transport(t, dataDir, credential, env) {
   const child = spawn(
     process.execPath,
     [
@@ -33,7 +33,7 @@ function transport(t, dataDir, credential) {
       "--capability",
       credential,
     ],
-    { stdio: ["pipe", "pipe", "pipe"] },
+    { stdio: ["pipe", "pipe", "pipe"], ...(env ? { env } : {}) },
   );
   const closed = once(child, "close").catch(() => {});
   const pending = new Map();
@@ -181,6 +181,18 @@ test(
     }
   },
 );
+
+// A nono sandbox denies `ps` (a setuid program), so the server cannot read its
+// parent's start time; here there is no `ps` to find.
+test("stdio MCP answers where it cannot run ps", { timeout: 15000 }, async (t) => {
+  const f = await sshManagementFixture(t),
+    session = await f.session("no-ps");
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-no-ps-"));
+  t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
+  const mcp = transport(t, f.dataDir, session.credentialFile, { PATH: empty });
+  assert.ok((await mcp.initialize()).includes("ssh_list_hosts"));
+  assert.equal(value(await mcp.call("ssh_list_keys")).total, 0);
+});
 
 test(
   "catalog migration revokes a stdio MCP capability issued before it",
