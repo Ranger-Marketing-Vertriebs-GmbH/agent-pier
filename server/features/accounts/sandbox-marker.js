@@ -11,21 +11,34 @@ import path from "node:path";
  */
 export const sandboxed = (account) => Boolean(account?.sandboxedAt);
 
-/** The links in `folder` and the providers' folders in it, by relative path. */
-function linksIn(folder, prefix = "", depth = 0) {
+/**
+ * The links in `folder` and the providers' folders in it, by relative path. What cannot
+ * be read is not noted: a link there is refused later, with its name; `skipped` gets the
+ * reason, which is only known now.
+ */
+function linksIn(folder, skipped, prefix = "", depth = 0) {
   const links = {};
-  let entries = [];
-  try {
-    entries = fs.readdirSync(folder, { withFileTypes: true });
-  } catch {
-    // Not trusted then: a link in it is refused later, with its name.
-  }
+  const attempt = (name, read) => {
+    try {
+      return read();
+    } catch (error) {
+      if (error.code !== "ENOENT") skipped(name, error.code);
+    }
+  };
+  const entries =
+    attempt(prefix || ".", () => fs.readdirSync(folder, { withFileTypes: true })) || [];
   for (const entry of entries) {
     const name = path.join(prefix, entry.name);
     const file = path.join(folder, entry.name);
-    if (entry.isSymbolicLink()) links[name] = fs.readlinkSync(file);
-    else if (entry.isDirectory() && depth < 2 && name.split(path.sep)[0] === "providers")
-      Object.assign(links, linksIn(file, name, depth + 1));
+    if (entry.isSymbolicLink()) {
+      const target = attempt(name, () => fs.readlinkSync(file));
+      if (target !== undefined) links[name] = target;
+    } else if (
+      entry.isDirectory() &&
+      depth < 2 &&
+      name.split(path.sep)[0] === "providers"
+    )
+      Object.assign(links, linksIn(file, skipped, name, depth + 1));
   }
   return links;
 }
@@ -35,10 +48,14 @@ function linksIn(folder, prefix = "", depth = 0) {
  * profile are still the owner's own (a cache moved to another disk): they are noted, and
  * stay in use for as long as they name the same place.
  */
-export function markSandboxed(accounts, id, { trustLinks = true } = {}) {
+export function markSandboxed(accounts, id, { trustLinks = true, log = console } = {}) {
   const account = accounts.accounts?.find((entry) => entry.id === id);
   if (!account || sandboxed(account)) return;
-  const links = trustLinks ? linksIn(accounts.profile(id)) : {};
+  const skipped = (name, code) =>
+    log.warn(
+      `Links in the profile of account ${id} were not noted before its first sandboxed session: ${name} cannot be read (${code}). Sessions that need one of them are refused.`,
+    );
+  const links = trustLinks ? linksIn(accounts.profile(id), skipped) : {};
   account.sandboxedAt = new Date().toISOString();
   if (Object.keys(links).length) account.ownLinks = links;
   accounts.save(() => {

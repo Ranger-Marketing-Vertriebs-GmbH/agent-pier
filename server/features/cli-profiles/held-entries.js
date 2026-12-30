@@ -5,7 +5,12 @@
 import { createHash } from "node:crypto";
 import { cliDriver } from "../clis/drivers.js";
 import { publicMcp } from "../extensions/mcp-config.js";
-import { isOldServer, nestedServers } from "../extensions/mcp-section.js";
+import {
+  currentServer,
+  isOldServer,
+  nestedServers,
+  withMcpEntry,
+} from "../extensions/mcp-section.js";
 
 const KINDS = {
   mcpServers: "mcp",
@@ -87,20 +92,25 @@ const hasServerMap = (section) =>
  * (`canonical`) has there: a list or text where a map belongs, a server that is no
  * object. Held or taken over, it would replace the whole shared section. `malformed`
  * names the sections, never an entry: a session could make up any number of those.
+ * Where only the shared section has the wrong type, the account's stays, and `broken`
+ * names it: nothing can be taken over into it.
  */
 function wellFormed(values, canonical, tool) {
   const kept = {};
   const malformed = new Set();
+  const broken = new Set();
+  const objectsOnly = cliDriver(tool).profileFiles.sharedObjects;
   for (const [field, section] of Object.entries(values)) {
     const ours = canonical[field];
     const fits = isList(field, tool) ? Array.isArray : isRecord;
     if (ours !== undefined && hash(section) === hash(ours)) continue;
-    if (!fits(section) || (ours !== undefined && !fits(ours))) {
+    if (!fits(section)) {
       malformed.add(field);
       continue;
     }
+    if (ours !== undefined && !fits(ours)) broken.add(field);
     kept[field] = section;
-    if (!["mcp", "marketplace"].includes(KINDS[field])) continue;
+    if (!objectsOnly.includes(field)) continue;
     const objects = (map, isServer = () => true) =>
       Object.fromEntries(
         Object.entries(map).filter(([name, value]) => {
@@ -116,11 +126,15 @@ function wellFormed(values, canonical, tool) {
     const { servers, ...others } = section;
     kept.mcp = objects(others, (name) => isOldServer(others, name));
     if (servers === undefined || hash(servers) === hash(ours?.servers)) continue;
-    if (hasServerMap(section) && (ours?.servers === undefined || hasServerMap(ours)))
-      kept.mcp.servers = objects(servers);
-    else malformed.add("mcp.servers");
+    // A shared server of the old format that is named "servers" leaves no place for a map.
+    if (!hasServerMap(section) || (isRecord(ours) && isOldServer(ours, "servers"))) {
+      malformed.add("mcp.servers");
+      continue;
+    }
+    kept.mcp.servers = objects(servers);
+    if (ours?.servers !== undefined && !hasServerMap(ours)) broken.add("mcp.servers");
   }
-  return { values: kept, malformed: [...malformed] };
+  return { values: kept, malformed: [...malformed], broken };
 }
 
 /** The hash of each entry, as `profile.written` keeps what an account was given. */
@@ -151,29 +165,41 @@ function lastWritten({ written, baseline = {} }, values) {
  * hold the shared profile's entries and those: an entry both sides changed becomes the
  * shared one and is named in `conflicts`, as is a section of the wrong type
  * (`wellFormed`); one the account removed returns. `owned`: AgentPier's own MCP
- * entries, never the account's to change.
+ * entries, never the account's to change. A held entry is `blocked` while the shared
+ * section it belongs to has the wrong type.
  */
 export function compareProfiles({ account, canonical, profile = {}, owned, tool }) {
   const shared = entriesOf(canonical);
   const last = lastWritten(profile, account);
   const held = [];
   // OpenCode reads a server in both formats and prefers `mcp.servers`.
-  const twin = ({ field, name, nested }) =>
-    field === "mcp" &&
-    shared.get(JSON.stringify(nested ? [field, name] : [field, "servers", name]));
-  const { values, malformed: conflicts } = wellFormed(account, canonical, tool);
+  const twinOf = (entry) => {
+    const { field, name, nested } = entry;
+    if (field !== "mcp" || kindOf(entry) !== "mcp") return undefined;
+    const key = nested ? [field, name] : [field, "servers", name];
+    const twin = shared.get(JSON.stringify(key));
+    return twin && kindOf(twin) === "mcp" ? twin : undefined;
+  };
+
+  const { values, malformed: conflicts, broken } = wellFormed(account, canonical, tool);
   for (const entry of entriesOf(values).values()) {
     if (owned?.key === entry.field && owned.names.includes(entry.name)) continue;
     const ours = shared.get(entry.key);
     const before = last(entry);
     if (ours?.hash === entry.hash || before === entry.hash) continue;
+    const twin = twinOf(entry);
+    // Taken over, or the same server in the format that OpenCode passes over.
+    if (twin && !entry.nested && hash(currentServer(entry.value)) === twin.hash) continue;
     if (ours && ours.hash !== before)
       conflicts.push([entry.field, entry.name].filter(Boolean).join("."));
     else
       held.push({
         ...entry,
         kind: kindOf(entry),
-        replaces: Boolean(ours ?? twin(entry)),
+        replaces: Boolean(ours ?? twin),
+        otherFormat: Boolean(twin),
+        blocked:
+          broken.has(entry.field) || Boolean(entry.nested && broken.has("mcp.servers")),
       });
   }
   return { held, conflicts };
@@ -184,23 +210,51 @@ const kindOf = ({ field, name, value, nested }) =>
     ? "setting"
     : KINDS[field] || "setting";
 
-/** `values` with `entry` set or, in a list, appended (both well-formed, see above). */
+/**
+ * `values` with `entry` set or, in a list, appended. The entry is well-formed (see
+ * above); a section of the wrong type counts as none.
+ */
 export function withEntry(values, { key, field, value, item, nested }) {
-  const section = values[field];
+  const section = isRecord(values[field]) ? values[field] : undefined;
   const put = (map, name) =>
-    Object.fromEntries([...new Map(Object.entries(map || {})).set(name, value)]);
+    Object.fromEntries([
+      ...new Map(Object.entries(isRecord(map) ? map : {})).set(name, value),
+    ]);
   const parts = JSON.parse(key);
-  if (item) return { ...values, [field]: [...(section || []), value] };
+  if (item) {
+    const list = Array.isArray(values[field]) ? values[field] : [];
+    return { ...values, [field]: [...list, value] };
+  }
   if (!nested) return { ...values, [field]: put(section, parts[1]) };
   return { ...values, [field]: { ...section, servers: put(section?.servers, parts[2]) } };
 }
 
-/** Whether a text in `value` names something in one of the `folders`. */
+/**
+ * The shared `values` with the held `entry` taken over. A server the shared profile has
+ * in OpenCode's other format is replaced, in the current one: beside it, the old format
+ * would have no effect.
+ */
+export function withTakenOver(values, entry, tool) {
+  if (!entry.otherFormat) return withEntry(values, entry);
+  const server = entry.nested ? entry.value : currentServer(entry.value);
+  return withMcpEntry(tool, values, entry.field, entry.name, server);
+}
+
+// "/a/./b" and "/a//b" are "/a/b"; macOS volumes usually ignore case.
+const samePath = (text) => {
+  const short = text.replace(/\/(?:\.?\/)+/g, "/");
+  return process.platform === "darwin" ? short.toLowerCase() : short;
+};
+
+/**
+ * Whether a text in `value` names something in one of the `folders`. A hint for the
+ * owner, no check: there are more ways to write a path than it knows.
+ */
 const pointsInto = (value, folders) =>
   typeof value === "string"
     ? folders.some((folder) =>
-        value
-          .split(folder)
+        samePath(value)
+          .split(samePath(folder))
           .slice(1)
           .some((rest) => !/^[\w.-]/.test(rest)),
       )

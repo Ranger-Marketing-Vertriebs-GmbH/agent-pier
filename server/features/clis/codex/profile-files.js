@@ -30,6 +30,9 @@ export const backupAllowlist = {
 export const configFiles = ["config.toml"];
 // The shared keys that hold a list; every other one holds a map.
 export const sharedLists = [];
+// The shared maps in which every entry is an object (Codex's `agents` and Claude Code's
+// `enabledPlugins` hold plain values too).
+export const sharedObjects = ["mcp_servers", "plugins", "marketplaces"];
 // The documents of the config root that profiles share (configuration.js): the file and
 // the keys that travel with it.
 export const sharedDocuments = (root) => [

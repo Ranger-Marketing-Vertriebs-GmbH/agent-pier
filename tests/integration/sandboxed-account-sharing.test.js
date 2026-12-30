@@ -222,6 +222,26 @@ for (const wrong of [["x", "y"], "x", null])
     );
   });
 
+test("a shared section of the wrong type costs a sandboxed account no server", async (t) => {
+  const x = await fixture(t, "claude");
+  markSandboxed(x.accounts, x.boxed.id);
+  x.plant(x.boxed, { mine: x.shape.entry });
+  const shared = path.join(x.f.home, x.shape.local);
+  fs.writeFileSync(shared, JSON.stringify({ mcpServers: [] }));
+  x.launch(x.boxed);
+  assert.deepEqual(x.own(x.boxed), { mine: x.shape.entry });
+  const [entry] = (await x.held()).accounts[0].entries;
+  const body = { accountId: x.boxed.id, entryId: entry.id, hash: entry.hash };
+  const refused = await x.act("take-over", body);
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).messageKey, "cliProfiles.sharedSectionInvalid");
+  assert.deepEqual(x.canonical(), []);
+  // Corrected, the shared profile takes it.
+  fs.writeFileSync(shared, "{}");
+  assert.equal((await x.act("take-over", body)).status, 200);
+  assert.deepEqual(x.canonical(), { mine: x.shape.entry });
+});
+
 test("plugins, marketplaces and subagents of a sandboxed account wait too", async (t) => {
   const x = await fixture(t, "codex");
   markSandboxed(x.accounts, x.boxed.id);

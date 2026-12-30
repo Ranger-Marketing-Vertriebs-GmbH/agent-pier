@@ -5,7 +5,7 @@ import { sandboxed } from "../accounts/sandbox-marker.js";
 import { applyShared, profileLocation, readShared } from "./configuration.js";
 import { rebaseExtensions } from "./assets.js";
 import { withoutForeignEntries } from "./foreign-entries.js";
-import { compareProfiles, publicEntry, withEntry } from "./held-entries.js";
+import { compareProfiles, publicEntry, withTakenOver } from "./held-entries.js";
 
 const LISTED = 200;
 
@@ -90,7 +90,9 @@ export class HeldExtensions {
   /** Puts the entry into the shared profile; the other accounts get it as usual. */
   takeOver(id, choice) {
     const { account, source, entry } = this.find(id, choice);
-    applyShared(source, withEntry(readShared(source), entry));
+    if (entry.blocked)
+      throw problem(serverMessages.cliProfiles.sharedSectionInvalid, 409);
+    applyShared(source, withTakenOver(readShared(source), entry, account.tool));
     // From now on the account holds a shared entry: its removal there reaches it too.
     this.profiles.share(account, source);
     return { account, kind: entry.kind };
