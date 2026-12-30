@@ -75,14 +75,21 @@ for (const tool of ["codex", "claude", "opencode"])
         await fs.rm(root, { recursive: true, force: true });
       });
       const launch = { command: `/fixture/${tool}`, args: [], env: {} };
-      assert.deepEqual(
-        await broker.prepare({
-          id: "fixture",
-          account: { id: "account", tool },
-          cwd: root,
-          launch,
-          ...excluded,
-        }),
+      const prepared = await broker.prepare({
+        id: "fixture",
+        account: { id: "account", tool },
+        cwd: root,
         launch,
-      );
+        ...excluded,
+      });
+      if (tool === "opencode" && excluded.headless) {
+        // Only a shell of its own for the agent, which keeps the launch's secrets.
+        const { shell, ...rest } = JSON.parse(prepared.env.OPENCODE_CONFIG_CONTENT);
+        assert.ok(
+          shell.startsWith(path.join(root, "requests", "fixture", "agent-shell")),
+        );
+        assert.deepEqual(rest, {});
+        delete prepared.env.OPENCODE_CONFIG_CONTENT;
+      }
+      assert.deepEqual(prepared, launch);
     });

@@ -39,14 +39,15 @@ function address(child) {
 }
 
 /**
- * Starts one with `env`. `ready` resolves `{ url, password }` or rejects, `done`
+ * Starts one with `env` (readEnvironment). `ready` resolves `{ url, password }` or rejects, `done`
  * resolves once the process is gone, `stop()` ends it and resolves with `done`.
  */
-export function startReadServer(command, { env, cwd }) {
+export function startReadServer(command, env) {
   const password = randomBytes(32).toString("hex");
   const { OPENCODE_SERVER_USERNAME: _name, ...own } = env;
   const child = spawn(command, readServerArgs, {
-    cwd,
+    // Not the session's folder, which may be gone and needs no server.
+    cwd: env.XDG_CONFIG_HOME,
     env: { ...own, OPENCODE_SERVER_PASSWORD: password },
     stdio: ["pipe", "pipe", "ignore"],
   });

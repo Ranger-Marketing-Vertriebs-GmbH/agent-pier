@@ -131,8 +131,7 @@ export class ProviderHistory {
    */
   async openCodeServer(session, use) {
     const { command, env } = await this.openCodeRead(session);
-    // Not in the session's folder, which may be gone and needs no server.
-    const server = startReadServer(command, { env, cwd: env.XDG_CONFIG_HOME });
+    const server = startReadServer(command, env);
     this.openCodeJobs.add(server);
     try {
       return await use(await server.ready);

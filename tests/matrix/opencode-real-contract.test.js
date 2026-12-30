@@ -7,7 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { oneShot } from "../../server/features/clis/opencode/definition.js";
-import { parseAuthStatus } from "../../server/features/clis/opencode/profile.js";
+import {
+  parseAuthStatus,
+  readEnvironment,
+} from "../../server/features/clis/opencode/profile.js";
 import { startReadServer } from "../../server/features/clis/opencode/read-server.js";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 import { run } from "../helpers/cli-contract.js";
@@ -254,10 +257,10 @@ test("no one-shot AgentPier runs leaves a background service behind", async (t) 
   assert.equal(parseAuthStatus(signedIn.stdout, "", 0), "unauthenticated");
   assert.deepEqual(JSON.parse((await one(oneShot.sessionList)).stdout), []);
   // The server a read of stored sessions gets asks for its password and ends with it.
-  const reading = startReadServer(opencode.bin, {
-    env: opencode.env,
-    cwd: opencode.work,
-  });
+  const reading = startReadServer(
+    opencode.bin,
+    readEnvironment(opencode.env, opencode.home),
+  );
   const state = await reading.ready;
   assert.equal((await fetch(`${state.url}/api/info`)).status, 401);
   assert.equal((await openCodeClient(state).get("/api/info")).status, 200);
