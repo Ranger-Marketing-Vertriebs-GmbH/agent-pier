@@ -161,7 +161,8 @@ export default function NativeRequest({ request, updated, openTerminal }) {
           {noteOption && (
             <Button
               aria-expanded={note.open}
-              disabled={action.busy}
+              // Closing the field would leave its text behind without a word.
+              disabled={action.busy || (note.open && Boolean(note.text.trim()))}
               onClick={() => setNote({ ...note, open: !note.open })}
             >
               {(plan ? copy.planNote : copy.rejectNote).open}
