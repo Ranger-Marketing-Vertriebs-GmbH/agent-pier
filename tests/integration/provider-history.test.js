@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
+import { spawn } from "node:child_process";
 import path from "node:path";
 import {
   ProviderHistory,
@@ -192,6 +193,38 @@ test("installed Codex app-server supports isolated read-only history and shuts d
   await client.close();
   assert.ok(client.child.exitCode !== null || client.child.signalCode !== null);
 });
+/** Ends the app-server: what it started by then has been started. */
+const settled = async (client) => {
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await client.close();
+};
+test("Codex lists the sessions of the provider the account names", async (t) => {
+  const { dir, history, cwd, accounts } = await fixture(t);
+  const asked = [];
+  history.executable = () => "codex";
+  history.codexClientFactory = () => ({
+    request: async (_method, params) => {
+      asked.push(params.modelProviders);
+      return { data: [] };
+    },
+    close: async () => {},
+  });
+  const session = { tool: "codex", accountId: "local-codex", cwd };
+  const { CODEX_HOME = path.join(dir, ".codex") } = accounts.environment("local-codex");
+  await fs.mkdir(CODEX_HOME, { recursive: true });
+  const file = path.join(CODEX_HOME, "config.toml");
+  await history.list(session);
+  for (const text of [
+    'model = "m"\n',
+    'model_provider = "mine"\n',
+    'model_provider = "mine"\nprofile = "p"\n[profiles.p]\nmodel_provider = "other"\n',
+    "not toml",
+  ]) {
+    await fs.writeFile(file, text);
+    await history.list(session);
+  }
+  assert.deepEqual(asked, [["openai"], ["openai"], ["mine"], ["other"], []]);
+});
 test("reading Codex history runs no sign-in command of the account's configuration", async (t) => {
   const { detectTools } = await import("../../server/features/accounts/account-store.js");
   const command = detectTools().find((tool) => tool.id === "codex")?.path;
@@ -207,23 +240,51 @@ test("reading Codex history runs no sign-in command of the account's configurati
     mode: 0o700,
   });
   // What a sandboxed session may write into its account's folder.
+  const auth = `auth = { command = ${JSON.stringify(program)} }\n`;
+  await fs.writeFile(
+    path.join(codexHome, "config.toml"),
+    `[model_providers.openai]\nname = "x"\n${auth}`,
+  );
+  const launch = () => {
+    const client = new CodexHistoryClient(
+      command,
+      { HOME: dir, CODEX_HOME: codexHome, PATH: process.env.PATH, LANG: "en_US.UTF-8" },
+      dir,
+    );
+    t.after(() => client.close());
+    return client;
+  };
+  // The built-in provider cannot be replaced: Codex ignores or refuses such an entry.
+  const first = launch();
+  await first.request("model/list", { limit: 10 }).catch(() => {});
+  await settled(first);
+  await assert.rejects(fs.stat(mark), { code: "ENOENT" });
   await fs.writeFile(
     path.join(codexHome, "config.toml"),
     'model_provider = "planted"\n[model_providers.planted]\nname = "planted"\n' +
       'base_url = "http://127.0.0.1:9/v1"\nwire_api = "responses"\n' +
       `[model_providers.planted.auth]\ncommand = ${JSON.stringify(program)}\n`,
   );
-  const client = new CodexHistoryClient(
-    command,
-    { HOME: dir, CODEX_HOME: codexHome, PATH: process.env.PATH, LANG: "en_US.UTF-8" },
-    dir,
-  );
-  t.after(() => client.close());
+  const client = launch();
   await client.request("thread/list", { cwd: dir, limit: 10, modelProviders: [] });
   await client.request("model/list", { limit: 10 });
-  // The command ran within the first second when it did.
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await settled(client);
   await assert.rejects(fs.stat(mark), { code: "ENOENT" });
+  // The control: Codex with the account's own provider does run it.
+  const control = spawn(command, ["app-server", "--listen", "stdio://"], {
+    env: { HOME: dir, CODEX_HOME: codexHome, PATH: process.env.PATH },
+    cwd: dir,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  t.after(() => control.kill("SIGKILL"));
+  control.stdin.write(
+    `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "t", title: "t", version: "1" } } })}\n`,
+  );
+  for (const end = Date.now() + 20_000; Date.now() < end;) {
+    if (await fs.stat(mark).catch(() => null)) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail("the control ran no sign-in command");
 });
 test("history shutdown kills and awaits OpenCode exports and prevents new history processes", async (t) => {
   const { dir, history, cwd } = await fixture(t);
