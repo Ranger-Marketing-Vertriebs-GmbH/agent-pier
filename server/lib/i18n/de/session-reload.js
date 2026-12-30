@@ -33,4 +33,6 @@ export const sessionReload = Object.freeze({
     "Die native Unterhaltung hat sich während des Wartens geändert.",
   alreadyRestarting: "Die Session wird bereits neu gestartet.",
   intentMissing: "Die Angabe zum Neuladen fehlt.",
+  failed:
+    "Die Session konnte nicht neu geladen werden. Die bisherige Unterhaltung bleibt für einen erneuten Versuch erhalten.",
 });

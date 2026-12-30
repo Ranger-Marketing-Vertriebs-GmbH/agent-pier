@@ -5,6 +5,7 @@ import Icon from "../../components/Icon.jsx";
 import LearnMore from "../../components/LearnMore.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { sessionReloadCopy as copy } from "../../lib/i18n/messages/sessions.js";
+import { serverText } from "../../lib/server-messages.js";
 import useSessionReload from "./useSessionReload.js";
 import { routeLabel } from "../provider-connections/route-label.js";
 import SessionToolSwitches from "../tools/SessionToolSwitches.jsx";
@@ -243,6 +244,11 @@ export default function SessionReloadDialog({
           role={data.state === "failed" ? "alert" : "status"}
         >
           {prompt ? prompt() : copy[data.state]}
+        </p>
+      )}
+      {data?.state === "failed" && data.cause && (
+        <p className="dialog-status dialog-status-error" role="alert">
+          {serverText(data.cause)}
         </p>
       )}
       {/* Only once the CLI is back and showed its model (session-reload.js). */}

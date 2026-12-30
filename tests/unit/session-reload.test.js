@@ -197,6 +197,8 @@ test("restart failure and server recovery retain exact identity without automati
   assert.equal(f.session.reload.state, "failed");
   assert.equal(f.session.reload.nativeId, "native-exact");
   assert.equal(f.session.reload.error.includes("private"), false);
+  // The dialog says that much itself.
+  assert.equal((await f.reload.status("session")).cause, null);
   f.native(null);
   f.session.status = "stopped";
   f.session.reload.state = "reloading";
@@ -466,6 +468,7 @@ test("an outdated CLI refuses a reload and keeps its update message when idle re
   assert.equal(f.stops, 0);
   assert.equal(f.session.reload.state, "failed");
   assert.equal(f.session.reload.error, outdated.message);
+  assert.equal((await f.reload.status("session")).cause, outdated.message);
 });
 
 test("a when-idle reload whose last check finds a new turn keeps waiting instead of failing", async () => {

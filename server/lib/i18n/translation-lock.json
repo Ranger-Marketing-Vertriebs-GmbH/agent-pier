@@ -1883,6 +1883,7 @@
   "sessionReload.conversationAlreadyRunning": "de:a6dd8fc9c71f en:987813483a3a",
   "sessionReload.conversationChangedBeforeReload": "de:a3ff7758b467 en:12825127783f",
   "sessionReload.conversationChangedWhileWaiting": "de:a272b342607d en:c67f0ca9c3d6",
+  "sessionReload.failed": "de:036708e83f7f en:8a7f86a61d25",
   "sessionReload.intentMissing": "de:a8561a12c0e7 en:41b8d685e660",
   "sessionReload.invalidRequest": "de:3dbc021f17e5 en:52242304dd72",
   "sessionReload.modelChangedBeforeReload": "de:409d3664e581 en:e68d6a9a7709",

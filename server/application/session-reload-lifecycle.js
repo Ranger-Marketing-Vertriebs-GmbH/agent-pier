@@ -287,6 +287,7 @@ export function createReloadLifecycle(services) {
               profile: current.sandbox.profile,
               cwd: current.cwd,
               env: plan.launch.env,
+              grants: plan.launch.sandboxGrants,
             });
           if (plan.transfer) {
             if (

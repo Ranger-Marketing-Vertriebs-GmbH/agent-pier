@@ -228,6 +228,12 @@ test("a check before a reload refuses what the launch would refuse", async (t) =
   // The running session's own profile is left alone, and nothing else stays.
   assert.equal(fs.readFileSync(kept, "utf8"), running);
   assert.deepEqual(fs.readdirSync(path.dirname(kept)), ["s1.json"]);
+  // A grant known before the launch, such as the attachments folder.
+  const folder = path.join(f.dataDir, "attachments");
+  const grants = [{ access: "allow", path: folder }];
+  link(folder, f.victim);
+  const known = { id: "s1", profile: "mine", cwd: f.work, env: {}, grants };
+  await assert.rejects(sandbox(f).check(known), { ...replaced, ...refusedCode });
   link(f.work, f.victim);
   await assert.rejects(ask(sandbox(f)), { ...replaced, ...refusedCode });
 });

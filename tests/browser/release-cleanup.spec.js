@@ -1,5 +1,6 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { operationsFixture } from "./operations-fixture.js";
+import { serverMessages } from "../../server/lib/i18n/de.js";
 for (const locale of ["de-DE", "en-GB"]) {
   test.describe(`release cleanup ${locale}`, () => {
     test.use({ locale, viewport: { width: 390, height: 844 } });
@@ -119,6 +120,18 @@ for (const locale of ["de-DE", "en-GB"]) {
             reloadError: null,
             reloadSince: null,
           },
+          {
+            id: "aaaaaaaa-0000-4000-8000-000000000003",
+            name: "Boxed",
+            tool: "claude",
+            status: "running",
+            eligible: true,
+            reason: null,
+            activity: "idle",
+            reload: "failed",
+            reloadError: serverMessages.sessions.sandboxProfileUnverified,
+            reloadSince: null,
+          },
         ],
       };
       const migrations = [];
@@ -165,8 +178,13 @@ for (const locale of ["de-DE", "en-GB"]) {
       const list = page.getByRole("list", {
         name: en ? "Sessions: 0.9.0" : "Sessions: 0.9.0",
       });
-      await expect(list.getByRole("listitem")).toHaveCount(2);
+      await expect(list.getByRole("listitem")).toHaveCount(3);
       await expect(list).toContainText("Alpha");
+      await expect(list).toContainText(
+        en
+          ? "nono did not confirm its sandbox profile"
+          : "nono hat ihr Sandbox-Profil nicht bestätigt",
+      );
       await expect(list).toContainText(en ? "Ready" : "Bereit");
       await expect(list).toContainText(en ? "Busy" : "Beschäftigt");
       await expect(
@@ -213,8 +231,8 @@ for (const locale of ["de-DE", "en-GB"]) {
       await expect(
         page.getByText(
           en
-            ? "Version deleted, 2 session(s) reloaded."
-            : "Version gelöscht, 2 Session(s) neu geladen.",
+            ? "Version deleted, 3 session(s) reloaded."
+            : "Version gelöscht, 3 Session(s) neu geladen.",
         ),
       ).toBeVisible();
       await expect(cancel).toHaveCount(0);

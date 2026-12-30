@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import useLiveTopic from "../../lib/live/useLiveTopic.js";
 import api from "../../lib/api.js";
+import { serverText } from "../../lib/server-messages.js";
 import ConfirmDialog from "../../components/ConfirmDialog.jsx";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { operationsCopy as copy } from "../../lib/i18n/messages/operations.js";
@@ -12,7 +13,7 @@ function stateLabel(session) {
     return states[session.reason] || states.ineligible;
   if (session.reload === "failed")
     return session.reloadError
-      ? `${states.failed}: ${session.reloadError}`
+      ? `${states.failed}: ${serverText(session.reloadError)}`
       : states.failed;
   if (session.reload === "reloading")
     return session.reloadSince && Date.now() - Date.parse(session.reloadSince) > 30000
