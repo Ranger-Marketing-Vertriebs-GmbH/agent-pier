@@ -70,14 +70,16 @@ async function taken(client, session, id, call) {
  * sent, so the terminal can still take it; rejects when OpenCode may have it. `isOpen()`
  * says whether the launch still follows the session. With `again` an earlier call may have
  * sent it: the server is asked first, and nothing changes when it has the prompt, which it
- * takes once per `id` anyway.
+ * takes once per `id` anyway. With `ask` it is only asked.
  */
-export async function sendChatPrompt({ client, target, shown, prompt, call, again }) {
+export async function sendChatPrompt(options) {
+  const { client, target, shown, prompt, call, again, ask } = options;
   const { sessionID, directory, isOpen } = target;
   const session = `/api/session/${sessionID}`;
   const folder = new URLSearchParams({ "location[directory]": directory });
   const refused = { taken: false };
   if (again && (await taken(client, session, prompt.id, call))) return { taken: true };
+  if (ask) return refused;
   try {
     const answers = await Promise.all(
       [

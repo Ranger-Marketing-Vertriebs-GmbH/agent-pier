@@ -191,7 +191,7 @@ export const chatDeliveryCopy = {
   cancel: "Senden abbrechen",
   rejected: "Nicht zugestellt",
   uncertainHint:
-    "Neu zustellen prüft zuerst die TUI-Eingabe. Bei unklarem Zustand wird nichts erneut geschrieben. Verwerfen beendet die Zustellung und entfernt diesen Hinweis; in der TUI ändert sich nichts.",
+    "Neu zustellen prüft zuerst, ob die Nachricht angekommen ist. Bei unklarem Zustand wird nichts erneut gesendet. Verwerfen beendet die Zustellung und entfernt diesen Hinweis; in der TUI ändert sich nichts.",
   disconnected: "Keine Bestätigung erhalten. Die Nachricht bleibt gespeichert.",
   recovering: "Wird geprüft …",
   redeliver: "Neu zustellen",

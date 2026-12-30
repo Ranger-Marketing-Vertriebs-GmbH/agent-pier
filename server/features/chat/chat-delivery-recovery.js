@@ -1,5 +1,5 @@
 import { nativeImageDraft } from "../sessions/native-image-paste.js";
-import { sendDirect } from "./chat-delivery-direct.js";
+import { sendDirectAgain } from "./chat-delivery-direct.js";
 import { serverPrompt } from "../sessions/direct-prompt.js";
 import { nativeInputQueue } from "./native-input-queue.js";
 import { createHash } from "node:crypto";
@@ -102,16 +102,20 @@ const sameRuntime = ({ journal, observation }, tx) =>
       observation?.providerSessionId === tx.providerSessionId
     : Boolean(journal?.generation) && journal.generation === tx.recoveryGeneration);
 
-/** Asks the CLI's server for a message it may have, which takes it if it does not. */
-async function askServer(delivery, id, tx, receipt, text) {
+/**
+ * What the CLI's server says of a message it may have: "taken", also once it got the
+ * missing one, "missing" or "unknown". With `ask` nothing is sent.
+ */
+async function askServer(delivery, id, tx, receipt, { text, ask }) {
   const { raw, pane, session, providerSessionId: sessionID } = tx;
   const shown = cliDriver(session.tool).tui.shownPrompt?.(raw, pane) ?? {};
   const prompt = { shown, ...serverPrompt(text, await claudeImageMessage(text)) };
   const { commands } = delivery.requests;
   try {
-    return await sendDirect({ commands, id, sessionID, receipt, prompt, again: true });
+    const options = { commands, id, sessionID, receipt, prompt, ask };
+    return (await sendDirectAgain(options)) ? "taken" : "missing";
   } catch {
-    return false;
+    return "unknown";
   }
 }
 
@@ -271,18 +275,27 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
       receipt.recoveries[requestId] = { requestHash };
       receipt.attemptId = requestId;
       delivery.write(file, receipt);
+      // A missing one overtakes neither held messages nor an open request.
+      const wait = delivery.held.busy(id)
+        ? copy.recoveryMissingQueued
+        : blocked || delivery.requests.hasPending(id)
+          ? copy.recoveryMissingRequest
+          : null;
       delivery.active.add(file);
-      let taken;
+      let answer;
       try {
-        taken = await askServer(delivery, id, tx, receipt, normalized);
+        const options = { text: normalized, ask: Boolean(wait) };
+        answer = await askServer(delivery, id, tx, receipt, options);
       } finally {
         delivery.active.delete(file);
       }
-      if (taken) confirm(receipt, {});
+      if (answer === "taken") confirm(receipt, {});
       delivery.settleAcceptance(file, receipt);
-      return receipt.status === "accepted"
-        ? finish("resent", copy.recoveryTaken)
-        : finish("blocked", copy.recoveryUncertain);
+      if (receipt.status === "accepted") return finish("resent", copy.recoveryTaken);
+      return finish(
+        "blocked",
+        answer === "missing" ? (wait ?? copy.recoveryMissing) : copy.recoveryUncertain,
+      );
     }
     // Never overtake held messages: their pasted text could be cleared or
     // submitted out of order. Redelivery waits in the same queue.

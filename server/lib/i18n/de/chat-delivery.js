@@ -20,6 +20,12 @@ export const chatDeliveryCopy = {
     "Die Nachricht wurde noch nicht geschrieben und kann neu zugestellt werden.",
   recoveryReadyServer:
     "Der Server der CLI hat die Nachricht möglicherweise schon. Mit Neu zustellen fragt AgentPier dort nach und sendet sie nur, wenn sie fehlt.",
+  recoveryMissing:
+    "Der Server der CLI hat die Nachricht nicht. Öffne ihre Unterhaltung im Terminal und stelle sie neu zu.",
+  recoveryMissingQueued:
+    "Der Server der CLI hat die Nachricht nicht. Andere Nachrichten warten noch auf ihre Zustellung; stelle sie danach neu zu.",
+  recoveryMissingRequest:
+    "Der Server der CLI hat die Nachricht nicht. Beantworte die offene Anfrage und stelle sie neu zu.",
   recoveryTaken: "Der Server der CLI hat die Nachricht angenommen.",
   recoveryHandedOff: "Die Nachricht wurde an die TUI übergeben.",
   unknownDelivery: "Diese Zustellung ist nicht bekannt.",

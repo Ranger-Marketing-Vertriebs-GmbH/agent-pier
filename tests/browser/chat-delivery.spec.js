@@ -172,7 +172,7 @@ test("uncertain native input never retries automatically and returns as a draft 
     page.getByRole("button", { name: "Übergabe erneut versuchen" }),
   ).toHaveCount(0);
   await expect(
-    page.getByText(/Neu zustellen prüft zuerst die TUI-Eingabe/),
+    page.getByText(/Neu zustellen prüft zuerst, ob die Nachricht angekommen ist/),
   ).toBeVisible();
   await page.screenshot({ path: "test-results/mobile-delivery-uncertain.png" });
   await page.getByRole("button", { name: "Nach Prüfung als Entwurf übernehmen" }).click();

@@ -669,6 +669,28 @@ test("a chat message under an unreadable theme goes to the open conversation at 
   });
   await open("Zweite");
   await open("Größe der ersten Unterhaltung");
+  // Turned off in OpenCode's settings, the title would stay as it is at a switch.
+  await type("C-p");
+  await shows("Search");
+  await type("-l", "window title");
+  await shows("┃   Window title");
+  await type("Enter");
+  await shows("Whether the window title shows the current session");
+  await type("Enter");
+  const settings = path.join(
+    f.app.accounts.environment(session.accountId).XDG_CONFIG_HOME,
+    "opencode",
+    "cli.json",
+  );
+  await until(
+    () => fs.existsSync(settings) && /"title": false/.test(fs.readFileSync(settings)),
+    async () => `the setting; the pane shows:\n${await s.screen()}`,
+  );
+  await type("Escape");
+  await until(
+    async () => !(await s.screen()).includes("Search settings"),
+    () => "the settings to close",
+  );
   await open("Zweite");
   await type("BTab");
   await shows("Build · Spike");

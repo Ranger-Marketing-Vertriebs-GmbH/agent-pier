@@ -12,6 +12,7 @@ import {
   inputHash,
   nativeInputQueue,
 } from "../../server/features/chat/native-input-queue.js";
+import { titledConfig } from "../../server/features/clis/opencode/tui.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import { unconfirmedCommand } from "../../server/features/chat/delivery-commands.js";
 
@@ -126,6 +127,14 @@ test("the line below the prompt box names agent and model, not on the start scre
   assert.equal(titled("OC | A | B…"), "A | B…");
   for (const title of ["OpenCode", "", undefined, "host"])
     assert.equal(titled(title), null);
+  const own = { theme: { name: "x" }, terminal: { title: false, copy: "both" } };
+  assert.deepEqual(JSON.parse(titledConfig(JSON.stringify(own))), {
+    theme: { name: "x" },
+    terminal: { title: true, copy: "both" },
+  });
+  // What is no JSON object is OpenCode's to judge.
+  for (const text of ["{ // comment\n}", "7", "[]"])
+    assert.equal(titledConfig(text), text);
   assert.equal(shownPrompt(frames.permission.raw), null);
 });
 

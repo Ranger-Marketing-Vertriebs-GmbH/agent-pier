@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import * as chat from "../../server/features/sessions/session-chat-input.js";
 import { nativeChannelAcceptance } from "../../server/application/chat-delivery-wiring.js";
+import { chatDeliveryCopy } from "../../server/lib/i18n/de/chat-delivery.js";
 import { ChatDelivery } from "../../server/features/chat/chat-delivery.js";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
 import { nativePushValue } from "../../server/features/requests/native-push.js";
@@ -74,6 +75,7 @@ async function setup(t, { frame = frames["lucent-orng-idle"], raw = frame.raw } 
   manager.directory = path.join(root, "sessions");
   manager.chatInputTiming = { timeoutMs: 50, settleMs: 1 };
   const answers = [];
+  let asking = false;
   const commands = {
     connected: () => true,
     async send(_id, { name, params }) {
@@ -98,8 +100,8 @@ async function setup(t, { frame = frames["lucent-orng-idle"], raw = frame.raw } 
         withChatInput: (id, operation) => chat.withChatInput(manager, id, operation),
       },
       requests: {
-        list: async () => ({ requests: [] }),
-        hasPending: () => false,
+        list: async () => ({ requests: asking ? [{ id: "open" }] : [] }),
+        hasPending: () => asking,
         commands,
       },
       models: { guardInput: () => {} },
@@ -128,6 +130,8 @@ async function setup(t, { frame = frames["lucent-orng-idle"], raw = frame.raw } 
     },
     /** How the launch learns whether it may follow a conversation the user opened. */
     onSwitch: (next) => (switched = next),
+    /** Whether a request of the CLI waits for the owner. */
+    ask: (next) => (asking = next),
     /** AgentPier misses what the launch reports from now on. */
     miss: () => (hears = false),
     restart: () => (delivery = create()),
@@ -360,13 +364,46 @@ test("a new delivery of an unclear message asks the server, also after a restart
   f.call("OC | Other");
   const blocked = await f.recover(gone, "gone");
   assert.deepEqual([blocked.status, blocked.recovery.action], ["uncertain", "blocked"]);
+  assert.equal(blocked.recovery.reason, chatDeliveryCopy.recoveryMissing);
   f.call("OC | Mine");
-  const sent = await f.recover({ ...gone, attemptId: blocked.attemptId }, "gone");
+  // A failing server does not say whether it has the message.
+  f.server.failing.add(`/api/session/${OWN}/inbox`);
+  const unknown = await f.recover({ ...gone, attemptId: blocked.attemptId }, "gone");
+  assert.equal(unknown.recovery.reason, chatDeliveryCopy.recoveryUncertain);
+  f.server.failing.clear();
+  const sent = await f.recover({ ...gone, attemptId: unknown.attemptId }, "gone");
   assert.deepEqual([sent.status, sent.recovery.action], ["accepted", "resent"]);
   assert.deepEqual(
     f.inbox().map(({ payload }) => payload.text),
     ["taken", "gone"],
   );
+  assert.deepEqual(f.model.typed, []);
+});
+
+test("a new delivery overtakes neither an open request nor held messages", async (t) => {
+  const f = await setup(t);
+  f.miss();
+  f.answers.push("lost", Error("timeout"));
+  const taken = await f.send("taken");
+  f.answers.push(Error("timeout"), Error("timeout"));
+  let gone = await f.send("gone");
+  const retry = async () => {
+    const { attemptId, status, recovery } = await f.recover(gone, "gone");
+    gone = { ...gone, attemptId };
+    return [status, recovery.reason];
+  };
+  f.ask(true);
+  const held = await f.send("held");
+  assert.deepEqual([held.status, held.waiting], ["pending", "request"]);
+  assert.deepEqual(await retry(), ["uncertain", chatDeliveryCopy.recoveryMissingQueued]);
+  await f.cancel(held.deliveryId);
+  assert.deepEqual(await retry(), ["uncertain", chatDeliveryCopy.recoveryMissingRequest]);
+  // One the server has is confirmed all the same.
+  assert.equal((await f.recover(taken, "taken")).status, "accepted");
+  assert.equal(f.inbox().length, 1);
+  f.ask(false);
+  assert.deepEqual(await retry(), ["accepted", chatDeliveryCopy.recoveryTaken]);
+  assert.equal(f.inbox().length, 2);
   assert.deepEqual(f.model.typed, []);
 });
 

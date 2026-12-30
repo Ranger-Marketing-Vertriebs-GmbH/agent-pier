@@ -50,6 +50,9 @@ unter der Session-Sperre, was bereits geschrieben wurde:
 - Bei anderem oder nur teilweise erkennbarem Text, einer geänderten CLI-Session
   oder einem möglicherweise schon erfolgten Submit bleibt die Eingabe unverändert.
   Der Chat zeigt den Grund und bietet **TUI öffnen** an.
+- Hat AgentPier die Nachricht dem Server von OpenCode übergeben, fragt es dort nach und
+  sendet sie nur, wenn sie fehlt
+  ([Details](native-chat-delivery.md#when-the-prompt-box-cannot-be-read)).
 
 **Verwerfen** an einer unklaren Nachricht beendet ihre Zustellung endgültig: Der
 Hinweis und die vorläufige Chatblase verschwinden in allen Tabs und bleiben auch
