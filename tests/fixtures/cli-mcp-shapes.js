@@ -1,6 +1,6 @@
 // The native MCP entries each coding CLI accepts, per transport and auth. Pinned against
-// the installed CLIs by tests/integration/cli-mcp-contract.test.js (claude 2.1.296,
-// codex 0.160.1, opencode 1.18.35) and produced by nativeMcp()
+// the installed CLIs by tests/integration/cli-mcp-contract.test.js (claude 2.1.358,
+// codex 0.180.0, opencode 2.7.0) and produced by nativeMcp()
 // (tests/unit/cli-mcp-native.test.js). Values are fixtures, never real secrets.
 export const url = "https://mcp.example.test/mcp";
 export const command = "/usr/bin/true";

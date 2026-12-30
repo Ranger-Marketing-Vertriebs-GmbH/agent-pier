@@ -227,7 +227,7 @@ older version you roll back to keeps it as well (such a version sends reminders 
 routine results, so they stay quiet there until you switch those on).
 
 A coding CLI's own activity reports (Claude Code's hooks, the Codex app-server proxy
-and the OpenCode plugin) trigger these session events at once instead of at the next
+and OpenCode's server events) trigger these session events at once instead of at the next
 check every few seconds (only the reporting session is checked then), and a turn that
 starts and finishes between two checks still counts as **Response ready**. A question or approval that AgentPier brokers notifies
 as **Question from a CLI** or **Approval for a CLI** only; **Session waiting in the

@@ -251,7 +251,10 @@ Installed versions update under **Settings → Operations → Updates**, on the
 failed start returns to the previous version. Coding CLIs update from the overview
 ([CLI updates](docs/cli-updates.md)); a CLI AgentPier installed cannot start sessions
 below its minimum version until it is updated, and a running session on an older CLI
-says so in its chat, with the way to update it. A source checkout updates with `git pull`,
+says so in its chat, with the way to update it. OpenCode must be version 2.7.0 or
+later; OpenCode 1 is not started, and AgentPier copies its data before OpenCode 2
+first uses it ([moving from OpenCode 1](docs/cli-updates.md#opencode-2)). A source
+checkout updates with `git pull`,
 `npm ci` and `npm run build` ([updating](docs/installation.md#6-updating)).
 
 > **Upgrading from 1.x**

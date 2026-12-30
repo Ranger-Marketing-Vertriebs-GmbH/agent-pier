@@ -255,8 +255,8 @@ export class OperationsEvents {
     };
   }
   /**
-   * A CLI pushed an activity report (hooks, Codex proxy, OpenCode plugin). A started
-   * turn is remembered at once, so a turn that ends before the next poll still
+   * A CLI pushed an activity report (hooks, Codex proxy, OpenCode server events). A
+   * started turn is remembered at once, so a turn that ends before the next poll still
    * notifies as finished, and the push is checked now instead of at the next interval.
    */
   nativeActivity(sessionId, event, { failure, detail, prompt } = {}) {
