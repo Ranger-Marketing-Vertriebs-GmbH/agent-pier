@@ -10,6 +10,7 @@ import { resumeLaunch, validateReloadLaunch } from "./session-reload-launch.js";
 import { currentModel } from "../features/models/model-parser.js";
 import { parseSessionActivity } from "../features/sessions/session-activity.js";
 import { problem } from "../lib/storage.js";
+import { markSandboxed } from "../features/accounts/sandbox-marker.js";
 import { addGrant } from "../features/nono/sandbox-grants.js";
 import { prepareSessionSshAgent } from "../features/ssh/ssh-agent-launch.js";
 import { sessionHolder } from "../features/providers/model-access.js";
@@ -275,9 +276,18 @@ export function createReloadLifecycle(services) {
             tool: session.tool,
             cwd: session.cwd,
           });
+          if (session.sandbox?.profile) markSandboxed(accounts, account.id);
           return { ...launch, ...(plan.transfer ? { accountId: account.id } : {}) };
         },
         async (current, screen, listCurrent) => {
+          // What nono would refuse must not cost the running CLI.
+          if (current.sandbox?.profile)
+            await nonoSandbox.check?.({
+              id: current.id,
+              profile: current.sandbox.profile,
+              cwd: current.cwd,
+              env: plan.launch.env,
+            });
           if (plan.transfer) {
             if (
               !accountSwitchTargets(services, current).some(

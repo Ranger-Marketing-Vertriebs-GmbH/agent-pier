@@ -44,7 +44,7 @@ function fixture(nono) {
       discard: async () => {},
     };
   if (nono) services.nonoSandbox = { ...services.nonoSandbox, ...nono };
-  return { created, ...createSessionLifecycle(services) };
+  return { created, services, ...createSessionLifecycle(services) };
 }
 
 test("the trusted startedBy reaches the created session", async () => {
@@ -67,6 +67,35 @@ test("a launch whose folders nono cannot keep in place says so on the session", 
     await f.launch({ nonoProfile: "mine" }, false, { id: "s5" });
     assert.equal(f.created[0].sandbox.pinned, pinned);
   }
+});
+
+test("a sandboxed launch marks its account before the CLI starts", async () => {
+  const f = fixture();
+  const record = { id: "account", tool: "codex", name: "test" };
+  let saved = 0;
+  Object.assign(f.services.accounts, {
+    accounts: [record],
+    profile: () => os.tmpdir(),
+    save: () => saved++,
+  });
+  await f.launch({}, false, { id: "s6" });
+  assert.equal(record.sandboxedAt, undefined);
+  let marked;
+  f.services.sessions.create = async (options) => {
+    marked = record.sandboxedAt;
+    return options;
+  };
+  await f.launch({ nonoProfile: "mine" }, false, { id: "s7" });
+  assert.ok(marked);
+  await f.launch({ nonoProfile: "mine" }, false, { id: "s8" });
+  assert.deepEqual([record.sandboxedAt, saved], [marked, 1]);
+  // Nothing ran, nothing is marked.
+  delete record.sandboxedAt;
+  f.services.nonoSandbox.prepare = async () => {
+    throw Error("refused");
+  };
+  await assert.rejects(f.launch({ nonoProfile: "mine" }, false, { id: "s9" }));
+  assert.equal(record.sandboxedAt, undefined);
 });
 
 test("startedBy is refused together with a pipeline", async () => {

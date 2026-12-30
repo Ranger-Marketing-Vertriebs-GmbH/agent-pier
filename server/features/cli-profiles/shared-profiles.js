@@ -21,6 +21,7 @@ import { seedBundledSkills } from "./bundled-skills.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { withoutForeignEntries } from "./foreign-entries.js";
 import { cleanCopies } from "./first-sharing-copies.js";
+import { SANDBOX_REFUSED } from "../nono/sandbox-refusal.js";
 
 /**
  * `incoming` with AgentPier's own MCP entries (`owned`: `{ key, names }`) as the
@@ -86,6 +87,19 @@ export class SharedCliProfiles {
     };
   }
   /**
+   * Where the managed `account` keeps its profile. A folder AgentPier refuses there
+   * (clis/account-folder.js) concerns that account alone: null, unless `required`.
+   */
+  location(account, required) {
+    try {
+      return profileLocation(this.accounts, account.id);
+    } catch (error) {
+      if (required || error.code !== SANDBOX_REFUSED) throw error;
+      console.warn(`An account was left out of the shared extensions: ${error.message}`);
+      return null;
+    }
+  }
+  /**
    * Imports each managed account of `id`'s CLI into the canonical profile (first
    * sharing), or reconciles the ones imported before; `sharedOnly` skips the accounts
    * never imported (`project`: first sharing waits for a launch, an extension change
@@ -104,8 +118,9 @@ export class SharedCliProfiles {
         account.kind === "managed" &&
         (!sharedOnly || state[account.id]),
     )) {
-      const source = profileLocation(this.accounts, account.id),
-        conflicts = [];
+      const source = this.location(account, account.id === id);
+      if (!source) continue;
+      const conflicts = [];
       const current = readShared(target),
         incoming = keepOwned(
           withoutForeignEntries(
@@ -169,7 +184,7 @@ export class SharedCliProfiles {
     );
     if (!shared.length) return [];
     try {
-      this.migrate(shared[0].id, { sharedOnly: true });
+      this.migrate(this.resolve(shared[0].id), { sharedOnly: true });
     } catch {
       return shared.map((account) => account.id);
     }

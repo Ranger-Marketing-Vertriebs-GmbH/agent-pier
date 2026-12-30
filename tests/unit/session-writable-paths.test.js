@@ -8,6 +8,11 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
+import {
+  markEarlierSessions,
+  markSandboxed,
+} from "../../server/features/accounts/sandbox-marker.js";
+import { SharedCliProfiles } from "../../server/features/cli-profiles/shared-profiles.js";
 import { ChatAttachments } from "../../server/features/chat/chat-attachments.js";
 import { linkAssets } from "../../server/features/cli-profiles/assets.js";
 import { sessionTemporaryFolder } from "../../server/features/clis/session-temporary.js";
@@ -36,7 +41,11 @@ const plant = (folder, target) => {
   fs.symlinkSync(target, folder);
 };
 const mode = (file) => fs.statSync(file).mode & 0o777;
-const refused = { status: 409, message: serverMessages.sessions.sandboxFolderReplaced };
+const refused = (account, folder) => ({
+  status: 409,
+  code: "SANDBOX_REFUSED",
+  message: serverMessages.accounts.folderReplaced(account, folder),
+});
 /** Runs `act` once, right after `object[name]` answered for a path `matches` accepts. */
 function after(t, object, name, matches, act) {
   const real = object[name];
@@ -61,15 +70,93 @@ for (const [tool, folder] of [
   ["codex", "codex"],
   ["opencode", "config"],
   ["opencode", "data"],
+  ["opencode", "state"],
+  ["opencode", "cache"],
 ])
   test(`${tool}: a link at the account's ${folder} folder is refused, its target keeps its mode`, (t) => {
     const f = fixture(t);
     const accounts = f.accounts();
     const { id } = accounts.create({ name: "Work", tool });
+    markSandboxed(accounts, id);
     plant(path.join(accounts.profile(id), folder), f.victim);
-    assert.throws(() => accounts.environment(id), refused);
+    assert.throws(() => accounts.environment(id), refused("Work", folder));
     assert.equal(mode(f.victim), 0o755);
   });
+
+test("a link on the way to a provider's folder is refused too", (t) => {
+  const f = fixture(t);
+  const accounts = f.accounts();
+  const provider = { id: "openrouter", modelId: "z-ai/glm-5.3" };
+  const input = { name: "Work", tool: "claude", apiKey: "k", provider };
+  const { id } = accounts.create(input);
+  markSandboxed(accounts, id);
+  plant(path.join(accounts.profile(id), "providers"), f.victim);
+  assert.throws(() => accounts.environment(id), refused("Work", "claude"));
+  assert.deepEqual(fs.readdirSync(f.victim), []);
+});
+
+test("an account without a sandboxed session keeps a folder its owner linked", (t) => {
+  const f = fixture(t);
+  const accounts = f.accounts();
+  const { id } = accounts.create({ name: "Work", tool: "opencode" });
+  const cache = path.join(accounts.profile(id), "cache");
+  plant(cache, f.victim);
+  assert.equal(accounts.environment(id).XDG_CACHE_HOME, cache);
+  // The first sandboxed session changes nothing about it, also after a restart.
+  markSandboxed(accounts, id);
+  const again = f.accounts();
+  assert.equal(again.environment(id).XDG_CACHE_HOME, cache);
+  // Another target, or another folder, is not the owner's link any more.
+  const elsewhere = path.join(f.root, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.unlinkSync(cache);
+  fs.symlinkSync(elsewhere, cache);
+  assert.throws(() => again.environment(id), refused("Work", "cache"));
+  fs.unlinkSync(cache);
+  plant(path.join(accounts.profile(id), "data"), f.victim);
+  assert.throws(() => again.environment(id), refused("Work", "data"));
+});
+
+test("sessions from before the mark mark their account, and no link there is trusted", (t) => {
+  const f = fixture(t);
+  const accounts = f.accounts();
+  const make = (name) => accounts.create({ name, tool: "opencode" }).id;
+  const [boxed, open] = [make("Boxed"), make("Open")];
+  for (const id of [boxed, open])
+    plant(path.join(accounts.profile(id), "cache"), f.victim);
+  markEarlierSessions(accounts, [
+    { accountId: boxed, sandbox: { profile: "mine" } },
+    { accountId: open, sandbox: { profile: null } },
+    { accountId: open },
+    { accountId: "local-opencode", sandbox: { profile: "mine" } },
+  ]);
+  assert.throws(() => accounts.environment(boxed), refused("Boxed", "cache"));
+  accounts.environment(open);
+  assert.deepEqual(
+    accounts.accounts.map((account) => Boolean(account.sandboxedAt)),
+    [true, false],
+  );
+});
+
+test("a refused folder stops only the launch of its own account", (t) => {
+  const f = fixture(t);
+  const accounts = f.accounts();
+  const make = (name) => accounts.create({ name, tool: "opencode" });
+  const [bad, good] = [make("Bad"), make("Good")];
+  markSandboxed(accounts, bad.id);
+  plant(path.join(accounts.profile(bad.id), "cache"), f.victim);
+  const warned = t.mock.method(console, "warn", () => {});
+  const profiles = new SharedCliProfiles({ accounts });
+  profiles.prepare(good, {});
+  profiles.prepare(accounts.get("local-opencode"), {});
+  assert.match(warned.mock.calls[0].arguments.join(" "), /„Bad“/);
+  assert.throws(() => profiles.prepare(bad, {}), refused("Bad", "cache"));
+  // A change of the shared profile still reaches the others.
+  const state = path.join(f.root, "data", "shared-cli-profiles.json");
+  const known = JSON.parse(fs.readFileSync(state, "utf8"));
+  fs.writeFileSync(state, JSON.stringify({ [bad.id]: { profiles: {} }, ...known }));
+  assert.deepEqual(profiles.project("opencode"), [bad.id]);
+});
 
 test("taking the API key out of an account leaves the Local login alone", (t) => {
   const f = fixture(t);
@@ -81,10 +168,19 @@ test("taking the API key out of an account leaves the Local login alone", (t) =>
   const change = { name: "Work", removeApiKey: true };
   const own = (id) => path.join(accounts.profile(id), "codex");
   const first = accounts.create({ name: "Work", tool: "codex", apiKey: "k" }).id;
+  markSandboxed(accounts, first);
   plant(own(first), local);
-  assert.throws(() => accounts.update(first, change), refused);
+  const provider = { id: "openrouter", modelId: "z-ai/glm-5.3" };
+  const key = path.join(accounts.profile(first), "secret.json");
+  for (const next of [change, { name: "New", apiKey: "k2", provider }])
+    assert.throws(() => accounts.update(first, next), refused("Work", "codex"));
+  // Nothing of the refused change stays, in memory or on disk.
+  assert.deepEqual(JSON.parse(fs.readFileSync(key, "utf8")), { apiKey: "k" });
+  assert.equal(accounts.get(first).provider, undefined);
+  assert.equal(accounts.get(first).hasSecret, true);
   // The same with the file alone: its content is not copied into the account either.
   const second = accounts.create({ name: "Other", tool: "codex", apiKey: "k" }).id;
+  markSandboxed(accounts, second);
   plant(path.join(own(second), "auth.json"), path.join(local, "auth.json"));
   accounts.update(second, { ...change, name: "Other" });
   assert.equal(fs.existsSync(path.join(own(second), "auth.json")), false);
@@ -151,9 +247,27 @@ test("removing and replacing a skill never leaves the profile", (t) => {
   ]) {
     const f = skill(t);
     f.swapped();
-    assert.throws(() => act(f));
+    assert.throws(() => act(f), {
+      message: serverMessages.extensions.skillDirectoryReplaced,
+    });
     f.untouched();
   }
+});
+
+test("a skill folder that fills up during its removal is reported in words", (t) => {
+  const f = skill(t);
+  const logged = t.mock.method(console, "error", () => {});
+  const raw = Object.assign(Error("ENOTEMPTY: rmdir '/.nofollow/x'"), {
+    code: "ENOTEMPTY",
+  });
+  t.mock.method(fs, "rmdirSync", () => {
+    throw raw;
+  });
+  assert.throws(() => f.store.removeSkill(f.id, f.skillId), {
+    status: 409,
+    message: serverMessages.extensions.skillRemoveFailed,
+  });
+  assert.match(logged.mock.calls[0].arguments.join(" "), /ENOTEMPTY/);
 });
 
 test("a skill is replaced and removed as before without a swap", (t) => {
@@ -279,6 +393,39 @@ test("a chat attachment is not written through a link", async (t) => {
   await assert.rejects(store.write("s", "note.txt", Buffer.from("hi")), { status: 409 });
   assert.deepEqual(fs.readdirSync(f.victim), []);
   assert.equal(mode(f.victim), 0o755);
+});
+
+test("a chat attachment is not written through a link put there meanwhile", async (t) => {
+  const f = fixture(t);
+  const directory = path.join(f.root, "data", "chat-attachments", "a", "s");
+  const attachments = { directory };
+  const session = { id: "s", accountId: "a", tool: "claude", status: "running" };
+  const store = new ChatAttachments({
+    dataDir: path.join(f.root, "data"),
+    sessions: { get: async () => ({ ...session, attachments }) },
+  });
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // Right after the check of the folder, and right after the message's own was made.
+  after(
+    t,
+    fs,
+    "lstatSync",
+    (file) => file === directory,
+    () => plant(directory, f.victim),
+  );
+  await assert.rejects(store.write("s", "note.txt", Buffer.from("hi")));
+  assert.deepEqual(fs.readdirSync(f.victim), []);
+  t.mock.restoreAll();
+  fs.unlinkSync(directory);
+  after(
+    t,
+    fsp,
+    "mkdir",
+    (file) => /file-[0-9a-f]+$/.test(file),
+    () => plant(directory, f.victim),
+  );
+  await assert.rejects(store.write("s", "note.txt", Buffer.from("hi")));
+  assert.deepEqual(fs.readdirSync(f.victim), []);
 });
 
 test("a session's temporary folder is not made behind a link", async (t) => {

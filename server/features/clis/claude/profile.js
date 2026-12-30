@@ -3,8 +3,8 @@ import { unpackEnvironment } from "../../../lib/unpack-folder.js";
 import { accountFolder } from "../account-folder.js";
 
 /** Environment that keeps one account's Claude Code state under `root`. */
-export function profileEnv(root) {
-  const dir = accountFolder(root, "claude");
+export function profileEnv(root, owner) {
+  const dir = accountFolder(root, "claude", owner);
   return { CLAUDE_CONFIG_DIR: dir, CLAUDE_SECURESTORAGE_CONFIG_DIR: dir };
 }
 

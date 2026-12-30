@@ -6,7 +6,7 @@ export const sessions = Object.freeze({
   sandboxFolderReplaced:
     "The session was not started: a folder the sandbox would open was replaced by a link or belongs to another user.",
   sandboxProfileUnverified:
-    "The session was not started: nono could not check the session's sandbox profile. Please try again.",
+    "The session was not started or reloaded: nono did not confirm its sandbox profile. Check the profile with “nono profile validate” or choose another one. nono's answer is in the server log.",
   filesLeft:
     "The session was deleted, but some of its files could not be removed. The server log has the details.",
   sandboxUnavailable:

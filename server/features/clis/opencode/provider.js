@@ -7,8 +7,8 @@ import { endpointOpenCodeLaunch } from "../../providers/endpoint-launch.js";
 import { modelRef, SCHEMA, writeProviderConfig } from "./config-format.js";
 import { profileEnv } from "./profile.js";
 
-export function environment(env, { directory, key, description }) {
-  Object.assign(env, profileEnv(directory));
+export function environment(env, { directory, owner, key, description }) {
+  Object.assign(env, profileEnv(directory, owner));
   if (key) env[description.auth.keyEnv] = key;
   return env;
 }

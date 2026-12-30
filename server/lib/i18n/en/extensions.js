@@ -23,6 +23,8 @@ export const extensions = Object.freeze({
     "This skill folder already exists. Existing files were not changed.",
   skillSaveFailed: "The skill could not be saved. Existing skills were not changed.",
   skillNotInstalledHere: "This skill was not installed here.",
+  skillRemoveFailed:
+    "The skill folder could not be deleted completely. Try again; the server log has the details.",
   skillDirectoryReplaced:
     "The skill folder was replaced outside AgentPier and remains unchanged.",
   invalidEnvironmentOrHeadersObject:

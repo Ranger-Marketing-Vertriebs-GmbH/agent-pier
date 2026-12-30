@@ -167,11 +167,18 @@ later session. AgentPier closes this in three places:
   rules: the folders the session may write, its working directory, the CLIs' socket
   folders and every folder above them cannot be moved, removed or replaced by a link.
   Everything inside them stays as the chosen profile has it. A session therefore cannot
-  delete or rename its own working directory. A nono that does not know such rules starts
+  delete or rename its own working directory. Under a profile with nono's group
+  `unlink_protection`, such as the one of the package `nolabs-ai/claude`, it can: nono puts
+  that group's rules last. A link in the empty place stays impossible there too.
+  A nono that does not know such rules starts
   the session with the chosen profile; only the check at launch then applies, the server
-  logs a warning, and **Settings → Operations → Diagnostics** names the session. When nono
-  cannot check the profile for any other reason, the launch is refused. nono 0.79.0
-  accepts the rules on top of each of its built-in profiles.
+  logs a warning, and **Settings → Operations → Diagnostics** names the session.
+  nono 0.79.0 accepts the rules on top of each of its built-in profiles, of a package's
+  profile (`claude`, `nolabs-ai/claude`) and of your own profiles that extend one.
+- **When nono does not confirm the profile.** Any other answer, or none within 5 and then
+  20 seconds, refuses the launch; the server log has nono's answer. Check the profile with
+  `nono profile validate`, or choose another. A reload, account switch or resume asks
+  before it stops the running CLI, so the session keeps running and shows the reason.
   Linux ignores the rules: Landlock refused to move or remove a folder granted by itself
   (nono 0.79.0, kernel 7.0 in a container). A folder above it that the profile makes
   writable, such as `/tmp`, lifts that.
@@ -179,9 +186,15 @@ later session. AgentPier closes this in three places:
   opening a locked folder to do so, follows no link, also not one put in place during the
   removal. While a process keeps swapping entries the removal can fail; the folder then
   stays, and the server log says why.
-- **When the server prepares an account.** A folder of the account's profile that is a
-  link (`claude`, `codex`, `config`, `data`, `state`, `cache`) is refused: its mode, and
-  a login or key AgentPier keeps in it, would otherwise change behind that link.
+- **When the server prepares an account.** In an account that has had a sandboxed session,
+  a folder of the profile that is a link (`claude`, `codex`, `config`, `data`, `state`,
+  `cache`) is refused: its mode, and a login or key AgentPier keeps in it, would otherwise
+  change behind that link. The message names the account and the folder; only that
+  account's launches stop. Links you made yourself keep working: every link in an account
+  without a sandboxed session, and afterwards the ones that were there when the first
+  sandboxed session started, as long as they lead to the same place. An account whose
+  sandboxed sessions are older than this rule has no such list, so a link there has to be
+  replaced by a folder.
 
 What this does not cover:
 

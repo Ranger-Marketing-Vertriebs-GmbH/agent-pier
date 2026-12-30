@@ -11,10 +11,10 @@ const FOLDERS = {
 };
 
 /** Environment that keeps one account's OpenCode state under `root`. */
-export function profileEnv(root) {
+export function profileEnv(root, owner) {
   const env = {};
   for (const [name, folder] of Object.entries(FOLDERS))
-    env[name] = accountFolder(root, folder);
+    env[name] = accountFolder(root, folder, owner);
   return env;
 }
 

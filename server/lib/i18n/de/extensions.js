@@ -25,6 +25,8 @@ export const extensions = Object.freeze({
   skillSaveFailed:
     "Der Skill konnte nicht gespeichert werden. Vorhandene Skills wurden nicht verändert.",
   skillNotInstalledHere: "Dieser Skill wurde hier nicht installiert.",
+  skillRemoveFailed:
+    "Der Skill-Ordner konnte nicht vollständig gelöscht werden. Versuche es erneut; Einzelheiten stehen im Server-Log.",
   skillDirectoryReplaced:
     "Der Skill-Ordner wurde außerhalb von AgentPier ersetzt und bleibt unverändert.",
   invalidEnvironmentOrHeadersObject:

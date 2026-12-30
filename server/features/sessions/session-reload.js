@@ -4,9 +4,14 @@ import { validId } from "./session-validation.js";
 import { problem } from "../../lib/storage.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { SANDBOX_REFUSED } from "../nono/sandbox-refusal.js";
 
 const failureMessage =
   "Die Session konnte nicht neu geladen werden. Die bisherige Unterhaltung bleibt für einen erneuten Versuch erhalten.";
+// An outdated or unsupported CLI, or a sandbox that cannot start, names itself instead
+// of the general failure.
+const named = ["CLI_UPDATE_REQUIRED", "CLI_VERSION_UNSUPPORTED", SANDBOX_REFUSED];
+const failure = (error) => (named.includes(error?.code) ? error.message : failureMessage);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const active = (state) => ["waiting", "reloading"].includes(state);
 const sameRoute = (a, b) => !!a && !!b && a.mode === b.mode && a.source === b.source;
@@ -248,7 +253,7 @@ export class SessionReload {
         this.pending.add(session.id);
         return;
       }
-      await this.save(session, { state: "failed", error: failureMessage });
+      await this.save(session, { state: "failed", error: failure(error) });
     }
   }
   /**
@@ -349,15 +354,7 @@ export class SessionReload {
           });
         } catch (error) {
           this.pending.delete(id);
-          // An outdated or unsupported CLI names itself instead of the generic failure.
-          await this.save(session, {
-            state: "failed",
-            error: ["CLI_UPDATE_REQUIRED", "CLI_VERSION_UNSUPPORTED"].includes(
-              error?.code,
-            )
-              ? error.message
-              : failureMessage,
-          });
+          await this.save(session, { state: "failed", error: failure(error) });
         }
       }
     });

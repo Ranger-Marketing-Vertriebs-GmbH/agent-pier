@@ -104,7 +104,18 @@ function fixture(t) {
   /** One without the pins and the check, as an older AgentPier started it. */
   const older = (launch) =>
     start(wrapWithNono({ launch, executable, profile: NAME, cwd }));
-  return { at, own, cwd, launchOf, prepare, start, session, older, victim: at("victim") };
+  return {
+    at,
+    own,
+    cwd,
+    sandbox,
+    launchOf,
+    prepare,
+    start,
+    session,
+    older,
+    victim: at("victim"),
+  };
 }
 /** Moves \`folder\` away, or else removes it, and leaves a link to \`victim\` there. */
 const plant = (folder, victim) => [
@@ -208,6 +219,103 @@ test(
     assert.match(output, /RAN/);
     assert.doesNotMatch(output, /PLANTED/);
     real(f.own);
+  },
+);
+
+/** Makes `names` of a package, and a profile of the owner's on top of each, available. */
+function extending(f, names) {
+  const profiles = f.at("home/.config/nono/profiles");
+  return names.flatMap((name) => {
+    const own = `own-${name.replace("/", "-")}`;
+    const profile = { extends: name, meta: { name: own } };
+    fs.writeFileSync(path.join(profiles, `${own}.json`), JSON.stringify(profile));
+    return [name, own];
+  });
+}
+
+test(
+  "a package's profile is extended, by its name and through one of the owner's",
+  { skip: reason || (!darwin && "only macOS starts with a profile of AgentPier's") },
+  async (t) => {
+    const f = fixture(t);
+    // Not signed: nono checks it as a base, but would not start with it.
+    const pack = f.at("home/.config/nono/packages/test/pack");
+    fs.mkdirSync(path.join(pack, "profiles"), { recursive: true });
+    fs.writeFileSync(
+      path.join(pack, "package.json"),
+      JSON.stringify({
+        schema_version: 1,
+        name: "pack",
+        artifacts: [
+          { type: "profile", path: "profiles/packed.json", install_as: "packed" },
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(pack, "profiles", "packed.json"),
+      JSON.stringify({ ...restrictive, extends: "default", meta: { name: "packed" } }),
+    );
+    const names = extending(f, ["packed", "test/pack"]);
+    f.sandbox.readProfiles = async () => names;
+    for (const profile of names) {
+      const { sandboxPinned, args } = await f.prepare(f.launchOf(["true"]), { profile });
+      assert.equal(sandboxPinned, undefined, profile);
+      assert.match(args[args.indexOf("-p") + 1], /s1\.json$/, profile);
+    }
+  },
+);
+
+// A folder `packages` of a nono with `nono pull nolabs-ai/claude` (it needs the registry).
+const packages = process.env.AGENTPIER_TEST_NONO_PACKAGES;
+test(
+  "a session under a signed package's profile starts and keeps its folders",
+  { skip: reason || (!packages && "AGENTPIER_TEST_NONO_PACKAGES is not set") },
+  async (t) => {
+    const f = fixture(t);
+    fs.cpSync(packages, f.at("home/.config/nono/packages"), { recursive: true });
+    const names = extending(f, ["claude", "claude-code", "nolabs-ai/claude"]);
+    f.sandbox.readProfiles = async () => names;
+    for (const profile of names) {
+      const script = [...plant(f.own, f.victim), 'echo "RAN:$CLAUDE_CODE_TMPDIR"'];
+      const launch = await f.prepare(f.launchOf(script), { profile });
+      const output = f.start(launch);
+      // What the package sets for the CLI arrives through the extension too.
+      assert.match(output, /RAN:.*\/\.claude\/tmp/, profile);
+      assert.doesNotMatch(output, /PLANTED/, profile);
+      fs.mkdirSync(f.own, { recursive: true });
+    }
+  },
+);
+
+// nono puts the rules of its group `unlink_protection` (part of the package for Claude
+// Code) after the ones of a profile, so there a session can remove its folder.
+test(
+  "with nono's unlink protection a session cannot leave a link either",
+  { skip: reason || (!darwin && "Linux has no such rules") },
+  async (t) => {
+    const f = fixture(t);
+    const groups = { ...restrictive.groups };
+    groups.include = [...groups.include, "unlink_protection"];
+    fs.writeFileSync(
+      f.at("home/.config/nono/profiles/protected.json"),
+      JSON.stringify({ ...restrictive, groups, meta: { name: "protected" } }),
+    );
+    f.sandbox.readProfiles = async () => ["protected"];
+    const beside = path.dirname(f.own);
+    const link = `ln -s '${f.victim}'`;
+    const script = [
+      ...plant(f.own, f.victim),
+      `${link} ./link; mv ./link '${f.own}'`,
+      `mkdir ./up && ${link} ./up/s1 && mv ./up/s1 '${f.own}'`,
+      `mv '${beside}' ./beside && mv ./up '${beside}'`,
+      `[ -L '${f.own}' ] && echo PLANTED`,
+      `mkdir -p '${f.own}' && echo RAN`,
+    ];
+    const output = await f.session(f.launchOf(script), { profile: "protected" });
+    assert.match(output, /RAN/);
+    assert.doesNotMatch(output, /PLANTED/);
+    real(f.own);
+    assert.deepEqual(fs.readdirSync(beside), ["s1"]);
   },
 );
 

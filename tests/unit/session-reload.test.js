@@ -129,6 +129,32 @@ test("a reload waiting for idle records the model it could not keep when it runs
   assert.deepEqual((await f.reload.status("session")).modelFallback, modelFallback);
 });
 
+test("a sandbox refusal keeps its own text, any other failure the general one", async () => {
+  const text = serverMessages.sessions.sandboxProfileUnverified;
+  const refusal = Object.assign(Error(text), { code: "SANDBOX_REFUSED" });
+  for (const [error, expected] of [
+    [refusal, (value) => assert.equal(value, text)],
+    [Error("private detail"), (value) => assert.match(value, /nicht neu geladen/)],
+  ]) {
+    const now = fixture();
+    now.services.restartReload = async () => {
+      throw error;
+    };
+    const body = { mode: "now", requestId: randomUUID() };
+    const answer = await now.reload.request("session", body);
+    assert.equal(answer.state, "failed");
+    expected(answer.error);
+    // Also when it is found before a waiting reload starts.
+    const later = fixture();
+    later.activity("busy");
+    await later.reload.request("session", { ...body, mode: "when-idle" });
+    later.fail(error);
+    later.activity("idle");
+    await later.reload.poll();
+    expected((await later.reload.status("session")).error);
+  }
+});
+
 test("duplicate requests restart once including after completion", async () => {
   const f = fixture();
   const body = { mode: "now", requestId: randomUUID() };
