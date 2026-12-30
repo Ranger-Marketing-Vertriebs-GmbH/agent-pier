@@ -1,8 +1,15 @@
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { mergeGrants } from "./sandbox-grants.js";
-import { profileSupport, profileWrites, readSandboxProfiles } from "./nono-profiles.js";
+import {
+  CHECK_TIMEOUTS,
+  profileSupport,
+  profileWrites,
+  readSandboxProfiles,
+} from "./nono-profiles.js";
+import { sandboxRefusal } from "./sandbox-refusal.js";
 import {
   checkGrantRoots,
   discardPinnedProfile,
@@ -16,7 +23,6 @@ import {
 } from "./nono-environment.js";
 import { ADAPTER_PORT_PLACEHOLDER } from "../providers/adapter-launch.js";
 import { serverMessages } from "../../lib/i18n/de.js";
-import { problem } from "../../lib/storage.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
 
@@ -222,6 +228,7 @@ export class NonoSandbox {
     readProfiles = readSandboxProfiles,
     prepareCli = cliSandboxLaunch,
     onSandboxed = () => {},
+    timeouts = CHECK_TIMEOUTS,
   }) {
     this.dataDir = dataDir;
     this.platform = platform;
@@ -231,21 +238,71 @@ export class NonoSandbox {
     this.onSandboxed = onSandboxed;
     this.readProfiles = readProfiles;
     this.prepareCli = prepareCli;
+    this.timeouts = timeouts;
+    // Sessions whose profile nono accepted right before their CLI was stopped.
+    this.checked = new Set();
   }
   executable() {
     return (
       this.detect().find((tool) => tool.id === "nono" && tool.installed)?.path || null
     );
   }
-  async prepare({ id, launch, profile, tool, cwd }) {
-    if (!profile) return wrapWithNono({ launch, executable: null, profile: null });
+  /** The nono to start `profile` with; refuses when either is missing. */
+  async available(profile) {
     const executable = this.executable();
-    if (!executable) throw problem(serverMessages.sessions.sandboxUnavailable);
+    if (!executable) throw sandboxRefusal(serverMessages.sessions.sandboxUnavailable);
     // Read per launch rather than per process: a sandbox profile added while
     // AgentPier runs is usable, and a removed one stops being accepted.
     const profiles = await this.readProfiles({ executable });
     if (!profiles.includes(profile))
-      throw problem(serverMessages.sessions.sandboxProfileUnknown);
+      throw sandboxRefusal(serverMessages.sessions.sandboxProfileUnknown);
+    return executable;
+  }
+  /**
+   * Refuses, before a running CLI is stopped for a new launch, what `prepare` would
+   * refuse once it is gone. `env` is the launch's; its grants are not known yet, and
+   * the rules for them have the same form.
+   */
+  async check({ id, profile, cwd, env }) {
+    this.checked.delete(id);
+    const executable = await this.available(profile);
+    if (!this.dataDir) return;
+    checkGrantRoots([], { dataDir: this.dataDir, cwd });
+    if (this.platform !== "darwin") return;
+    const probe = `check-${randomUUID()}`;
+    const pinned = pinnedPaths([], { cwd, env });
+    try {
+      await this.support({ executable, id: probe, profile, pinned, env });
+    } finally {
+      discardPinnedProfile(this.dataDir, probe);
+    }
+    this.checked.add(id);
+  }
+  /**
+   * Writes the session's profile and asks nono about it: whether it can start with it.
+   * Without a clear answer the launch is refused, except for one just `checked`: that
+   * nono knows the profile and the rules, and would itself refuse what it cannot apply.
+   */
+  async support({ executable, id, profile, pinned, env, checked = false }) {
+    const file = pinnedProfile({ dataDir: this.dataDir, id, profile, pinned });
+    const { answer, output } = await profileSupport({
+      executable,
+      file,
+      // The environment nono starts in: that is where it finds the chosen profile.
+      env: env && separateEnvironment(env).outer,
+      timeouts: this.timeouts,
+    });
+    if (answer === "accepted" || (answer === "silent" && checked)) return file;
+    if (answer === "unsupported") return null;
+    console.error(
+      `nono did not confirm the sandbox profile ${JSON.stringify(profile)}:`,
+      output?.slice(-2000) ?? "no answer in time",
+    );
+    throw sandboxRefusal(serverMessages.sessions.sandboxProfileUnverified, 409);
+  }
+  async prepare({ id, launch, profile, tool, cwd }) {
+    if (!profile) return wrapWithNono({ launch, executable: null, profile: null });
+    const executable = await this.available(profile);
     if (cwd) this.onSandboxed({ cwd, profile });
     // `writes(folder)`: whether the profile itself shares that folder.
     const prepared = await this.prepareCli(tool, launch, {
@@ -285,21 +342,28 @@ export class NonoSandbox {
     const checked = check();
     if (this.platform !== "darwin" || !id) return { launch: checked, profile };
     const pinned = pinnedPaths(checked.sandboxGrants, { cwd, env: launch.env });
-    const file = pinnedProfile({ dataDir: this.dataDir, id, profile, pinned });
-    // Asked in the environment nono starts in: that is where it finds the chosen one.
-    const env = launch.env && separateEnvironment(launch.env).outer;
-    const support = await profileSupport({ executable, file, env });
-    if (support === "accepted") return { launch: check(), profile: file };
-    discardPinnedProfile(this.dataDir, id);
+    let file = null;
+    try {
+      file = await this.support({
+        executable,
+        id,
+        profile,
+        pinned,
+        env: launch.env,
+        checked: this.checked.delete(id),
+      });
+    } finally {
+      if (!file) discardPinnedProfile(this.dataDir, id);
+    }
+    if (file) return { launch: check(), profile: file };
     // Only a nono that says it lacks such rules starts without them: it still confines
     // the session as the profile says.
-    if (support !== "unsupported")
-      throw problem(serverMessages.sessions.sandboxProfileUnverified, 409);
     console.warn("This nono version cannot keep a session's folders in place.");
     return { launch: check(), profile, pinned: false };
   }
   /** Removes what `prepare` kept for a session that is gone. */
   discard(id) {
+    this.checked.delete(id);
     if (this.dataDir) discardPinnedProfile(this.dataDir, id);
   }
 }

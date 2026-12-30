@@ -212,7 +212,7 @@ export async function createApplication(config) {
   Object.assign(services, createSessionLifecycle(services));
   services.reload = new SessionReload({ services });
   services.reload.onChange = (id) => reloadChanged(services.live, id);
-  await services.reload.initialize();
+  await services.restoreSessions();
   services.autoResume = new SessionAutoResume({
     services,
     enabled: () => services.preferences.get().autoResumeInterrupted,

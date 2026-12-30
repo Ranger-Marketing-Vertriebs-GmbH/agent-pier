@@ -1,5 +1,6 @@
 import path from "node:path";
 import { cliDriver } from "../clis/drivers.js";
+import { accountOwner } from "../clis/account-folder.js";
 
 export function providerEnvironment(
   account,
@@ -24,6 +25,7 @@ export function providerEnvironment(
   const key = secret?.apiKey?.trim() || null;
   return cliDriver(account.tool).provider.environment(env, {
     directory,
+    owner: accountOwner(account, root),
     key,
     description,
     adapterRoute,

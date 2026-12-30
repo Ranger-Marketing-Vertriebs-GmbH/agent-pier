@@ -32,6 +32,7 @@ import {
 } from "../../lib/storage.js";
 import { CODING_CLI_IDS, cliDefinition, cliName, isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { accountOwner } from "../clis/account-folder.js";
 import { markerRefusal } from "../providers/model-access.js";
 import { readSecretFile } from "../providers/provider-connections.js";
 const TOOLS = CODING_CLI_IDS.map((id) => ({ id, name: cliName(id) }));
@@ -290,16 +291,20 @@ export class AccountStore {
     const a = this.accounts.find((a) => a.id === id);
     const before = structuredClone(this.accounts);
     const selection = account.provider;
+    const [owner, providerSelected] = [accountOwner(a, root), !!selection];
+    // Refused before anything has changed.
+    if (credentialsOf(a.tool) && (key || removeApiKey || selection))
+      cliDriver(a.tool).profileEnv(root, owner);
     if (selection) a.provider = selection;
     else delete a.provider;
     if (removeApiKey) {
       fs.rmSync(path.join(root, "secret.json"), { force: true });
       a.hasSecret = false;
     }
-    if (removeApiKey || selection) credentialsOf(a.tool)?.removeApiKey(root);
+    if (removeApiKey || selection) credentialsOf(a.tool)?.removeApiKey(root, owner);
     if (key) {
       this.writeSecret(id, key, options);
-      credentialsOf(a.tool)?.storeApiKey(root, key, { providerSelected: !!selection });
+      credentialsOf(a.tool)?.storeApiKey(root, key, { providerSelected, owner });
       a.hasSecret = true;
     }
     a.name = name;
@@ -363,8 +368,9 @@ export class AccountStore {
       withLoopbackNoProxy(result);
       return result;
     }
+    const owner = accountOwner(account, root);
     if (isCodingCli(account.tool))
-      Object.assign(env, cliDriver(account.tool).profileEnv(root));
+      Object.assign(env, cliDriver(account.tool).profileEnv(root, owner));
     if (secret?.apiKey) env[cliDefinition(account.tool).apiKeyEnv] = secret.apiKey;
     return env;
   }

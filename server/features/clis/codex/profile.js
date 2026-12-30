@@ -10,8 +10,8 @@ import {
 } from "../../providers/codex-credential-stores.js";
 
 /** Environment that keeps one account's Codex state under `root`. */
-export function profileEnv(root) {
-  return { CODEX_HOME: accountFolder(root, "codex") };
+export function profileEnv(root, owner) {
+  return { CODEX_HOME: accountFolder(root, "codex", owner) };
 }
 
 export function configRoot(env, home) {
@@ -38,8 +38,8 @@ export function parseAuthStatus(stdout, stderr, exitCode) {
  * (see codex-credential-stores.js) and the API key in auth.json.
  * seedProfile(root, { apiKey, providerSelected }): a new account's file stores, and
  * its API key unless a provider serves it. storeApiKey(root, apiKey, {
- * providerSelected }): a rotated key, likewise. removeApiKey(root): takes the key out,
- * a ChatGPT login beside it stays. args(): the command-line overrides
+ * providerSelected, owner }): a rotated key, likewise. removeApiKey(root, owner): takes
+ * the key out, a ChatGPT login beside it stays. `owner`: accountOwner (account-folder.js). args(): the command-line overrides
  * every Codex process of the account takes. pin(launch, profileDir): repairs the
  * file stores in the launch's CODEX_HOME.
  */
@@ -52,14 +52,14 @@ export const credentials = {
     if (apiKey && !providerSelected)
       writePrivate(path.join(dir, "auth.json"), { OPENAI_API_KEY: apiKey });
   },
-  storeApiKey(root, apiKey, { providerSelected }) {
+  storeApiKey(root, apiKey, { providerSelected, owner }) {
     if (!providerSelected)
-      writePrivate(path.join(accountFolder(root, "codex"), "auth.json"), {
+      writePrivate(path.join(accountFolder(root, "codex", owner), "auth.json"), {
         OPENAI_API_KEY: apiKey,
       });
   },
-  removeApiKey(root) {
-    const file = path.join(accountFolder(root, "codex"), "auth.json");
+  removeApiKey(root, owner) {
+    const file = path.join(accountFolder(root, "codex", owner), "auth.json");
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
     if (!stat) return;
     // Codex writes a file; the login behind a link is not this account's to copy.

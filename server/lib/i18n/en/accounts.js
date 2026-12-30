@@ -41,4 +41,6 @@ export const accounts = Object.freeze({
     "Provider profiles use API keys and cannot start an OAuth login.",
   codexConfigUnreadable:
     "This account's Codex configuration cannot be read. Please check config.toml in the profile.",
+  folderReplaced: (account, folder) =>
+    `The folder “${folder}” in the profile of the account “${account}” is a link or belongs to another user. AgentPier does not use it: once a sandboxed session has run in an account, no link there is followed. Replace it with a folder of your own.`,
 });

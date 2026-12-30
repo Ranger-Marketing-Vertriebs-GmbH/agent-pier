@@ -6,9 +6,9 @@ import { profileEnv } from "./profile.js";
 
 export function environment(
   env,
-  { directory, key, description, adapterRoute, adapterToken },
+  { directory, owner, key, description, adapterRoute, adapterToken },
 ) {
-  Object.assign(env, profileEnv(directory));
+  Object.assign(env, profileEnv(directory, owner));
   if (adapterRoute) {
     // The launcher substitutes the placeholder once the adapter is bound; the CLI only
     // ever holds the session token, never the upstream key.

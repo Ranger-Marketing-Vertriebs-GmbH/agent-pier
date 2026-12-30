@@ -324,6 +324,57 @@ test("a reloaded sandboxed session comes back wrapped in nono, with resume flags
   ]);
 });
 
+test("a sandbox nono refuses is found before the running CLI is stopped", async () => {
+  const f = fixture();
+  f.session.sandbox = { profile: "claude-default" };
+  f.session.status = "running";
+  const asked = [];
+  f.services.nonoSandbox.check = async (input) => {
+    asked.push(input);
+    throw Object.assign(Error("refused"), { code: "SANDBOX_REFUSED" });
+  };
+  let stopped = false;
+  f.services.sessions.replace = async (_id, _prepare, beforeStop) => {
+    await beforeStop(
+      f.session,
+      async () => "",
+      async () => [],
+    );
+    stopped = true;
+  };
+  f.services.bindings.resolve = async () => ({ id: "native-exact" });
+  const plan = await f.prepareReload(f.session, "native-exact");
+  await assert.rejects(f.restartReload(f.session, plan), { code: "SANDBOX_REFUSED" });
+  assert.equal(stopped, false);
+  const [{ env, ...input }] = asked;
+  assert.deepEqual(input, {
+    id: "session",
+    profile: "claude-default",
+    cwd: f.session.cwd,
+  });
+  assert.equal(env, plan.launch.env);
+  // Nothing is asked for a session without a sandbox.
+  f.session.sandbox = { profile: null };
+  await f.restartReload(f.session, plan);
+  assert.equal(asked.length, 1);
+});
+
+test("a sandboxed reload marks the account it starts on", async () => {
+  const f = fixture();
+  const record = { id: "account" };
+  Object.assign(f.services.accounts, {
+    accounts: [record],
+    profile: () => os.tmpdir(),
+    save: () => {},
+  });
+  const plan = await f.prepareReload(f.session, "native-exact");
+  await f.restartReload(f.session, plan);
+  assert.equal(record.sandboxedAt, undefined);
+  f.session.sandbox = { profile: "mine" };
+  await f.restartReload(f.session, plan);
+  assert.ok(record.sandboxedAt);
+});
+
 test("a reloaded session without a sandbox profile is not wrapped in nono", async () => {
   const f = fixture();
   f.services.nonoSandbox = new NonoSandbox({

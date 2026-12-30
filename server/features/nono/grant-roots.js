@@ -6,7 +6,8 @@
  * - `checkGrantRoots` refuses a launch whose own folders are not what AgentPier made;
  * - `pinnedProfile` keeps every session from replacing a folder it is granted, so
  *   nothing it is granted itself changes between that check and nono's own look at the
- *   path. Linux needs no pin for that: Landlock asks for write access to the folder
+ *   path. (nono's group `unlink_protection` lifts the first of its two rules, for the
+ *   folder itself; no link can take its place even so.) Linux needs no pin for that: Landlock asks for write access to the folder
  *   above. A session granted a folder ABOVE one of these (its working directory holds
  *   another session's, or its profile makes the temporary folder writable) can still
  *   replace it after the check: only its own launch pins its folders.
@@ -15,15 +16,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
-import { privateFolder, problem, writePrivateText } from "../../lib/storage.js";
+import { privateFolder, writePrivateText } from "../../lib/storage.js";
 import { validId } from "../sessions/session-validation.js";
 import { cliDriver } from "../clis/drivers.js";
 import { codingCliIds } from "../clis/catalog.js";
 import { mergeGrants } from "./sandbox-grants.js";
+import { sandboxRefusal } from "./sandbox-refusal.js";
 
 const writable = (grant) => ["allow", "write", "socket-dir-bind"].includes(grant.access);
 const inside = (file, folder) => file.startsWith(folder + path.sep);
-const refused = () => problem(serverMessages.sessions.sandboxFolderReplaced, 409);
+const refused = () => sandboxRefusal(serverMessages.sessions.sandboxFolderReplaced, 409);
 
 /** Whether every step from `root` down to `relative` is the user's own, no link. */
 function unlinked(root, relative, uid) {
@@ -108,7 +110,8 @@ const profileFile = (dataDir, id) =>
  * Writes the profile of one launch: the chosen one, extended by the rules that keep
  * `pinned` in place. Where the server removes such a folder to make it anew (a reload,
  * with a program of the old session still running), no link can take the empty place
- * either. No session is granted the folder it lies in. Returns its path.
+ * either. No session is granted the folder it lies in, which matters twice: nono looks
+ * for the chosen profile beside this file first. Returns its path.
  */
 export function pinnedProfile({ dataDir, id, profile, pinned }) {
   const file = profileFile(dataDir, id);

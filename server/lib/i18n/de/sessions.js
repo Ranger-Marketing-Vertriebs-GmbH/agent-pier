@@ -19,7 +19,7 @@ export const sessions = Object.freeze({
   sandboxFolderReplaced:
     "Die Session wurde nicht gestartet: Ein Ordner, den die Sandbox freigeben würde, wurde durch einen Link ersetzt oder gehört einem anderen Benutzer.",
   sandboxProfileUnverified:
-    "Die Session wurde nicht gestartet: nono konnte das Sandbox-Profil der Session nicht prüfen. Bitte versuche es erneut.",
+    "Die Session wurde nicht gestartet oder neu geladen: nono hat ihr Sandbox-Profil nicht bestätigt. Prüfe das Profil mit „nono profile validate“ oder wähle ein anderes. Die Antwort von nono steht im Server-Log.",
   filesLeft:
     "Die Session wurde gelöscht, aber einige ihrer Dateien ließen sich nicht entfernen. Einzelheiten stehen im Server-Log.",
   sandboxUnavailable:

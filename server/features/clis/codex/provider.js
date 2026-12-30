@@ -10,9 +10,9 @@ import { profileEnv } from "./profile.js";
 
 export function environment(
   env,
-  { directory, key, description, adapterRoute, adapterToken },
+  { directory, owner, key, description, adapterRoute, adapterToken },
 ) {
-  Object.assign(env, profileEnv(directory));
+  Object.assign(env, profileEnv(directory, owner));
   if (adapterRoute) {
     if (adapterToken) env[description.auth.keyEnv] = adapterToken;
   } else if (key) env[description.auth.keyEnv] = key;

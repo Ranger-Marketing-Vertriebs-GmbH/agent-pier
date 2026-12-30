@@ -5,8 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { removeTree } from "../../lib/remove-tree.js";
-import { problem } from "../../lib/storage.js";
 import { holdFolderSync } from "../assistants/project-open.js";
+import { sandboxRefusal } from "../nono/sandbox-refusal.js";
 import { TEMPORARY_PREFIX, isTemporaryFolder } from "../sessions/session-own-folder.js";
 
 // The session's folder as AgentPier made it: a real folder of the user's, no link.
@@ -48,6 +48,6 @@ export async function sessionTemporaryFolder(env = {}, uid = process.getuid?.() 
     }
     return path.join(parent, name);
   } catch {
-    throw problem(serverMessages.sessions.sandboxTemporaryFolder, 409);
+    throw sandboxRefusal(serverMessages.sessions.sandboxTemporaryFolder, 409);
   }
 }

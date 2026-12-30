@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { stripVTControlCharacters } from "node:util";
 
 /**
  * `nono profile list` prints a summary line at column 0 ("nono profile: N
@@ -24,9 +25,12 @@ export function parseSandboxProfiles(output) {
   }
   return names;
 }
+// How long nono gets to check a profile: a busy machine gets a second, longer try.
+export const CHECK_TIMEOUTS = [5000, 20000];
+
 function runNono(executable, args, options) {
   return new Promise((resolve, reject) => {
-    execFile(executable, args, { ...options, timeout: 5000 }, (error, stdout, stderr) => {
+    execFile(executable, args, { timeout: 5000, ...options }, (error, stdout, stderr) => {
       if (error) reject(Object.assign(error, { output: `${stdout}\n${stderr}` }));
       else resolve(stdout);
     });
@@ -67,14 +71,26 @@ const NOT_SUPPORTED =
 
 /**
  * Whether nono can start with the profile `file`, the profile it extends included:
- * "accepted", "unsupported" (this nono does not know the rules in it) or "failed" (any
- * other answer, or none in time), which says nothing about the profile.
+ * "accepted", "unsupported" (this nono does not know the rules in it), "silent" (no
+ * answer in time, twice) or "refused" (any other answer, with nono's `output`).
  */
-export async function profileSupport({ executable, file, env, run = runNono }) {
-  try {
-    await run(executable, ["profile", "validate", file], { env });
-    return "accepted";
-  } catch (error) {
-    return NOT_SUPPORTED.test(error?.output ?? "") ? "unsupported" : "failed";
-  }
+export async function profileSupport({
+  executable,
+  file,
+  env,
+  timeouts = CHECK_TIMEOUTS,
+  run = runNono,
+}) {
+  for (const timeout of timeouts)
+    try {
+      await run(executable, ["profile", "validate", file], { env, timeout });
+      return { answer: "accepted" };
+    } catch (error) {
+      if (error?.killed) continue;
+      const output = stripVTControlCharacters(error?.output ?? "").trim();
+      return NOT_SUPPORTED.test(output)
+        ? { answer: "unsupported" }
+        : { answer: "refused", output: output || error?.message || "" };
+    }
+  return { answer: "silent" };
 }

@@ -104,7 +104,7 @@ test("pinned are the writable folders, the working directory and what is above",
   assert.equal(pinned.includes("/"), false);
 });
 
-function sandbox(f, { platform = "darwin", answer = "exit 0" } = {}) {
+function sandbox(f, { platform = "darwin", answer = "exit 0", timeouts } = {}) {
   // Stands in for nono: `profile validate` is all it is asked here.
   const executable = path.join(f.root, "nono");
   fs.writeFileSync(executable, `#!/bin/sh\n${answer}\n`, { mode: 0o755 });
@@ -114,6 +114,7 @@ function sandbox(f, { platform = "darwin", answer = "exit 0" } = {}) {
     detect: () => [{ id: "nono", installed: true, path: executable }],
     readProfiles: async () => ["mine"],
     prepareCli: async (_tool, launch) => launch,
+    ...(timeouts ? { timeouts } : {}),
   });
 }
 const input = (f) => ({
@@ -168,7 +169,8 @@ test("a nono without the rules and Linux start with the chosen profile", async (
   }
 });
 
-test("any other answer about the profile refuses the launch", async (t) => {
+test("any other answer about the profile refuses the launch and is logged", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
   for (const answer of [
     "exit 1",
     "echo \"base profile 'mine' not found\" >&2; exit 1",
@@ -178,12 +180,74 @@ test("any other answer about the profile refuses the launch", async (t) => {
     await assert.rejects(sandbox(f, { answer }).prepare(input(f)), {
       status: 409,
       message: serverMessages.sessions.sandboxProfileUnverified,
+      code: "SANDBOX_REFUSED",
     });
+    const logged = log.mock.calls.at(-1).arguments.join(" ");
+    assert.match(logged, answer.includes("echo") ? /base profile 'mine'/ : /mine/);
     assert.equal(
       fs.existsSync(path.join(f.dataDir, "sandbox-profiles", "s1.json")),
       false,
     );
   }
+});
+
+/** A nono that hangs until it was asked `times` times, then says yes. */
+const hangs = (f, times) => {
+  const count = path.join(f.root, "asked");
+  return `echo x >> '${count}'\n[ $(wc -l < '${count}') -gt ${times} ] || exec sleep 5`;
+};
+
+test("a nono that does not answer in time is asked once more", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const f = fixture(t);
+  const service = sandbox(f, { answer: hangs(f, 1), timeouts: [1500, 4000] });
+  assert.match(profileOf(await service.prepare(input(f))), /s1\.json$/);
+  const g = fixture(t);
+  const silent = sandbox(g, { answer: hangs(g, 9), timeouts: [100, 100] });
+  await assert.rejects(silent.prepare(input(g)), {
+    message: serverMessages.sessions.sandboxProfileUnverified,
+  });
+});
+
+test("a check before a reload refuses what the launch would refuse", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const f = fixture(t);
+  const ask = (service) =>
+    service.check({ id: "s1", profile: "mine", cwd: f.work, env: {} });
+  const kept = path.join(f.dataDir, "sandbox-profiles", "s1.json");
+  await sandbox(f).prepare(input(f));
+  const running = fs.readFileSync(kept, "utf8");
+  const refusedCode = { code: "SANDBOX_REFUSED" };
+  await assert.rejects(ask(sandbox(f, { answer: "exit 1" })), refusedCode);
+  const gone = sandbox(f);
+  gone.readProfiles = async () => [];
+  await assert.rejects(ask(gone), refusedCode);
+  const missing = sandbox(f);
+  missing.detect = () => [];
+  await assert.rejects(ask(missing), refusedCode);
+  // The running session's own profile is left alone, and nothing else stays.
+  assert.equal(fs.readFileSync(kept, "utf8"), running);
+  assert.deepEqual(fs.readdirSync(path.dirname(kept)), ["s1.json"]);
+  link(f.work, f.victim);
+  await assert.rejects(ask(sandbox(f)), { ...replaced, ...refusedCode });
+});
+
+test("after such a check a silent nono no longer ends the session", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const f = fixture(t);
+  const answers = path.join(f.root, "answers");
+  fs.writeFileSync(answers, "");
+  const service = sandbox(f, {
+    answer: `[ -e '${answers}' ] || exec sleep 5`,
+    timeouts: [2000, 100],
+  });
+  await service.check({ id: "s1", profile: "mine", cwd: f.work, env: {} });
+  fs.rmSync(answers);
+  service.timeouts = [100, 100];
+  // nono itself refuses a profile it cannot use, so this start stays confined.
+  assert.match(profileOf(await service.prepare(input(f))), /s1\.json$/);
+  // The check counts for one launch.
+  await assert.rejects(service.prepare(input(f)), { code: "SANDBOX_REFUSED" });
 });
 
 test("a link planted while the profile is written still refuses the launch", async (t) => {
