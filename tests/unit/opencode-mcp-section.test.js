@@ -73,6 +73,38 @@ test("another instance's entry leaves `mcp.servers` alone otherwise", (t) => {
   });
 });
 
+test("another instance's entry hides no server of the other layout", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-foreign-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "mcp-servers"));
+  fs.writeFileSync(path.join(root, "accounts.json"), "[]");
+  fs.writeFileSync(path.join(root, "mcp-servers/servers.sqlite"), "");
+  const theirs = local(path.join(root, "a"));
+  const ours = local("/bin/x");
+  const clean = (mcp, canonical) =>
+    withoutForeignEntries({ mcp }, "/own", { mcp: canonical }).mcp;
+  assert.deepEqual(clean({ x: theirs }, { servers: { x: ours } }), {
+    servers: { x: ours },
+  });
+  assert.deepEqual(clean({ servers: { x: theirs } }, { x: ours }), {
+    x: ours,
+    servers: {},
+  });
+});
+
+test("sections of another type break neither merging nor the list", () => {
+  const servers = { a: local("/bin/x") };
+  for (const wrong of [null, ["x"], "x", undefined]) {
+    assert.deepEqual(mergeMcpSections({ servers }, wrong), { servers });
+    assert.deepEqual(mergeMcpSections(wrong, { servers }), { servers });
+  }
+  assert.deepEqual(mergeShared({ mcp: null, agent: null }, { mcp: { servers } }), {
+    mcp: { servers },
+    agent: null,
+  });
+  assert.equal(publicMcp("a", null, "/config", "opencode").command, "");
+});
+
 test("adoption reads both formats and refuses a disabled or other timeout entry", () => {
   const remote = { type: "remote", url: "https://mcp.example.test/mcp" };
   const read = (extra) => centralFromNative("opencode", { ...remote, ...extra });

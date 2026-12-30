@@ -94,7 +94,9 @@ export function configFile(file, boundary) {
   if (
     errors.length ||
     !object(data) ||
-    (data.plugin !== undefined && !Array.isArray(data.plugin))
+    ["plugin", "plugins"].some(
+      (key) => data[key] !== undefined && !Array.isArray(data[key]),
+    )
   )
     throw problem(serverMessages.plugins.invalidExistingConfig, 409);
   return { file, text, data };

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { nestedServers } from "../extensions/mcp-section.js";
+import { isOldServer, nestedServers } from "../extensions/mcp-section.js";
 
 // The MCP keys of the shared CLI documents (Claude Code, Codex, OpenCode).
 const mcpKeys = ["mcpServers", "mcp_servers", "mcp"];
@@ -82,9 +82,41 @@ export function withoutForeignEntries(values, ownDataDir, canonical = null) {
     // OpenCode 2 nests its servers in `mcp.servers`; the rest are entries themselves.
     const { servers, ...others } = section;
     const kept = clean(others, fallback);
-    const keptServers = clean(servers, fallback.servers || {});
+    const keptServers = clean(servers, nestedServers(fallback, "servers"));
     if (kept !== others || keptServers !== servers)
       result = { ...result, [key]: { ...kept, servers: keptServers } };
   }
-  return result;
+  return canonical?.mcp ? withOtherLayout(values, result, canonical.mcp) : result;
+}
+
+/**
+ * OpenCode 2 reads a server as `mcp.<name>` and as `mcp.servers.<name>`. Where another
+ * instance's entry was left out of one layout of `values`, the canonical profile's
+ * server of that name may be in the other: it stays there, not removed by the account.
+ */
+function withOtherLayout(values, result, canonical) {
+  const ours = nestedServers(canonical, "servers");
+  const oldNames = (section) =>
+    Object.keys(section || {}).filter((name) => isOldServer(section, name));
+  const left = (names, kept) => names.filter((name) => !Object.hasOwn(kept, name));
+  const section = result.mcp || {};
+  const servers = nestedServers(section, "servers");
+  const fromOld = left(oldNames(values.mcp), section).filter(
+    (name) => Object.hasOwn(ours, name) && !Object.hasOwn(servers, name),
+  );
+  const fromNested = left(
+    Object.keys(nestedServers(values.mcp, "servers")),
+    servers,
+  ).filter((name) => isOldServer(canonical, name) && !Object.hasOwn(section, name));
+  if (!fromOld.length && !fromNested.length) return result;
+  const pick = (from, names) =>
+    Object.fromEntries(names.map((name) => [name, from[name]]));
+  return {
+    ...result,
+    mcp: {
+      ...section,
+      ...pick(canonical, fromNested),
+      ...(fromOld.length && { servers: { ...servers, ...pick(ours, fromOld) } }),
+    },
+  };
 }

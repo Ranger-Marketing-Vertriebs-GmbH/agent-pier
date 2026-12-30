@@ -53,7 +53,10 @@ export const nestedServers = (section, nested) =>
  * Two OpenCode `mcp` sections as one, `primary` winning per server name, wherever
  * either side holds that name.
  */
-export function mergeMcpSections(primary = {}, fallback = {}) {
+export function mergeMcpSections(first, second) {
+  // A section of another type holds no server.
+  const primary = isRecord(first) ? first : {};
+  const fallback = isRecord(second) ? second : {};
   const taken = new Set([
     ...Object.keys(primary).filter((name) => isOldServer(primary, name)),
     ...Object.keys(nestedServers(primary, "servers")),
