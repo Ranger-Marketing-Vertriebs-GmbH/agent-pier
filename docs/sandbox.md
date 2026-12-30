@@ -157,8 +157,9 @@ the link's target). A process a session left running could so prepare the grants
 later session. AgentPier closes this in three places:
 
 - **At launch.** Right before nono starts, every writable grant below the data directory
-  must lead to its folder without a link and through folders of the same user, and the
-  working directory must still be the folder it was. Otherwise the launch, reload,
+  must lead to its folder without a link and through folders of the same user, and no
+  link may lead to the working directory. Another real folder in its place is not
+  noticed. Otherwise the launch, reload,
   account switch or resume is refused with that reason. The data directory
   itself may be a link.
 - **While the session runs, on macOS.** AgentPier starts nono with a profile of its own,
@@ -166,18 +167,37 @@ later session. AgentPier closes this in three places:
   rules: the folders the session may write, its working directory, the CLIs' socket
   folders and every folder above them cannot be moved, removed or replaced by a link.
   Everything inside them stays as the chosen profile has it. A session therefore cannot
-  delete or rename its own working directory. If nono does not accept that profile, the
-  chosen one is used, the server logs a warning, and only the check at launch applies.
-  Linux ignores the rules and needs none: Landlock refused to move or remove a granted
-  folder (nono 0.79.0, kernel 7.0 in a container).
+  delete or rename its own working directory. A nono that does not know such rules starts
+  the session with the chosen profile; only the check at launch then applies, the server
+  logs a warning, and **Settings → Operations → Diagnostics** names the session. When nono
+  cannot check the profile for any other reason, the launch is refused. nono 0.79.0
+  accepts the rules on top of each of its built-in profiles.
+  Linux ignores the rules: Landlock refused to move or remove a folder granted by itself
+  (nono 0.79.0, kernel 7.0 in a container). A folder above it that the profile makes
+  writable, such as `/tmp`, lifts that.
 - **When the server removes a session's files.** Removing a session's folders, and
   opening a locked folder to do so, follows no link, also not one put in place during the
   removal. While a process keeps swapping entries the removal can fail; the folder then
-  stays.
+  stays, and the server log says why.
+- **When the server prepares an account.** A folder of the account's profile that is a
+  link (`claude`, `codex`, `config`, `data`, `state`, `cache`) is refused: its mode, and
+  a login or key AgentPier keeps in it, would otherwise change behind that link.
 
-What this does not cover: sessions started before this version have no such profile, so
-reload them; folders only your own sandbox profile makes writable; and the working
-directory of a central MCP server that lies in a project another session may write.
+What this does not cover:
+
+- Sessions started before this version have no such profile. Reload them.
+- A session whose grant lies **above** another session's folder, on macOS and Linux: one
+  that works in `~/projects` can replace `~/projects/app`, the working directory of
+  another, between the check and nono's own look at the path. Do not nest the working
+  directories of sessions that are to be kept apart.
+- Folders only your own sandbox profile makes writable, and the working directory of a
+  central MCP server that lies in a project another session may write.
+- Files the server **writes** into an account's folder or a project (configuration,
+  skills, the copy of OpenCode's data): links are refused by a check before the write,
+  not by the write itself. `git worktree remove` is git's own.
+- macOS releases without the `/.nofollow` path prefix (26.5 has it): there a link swapped
+  in at the last instant of a removal is still followed.
+
 `tests/matrix/nono-grant-roots.test.js` checks the rules with a real nono.
 
 ### An example launch
@@ -476,8 +496,9 @@ same user. Name the real folder instead. Sessions of the same user
 share this folder, as they do without a sandbox; each socket has its own key. The grant
 is more than sockets: a session can list, read, write and delete every entry of that
 folder (measured with nono 0.79.0), so it can remove another session's socket or leave a
-link there. It cannot replace the folder itself
-([above](#folders-a-session-cannot-replace)). The folder cannot move into the session's
+link there. On macOS it cannot replace the folder itself
+([above](#folders-a-session-cannot-replace)); on Linux it can where the profile makes
+`/tmp` writable. The folder cannot move into the session's
 own one: the socket path would be longer than macOS allows, and Claude Code then falls
 back to `/tmp/cc-socks-<uid>`.
 
@@ -486,8 +507,10 @@ libraries for audio, voice and computer use, which Bun unpacks when a feature lo
 ([why that matters](#unpacked-libraries)). A sandboxed session gets a private folder in
 its own `native-sessions/<session id>` as `BUN_TMPDIR`, and a run outside a sandbox
 `<data directory>/bun-unpack`. `--version` and `--help` of Claude Code 2.1.358 unpacked
-nothing; loading one of the libraries was not measured. Codex 0.180.0 is no Bun program
-and unpacked nothing.
+nothing; loading one of the libraries was not measured. Programs the session starts
+inherit `BUN_TMPDIR`: a `bun` of your own, or a program built with it, unpacks there too,
+and what it leaves goes with the session. Codex 0.180.0 is no Bun program and unpacked
+nothing.
 
 **Claude Code: the shared extension folders.** A managed account's `skills`,
 `agents`, `commands` and `plugins` are links into the CLI's own profile
@@ -838,14 +861,24 @@ the sign-in state and to read history. Those runs must not run what a session wr
   project's configuration even for `auth list` (measured with 2.7.0). The sign-in state,
   the session list and the export therefore run with an empty configuration folder
   (`<dataDir>/opencode-no-config`, granted to no session) and without the project's
-  configuration.
+  configuration. Cache, data and state stay the account's: packages, plugins, programs,
+  a `bunfig.toml`, a `.env` and a configuration planted there, in `~/.opencode` and in
+  the project ran in none of the three commands.
 - **Codex** runs the sign-in command of the configured model provider when its app server
   starts (measured with 0.180.0). The history reader therefore names the built-in
-  provider. `login status`, `plugin list`, `plugin marketplace list` and `mcp list` ran
+  provider, which the configuration cannot redefine. A provider that signs in with a
+  command and serves its own model list is the one case that shows: on a reload its
+  models are missing from the list, and the session keeps the model it was started with. `login status`, `plugin list`, `plugin marketplace list` and `mcp list` ran
   nothing.
-- **Claude Code**: whether `auth status` runs a helper named in the account's
-  `settings.json` (`apiKeyHelper`) was not measured. **Known limitation:** treat it as
-  possible.
+- **Claude Code** runs none of what its configuration names for `auth status`,
+  `plugin list --available` and `plugin marketplace list` (measured with 2.1.358:
+  `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`,
+  `statusLine`, a SessionStart hook, MCP servers, an installed plugin with a hook, and a
+  marketplace clone with programs in its git configuration). It does read it: with an
+  `apiKeyHelper` a session wrote, the account shows as signed in.
+
+`tests/matrix/opencode-real-reads.test.js` and `tests/matrix/claude-real-reads.test.js`
+check this with the real CLIs.
 
 An action you take on an account in AgentPier (sign in, install a plugin) runs the CLI
 with the account's own configuration, like an unsandboxed session.
@@ -860,7 +893,8 @@ of another account.
 
 **Programs every account uses.** The CLIs AgentPier installed (`<dataDir>/clis`), the hook
 dispatcher (`request-runtime`), the launch files in `requests/<session id>` and the plugin
-code in the shared folders are read-only for a sandboxed session.
+code in the shared folders are read-only for a sandboxed session, unless its profile or
+its working directory includes the data directory or `~/.claude`.
 
 ## Why the boundary is partial
 

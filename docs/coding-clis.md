@@ -168,7 +168,8 @@ from `launchModes` (`server/features/accounts/account-store.js`).
 - `parseAuthStatus(stdout, exitCode, stderr)`: `{ signedIn, state }`.
 - `credentials`: `null`, or (Codex) how a managed account keeps its credentials:
   `seedProfile(root, { apiKey, providerSelected })` for a new account,
-  `storeApiKey(root, apiKey, { providerSelected })` for a rotated key, `args()` (the
+  `storeApiKey(root, apiKey, { providerSelected })` for a rotated key,
+  `removeApiKey(root)`, `args()` (the
   command-line overrides every process of the account takes, read through
   `AccountStore.credentialArgs(id)`) and `pin(launch, profileDir)` (repairs the file
   stores before a plain launch).
