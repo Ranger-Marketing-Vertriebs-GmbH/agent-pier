@@ -35,6 +35,7 @@ function setup(t) {
   fs.mkdirSync(config, { recursive: true });
   return {
     root,
+    broker,
     config,
     async prepare({ args = [], env = {}, id = "s1", ...extra } = {}) {
       const launch = await prepareRequests(broker, {
@@ -151,6 +152,38 @@ test("the shell the user configured for OpenCode is kept", async (t) => {
   const fish = { SHELL: "/opt/homebrew/bin/fish" };
   const { inline } = await f.prepare({ id: "s4", env: fish });
   assert.match(path.basename(inline.shell), /^(zsh|bash|sh)$/);
+});
+
+test("a pipeline stage gets the shell and nothing else of the approval relay", async (t) => {
+  const f = setup(t);
+  const stage = (tool, launch) =>
+    prepareRequests(f.broker, {
+      id: "stage",
+      account: { id: "a", tool },
+      cwd: f.root,
+      launch,
+      headless: true,
+    });
+  const env = {
+    HOME: f.root,
+    XDG_CONFIG_HOME: path.join(f.root, "config"),
+    SHELL: "/bin/bash",
+    OPENCODE_CONFIG_CONTENT: '{"model":"a/b"}',
+    KEY: "secret",
+  };
+  const launch = { command: "/opt/opencode", args: ["run"], env, keyVariable: "KEY" };
+  const { env: prepared, ...rest } = await stage("opencode", launch);
+  const { env: _env, ...same } = launch;
+  assert.deepEqual(rest, same);
+  const { shell, ...config } = JSON.parse(prepared.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual(config, { model: "a/b" });
+  assert.deepEqual(
+    { ...prepared, OPENCODE_CONFIG_CONTENT: "" },
+    { ...env, OPENCODE_CONFIG_CONTENT: "" },
+  );
+  const output = execFileSync(shell, ["-c", "env"], { env: prepared, encoding: "utf8" });
+  assert.doesNotMatch(output, /secret|OPENCODE_CONFIG_CONTENT/);
+  for (const tool of ["claude", "codex"]) assert.equal(await stage(tool, launch), launch);
 });
 
 test("no launch mode writes a permission rule", async (t) => {

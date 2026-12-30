@@ -395,15 +395,18 @@ export function createSessionLifecycle(services) {
       const transformed = trusted.transformLaunch
         ? await trusted.transformLaunch({ id, account, cwd, launch: prepared })
         : prepared;
-      const composed = wrapped
-        ? await requests.prepare({
-            id,
-            account,
-            cwd,
-            launch: transformed,
-            purpose: login ? "login" : undefined,
-          })
-        : transformed;
+      const headless = Boolean(trusted.pipeline?.headless);
+      const composed =
+        wrapped || headless
+          ? await requests.prepare({
+              id,
+              account,
+              cwd,
+              launch: transformed,
+              purpose: login ? "login" : undefined,
+              headless,
+            })
+          : transformed;
       // Last in the chain: every grant has been declared by now, and the launch
       // the session manager stores must not carry them. A rejection here still
       // unwinds through the adapter cleanup below.

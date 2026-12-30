@@ -79,6 +79,8 @@ async function pipelineApp(t) {
     });
     const { PATH, BROWSER, SPIKE_KEY } = opencode.env;
     Object.assign(launch.env, { PATH, BROWSER, SPIKE_KEY });
+    // As a launch through a provider connection names its key (provider.js).
+    launch.keyVariable = "SPIKE_KEY";
     launch.env.OPENCODE_DISABLE_AUTOUPDATE = "true";
     launch.env.OPENCODE_DISABLE_MODELS_FETCH = "true";
     // The scripted provider under what the launch already chose (its model).
@@ -200,6 +202,31 @@ test("a headless stage runs to its result, allows what is not denied and resumes
   assert.equal(again.status, "completed", again.error);
   assert.equal(again.nativeId, question.nativeId);
   assert.ok(provider.requests.at(-1).messages.some((m) => /TOOL:question/.test(m.text)));
+});
+
+test("a stage's shell gets none of the launch's secrets", async (t) => {
+  const p = await pipelineApp(t);
+  if (!p) return;
+  const identity = await p.start(shell("env > env.txt"));
+  const turn = await p.settle(identity);
+  assert.equal(turn.status, "completed", turn.error);
+  const lines = fs.readFileSync(path.join(p.f.project, "env.txt"), "utf8").split("\n");
+  const names = lines.map((line) => line.split("=")[0]);
+  for (const name of [
+    // The provider's key, which the turn itself was answered with.
+    "SPIKE_KEY",
+    "OPENCODE_SERVER_PASSWORD",
+    "OPENCODE_CONFIG_CONTENT",
+    "AGENTPIER_NATIVE_BINDING_FILE",
+    "AGENTPIER_NATIVE_BINDING_TOKEN",
+  ])
+    assert.ok(!names.includes(name), name);
+  // What a stage is meant to have stays.
+  assert.ok(lines.includes("AGENTRUNNER_SANDBOX=none"));
+  assert.ok(names.includes("OPENCODE_SESSION_ID"));
+  // The script goes with the turn.
+  const folder = path.join(p.f.dataDir, "requests", identity.sessionId);
+  await until(() => !fs.existsSync(folder), "the launch's folder to go");
 });
 
 test("a stage waits for its background subagent before its result counts", async (t) => {

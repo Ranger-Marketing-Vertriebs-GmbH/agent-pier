@@ -10,6 +10,11 @@ export const startupDialogs = {};
 /** Without the wrapper OpenCode would start its per-user background service. */
 export const wrapsEveryLaunch = true;
 
+/** A shell of its own for the agent (agent-shell.js), in the launch's `folder`. */
+export function prepareHeadless({ folder, env }, launch) {
+  selectShell({ env }, writeAgentShell(folder, env, launch.keyVariable));
+}
+
 /**
  * Starts OpenCode through opencode-launch.js, which runs the session's private server
  * and the terminal UI, with a shell of its own for the agent (agent-shell.js). Returns
@@ -17,7 +22,7 @@ export const wrapsEveryLaunch = true;
  * codex/requests.js).
  */
 export async function prepareRequests({ file, folder, env, grants }, launch) {
-  selectShell({ env }, writeAgentShell(folder, env, launch.keyVariable));
+  prepareHeadless({ folder, env }, launch);
   const wrapper = fileURLToPath(
     new URL("../../requests/opencode-launch.js", import.meta.url),
   );
