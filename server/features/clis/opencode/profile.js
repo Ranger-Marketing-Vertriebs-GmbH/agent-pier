@@ -1,6 +1,7 @@
 import path from "node:path";
-import { privateDirectory, privateFolder } from "../../../lib/storage.js";
+import { privateFolder } from "../../../lib/storage.js";
 import { unpackEnvironment } from "../../../lib/unpack-folder.js";
+import { accountFolder } from "../account-folder.js";
 
 const FOLDERS = {
   XDG_CONFIG_HOME: "config",
@@ -13,7 +14,7 @@ const FOLDERS = {
 export function profileEnv(root) {
   const env = {};
   for (const [name, folder] of Object.entries(FOLDERS))
-    env[name] = privateDirectory(path.join(root, folder));
+    env[name] = accountFolder(root, folder);
   return env;
 }
 

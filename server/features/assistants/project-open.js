@@ -140,12 +140,17 @@ function openFolderSync(folder) {
   }
 }
 
-/** inFolder for synchronous callers: `at(name)` as there, until `close()`. */
+/**
+ * inFolder for synchronous callers: `at(name)` as there, until `close()`; `stat` is of
+ * the opened folder.
+ */
 export function holdFolderSync(folder) {
   const fd = openFolderSync(folder);
   const close = () => fs.closeSync(fd);
+  const stat = () => fs.fstatSync(fd, { bigint: true });
   try {
-    if (!darwin) return { at: (name) => entryPath(`/proc/self/fd/${fd}`, name), close };
+    if (!darwin)
+      return { at: (name) => entryPath(`/proc/self/fd/${fd}`, name), stat, close };
     const opened = fs.fstatSync(fd);
     const at = (name) => {
       const again = openFolderSync(folder);
@@ -156,7 +161,7 @@ export function holdFolderSync(folder) {
       }
       return entryPath(unlinkedPath(folder), name);
     };
-    return { at, close };
+    return { at, stat, close };
   } catch (error) {
     close();
     throw error;

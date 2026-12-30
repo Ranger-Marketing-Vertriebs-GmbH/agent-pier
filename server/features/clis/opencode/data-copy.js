@@ -252,8 +252,9 @@ async function secure(folder) {
     if (entry.isDirectory()) bytes += await secure(target);
     else if (entry.isFile())
       bytes += await opened(target, async (handle) => {
-        const { mode, size } = await handle.stat();
-        await handle.chmod((mode & 0o700) | 0o400);
+        const { mode, size, nlink } = await handle.stat();
+        // Another name of the file may lie outside the copy; the copy made none itself.
+        if (nlink === 1) await handle.chmod((mode & 0o700) | 0o400);
         return size;
       });
   }

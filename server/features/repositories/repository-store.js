@@ -20,6 +20,7 @@ import {
 } from "./github-token-check.js";
 import { validRef } from "../ssh/vault-token-wire.js";
 import { inside } from "../projects/deletion-paths.js";
+import { removeTree } from "../../lib/remove-tree.js";
 import {
   privateDirectory,
   writePrivate,
@@ -556,13 +557,9 @@ export class RepositoryStore {
       // Check ownership again: never remove a pre-existing or replaced path.
       if (identity) {
         try {
-          const current = fs.lstatSync(destination);
-          if (
-            current.dev === identity.dev &&
-            current.ino === identity.ino &&
-            current.isDirectory()
-          )
-            fs.rmSync(destination, { recursive: true, force: true });
+          await removeTree(path.dirname(destination), path.basename(destination), {
+            expect: identity,
+          });
         } catch {
           /* Already absent or replaced. */
         }

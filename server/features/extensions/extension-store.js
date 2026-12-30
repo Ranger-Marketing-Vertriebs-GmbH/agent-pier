@@ -5,6 +5,8 @@ import os from "node:os";
 import { randomUUID } from "node:crypto";
 
 import { problem, readJSON, writePrivate } from "../../lib/storage.js";
+import { removeTreeSync } from "../../lib/remove-tree.js";
+import { holdFolderSync } from "../assistants/project-open.js";
 import { readSkillPackTracked, skillMetadata } from "./skill-packages.js";
 import { record, publicMcp, safePath, readConfig } from "./mcp-config.js";
 import { mcpEntries, serversKey } from "./mcp-section.js";
@@ -24,6 +26,26 @@ const origins = (item) => ({
     ? { package: { name: item.package.name, version: item.package.version } }
     : {}),
 });
+/** Removes the skill folder `folder` below `boundary` while it is still `expect`. */
+const removeSkillFolder = (boundary, folder, expect) =>
+  removeTreeSync(boundary, path.relative(boundary, folder), { expect });
+/** Makes and renames folders of `parent` below `boundary` in that folder as opened. */
+function openParent(boundary, parent) {
+  let held;
+  try {
+    held = holdFolderSync(
+      path.join(fs.realpathSync(boundary), path.relative(boundary, parent)),
+    );
+  } catch {
+    throw problem(serverMessages.extensions.skillDirectoryReplaced, 409);
+  }
+  const at = (folder) => held.at(path.basename(folder));
+  return {
+    make: (folder) => fs.mkdirSync(at(folder), { mode: 0o700 }),
+    rename: (from, to) => fs.renameSync(at(from), at(to)),
+    close: held.close,
+  };
+}
 export class ExtensionsStore {
   constructor({
     accounts,
@@ -276,13 +298,7 @@ export class ExtensionsStore {
       };
     } catch (error) {
       try {
-        const current = fs.lstatSync(target);
-        if (
-          current.dev === identity.dev &&
-          current.ino === identity.ino &&
-          current.isDirectory()
-        )
-          fs.rmSync(target, { recursive: true, force: true });
+        removeSkillFolder(locations.target.boundary, target, identity);
       } catch {
         /* Replaced directory is not ours. */
       }
@@ -314,7 +330,7 @@ export class ExtensionsStore {
       (verify && (!item.digest || skillDigest(item.path) !== item.digest))
     )
       throw problem(serverMessages.extensions.skillDirectoryReplaced, 409);
-    return { item, records };
+    return { item, records, boundary: source.boundary };
   }
   /**
    * Replaces the files of an installed skill with `pack` (same name) in one rename:
@@ -322,21 +338,24 @@ export class ExtensionsStore {
    * Only a copy that is still exactly what AgentPier wrote is replaced.
    */
   replaceSkill(id, skillId, pack, extra) {
-    const { item, records } = this.ownedSkill(id, skillId, { verify: true });
+    const { item, records, boundary } = this.ownedSkill(id, skillId, { verify: true });
     if (pack.name !== item.name)
       throw problem(serverMessages.extensions.skillDirectoryReplaced, 409);
     const parent = path.dirname(item.path);
     const staging = path.join(parent, `.${item.name}-${randomUUID()}`);
     const old = `${staging}-old`;
-    fs.mkdirSync(staging, { mode: 0o700 });
+    const { make, rename, close } = openParent(boundary, parent);
     try {
+      make(staging);
       writeSkillFiles(staging, pack.files);
-      fs.renameSync(item.path, old);
-      fs.renameSync(staging, item.path);
+      rename(item.path, old);
+      rename(staging, item.path);
     } catch (error) {
-      if (!fs.existsSync(item.path) && fs.existsSync(old)) fs.renameSync(old, item.path);
-      fs.rmSync(staging, { recursive: true, force: true });
+      if (!fs.existsSync(item.path) && fs.existsSync(old)) rename(old, item.path);
+      removeSkillFolder(boundary, staging);
       throw error.status ? error : problem(serverMessages.extensions.skillSaveFailed);
+    } finally {
+      close();
     }
     const identity = fs.lstatSync(item.path);
     const next = {
@@ -353,7 +372,7 @@ export class ExtensionsStore {
       records.map((record) => (record.id === skillId ? next : record)),
     );
     try {
-      fs.rmSync(old, { recursive: true, force: true });
+      removeSkillFolder(boundary, old, item);
     } catch {
       /* A leftover hidden folder is harmless; the next swap uses another name. */
     }
@@ -383,8 +402,8 @@ export class ExtensionsStore {
   }
   /** `verify`: AgentPier removes on its own, so only an unchanged copy (see ownedSkill). */
   removeSkill(id, skillId, { verify = false } = {}) {
-    const { item, records } = this.ownedSkill(id, skillId, { verify });
-    fs.rmSync(item.path, { recursive: true });
+    const { item, records, boundary } = this.ownedSkill(id, skillId, { verify });
+    removeSkillFolder(boundary, item.path, item);
     writePrivate(
       this.file,
       records.filter((record) => record.id !== skillId),

@@ -340,7 +340,16 @@ export class ProjectDeletion {
       (!body.birth || !found.birth || found.birth === body.birth);
     if (!same) throw coded("PROJECT_FOLDER_CHANGED");
     // A session's program may still be changing it; a folder the owner locked stays.
-    await removeTree(path.dirname(key), path.basename(key), { repair: false });
+    // The check for mounts took a while: only the folder looked at above goes.
+    try {
+      await removeTree(path.dirname(key), path.basename(key), {
+        repair: false,
+        expect: found,
+      });
+    } catch (error) {
+      if (error.code === "ESTALE") throw coded("PROJECT_FOLDER_CHANGED");
+      throw error;
+    }
   }
 
   // Running work, and for a folder that still exists any process using it; a scan

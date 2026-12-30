@@ -116,8 +116,8 @@ const modelArgument = (launch, modelId) => {
  * dataRoot(env, home): where it keeps its data (history, databases).
  * parseAuthStatus(stdout, exitCode, stderr): { signedIn, state }.
  * credentials: null, or (Codex) { seedProfile(root, { apiKey, providerSelected }),
- *   storeApiKey(root, apiKey, { providerSelected }), args(), pin(launch, profileDir) }:
- *   a managed account's credential stores.
+ *   storeApiKey(root, apiKey, { providerSelected }), removeApiKey(root), args(),
+ *   pin(launch, profileDir) }: a managed account's credential stores.
  * loginStore: null, or (Claude Code) how a managed account keeps its login in its own
  *   folder instead of the macOS keychain (see `claude/login-store.js`):
  *   { supported(platform), shim: { name, source }, serviceName(configDir),

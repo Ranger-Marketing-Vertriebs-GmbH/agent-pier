@@ -1,10 +1,12 @@
 // The temporary folder a sandboxed launch gets inside its session's own folder, which it
 // is granted already and no other session may write (docs/sandbox.md).
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { removeTree } from "../../lib/remove-tree.js";
 import { problem } from "../../lib/storage.js";
+import { holdFolderSync } from "../assistants/project-open.js";
 import { TEMPORARY_PREFIX, isTemporaryFolder } from "../sessions/session-own-folder.js";
 
 // The session's folder as AgentPier made it: a real folder of the user's, no link.
@@ -34,7 +36,17 @@ export async function sessionTemporaryFolder(env = {}, uid = process.getuid?.() 
       } catch {
         // What stays is removed with the session.
       }
-    return fs.mkdtempSync(path.join(sessionOwned(parent, uid), TEMPORARY_PREFIX));
+    sessionOwned(parent, uid);
+    const name = TEMPORARY_PREFIX + randomBytes(3).toString("hex");
+    const held = holdFolderSync(
+      path.join(fs.realpathSync(path.dirname(parent)), path.basename(parent)),
+    );
+    try {
+      fs.mkdirSync(held.at(name), { mode: 0o700 });
+    } finally {
+      held.close();
+    }
+    return path.join(parent, name);
   } catch {
     throw problem(serverMessages.sessions.sandboxTemporaryFolder, 409);
   }
