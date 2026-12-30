@@ -6,7 +6,7 @@ import {
   readRestoredOlderPage,
 } from "./chat-sync.js";
 import { createChatStream } from "./chat-stream-transport.js";
-import { endedReplyGraceMs, nextReplies, withoutEnded } from "./reply-stream.js";
+import { nextReplies, replyGraces, withoutEnded } from "./reply-stream.js";
 import { liveValue } from "./live-status.js";
 import {
   chatCacheKey,
@@ -190,7 +190,9 @@ export default function useChatStream({
     if (!active) return;
     setHistoryLoading(false);
     const baseline = state.current.live;
-    const graces = new Set();
+    const graces = replyGraces((runId) => setRuns(withoutEnded(runs.current, runId)));
+    // Runs that ended on the socket before this one wait anew.
+    for (const [runId, run] of runs.current) if (run.ended) graces.start(runId);
     const dispose = createChatStream({
       // Re-creation continues from the accepted (or cached) cursor instead of full.
       initial: typeof baseline?.sync?.cursor === "string" ? baseline : undefined,
@@ -209,12 +211,7 @@ export default function useChatStream({
         const next = nextReplies(runs.current, frame);
         if (!next) return false;
         setRuns(next);
-        if (frame.type !== "stream-end") return;
-        const grace = setTimeout(() => {
-          graces.delete(grace);
-          setRuns(withoutEnded(runs.current));
-        }, endedReplyGraceMs);
-        graces.add(grace);
+        if (frame.type === "stream-end") graces.start(frame.runId);
       },
       onConnection: (status) => {
         if (status !== "connected" && state.current.live) {
@@ -222,8 +219,11 @@ export default function useChatStream({
           publish();
         }
         // A new socket sends every run whole again, and the live status.
-        if (status === "disconnected" && runs.current.size) setRuns(new Map());
-        if (status === "disconnected") setLiveStatus(null);
+        if (status === "disconnected") {
+          graces.clear();
+          if (runs.current.size) setRuns(new Map());
+          setLiveStatus(null);
+        }
         onConnection?.(status);
       },
       onError: setLoadError,
@@ -235,7 +235,7 @@ export default function useChatStream({
       historyRequest.current = null;
       state.current.epoch++;
       loading.current = false;
-      for (const grace of graces) clearTimeout(grace);
+      graces.clear();
       dispose();
     };
   }, [
