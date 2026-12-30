@@ -1,5 +1,5 @@
 import path from "node:path";
-import { privateDirectory } from "../../../lib/storage.js";
+import { privateDirectory, privateFolder } from "../../../lib/storage.js";
 import { unpackEnvironment } from "../../../lib/unpack-folder.js";
 
 const FOLDERS = {
@@ -48,6 +48,22 @@ export function parseAuthStatus(stdout, _stderr, exitCode) {
     item?.connections?.some((connection) => connection?.type !== "env"),
   );
   return stored ? "authenticated" : "unauthenticated";
+}
+
+/**
+ * `env` for a read AgentPier makes by itself, outside a sandbox (sign-in state, session
+ * list, export). OpenCode runs the plugins and MCP commands of the account's
+ * configuration and of the folder it is started in even then, and a sandboxed session may
+ * write both. Neither says anything about stored sessions, so such a run gets an empty
+ * configuration no session is granted. Stored credentials: `storedCredential`.
+ */
+export function readEnvironment(env, dataDir) {
+  const { OPENCODE_CONFIG: _file, OPENCODE_CONFIG_DIR: _folder, ...rest } = env;
+  return {
+    ...rest,
+    XDG_CONFIG_HOME: privateFolder(path.join(dataDir, "opencode-no-config")),
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+  };
 }
 
 // Every run of an account outside a sandbox unpacks into AgentPier's own folder; a

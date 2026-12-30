@@ -115,10 +115,11 @@ export class ProviderHistory {
     // Its refusal is the answer, not an unavailable history.
     await this.accounts.prepareData(session.accountId, command, env);
     if (this.closed) throw problem(serverMessages.chat.serviceStopping, 503);
+    const { dataDir } = this.accounts;
     let job;
     try {
       const operation = execute(command, args, {
-        env,
+        env: cliDriver("opencode").readEnvironment(env, dataDir),
         cwd: session.cwd,
         timeout: 15000,
         killSignal: "SIGKILL",

@@ -5,7 +5,7 @@ import { grantOpenCode } from "./attachments.js";
 import { modelRef } from "./config-format.js";
 
 // The guard every run of the CLI passes (AccountStore.prepareData).
-export { prepareData } from "./data-copy.js";
+export { prepareData, storedCredential } from "./data-copy.js";
 
 /** The variable naming one more CA file OpenCode (Bun) trusts for HTTPS. */
 export const extraCaVariable = "NODE_EXTRA_CA_CERTS";

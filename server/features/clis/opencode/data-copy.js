@@ -126,6 +126,20 @@ export function storedFolder(env, home, id) {
   );
 }
 
+/**
+ * Whether the account holds a credential. `auth list` without the account's
+ * configuration leaves out those of providers only the configuration defines.
+ */
+export function storedCredential(env, home) {
+  try {
+    return reading(dataDirectory(env, home), (db) =>
+      Boolean(db.prepare("SELECT 1 FROM credential LIMIT 1").get()),
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Changes whenever OpenCode 1 wrote to the database. */
 function fingerprint(dataDir) {
   const file = path.join(dataDir, DATABASE);

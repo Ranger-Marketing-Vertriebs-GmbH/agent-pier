@@ -77,6 +77,8 @@ export async function list(history, session) {
       limit: 100,
       sortKey: "updated_at",
       sourceKinds: ["cli", "appServer"],
+      // Every provider: without this only sessions of the client's own one are listed.
+      modelProviders: [],
     }),
   );
   return (result.data || [])
