@@ -108,4 +108,47 @@ test.describe("on an iPhone", () => {
     await page.keyboard.press("Backspace");
     await expect.poll(() => input.join("")).toBe("ab\x7f\x7f\x7f\rcode\x7f");
   });
+
+  test("the by-word stage of a held delete key sends one word delete per repeat", async ({
+    page,
+  }) => {
+    const input = await loginTerminal(page);
+    const field = page.locator(".xterm-helper-textarea");
+    await page.getByLabel("Interaktives Terminal").click();
+    await expect(field).toHaveValue(" ");
+    // The events iOS 26.5 sends for a tap that turns into a hold.
+    const left = await field.evaluate((node) => {
+      const key = (type, repeat) =>
+        node.dispatchEvent(
+          new KeyboardEvent(type, {
+            key: "Backspace",
+            code: "Backspace",
+            keyCode: 8,
+            repeat,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      const announce = (inputType) =>
+        node.dispatchEvent(
+          new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true }),
+        );
+      const announced = [];
+      for (const inputTypes of [
+        [],
+        ["deleteContentBackward"],
+        ["deleteWordBackward", "deleteWordBackward"],
+        ["deleteWordBackward", "deleteWordBackward"],
+      ]) {
+        const prevented = !key("keydown", inputTypes.length > 0);
+        announced.push(prevented, ...inputTypes.map(announce));
+        key("keyup", inputTypes.length > 0);
+      }
+      return announced;
+    });
+    // xterm prevents the first keydown; every later deletion is cancelled in the field.
+    expect(left).toEqual([true, false, false, false, false, false, false, false, false]);
+    await expect.poll(() => input.join("")).toBe("\x7f\x7f\x17\x17");
+    await expect(field).toHaveValue(" ");
+  });
 });

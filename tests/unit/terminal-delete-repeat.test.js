@@ -7,6 +7,7 @@ import {
 } from "../../web/features/terminal/terminal-delete-repeat.js";
 
 const DEL = "\x7f";
+const WORD = "\x17";
 
 // The parts of xterm 6 that read or write its hidden textarea: a handled keydown is
 // prevented and sent, Enter clears the field, keyCode 229 compares the value one timer
@@ -14,6 +15,7 @@ const DEL = "\x7f";
 function fakeTerminal(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const listeners = {};
+  const captured = {};
   const dataListeners = new Set();
   const sent = [];
   const textarea = {
@@ -27,9 +29,29 @@ function fakeTerminal(t) {
     },
     addEventListener: (type, listener) => (listeners[type] ||= new Set()).add(listener),
     removeEventListener: (type, listener) => listeners[type]?.delete(listener),
+    // Capturing listeners of the parent run before xterm's own on the textarea.
+    parentElement: {
+      addEventListener: (type, listener) => (captured[type] ||= new Set()).add(listener),
+      removeEventListener: (type, listener) => captured[type]?.delete(listener),
+    },
   };
-  const emit = (type, event = {}) => {
-    for (const listener of [...(listeners[type] || [])]) listener({ type, ...event });
+  const emit = (type, init = {}) => {
+    const event = {
+      type,
+      ...init,
+      defaultPrevented: false,
+      stopped: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopPropagation() {
+        this.stopped = true;
+      },
+    };
+    for (const listener of [...(captured[type] || [])]) listener(event);
+    if (!event.stopped)
+      for (const listener of [...(listeners[type] || [])]) listener(event);
+    return event;
   };
   const data = (value) => {
     sent.push(value);
@@ -48,11 +70,14 @@ function fakeTerminal(t) {
         else if (after.length < before.length) data(DEL);
         else if (after !== before) data(after);
       }, 0);
-    } else if (event.key === "Backspace") data(DEL);
+      return;
+    }
+    if (event.key === "Backspace") data(event.altKey ? "\x1b\x7f" : DEL);
     else if (event.key === "Enter") {
       edit("");
       data("\r");
     } else data(event.key);
+    event.preventDefault();
   };
   textarea.addEventListener("keydown", keydown);
   let compositionStart = 0;
@@ -67,6 +92,7 @@ function fakeTerminal(t) {
   );
   const terminal = {
     textarea,
+    input: data,
     onData(listener) {
       dataListeners.add(listener);
       return { dispose: () => dataListeners.delete(listener) };
@@ -81,19 +107,35 @@ function fakeTerminal(t) {
     data,
     settle: () => t.mock.timers.tick(1),
     listenerCount: () =>
-      Object.values(listeners).reduce((sum, set) => sum + set.size, dataListeners.size),
+      [...Object.values(listeners), ...Object.values(captured)].reduce(
+        (sum, set) => sum + set.size,
+        dataListeners.size,
+      ),
   };
 }
 
 // Recorded on iOS 26.5: a held delete key sends keydown and keyup per tick, and further
 // ticks only while a character stands before the caret. xterm's stylesheet sets
-// `white-space: nowrap`, which collapses a lone space: iOS does not count that one.
-function holdDelete({ textarea, emit, settle }, ticks) {
+// `white-space: nowrap`, which collapses a lone space: iOS does not count that one. A
+// keydown that is not prevented is followed by beforeinput; from the 22nd tick on iOS
+// deletes by word and sends that beforeinput twice.
+const characterTicks = 21;
+function holdDelete({ textarea, emit, edit, settle }, ticks) {
   for (let tick = 0; tick < ticks; tick++) {
     const before = textarea.value.slice(0, textarea.selectionStart);
     if (tick && !(textarea.style.whiteSpace === "pre" ? before : before.trim())) return;
-    emit("keydown", { key: "Backspace", keyCode: 8, repeat: tick > 0 });
-    emit("keyup", { key: "Backspace", keyCode: 8, repeat: tick > 0 });
+    const key = { key: "Backspace", keyCode: 8, repeat: tick > 0 };
+    if (!emit("keydown", key).defaultPrevented) {
+      const byWord = tick >= characterTicks;
+      const inputType = byWord ? "deleteWordBackward" : "deleteContentBackward";
+      for (let count = 0; count < (byWord ? 2 : 1); count++) {
+        if (emit("beforeinput", { inputType, cancelable: true }).defaultPrevented)
+          continue;
+        edit(byWord ? "" : textarea.value.slice(0, -1));
+        emit("input", { inputType });
+      }
+    }
+    emit("keyup", key);
     settle();
   }
 }
@@ -111,6 +153,77 @@ test("a held delete key sends one delete per repeat", (t) => {
   fake.emit("focus");
   holdDelete(fake, 10);
   assert.deepEqual(fake.sent, Array(10).fill(DEL));
+});
+
+test("the by-word stage of a long hold deletes one word per tick", (t) => {
+  const fake = fakeTerminal(t);
+  attachDeleteRepeat(fake.terminal);
+  fake.emit("focus");
+  holdDelete(fake, characterTicks + 4);
+  assert.deepEqual(fake.sent, [
+    ...Array(characterTicks).fill(DEL),
+    ...Array(4).fill(WORD),
+  ]);
+  assert.equal(fake.textarea.value, placeholder);
+  // The next tap is a single character again.
+  fake.sent.length = 0;
+  holdDelete(fake, 1);
+  assert.deepEqual(fake.sent, [DEL]);
+});
+
+test("a long hold leaves text the browser kept in the field alone", (t) => {
+  const fake = fakeTerminal(t);
+  attachDeleteRepeat(fake.terminal);
+  fake.edit(`${placeholder}你好`);
+  holdDelete(fake, characterTicks + 2);
+  assert.deepEqual(fake.sent, [...Array(characterTicks).fill(DEL), WORD, WORD]);
+  assert.equal(fake.textarea.value, `${placeholder}你好`);
+});
+
+test("a hardware key repeats without keyup and stays with xterm", (t) => {
+  const fake = fakeTerminal(t);
+  attachDeleteRepeat(fake.terminal);
+  fake.emit("focus");
+  for (let tick = 0; tick < 30; tick++) {
+    const event = fake.emit("keydown", {
+      key: "Backspace",
+      keyCode: 8,
+      repeat: tick > 0,
+    });
+    assert.equal(event.defaultPrevented, true);
+  }
+  assert.deepEqual(fake.sent, Array(30).fill(DEL));
+});
+
+test("modified deletes, other keys and compositions are not taken from xterm", (t) => {
+  const fake = fakeTerminal(t);
+  attachDeleteRepeat(fake.terminal);
+  fake.emit("focus");
+  const repeat = (event) => {
+    fake.emit("keydown", { ...event, repeat: false });
+    fake.emit("keyup", event);
+    fake.sent.length = 0;
+    return fake.emit("keydown", { ...event, repeat: true }).stopped;
+  };
+  assert.equal(repeat({ key: "Backspace", keyCode: 8 }), true);
+  fake.emit("beforeinput", { inputType: "deleteContentBackward" });
+  assert.equal(repeat({ key: "Backspace", keyCode: 8, altKey: true }), false);
+  assert.deepEqual(fake.sent, ["\x1b\x7f"]);
+  assert.equal(repeat({ key: "a", keyCode: 65 }), false);
+  assert.equal(repeat({ key: "Backspace", keyCode: 229 }), false);
+  fake.emit("compositionstart");
+  assert.equal(repeat({ key: "Backspace", keyCode: 8 }), false);
+});
+
+test("input outside a held delete key is never cancelled", (t) => {
+  const fake = fakeTerminal(t);
+  attachDeleteRepeat(fake.terminal);
+  fake.emit("focus");
+  holdDelete(fake, 3);
+  fake.sent.length = 0;
+  for (const inputType of ["insertText", "deleteContentBackward", "deleteWordBackward"])
+    assert.equal(fake.emit("beforeinput", { inputType }).defaultPrevented, false);
+  assert.deepEqual(fake.sent, []);
 });
 
 test("delete keeps repeating after Enter, paste and a refocus cleared the field", (t) => {
