@@ -343,12 +343,29 @@ export const modelPicker = {
   resolveDisplayed,
 };
 
-const claudeLimit = `(?:session limit|weekly limit|${FAMILY} limit|usage|usage credits|usage limit|usage credit limit)`;
-const claudeWarning = new RegExp(
-  `^(?:You've used (?:[1-9][0-9]|100)% of your ${claudeLimit}|Approaching ${claudeLimit}|You're close to your (?:usage limit|usage credit limit))(?: · [^\\r\\n]{1,500})?$`,
+// Claude Code assembles its usage notices at run time and the order of the parts
+// is not fixed, so a row counts when it holds one of them anywhere.
+const claudeNamed = `(?:(?:session|weekly|5-hour|usage|usage credit|${FAMILY}) limit|usage credits)`;
+const claudeShare = `(?<![\\d.,])(?:100|[1-9][0-9]?)%`;
+const claudeNotice = new RegExp(
+  [
+    `${claudeShare} of your (?:${claudeNamed}|usage)\\b`,
+    `\\b${claudeNamed}\\b[^%]{0,80}?${claudeShare} used\\b`,
+    `${claudeShare} used · resets\\b`,
+    `\\bApproaching (?:${claudeNamed}|usage)\\b`,
+    `\\bYou['’]re close to your ${claudeNamed}\\b`,
+    `\\bYou['’]ve hit your (?:(?:session|weekly|5-hour|usage|usage credit|monthly spend|${FAMILY}) )?limit\\b`,
+    `\\b(?:Usage|5-hour|${FAMILY}) limit reached\\b`,
+    `\\bYou['’]ve reached your (?:session|weekly|5-hour|usage|${FAMILY}) limit\\b`,
+    `\\bYou['’]ve used your included ${FAMILY} usage for this week\\b`,
+  ].join("|"),
 );
 const claudeWrapUp =
   "Approaching your 5-hour usage limit — Claude will wrap up the current step.";
+// Task rows of subagents and slash-command menu rows carry free descriptions.
+const claudeListRow = /^\s*(?:◯|\/\S+\s{2,})/;
+// A row ending like this goes on in the next one.
+const claudeGoesOn = /(?:·|continuing on)$/;
 
 /** `{ raw, pane, lines }`: the visible screen. */
 export function limitWarning({ raw, pane, lines }) {
@@ -356,17 +373,27 @@ export function limitWarning({ raw, pane, lines }) {
   // quotes and drafts (even multiline drafts) are outside this region.
   const box = claudeComposerBox(raw, pane);
   if (!box || box.clipped) return [];
+  const rows = lines.map((line) => (claudeListRow.test(line) ? "" : line.trim()));
+  const joined = (start, end) => rows.slice(start, end + 1).join(" ");
   const warnings = new Set();
-  for (let row = box.bottom + 1; row < lines.length; row++) {
-    let value = "";
-    for (let end = row; end < Math.min(row + 6, lines.length); end++) {
-      if (!lines[end].trim()) break;
-      value += (value ? " " : "") + lines[end].trim();
+  // The first row not yet part of a reported notice.
+  let floor = box.bottom + 1;
+  for (let last = floor; last < rows.length; last++) {
+    // The shortest run of rows ending here, so no footer row joins a notice.
+    for (let first = last; first >= Math.max(floor, last - 5); first--) {
+      if (!rows[first]) break;
+      let value = joined(first, last);
       if (value.length > 700) break;
-      if (claudeWarning.test(value) || value === claudeWrapUp) {
-        warnings.add(value);
-        break;
-      }
+      if (!claudeNotice.test(value) && !value.includes(claudeWrapUp)) continue;
+      let start = first;
+      let end = last;
+      while (start > floor && claudeGoesOn.test(rows[start - 1])) start--;
+      while (claudeGoesOn.test(rows[end]) && rows[end + 1]) end++;
+      value = joined(start, end);
+      if (value.length <= 700) warnings.add(value);
+      floor = end + 1;
+      last = end;
+      break;
     }
   }
   return warnings;
