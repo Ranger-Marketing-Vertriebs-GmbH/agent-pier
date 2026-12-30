@@ -2,7 +2,13 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeGrants } from "./sandbox-grants.js";
-import { profileWrites, readSandboxProfiles } from "./nono-profiles.js";
+import { acceptsProfile, profileWrites, readSandboxProfiles } from "./nono-profiles.js";
+import {
+  checkGrantRoots,
+  discardPinnedProfile,
+  pinnedPaths,
+  pinnedProfile,
+} from "./grant-roots.js";
 import {
   ENVIRONMENT_PROGRAM,
   cliCommand,
@@ -209,11 +215,17 @@ const cliSandboxLaunch = async (tool, launch, context) =>
  */
 export class NonoSandbox {
   constructor({
+    // The server's own; without it a launch's folders are neither checked nor pinned.
+    dataDir = null,
+    platform = process.platform,
     detect,
     readProfiles = readSandboxProfiles,
     prepareCli = cliSandboxLaunch,
     onSandboxed = () => {},
   }) {
+    this.dataDir = dataDir;
+    this.platform = platform;
+    // Called per launch, so installing nono needs no restart.
     this.detect = detect;
     // Told about every sandboxed launch: where it works and under which profile.
     this.onSandboxed = onSandboxed;
@@ -225,7 +237,7 @@ export class NonoSandbox {
       this.detect().find((tool) => tool.id === "nono" && tool.installed)?.path || null
     );
   }
-  async prepare({ launch, profile, tool, cwd }) {
+  async prepare({ id, launch, profile, tool, cwd }) {
     if (!profile) return wrapWithNono({ launch, executable: null, profile: null });
     const executable = this.executable();
     if (!executable) throw problem(serverMessages.sessions.sandboxUnavailable);
@@ -235,20 +247,51 @@ export class NonoSandbox {
     if (!profiles.includes(profile))
       throw problem(serverMessages.sessions.sandboxProfileUnknown);
     if (cwd) this.onSandboxed({ cwd, profile });
+    // `writes(folder)`: whether the profile itself shares that folder.
+    const prepared = await this.prepareCli(tool, launch, {
+      writes: (path) =>
+        profileWrites({
+          executable,
+          profile,
+          path,
+          env: separateEnvironment(launch.env).outer,
+        }),
+    });
     return wrapWithNono({
-      // `writes(folder)`: whether the profile itself shares that folder.
-      launch: await this.prepareCli(tool, launch, {
-        writes: (path) =>
-          profileWrites({
-            executable,
-            profile,
-            path,
-            env: separateEnvironment(launch.env).outer,
-          }),
-      }),
+      ...(await this.secureRoots({ id, launch: prepared, executable, profile, cwd })),
       executable,
-      profile,
       cwd,
     });
+  }
+  /**
+   * The launch with its grants checked and, on macOS, the profile that keeps the
+   * session from replacing the folders it is granted (grant-roots.js). The last step
+   * before nono: a check that fails leaves no window for the next one.
+   */
+  async secureRoots({ id, launch, executable, profile, cwd }) {
+    if (!this.dataDir) return { launch, profile };
+    const check = () => ({
+      ...launch,
+      sandboxGrants: checkGrantRoots(launch.sandboxGrants, {
+        dataDir: this.dataDir,
+        cwd,
+      }),
+    });
+    const checked = check();
+    if (this.platform !== "darwin" || !id) return { launch: checked, profile };
+    const pinned = pinnedPaths(checked.sandboxGrants, { cwd, env: launch.env });
+    const file = pinnedProfile({ dataDir: this.dataDir, id, profile, pinned });
+    // Asked in the environment nono starts in: that is where it finds the chosen one.
+    const env = launch.env && separateEnvironment(launch.env).outer;
+    if (await acceptsProfile({ executable, file, env }))
+      return { launch: check(), profile: file };
+    // A nono without such rules still confines the session as the profile says.
+    console.warn("This nono version cannot keep a session's folders in place.");
+    discardPinnedProfile(this.dataDir, id);
+    return { launch: check(), profile };
+  }
+  /** Removes what `prepare` kept for a session that is gone. */
+  discard(id) {
+    if (this.dataDir) discardPinnedProfile(this.dataDir, id);
   }
 }

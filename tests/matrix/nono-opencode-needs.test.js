@@ -342,9 +342,13 @@ for (const { kind, shared, planted } of [
     const victim = path.join(outside, "victim");
     for (const folder of [home, temporary, victim]) fs.mkdirSync(folder);
     fs.writeFileSync(path.join(victim, "secret"), "VICTIM");
-    const profile = path.join(outside, "profile.json");
+    // Chosen by name, as in the launch dialog; a session's own profile extends it.
+    const chosen = "agentpier-needs";
+    const profiles = path.join(home, ".config/nono/profiles");
+    fs.mkdirSync(profiles, { recursive: true });
+    const profile = path.join(profiles, `${chosen}.json`);
     fs.writeFileSync(profile, JSON.stringify(profileOf(shared, temporary)));
-    app.nonoSandbox.readProfiles = async () => [profile];
+    app.nonoSandbox.readProfiles = async () => [chosen];
     // An earlier sandboxed session that may write the temporary folder plants a link
     // where OpenCode's temporary folder would be.
     if (planted) {
@@ -429,7 +433,7 @@ for (const { kind, shared, planted } of [
       sshAccessIds: [lab.id],
       secretIds: [secret.id],
       cwd: f.project,
-      nonoProfile: profile,
+      nonoProfile: chosen,
       launchMode: "auto",
       agentpierTools: true,
     });
@@ -477,6 +481,13 @@ for (const { kind, shared, planted } of [
       granted.filter((value) => value === victim || value.startsWith(temporary)),
       [],
     );
+
+    // macOS: the session cannot replace the folders it is granted (grant-roots.js).
+    if (process.platform === "darwin")
+      assert.equal(
+        granted[granted.indexOf("-p") + 1],
+        path.join(f.dataDir, "sandbox-profiles", `${session.id}.json`),
+      );
 
     const { id } = await app.bindings.resolve(session);
     // The session is the one AgentPier named at launch: no receipt is needed for it.

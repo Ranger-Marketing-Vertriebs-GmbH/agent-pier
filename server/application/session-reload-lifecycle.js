@@ -269,6 +269,7 @@ export function createReloadLifecycle(services) {
           // declared by now, and a reloaded confined session must come back
           // confined rather than silently running unsandboxed.
           launch = await nonoSandbox.prepare({
+            id: session.id,
             launch,
             profile: session.sandbox?.profile || null,
             tool: session.tool,
