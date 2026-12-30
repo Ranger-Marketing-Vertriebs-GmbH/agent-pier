@@ -34,19 +34,24 @@ function planted(t) {
   fs.symlinkSync(victim, path.join(data, "bun-unpack"));
   return { root, data, victim };
 }
-/** Fake coding CLIs on an otherwise bare PATH, each noting the BUN_TMPDIR it got. */
-function fakeClis(t, root) {
+/**
+ * Fake coding CLIs, each noting the BUN_TMPDIR it got: in one folder on an otherwise
+ * bare PATH, or outside PATH in the folder `folderOf(id)`.
+ */
+function fakeClis(t, root, folderOf) {
   const bin = path.join(root, "bin");
   const seen = path.join(root, "seen");
-  fs.mkdirSync(bin);
-  for (const id of codingCliIds())
+  for (const id of codingCliIds()) {
+    const folder = folderOf?.(id) ?? bin;
+    fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(
-      path.join(bin, id),
+      path.join(folder, id),
       `#!/bin/sh\necho "${id}=$BUN_TMPDIR" >>'${seen}'\necho 2.7.0\n`,
       { mode: 0o755 },
     );
+  }
   const before = process.env.PATH;
-  process.env.PATH = `${bin}:/usr/bin:/bin`;
+  process.env.PATH = `${folderOf ? "" : `${bin}:`}/usr/bin:/bin`;
   t.after(() => (process.env.PATH = before));
   return () =>
     fs.existsSync(seen) ? fs.readFileSync(seen, "utf8").trim().split("\n").sort() : [];
@@ -121,6 +126,34 @@ test("the diagnostics script does the same", async (t) => {
     log: () => {},
   });
   assert.deepEqual(ran(), expected(data));
+});
+
+test("diagnostics find the CLIs AgentPier launches outside the service PATH", async (t) => {
+  const layouts = {
+    "native installer": (root) => (id) =>
+      path.join(root, id === "opencode" ? ".opencode/bin" : ".local/bin"),
+    "own npm installation": (root, data) => (id) => path.join(data, "clis", id, "bin"),
+  };
+  for (const [name, layout] of Object.entries(layouts))
+    for (const script of [false, true]) {
+      const root = temporary(t);
+      const data = path.join(root, "data");
+      fs.mkdirSync(data, { mode: 0o700 });
+      const ran = fakeClis(t, root, layout(root, data));
+      const config = { dataDir: data, home: root };
+      const { checks } = script
+        ? await runOperations(["doctor"], { config, log: () => {} })
+        : await new Doctor({ ...config, ptyCheck: async () => {} }).run();
+      for (const id of codingCliIds()) {
+        const check = checks.find((item) => item.id === `cli.${id}`);
+        assert.deepEqual(
+          [check.status, check.summaryId, check.summaryArgs],
+          ["ok", "toolVersion", ["2.7.0"]],
+          `${name}: ${id}`,
+        );
+      }
+      assert.deepEqual(ran(), expected(data), name);
+    }
 });
 
 test("diagnostics leave a folder the running server may use", async (t) => {
