@@ -260,18 +260,48 @@ function sharedProfile(t) {
 }
 
 test("a sandboxed managed Claude account reads the folders linked to the CLI's own profile", async (t) => {
-  const { home, env, own } = sharedProfile(t);
+  const { root, home, config, env, own } = sharedProfile(t);
   const shared = path.join(home, ".claude");
-  const prepared = await claudeSandboxLaunch({ command: "/bin/claude", env });
+  const data = path.join(shared, "plugins/data");
+  const plugin = (folder, name) => {
+    const directory = path.join(root, folder, ".claude-plugin");
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, "plugin.json"), JSON.stringify({ name }));
+    return ["--plugin-dir", path.join(root, folder)];
+  };
+  // A folder someone put a link at is not granted.
+  fs.mkdirSync(data, { recursive: true });
+  fs.symlinkSync(root, path.join(data, "agentpier-memory-inline"));
+  fs.writeFileSync(
+    path.join(config, "settings.json"),
+    JSON.stringify({ enabledPlugins: { "tool.kit@market": true, "off@market": false } }),
+  );
+  const args = [
+    ...plugin("a", "agentpier-reader"),
+    ...plugin("b", "agentpier-memory"),
+    ...plugin("c", "someone-else"),
+    ...plugin("d", "agentpier-../../x"),
+    "--plugin-dir",
+  ];
+  const prepared = await claudeSandboxLaunch({ command: "/bin/claude", args, env });
   assert.deepEqual(own(prepared), [
     { access: "read", path: path.join(shared, "agents") },
     { access: "read", path: path.join(shared, "commands") },
     { access: "read", path: path.join(shared, "plugins") },
-    // Claude Code creates a data folder per plugin before it runs the plugin's hooks.
-    { access: "allow", path: path.join(shared, "plugins/data") },
+    { access: "allow", path: path.join(data, "agentpier-reader-inline") },
     { access: "read", path: path.join(shared, "skills") },
   ]);
-  assert.equal(fs.statSync(path.join(shared, "plugins/data")).mode & 0o777, 0o700);
+  // Claude Code makes the missing ones before it runs hooks: here the sandbox would not
+  // let it.
+  assert.deepEqual(fs.readdirSync(data).sort(), [
+    "agentpier-memory-inline",
+    "agentpier-reader-inline",
+    "tool-kit-market",
+  ]);
+  assert.equal(
+    fs.statSync(path.join(data, "agentpier-reader-inline")).mode & 0o777,
+    0o700,
+  );
   // Never the profile itself, with its settings, history and login.
   assert.equal(
     own(prepared).some((grant) => grant.path === shared),

@@ -532,14 +532,20 @@ on the account folder does not cover. Claude Code creates `plugins/data/<plugin>
 before it runs a plugin's hook, for AgentPier's own plugins as well, so without
 access a sandboxed session shows "hook error: EPERM … mkdir …/plugins/data" and
 none of its hooks run. A sandboxed launch of a managed Claude account therefore gets
-the four linked folders read-only and `~/.claude/plugins/data` read-write
-(AgentPier creates it). The profile itself, with its settings, history and login,
+the four linked folders read-only, and AgentPier makes the data folder of each plugin of
+the launch beforehand: with the folder there, the hooks run. Writable are only the data
+folders of AgentPier's own plugins (`plugins/data/agentpier-…-inline`), which keep
+nothing there. **Your other plugins cannot store data inside the sandbox**; one that
+needs to belongs in an unsandboxed session, or in a sandbox profile that grants its
+folder. A plugin only a project's settings enable needs its folder made by an unsandboxed
+session once. The profile itself, with its settings, history and login,
 is not granted, and a link counts only while it points where AgentPier put it. The
 plugin code stays read-only, because unsandboxed sessions run it too: installing a
 plugin or refreshing a marketplace from inside a sandboxed session does not work,
 do that in **CLIs and extensions** or in an unsandboxed session. `plugins/data` is
-shared with the unsandboxed sessions of all accounts; a plugin that runs code it
-keeps there runs what a sandboxed session may have written.
+read-only for the same reason: a plugin may run code it keeps there. A sandbox profile
+that grants `~/.claude` itself, such as the one of the package `nolabs-ai/claude`, lifts
+all of this.
 
 <a id="the-binding-receipt-in-a-sandbox"></a>
 

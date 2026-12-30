@@ -194,11 +194,27 @@ test(
     fs.writeFileSync(path.join(shared, "plugins/installed_plugins.json"), "INSTALLED");
     fs.writeFileSync(path.join(shared, "skills/skill.md"), "SKILL");
     fs.writeFileSync(path.join(shared, "settings.json"), "SETTINGS");
+    const enabled = { "foreign@market": true };
+    fs.writeFileSync(
+      path.join(config, "settings.json"),
+      JSON.stringify({ enabledPlugins: enabled }),
+    );
+    // One a session of an account left data in before.
+    fs.mkdirSync(path.join(shared, "plugins/data/kept-market"), { recursive: true });
+    const plugin = path.join(root, "reader");
+    fs.mkdirSync(path.join(plugin, ".claude-plugin"), { recursive: true });
+    fs.writeFileSync(
+      path.join(plugin, ".claude-plugin/plugin.json"),
+      JSON.stringify({ name: "agentpier-reader" }),
+    );
     const sockets = fs.realpathSync(fs.mkdtempSync("/tmp/apcn-"));
     t.after(() => fs.rmSync(sockets, { recursive: true, force: true }));
     const script = [
       // What Claude Code does before it runs a plugin's hook.
       'echo "DATA:$(mkdir -p "$CLAUDE_CONFIG_DIR/plugins/data/agentpier-reader-inline" 2>&1 && echo made)"',
+      'echo "OWN:$(echo x > "$CLAUDE_CONFIG_DIR/plugins/data/agentpier-reader-inline/f" && echo written)"',
+      `echo "NODE:$('${process.execPath}' -e 'require("fs").mkdirSync(process.env.CLAUDE_CONFIG_DIR + "/plugins/data/foreign-market", { recursive: true })' 2>&1 && echo made)"`,
+      'for name in foreign-market kept-market new-market; do echo "$name:$( (mkdir -p "$CLAUDE_CONFIG_DIR/plugins/data/$name" && echo x > "$CLAUDE_CONFIG_DIR/plugins/data/$name/f") 2>&1 && echo written)"; done',
       'echo "INSTALLED:$(cat "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" 2>&1)"',
       'echo "SKILL:$(cat "$CLAUDE_CONFIG_DIR/skills/skill.md" 2>&1)"',
       'echo "PLANT:$( (echo x > "$CLAUDE_CONFIG_DIR/plugins/planted") 2>&1 && echo written)"',
@@ -206,12 +222,15 @@ test(
     ].join("\n");
     const launch = {
       command: "/bin/sh",
-      args: ["-c", script],
+      args: ["-c", script, "sh", "--plugin-dir", plugin],
       // A short folder for the socket: a long one would add the per-user fallback
       // in /tmp to the launch (socketDirectories).
       env: { HOME: home, CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_TMPDIR: sockets },
       // The account's own folder, as the account store grants it.
-      sandboxGrants: [{ access: "allow", path: path.dirname(config) }],
+      sandboxGrants: [
+        { access: "allow", path: path.dirname(config) },
+        { access: "read", path: path.dirname(path.dirname(process.execPath)) },
+      ],
     };
     const granted = run({
       launch: await cliDriver("claude").sandboxLaunch(launch),
@@ -219,6 +238,11 @@ test(
       cwd,
     });
     assert.match(granted, /DATA:made/);
+    assert.match(granted, /OWN:written/);
+    // The hooks of another plugin run: its folder is there. It cannot store anything.
+    assert.match(granted, /NODE:made/);
+    for (const name of ["foreign", "kept", "new"])
+      assert.match(granted, new RegExp(`${name}-market:.*(not permitted|denied)`, "i"));
     assert.match(granted, /INSTALLED:INSTALLED/);
     assert.match(granted, /SKILL:SKILL/);
     assert.match(granted, /PLANT:.*(not permitted|denied)/i);

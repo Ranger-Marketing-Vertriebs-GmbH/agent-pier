@@ -21,7 +21,9 @@ const validId = (id) => typeof id === "string" && /^[a-f0-9-]{36}$/.test(id);
 export function readSecretFile(file, fallback) {
   let descriptor;
   try {
-    descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    // O_NONBLOCK: opening a named pipe someone put there would wait for ever.
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    descriptor = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     const info = fs.fstatSync(descriptor);
     if (!info.isFile() || info.nlink !== 1 || info.size > 1024 * 1024)
       throw problem(serverMessages.providers.unsafeConnectionStorage);
