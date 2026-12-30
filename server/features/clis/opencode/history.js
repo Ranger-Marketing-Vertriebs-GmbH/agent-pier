@@ -61,8 +61,10 @@ export async function readReloadContext(history, session, id) {
   } catch (error) {
     if (error.status === 404) return {};
     // OpenCode itself can still open what AgentPier cannot read, for example tables of
-    // another version: the reload only goes without the last model.
-    const unavailable = error.code === OPENCODE_HISTORY_UNAVAILABLE;
+    // another version or a message above the limit: the reload only goes without the
+    // last model.
+    const unavailable =
+      error.code === OPENCODE_HISTORY_UNAVAILABLE || error.status === 413;
     // The session being reloaded still runs OpenCode 1 on its data, which is copied
     // once it ended (session-reload-lifecycle.js): its database answers meanwhile.
     if (!unavailable && !error.inUse && !error.pending) throw error;

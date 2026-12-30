@@ -76,6 +76,32 @@ test("a history that cannot be read leaves the reload without a model", async (t
   f.alter("ALTER TABLE session_v2 RENAME COLUMN directory TO folder");
   assert.deepEqual(await f.history.readReloadContext(f.session, NATIVE), {});
   assert.deepEqual(f.calls(), []);
+  // A computed folder is not computed.
+  f.store();
+  f.alter("ALTER TABLE session_message RENAME TO message_v3");
+  f.alter("ALTER TABLE session_v2 RENAME COLUMN directory TO folder");
+  f.alter("ALTER TABLE session_v2 ADD COLUMN directory AS (hex(zeroblob(400000000)))");
+  assert.deepEqual(await f.history.readReloadContext(f.session, NATIVE), {});
   await f.history.close();
   await assert.rejects(f.history.readReloadContext(f.session, NATIVE), { status: 503 });
+});
+
+test("a message above the limit or an undo without its message keeps no reload", async (t) => {
+  const f = await openCodeHistory(t);
+  f.add({}, [answered("a", "stored-model"), user("x".repeat(17 * 1024 * 1024))]);
+  f.store();
+  await assert.rejects(f.history.readPage(f.session, NATIVE), { status: 413 });
+  assert.deepEqual(await f.history.readReloadContext(f.session, NATIVE), {});
+  f.alter("UPDATE session_v2 SET directory='/elsewhere'");
+  await assert.rejects(f.history.readReloadContext(f.session, NATIVE), { status: 409 });
+
+  const undone = await openCodeHistory(t);
+  undone.add({ revert: { messageID: "msg_gone" } }, [answered("a", "stored-model")]);
+  for (const store of [false, true]) {
+    if (store) undone.store();
+    await assert.rejects(undone.history.readPage(undone.session, NATIVE), {
+      status: 409,
+    });
+    assert.deepEqual(await undone.history.readReloadContext(undone.session, NATIVE), {});
+  }
 });

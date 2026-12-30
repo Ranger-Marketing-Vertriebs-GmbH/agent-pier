@@ -10,7 +10,7 @@ import { SESSION_ID } from "../clis/opencode/server-state.js";
 import { splitPage } from "./history-page-split.js";
 import { list, object } from "./observability-values.js";
 import { endsRefused } from "./opencode-error-message.js";
-import { databaseFile } from "./opencode-history-store.js";
+import { databaseFile, OPENCODE_HISTORY_UNAVAILABLE } from "./opencode-history-store.js";
 import { observeOpenCode } from "./opencode-observability.js";
 import { openCodeRevert } from "./opencode-revert.js";
 import { normalizeOpenCode } from "./opencode-rows.js";
@@ -156,7 +156,9 @@ async function readBatch(source, info, { cursor = null, limit = PAGE_MESSAGES } 
       if (at >= 0) undone = null;
     }
     found.push(...messages.filter(isMessage));
-    if (!next && undone) throw mismatch();
+    // Which replies the undo took back cannot be told.
+    if (!next && undone)
+      throw Object.assign(mismatch(), { code: OPENCODE_HISTORY_UNAVAILABLE });
     if (!next || (!undone && found.length && !endsRefused(found.at(-1))))
       return { messages: found.reverse(), next };
   }

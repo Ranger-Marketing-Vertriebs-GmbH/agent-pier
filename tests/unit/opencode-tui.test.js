@@ -133,8 +133,12 @@ test("the line below the prompt box names agent and model, not on the start scre
     terminal: { title: true, copy: "both" },
   });
   // What is no JSON object is OpenCode's to judge.
-  for (const text of ["{ // comment\n}", "7", "[]"])
-    assert.equal(titledConfig(text), text);
+  for (const text of ["{ broken", "7", "[]"]) assert.equal(titledConfig(text), text);
+  // OpenCode reads comments and trailing commas there.
+  assert.deepEqual(
+    JSON.parse(titledConfig('{ // mine\n "terminal": { "title": false, }, }')),
+    { terminal: { title: true } },
+  );
   assert.equal(shownPrompt(frames.permission.raw), null);
 });
 
