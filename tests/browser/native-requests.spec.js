@@ -585,8 +585,11 @@ for (const [locale, words] of Object.entries({
       await button(page, words.open).click();
       const field = page.getByLabel(words.label);
       await expect(field).toBeFocused();
-      await expect(button(page, words.send)).toBeDisabled();
+      // One button denies: without a text at once, with one never without it.
+      await expect(button(page, words.deny)).toHaveCount(1);
+      await expect(button(page, words.send)).toHaveCount(0);
       await field.fill("Use the other file.\nThanks");
+      await expect(button(page, words.deny)).toHaveCount(0);
       state.fail = "/sessions/fixture-session/requests/request-one/answer";
       await button(page, words.send).click();
       await expect(page.getByRole("alert")).toContainText("Fixture conflict");
@@ -610,6 +613,14 @@ for (const [locale, words] of Object.entries({
       const state = await open(page, [permission]);
       await button(page, words.deny).click();
       await expect(button(page, words.deny)).toHaveCount(0);
+      expect(answers(state)).toEqual([{ expectedRevision: 1, choice: "reject" }]);
+    });
+
+    test("an empty note field denies without a note", async ({ page }) => {
+      const state = await open(page, [permission]);
+      await button(page, words.open).click();
+      await button(page, words.deny).click();
+      await expect(button(page, words.open)).toHaveCount(0);
       expect(answers(state)).toEqual([{ expectedRevision: 1, choice: "reject" }]);
     });
 

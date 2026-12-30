@@ -35,6 +35,10 @@ export default function NativeRequest({ request, updated, openTerminal }) {
       ? request.options?.find((option) => option.id === "always")?.description
       : undefined,
     noteOption = request.options?.find((option) => option.note),
+    // An open note field brings its own button: a rejection beside it would drop the text.
+    options = (request.options ?? []).filter(
+      (option) => !note.open || option !== noteOption,
+    ),
     startupCopy = startup
       ? copy.startup[request.subject?.dialog] || copy.startup.unknown
       : null,
@@ -140,7 +144,7 @@ export default function NativeRequest({ request, updated, openTerminal }) {
               <p>{copy.exactOnly(request.exactOnly.programs.join(", "))}</p>
             </div>
           )}
-          {request.options?.map((option) => (
+          {options.map((option) => (
             <button
               type="button"
               className="button secondary"
@@ -169,6 +173,7 @@ export default function NativeRequest({ request, updated, openTerminal }) {
               busy={action.busy}
               text={note.text}
               onChange={(text) => setNote({ ...note, text })}
+              reject={optionLabel(noteOption)}
               send={(message) => answer({ choice: noteOption.id, message })}
               onInteract={() => touchRequest(request)}
             />

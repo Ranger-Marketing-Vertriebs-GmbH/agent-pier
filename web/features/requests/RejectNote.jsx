@@ -4,11 +4,13 @@ import { requestCopy as copy } from "../../lib/i18n/messages/requests.js";
 import { notesLimit } from "../../../server/features/requests/question-limits.js";
 
 /**
- * The note the owner rejects a request with: a text field and its own send button. The
- * caller keeps `text`, so it survives a failed answer. `plan`: the request is a Claude
- * plan, whose rejection keeps Claude planning.
+ * The note the owner rejects a request with: a text field and the one button that rejects
+ * while it is open, named `reject` without a text. The caller keeps `text`, so it survives
+ * a failed answer. `plan`: the request is a Claude plan, whose rejection keeps Claude
+ * planning.
  */
-export default function RejectNote({ plan, busy, text, onChange, send, onInteract }) {
+export default function RejectNote(props) {
+  const { plan, busy, text, reject, onChange, send, onInteract } = props;
   const field = useId();
   const words = plan ? copy.planNote : copy.rejectNote;
   return (
@@ -16,7 +18,7 @@ export default function RejectNote({ plan, busy, text, onChange, send, onInterac
       className="native-request-note"
       onSubmit={(event) => {
         event.preventDefault();
-        if (text.trim()) send(text);
+        send(text.trim() ? text : undefined);
       }}
       onFocus={onInteract}
       onKeyDown={onInteract}
@@ -32,8 +34,8 @@ export default function RejectNote({ plan, busy, text, onChange, send, onInterac
         value={text}
         onChange={(event) => onChange(event.target.value)}
       />
-      <Button type="submit" variant="primary" disabled={busy || !text.trim()}>
-        {words.send}
+      <Button type="submit" variant="primary" disabled={busy}>
+        {text.trim() ? words.send : reject}
       </Button>
     </form>
   );
