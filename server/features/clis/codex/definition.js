@@ -13,6 +13,7 @@ const definition = {
   },
   updateArgs: ["update"],
   minVersion: "0.180.0",
+  bunBinary: false,
   launchModes: { default: [], yolo: ["--yolo"] },
   defaultLaunchMode: "yolo",
   unattendedModes: ["yolo"],

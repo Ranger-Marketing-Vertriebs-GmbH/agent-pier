@@ -66,6 +66,7 @@ on an account's data passes `prepareData` first (below).
 | `updateArgs`                     | Arguments of the CLI's own update command                                                                                                                                |
 | `minVersion`                     | Minimum version for sessions (see [CLI updates](cli-updates.md#minimum-cli-versions))                                                                                    |
 | `unsupportedBelow`               | Optional: first release AgentPier works with at all, older ones refused however installed (OpenCode `2.0.0`, [CLI updates](cli-updates.md#opencode-2))                   |
+| `bunBinary`                      | Whether the CLI is a Bun program, which unpacks native libraries when it starts: `doctor` does not run it without the protected folder ([sandbox](sandbox.md))           |
 | `launchModes`                    | `{ mode: args }`; `default` is always present                                                                                                                            |
 | `defaultLaunchMode`              | The mode new accounts start in                                                                                                                                           |
 | `unattendedModes`                | Modes that skip every approval (Codex `yolo`, Claude `bypass`, OpenCode `auto`)                                                                                          |

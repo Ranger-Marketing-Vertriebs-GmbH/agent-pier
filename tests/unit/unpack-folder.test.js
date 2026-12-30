@@ -14,7 +14,7 @@ import { createCliVersionProbe } from "../../server/features/tools/cli-version.j
 import { Doctor } from "../../server/features/operations/doctor.js";
 import { runOperations } from "../../scripts/operations.mjs";
 import { pruneUnpackFolder } from "../../server/features/system-status/unpack-prune.js";
-import { codingCliIds } from "../../server/features/clis/catalog.js";
+import { cliDefinition, codingCliIds } from "../../server/features/clis/catalog.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 
 const temporary = (t) => {
@@ -77,6 +77,30 @@ test("a run without an account fails closed rather than unpack in /tmp", async (
   assert.deepEqual(ran(), []);
 });
 
+test("a version the unsafe folder hid is read once the folder is repaired", async (t) => {
+  const { root, data } = planted(t);
+  t.after(() => useUnpackFolder(null));
+  useUnpackFolder(data);
+  fakeClis(t, root);
+  const binary = path.join(root, "bin", "opencode");
+  const probe = createCliVersionProbe();
+  const listed = createCliVersionProbe();
+  const unknown = { settled: true, version: null };
+  assert.equal(await probe.read(binary), null);
+  assert.equal(await listed.read(binary), null);
+  // The tool list says "unknown", not "checking", while the folder stays unsafe.
+  assert.deepEqual(await listed.peek(binary), unknown);
+  assert.deepEqual(await listed.peek(binary), unknown);
+  fs.unlinkSync(path.join(data, "bun-unpack"));
+  assert.equal(await probe.read(binary), "2.7.0");
+  await listed.peek(binary);
+  for (const end = Date.now() + 5000; Date.now() < end;) {
+    if ((await listed.peek(binary)).version) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(await listed.peek(binary), { settled: true, version: "2.7.0" });
+});
+
 test("diagnostics probe every coding CLI with the unpack folder", async (t) => {
   const root = temporary(t);
   const data = path.join(root, "data");
@@ -99,7 +123,22 @@ test("the diagnostics script does the same", async (t) => {
   assert.deepEqual(ran(), expected(data));
 });
 
-test("diagnostics run no coding CLI without a safe unpack folder", async (t) => {
+test("diagnostics leave a folder the running server may use", async (t) => {
+  for (const serving of [true, false]) {
+    const root = temporary(t);
+    const doctor = new Doctor({
+      dataDir: root,
+      home: root,
+      serving,
+      ptyCheck: async () => {},
+      command: async () => ({ code: 0, stdout: "1.2.3" }),
+    });
+    await doctor.run();
+    assert.equal(fs.existsSync(path.join(root, "bun-unpack")), serving);
+  }
+});
+
+test("diagnostics run no Bun-built CLI without a safe unpack folder", async (t) => {
   for (const make of [
     () => planted(t),
     () => {
@@ -118,11 +157,13 @@ test("diagnostics run no coding CLI without a safe unpack folder", async (t) => 
         return { code: 0, stdout: "1.2.3" };
       },
     }).run();
-    assert.deepEqual(ran.sort(), ["git", "tmux"]);
+    assert.deepEqual(ran.sort(), ["codex", "git", "tmux"]);
     for (const id of codingCliIds()) {
       const check = report.checks.find((item) => item.id === `cli.${id}`);
-      assert.equal(check.status, "warn");
-      assert.equal(check.summaryId, "toolNotProbed");
+      const bun = ["claude", "opencode"].includes(id);
+      assert.equal(cliDefinition(id).bunBinary, bun);
+      assert.equal(check.status, bun ? "warn" : "ok");
+      assert.equal(check.summaryId, bun ? "toolNotProbed" : "toolVersion");
     }
   }
   assert.equal(fs.existsSync(path.join(temporary(t), "missing")), false);

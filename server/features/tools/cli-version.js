@@ -39,7 +39,9 @@ export function parseCliVersion(output) {
 }
 export { atLeast, isCliVersion };
 
-function runVersion(command, args, { timeout }) {
+/** The output, or null; throws when the binary may not run (no safe unpack folder). */
+async function runVersion(command, args, { timeout }) {
+  const unpack = hostUnpackEnvironment();
   return new Promise((resolve) => {
     let output = "",
       settled = false;
@@ -53,7 +55,7 @@ function runVersion(command, args, { timeout }) {
     try {
       child = spawn(command, args, {
         stdio: ["ignore", "pipe", "ignore"],
-        env: { PATH: process.env.PATH || "/usr/bin:/bin", ...hostUnpackEnvironment() },
+        env: { PATH: process.env.PATH || "/usr/bin:/bin", ...unpack },
       });
     } catch {
       return resolve(null);
@@ -80,6 +82,7 @@ function runVersion(command, args, { timeout }) {
  * also a failed one, is kept per resolved binary until its modification time or
  * size changes, so an update or a replaced symlink target is probed again while a
  * broken `--version` is not respawned on every poll. Concurrent reads share a run.
+ * A binary that was not run at all (`run` threw) is tried again by the next read.
  */
 export function createCliVersionProbe({ run = runVersion, timeout = 5000 } = {}) {
   const cache = new Map();
@@ -99,11 +102,13 @@ export function createCliVersionProbe({ run = runVersion, timeout = 5000 } = {})
   function start(command, { real, key }, limit) {
     if (pending.has(key)) return pending.get(key);
     const job = Promise.resolve(run(command, ["--version"], { timeout: limit }))
-      .catch(() => null)
-      .then((output) => {
-        const version = parseCliVersion(output);
-        cache.set(real, { key, version });
-        return version;
+      .then(
+        (output) => ({ key, version: parseCliVersion(output) }),
+        () => ({ key, version: null, refused: true }),
+      )
+      .then((result) => {
+        cache.set(real, result);
+        return result.version;
       })
       .finally(() => pending.delete(key));
     pending.set(key, job);
@@ -117,7 +122,11 @@ export function createCliVersionProbe({ run = runVersion, timeout = 5000 } = {})
     const binary = await identify(command);
     if (!binary) return null;
     const known = cache.get(binary.real);
-    if (known?.key === binary.key && !(refresh && known.version === null))
+    if (
+      known?.key === binary.key &&
+      !known.refused &&
+      !(refresh && known.version === null)
+    )
       return known.version;
     return start(command, binary, limit);
   }
@@ -129,9 +138,10 @@ export function createCliVersionProbe({ run = runVersion, timeout = 5000 } = {})
     const binary = await identify(command);
     if (!binary) return { settled: true, version: null };
     const known = cache.get(binary.real);
-    if (known?.key === binary.key) return { settled: true, version: known.version };
+    const settled = known?.key === binary.key;
+    if (settled && !known.refused) return { settled, version: known.version };
     start(command, binary, timeout);
-    return { settled: false, version: null };
+    return { settled, version: null };
   }
   return { read, peek };
 }
