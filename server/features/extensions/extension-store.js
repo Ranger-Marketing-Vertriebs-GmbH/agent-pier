@@ -29,6 +29,20 @@ const origins = (item) => ({
 /** Removes the skill folder `folder` below `boundary` while it is still `expect`. */
 const removeSkillFolder = (boundary, folder, expect) =>
   removeTreeSync(boundary, path.relative(boundary, folder), { expect });
+/** `act`, whose own errors name internal paths, with the message a browser gets instead. */
+function worded(act, message) {
+  try {
+    return act();
+  } catch (error) {
+    if (error.status) throw error;
+    console.error("AgentPier could not change a skill folder:", error.message);
+    const replaced = ["ESTALE", "ELOOP", "ENOTDIR"].includes(error.code);
+    throw problem(
+      replaced ? serverMessages.extensions.skillDirectoryReplaced : message,
+      409,
+    );
+  }
+}
 /** Makes and renames folders of `parent` below `boundary` in that folder as opened. */
 function openParent(boundary, parent) {
   let held;
@@ -351,8 +365,10 @@ export class ExtensionsStore {
       rename(item.path, old);
       rename(staging, item.path);
     } catch (error) {
-      if (!fs.existsSync(item.path) && fs.existsSync(old)) rename(old, item.path);
-      removeSkillFolder(boundary, staging);
+      worded(() => {
+        if (!fs.existsSync(item.path) && fs.existsSync(old)) rename(old, item.path);
+        removeSkillFolder(boundary, staging);
+      }, serverMessages.extensions.skillSaveFailed);
       throw error.status ? error : problem(serverMessages.extensions.skillSaveFailed);
     } finally {
       close();
@@ -403,7 +419,10 @@ export class ExtensionsStore {
   /** `verify`: AgentPier removes on its own, so only an unchanged copy (see ownedSkill). */
   removeSkill(id, skillId, { verify = false } = {}) {
     const { item, records, boundary } = this.ownedSkill(id, skillId, { verify });
-    removeSkillFolder(boundary, item.path, item);
+    worded(
+      () => removeSkillFolder(boundary, item.path, item),
+      serverMessages.extensions.skillRemoveFailed,
+    );
     writePrivate(
       this.file,
       records.filter((record) => record.id !== skillId),

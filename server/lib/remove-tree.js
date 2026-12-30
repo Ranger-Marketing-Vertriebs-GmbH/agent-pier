@@ -14,11 +14,16 @@ import { escaped, openUpFolder } from "./held-folder.js";
 // So many entries are handled before the event loop gets a turn (removeTree).
 const TURN = 256;
 
+// A record may hold a rounded number: an inode above 2^53 is then compared as rounded.
+const same = (found, wanted) =>
+  typeof wanted === "number"
+    ? Number(found) === wanted
+    : String(found) === String(wanted);
+
 /** Refuses (ESTALE) any other folder than the one `expect` ({ dev, ino }) names. */
 function confirm(stat, expect) {
   if (!expect) return;
-  if (String(stat.dev) === String(expect.dev) && String(stat.ino) === String(expect.ino))
-    return;
+  if (same(stat.dev, expect.dev) && same(stat.ino, expect.ino)) return;
   throw Object.assign(new Error("Another folder took its place."), { code: "ESTALE" });
 }
 

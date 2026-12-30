@@ -267,7 +267,9 @@ export class NativeSessionBinding {
       if (!validId(id)) return;
       this.discardShared(id);
       await removeTree(this.directory, id);
-    } catch {}
+    } catch (error) {
+      console.error(`The files of session ${id} could not be removed:`, error.message);
+    }
   }
 }
 // These Claude Code events only report activity; they carry no new identity.
