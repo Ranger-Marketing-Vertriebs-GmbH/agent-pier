@@ -520,8 +520,7 @@ unless noted:
   new release; after updating, stop it and start a new one
   ([details](sandbox.md#sandboxed-sessions-across-updates)).
 - **Managed Claude accounts in a sandbox** now read the extension folders shared
-  with `~/.claude` (`skills`, `agents`, `commands`, `plugins`; read-only) and write
-  `~/.claude/plugins/data`. Sandbox profiles need no entry for `~/.claude` for the
+  with `~/.claude` (`skills`, `agents`, `commands`, `plugins`; read-only). Sandbox profiles need no entry for `~/.claude` for the
   session's hooks to run.
 - **Managed Codex and OpenCode accounts in a sandbox** now read the extension folders
   shared with `~/.codex` (`skills`, `agents`, `commands`, `plugins`,

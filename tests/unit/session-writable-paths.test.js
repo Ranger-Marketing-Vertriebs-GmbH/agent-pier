@@ -3,6 +3,7 @@
 // Nothing behind such a link is changed, renamed or removed.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -82,6 +83,16 @@ for (const [tool, folder] of [
     assert.throws(() => accounts.environment(id), refused("Work", folder));
     assert.equal(mode(f.victim), 0o755);
   });
+
+test("a named pipe in place of the key file is refused at once", (t) => {
+  const f = fixture(t);
+  const accounts = f.accounts();
+  const { id } = accounts.create({ name: "Work", tool: "claude", apiKey: "k" });
+  const file = path.join(accounts.profile(id), "secret.json");
+  fs.unlinkSync(file);
+  execFileSync("mkfifo", [file]);
+  assert.throws(() => accounts.environment(id), { status: 400 });
+});
 
 test("a link on the way to a provider's folder is refused too", (t) => {
   const f = fixture(t);

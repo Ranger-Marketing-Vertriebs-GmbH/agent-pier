@@ -4,6 +4,7 @@ import path from "node:path";
 import { linkedFolderTargets } from "../linked-folders.js";
 import { ownedDirectory } from "../owned-directory.js";
 import { sessionTemporaryFolder } from "../session-temporary.js";
+import { privateFolder } from "../../../lib/storage.js";
 
 // sockaddr_un holds 104 bytes on macOS; Claude Code keeps its socket paths below that.
 const SOCKET_PATH_LIMIT = 103;
@@ -28,6 +29,67 @@ export function socketDirectories(env = {}, uid = 0) {
     : [primary, path.join("/tmp", `cc-socks-${uid}`)];
 }
 
+/** The JSON file `file`, which a session may have replaced by anything, or {}. */
+function readObject(file) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return {};
+    return JSON.parse(fs.readFileSync(fd, "utf8")) ?? {};
+  } catch {
+    return {};
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/** The names of the AgentPier plugins a launch passes with `--plugin-dir`. */
+function ownPlugins(args) {
+  const names = [];
+  for (const [index, arg] of args.entries()) {
+    if (arg !== "--plugin-dir" || !args[index + 1]) continue;
+    const { name } = readObject(
+      path.join(args[index + 1], ".claude-plugin", "plugin.json"),
+    );
+    if (/^agentpier-[a-z]+$/.test(name)) names.push(name);
+  }
+  return names;
+}
+
+/** The plugins the account's settings enable, as Claude Code identifies them. */
+function enabledPlugins(config) {
+  const listed = readObject(path.join(config, "settings.json")).enabledPlugins ?? {};
+  return Object.keys(listed).filter((id) => listed[id] && id.length <= 200);
+}
+
+/**
+ * Makes the data folder of every plugin of the launch in the shared `plugins` folder:
+ * where it exists, Claude Code runs the plugin's hooks without writing there. Returns the
+ * grants for AgentPier's own (Claude Code names a `--plugin-dir` plugin `<name>@inline`).
+ */
+function pluginDataGrants(plugins, args, env) {
+  const data = path.join(plugins, "data");
+  const make = (id) => privateFolder(path.join(data, id.replace(/[^a-zA-Z0-9_-]/g, "-")));
+  const grants = [];
+  try {
+    fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+    if (!fs.lstatSync(data).isDirectory()) return grants;
+  } catch {
+    return grants;
+  }
+  const own = ownPlugins(args).map((name) => `${name}@inline`);
+  for (const id of [...own, ...enabledPlugins(env.CLAUDE_CONFIG_DIR)])
+    try {
+      const folder = make(id);
+      if (own.includes(id)) grants.push({ access: "allow", path: folder });
+    } catch {
+      // Left to the CLI, which reports the hook it could not run.
+    }
+  return grants;
+}
+
 /**
  * A managed account's `skills`, `agents`, `commands` and `plugins` are links into
  * the CLI's own profile (`~/.claude`), which the account folder's grant does not
@@ -36,12 +98,13 @@ export function socketDirectories(env = {}, uid = 0) {
  * a plugin's hook, AgentPier's own `--plugin-dir` plugins included ("hook error:
  * EPERM mkdir …/plugins/data").
  *
- * Granted are the four folders read-only and `plugins/data` read-write, never the
- * profile itself (settings, history, login). The plugin code stays read-only: an
- * unsandboxed session runs it too. Only a link that points where AgentPier points it
- * counts (linkedFolderTargets).
+ * Granted are the four folders read-only, never the profile itself (settings, history,
+ * login): an unsandboxed session, of any account and the user's own CLI, runs what is in
+ * them, the data folders included. Only the data folders of the launch's own AgentPier
+ * plugins are writable; those plugins keep nothing there. Only a link that points where
+ * AgentPier points it counts (linkedFolderTargets).
  */
-export function sharedFolderGrants(env = {}) {
+export function sharedFolderGrants({ args = [], env = {} } = {}) {
   if (!env.CLAUDE_CONFIG_DIR || !env.HOME) return [];
   const grants = [];
   for (const target of linkedFolderTargets({
@@ -50,14 +113,7 @@ export function sharedFolderGrants(env = {}) {
   })) {
     grants.push({ access: "read", path: target.path });
     if (target.name !== "plugins") continue;
-    try {
-      // Created here: a grant on a missing path would be a single file's.
-      const data = path.join(target.path, "data");
-      fs.mkdirSync(data, { recursive: true, mode: 0o700 });
-      if (fs.lstatSync(data).isDirectory()) grants.push({ access: "allow", path: data });
-    } catch {
-      // Left to the CLI, which reports the hook it could not run.
-    }
+    grants.push(...pluginDataGrants(target.path, args, env));
   }
   return grants;
 }
@@ -83,7 +139,7 @@ export async function sandboxLaunch(
       .map((directory) => ensure(directory, uid))
       .filter(Boolean)
       .map((directory) => ({ access: "socket-dir-bind", path: directory })),
-    ...sharedFolderGrants(launch.env),
+    ...sharedFolderGrants(launch),
   ];
   const unpack = await sessionTemporaryFolder(launch.env, uid);
   if (!grants.length && !unpack) return launch;
