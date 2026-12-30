@@ -249,7 +249,9 @@ export async function applicationFixture(t, overrides = {}) {
         throw new Error("Fixture requests must target their own application origin.");
       }
       return fetch(target, {
-        signal: AbortSignal.timeout(10000),
+        // The application runs in this process: while the whole suite writes, one file
+        // system call can hold both up for seconds.
+        signal: AbortSignal.timeout(30000),
         ...options,
         method,
         headers: {
