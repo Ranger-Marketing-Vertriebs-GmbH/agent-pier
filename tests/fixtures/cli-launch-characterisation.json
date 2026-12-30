@@ -139,6 +139,7 @@
       "command": "<root>/fixture-bin/claude",
       "args": [],
       "env": {
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "HOME": "<root>",
         "PATH_added": [
           "<root>/data/clis/codex/bin",
@@ -152,6 +153,7 @@
       "command": "<root>/fixture-bin/claude",
       "args": ["--permission-mode", "auto"],
       "env": {
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "HOME": "<root>",
         "PATH_added": [
           "<root>/data/clis/codex/bin",
@@ -165,6 +167,7 @@
       "command": "<root>/fixture-bin/claude",
       "args": ["--dangerously-skip-permissions"],
       "env": {
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "HOME": "<root>",
         "PATH_added": [
           "<root>/data/clis/codex/bin",
@@ -178,6 +181,7 @@
       "command": "<root>/fixture-bin/claude",
       "args": [],
       "env": {
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "HOME": "<root>",
@@ -193,6 +197,7 @@
       "command": "<root>/fixture-bin/claude",
       "args": ["--permission-mode", "auto"],
       "env": {
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "HOME": "<root>",
@@ -208,6 +213,7 @@
       "command": "<root>/fixture-bin/claude",
       "args": ["--dangerously-skip-permissions"],
       "env": {
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "HOME": "<root>",
@@ -223,6 +229,7 @@
       "command": "<root>/fixture-bin/claude",
       "args": [],
       "env": {
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "HOME": "<root>",
@@ -239,6 +246,7 @@
       "args": [],
       "env": {
         "ANTHROPIC_API_KEY": "fixture-key",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "HOME": "<root>",
@@ -255,6 +263,7 @@
       "args": ["--permission-mode", "auto"],
       "env": {
         "ANTHROPIC_API_KEY": "fixture-key",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "HOME": "<root>",
@@ -271,6 +280,7 @@
       "args": ["--dangerously-skip-permissions"],
       "env": {
         "ANTHROPIC_API_KEY": "fixture-key",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "<root>/data/profiles/<account>/claude",
         "HOME": "<root>",
@@ -528,6 +538,7 @@
         "ANTHROPIC_DEFAULT_OPUS_MODEL": "anthropic/claude-sonnet-4.6[1m]",
         "ANTHROPIC_DEFAULT_SONNET_MODEL": "anthropic/claude-sonnet-4.6[1m]",
         "ANTHROPIC_MODEL": "anthropic/claude-sonnet-4.6[1m]",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000",
         "CLAUDE_CODE_SUBAGENT_MODEL": "anthropic/claude-sonnet-4.6[1m]",
@@ -556,6 +567,7 @@
         "ANTHROPIC_DEFAULT_OPUS_MODEL": "glm-5.3",
         "ANTHROPIC_DEFAULT_SONNET_MODEL": "glm-5.3",
         "ANTHROPIC_MODEL": "glm-5.3",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "1000000",
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000",
         "CLAUDE_CODE_SUBAGENT_MODEL": "glm-5.3",
@@ -584,6 +596,7 @@
         "ANTHROPIC_DEFAULT_OPUS_MODEL": "glm-5.3",
         "ANTHROPIC_DEFAULT_SONNET_MODEL": "glm-5.3",
         "ANTHROPIC_MODEL": "glm-5.3",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "1000000",
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000",
         "CLAUDE_CODE_SUBAGENT_MODEL": "glm-5.3",
@@ -738,6 +751,7 @@
         "ANTHROPIC_DEFAULT_OPUS_MODEL": "qwen3",
         "ANTHROPIC_DEFAULT_SONNET_MODEL": "qwen3",
         "ANTHROPIC_MODEL": "qwen3",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
         "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "32768",
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8192",
@@ -767,6 +781,7 @@
         "ANTHROPIC_DEFAULT_OPUS_MODEL": "llama",
         "ANTHROPIC_DEFAULT_SONNET_MODEL": "llama",
         "ANTHROPIC_MODEL": "llama",
+        "BUN_TMPDIR": "<root>/data/bun-unpack",
         "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
         "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "65536",
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "16384",
