@@ -15,9 +15,28 @@ import {
 } from "../../application/request-input-guard.js";
 
 /** Journal intents written before bytes that their guard may still refuse. */
-export const intents = new Set(["paste-intent", "text-intent", "submit-intent"]);
+export const intents = new Set([
+  "server-intent",
+  "paste-intent",
+  "text-intent",
+  "submit-intent",
+]);
+// Receipts a native acceptance event may still confirm.
+export const confirmable = new Set(["handed-off", "uncertain"]);
+/** Turn a handed-off or uncertain receipt into accepted; false when it is not. */
+export function confirm(receipt, outcome) {
+  if (!confirmable.has(receipt.status) || receipt.dismissedAt) return false;
+  receipt.status = "accepted";
+  receipt.acceptedAt = Date.now();
+  if (outcome.queued !== undefined) receipt.queued = outcome.queued;
+  delete receipt.reason;
+  delete receipt.waiting;
+  return true;
+}
+
 /** The last proven phase when an intent's guard refused before writing. */
 export const provenPhase = {
+  "server-intent": "reserved",
   "paste-intent": "reserved",
   "text-intent": "images-pasted",
   "submit-intent": "pasted",
@@ -268,7 +287,8 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
     let code;
     let proof;
     try {
-      await tx.write(normalized, {
+      const sent = await tx.write(normalized, {
+        direct: (prompt) => delivery.direct(id, tx, receipt, prompt),
         beforeImage: () => requireCurrentChatInput(delivery.requests, id),
         onProof: (value) => (proof = value),
         submitOnly,
@@ -298,6 +318,7 @@ export async function recoverDelivery(delivery, id, deliveryId, body) {
         onNotice: noticeRecorder(receipt),
       });
       receipt.status = "handed-off";
+      if (sent?.direct) confirm(receipt, {});
     } catch (error) {
       code = deliveryReason(error);
       if (!enterMaySent(receipt)) delivery.withdrawAcceptance(id, file, receipt);

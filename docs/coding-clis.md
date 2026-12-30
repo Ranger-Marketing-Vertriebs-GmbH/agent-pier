@@ -346,6 +346,10 @@ member is used.
   (`{ state: "empty" | "draft", rows }`, `{ state: "dialog" }` or
   `{ state: "unknown" }`) for CLIs without image chips (Codex, OpenCode); `undefined`
   reads as unknown.
+- `shownPrompt?(raw)`: `{ agent, model }` named below a prompt box, also one
+  `promptState` cannot read, or null without one; with an `agent`, the open
+  conversation's own server can take a chat message instead (OpenCode only, see
+  [native chat delivery](native-chat-delivery.md#when-the-prompt-box-cannot-be-read)).
 - `promptProof?(rows, text)`: whether the draft rows show `text` in another form than its
   lines (Codex joins wrapped rows).
 - `blockingScreen?(raw, { cwd, started, session })`: a screen that holds chat input as a

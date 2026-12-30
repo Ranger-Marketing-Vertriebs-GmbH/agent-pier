@@ -3,6 +3,9 @@
 // dispatch here.
 import { clean, unknownComposer } from "../tui-screen.js";
 
+/** The top of the start screen's logo, whose two halves a narrow terminal stacks. */
+const LOGO = /█▀▀█ █▀▀█ █▀▀█ █▀▀▄/;
+
 /** The text a row draws after its bar in one style, the default or the theme's. */
 const barText = (row) =>
   /┃(?:\x1b\[[\d;]*m)* {2}(?:\x1b\[[\d;]*m)*([^\x1b]*)/.exec(row)?.[1].trimEnd() ?? "";
@@ -163,6 +166,23 @@ export function promptState({ raw, pane }) {
     pane.cursorX === indent.length + 3 &&
     (!content[0] || placeholderShown(rows[top], rows[bottom + 2]));
   return { state: placeholder ? "empty" : "draft", rows: content };
+}
+
+/**
+ * What the line below the prompt box names, `{ agent, model }`, or null without a prompt
+ * box. Also read where the theme gives the box no edge. `agent` is null when a narrow
+ * terminal leaves it out, and on the start screen: a prompt there opens a conversation
+ * the server does not know yet.
+ */
+export function shownPrompt(raw) {
+  const lines = raw.split("\n").map(clean);
+  const row = lines.findLastIndex((line) => /^ *┃/.test(line));
+  const [, indent, label] = /^( *)┃ +(\S.*)$/.exec(lines[row] ?? "") ?? [];
+  if (!label || lines[row - 1].slice(0, indent.length + 4).trim() !== "┃") return null;
+  const home = /\+ New session\b/.test(lines[0]) || lines.some((line) => LOGO.test(line));
+  // A wide terminal has a sidebar to the right.
+  const [, agent, model] = /^(.+?) · (.+)$/.exec(label.split(/ {3,}/)[0].trim()) ?? [];
+  return { agent: (!home && agent) || null, model: model ?? null };
 }
 
 /**

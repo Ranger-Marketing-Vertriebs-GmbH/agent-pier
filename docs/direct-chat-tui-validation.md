@@ -424,7 +424,8 @@ stays `draft foo[Image #1] [Image #2]`. While only the chips are in the prompt,
 receipts report `pasted: "images"` and the reason and cancel wording name the
 images instead of the message. The journal
 records `paste-intent`, `images-pasted`, `text-intent`, `pasted`,
-`submit-intent` and `submitted`; a guard refusing `text-intent` restores
+`submit-intent` and `submitted`; OpenCode's API path records `server-intent`
+instead of the first five; a guard refusing `text-intent` restores
 `images-pasted`. A question between the two pastes holds the message with its
 chips in the prompt (`waiting: "dialog"`, job mode `text`); afterwards only the
 text follows, and only into the prompt seen after the chips (the prompt proof),

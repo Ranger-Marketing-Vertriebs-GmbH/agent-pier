@@ -12,6 +12,7 @@ import {
   inputHash,
   nativeInputQueue,
 } from "../../server/features/chat/native-input-queue.js";
+import { cliDriver } from "../../server/features/clis/drivers.js";
 import { unconfirmedCommand } from "../../server/features/chat/delivery-commands.js";
 
 const read = (file) =>
@@ -106,9 +107,24 @@ test("the placeholder of an empty composer reads as empty in every theme colour"
   assert.equal(inspectChatComposer("opencode", typed, pane).state, "unknown");
 });
 
-// The chat never blocks: an unreadable composer is waited for only while the CLI may
-// still be starting. A dialog AgentPier does see keeps holding the message.
-test("an unreadable composer holds a young pane, then takes the message with a notice", async () => {
+test("the line below the prompt box names agent and model, not on the start screen", () => {
+  const themed = read("tui-input/opencode-themes.json").frames;
+  const { shownPrompt } = cliDriver("opencode").tui;
+  const shown = (name) => shownPrompt(themed[name].raw);
+  for (const name of ["lucent-orng-idle", "gruvbox-idle"]) {
+    const { agent, model } = shown(name);
+    assert.equal(agent, "Build", name);
+    assert.match(model, /^Spike/, name);
+  }
+  for (const name of ["gruvbox-home", "gruvbox-light-home", "github-light-home"])
+    assert.equal(shown(name).agent, null, name);
+  assert.equal(shownPrompt("Starting\n\n"), null);
+  assert.equal(shownPrompt(frames.permission.raw), null);
+});
+
+// The chat never blocks: a message waits only until the CLI draws a prompt box. A
+// dialog AgentPier does see keeps holding it.
+test("an unreadable composer takes the message with a notice once it is drawn", async () => {
   const themed = read("tui-input/opencode-themes.json").frames;
   const notices = [];
   const frame = (name, age) => ({ ...themed[name], paneStartedAt: Date.now() - age });
@@ -121,11 +137,10 @@ test("an unreadable composer holds a young pane, then takes the message with a n
       notice: async (code) => notices.push(code),
     });
   const guard = input("lucent-orng-idle");
-  await assert.rejects(guard.prepare(frame("lucent-orng-idle", 1000)), {
-    code: "CHAT_CLI_STARTING",
-  });
+  const blank = (age) => ({ ...frame("lucent-orng-idle", age), raw: "\n".repeat(34) });
+  await assert.rejects(guard.prepare(blank(1000)), { code: "CHAT_CLI_STARTING" });
   assert.deepEqual(notices, []);
-  await guard.prepare(frame("lucent-orng-idle", 121_000));
+  await guard.prepare(frame("lucent-orng-idle", 1000));
   assert.deepEqual(notices, ["CHAT_PROMPT_UNREADABLE"]);
   assert.equal(guard.pastePrefix(), "");
   await guard.beforeSubmit();

@@ -30,7 +30,7 @@ export function nativeFreshInput({
   // seconds on first start. Until then an unreadable screen means "starting".
   const startupMs = timing.startupMs ?? 120_000;
   const stateOf = (fresh) => nativePromptState(tool, fresh);
-  const promptProof = isCodingCli(tool) ? cliDriver(tool).tui.promptProof : undefined;
+  const { promptProof, shownPrompt } = isCodingCli(tool) ? cliDriver(tool).tui : {};
   const assertOpen = (fresh) => {
     const state = stateOf(fresh);
     if (state.state === "dialog") throw composerProblem("CHAT_DIALOG_NOT_CLOSED");
@@ -52,9 +52,11 @@ export function nativeFreshInput({
     async prepare(fresh) {
       const deadline = performance.now() + timeoutMs;
       let state = assertOpen(fresh);
-      // Nothing was written yet: the delivery holds the message and retries.
+      // Nothing was written yet: the delivery holds the message and retries. A prompt
+      // box is there as soon as the screen names what is below it.
       if (
         state.state === "unknown" &&
+        !shownPrompt?.(fresh.raw) &&
         Number.isFinite(fresh.paneStartedAt) &&
         Date.now() - fresh.paneStartedAt < startupMs
       )

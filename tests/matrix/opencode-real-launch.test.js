@@ -357,7 +357,7 @@ test("a session launched with AgentPier's inline configuration runs its model", 
 });
 
 /** An app whose OpenCode sessions run the scripted model; `userConfig` is the account's. */
-async function relayApp(t, opencode, userConfig) {
+async function relayApp(t, opencode, userConfig, { theme } = {}) {
   const f = await applicationFixture(t);
   const app = f.application;
   const command = app.accounts.command.bind(app.accounts);
@@ -370,6 +370,8 @@ async function relayApp(t, opencode, userConfig) {
     Object.assign(launch.env, { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT });
     launch.env.OPENCODE_DISABLE_AUTOUPDATE = "true";
     launch.env.OPENCODE_DISABLE_MODELS_FETCH = "true";
+    if (theme)
+      launch.env.OPENCODE_CLI_CONFIG_CONTENT = JSON.stringify({ theme: { name: theme } });
     if (userConfig) {
       assert.ok(launch.env.XDG_CONFIG_HOME.startsWith(f.dataDir));
       const folder = path.join(launch.env.XDG_CONFIG_HOME, "opencode");
@@ -539,6 +541,101 @@ test("a permission and a question are answered in the chat", async (t) => {
     () => "the subagent's file",
   );
   await s.idle();
+});
+
+// The theme draws no edge below its prompt box, so AgentPier cannot read a draft there.
+test("a chat message under an unreadable theme goes to the open conversation at once", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await relayApp(t, opencode, undefined, { theme: "lucent-orng" });
+  const s = await f.start("default");
+  const { session } = s;
+  const target = `${f.app.sessions.target(session.id)}:0.0`;
+  const type = (...keys) => f.app.sessions.tmux(["send-keys", "-t", target, ...keys]);
+  const shows = (text) =>
+    until(
+      async () => (await s.screen()).includes(text),
+      async () => `"${text}"; the pane shows:\n${await s.screen()}`,
+    );
+  const deliveryScope = JSON.stringify([
+    session.id,
+    session.accountId,
+    session.tool,
+    session.createdAt || null,
+  ]);
+  const endpoint = `/api/sessions/${session.id}/input`;
+  const send = async (text) => {
+    const started = Date.now();
+    const body = { deliveryId: randomUUID(), deliveryScope, text, submit: true };
+    const sent = await f.request(endpoint, { method: "POST", body });
+    assert.equal(sent.status, 200, await sent.clone().text());
+    assert.ok(Date.now() - started < 10000, "no wait");
+    return sent.json();
+  };
+  const users = async (id = s.id) =>
+    (await s.client.get(`/api/session/${id}/message?limit=50&order=asc`)).data.filter(
+      ({ type }) => type === "user",
+    );
+
+  // A draft in the terminal stays, and the agent picked there is the one that runs.
+  await type("-l", "typed draft");
+  await shows("typed draft");
+  await type("BTab");
+  await shows("Plan · Spike");
+  const text = "from the chat\n\n\tindented";
+  const first = await send(text);
+  assert.deepEqual([first.status, first.notices], ["accepted", undefined]);
+  await shows("from the chat");
+  await s.idle();
+  assert.deepEqual(
+    (await users()).map((message) => message.text),
+    [text],
+  );
+  assert.equal((await s.client.get(`/api/session/${s.id}`)).data.agent, "plan");
+  await shows("typed draft");
+
+  // While a turn runs it is taken in order; an image arrives as one.
+  assert.equal((await send("SLOW work")).status, "accepted");
+  const image = path.join(f.project, "a pixel.png");
+  fs.writeFileSync(
+    image,
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+  assert.equal((await send(`${image}\nlook`)).status, "accepted");
+  await until(
+    async () => (await users()).length === 3,
+    async () => JSON.stringify(await users()),
+  );
+  await s.idle();
+  const [, slow, looked] = await users();
+  assert.deepEqual([slow.text, looked.text], ["SLOW work", "[Image 1] look"]);
+  assert.equal(looked.files[0].mime, "image/png");
+
+  // Commands are the terminal's, and so is what follows on its start screen.
+  await type("C-u");
+  await until(
+    async () => !(await s.screen()).includes("typed draft"),
+    () => "the draft to go",
+  );
+  await send("/new");
+  await shows("+ New session");
+  const third = await send("a new topic");
+  assert.deepEqual(third.notices, ["CHAT_PROMPT_UNREADABLE"]);
+  const second = await until(
+    async () => {
+      const { id } = await f.app.bindings.resolve(session);
+      return id !== s.id && id;
+    },
+    async () => `the new conversation; the pane shows:\n${await s.screen()}`,
+  );
+  assert.deepEqual(
+    (await users(second)).map((message) => message.text),
+    ["a new topic"],
+  );
+  assert.equal((await users()).length, 3);
 });
 
 test("the user's own rules decide in the default mode", async (t) => {
