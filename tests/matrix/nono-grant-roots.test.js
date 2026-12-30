@@ -10,6 +10,7 @@ import {
   NonoSandbox,
   wrapWithNono,
 } from "../../server/features/nono/nono-launch.js";
+import { socketDirectories } from "../../server/features/clis/claude/sandbox.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
 
 /**
@@ -226,9 +227,13 @@ test(
   options,
   async (t) => {
     const f = fixture(t);
-    // Short: Claude Code uses the host's shared /tmp/cc-socks-<uid> for a long one.
-    const tmp = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
+    // Claude Code uses the host's shared /tmp/cc-socks-<uid> for a long path: a short
+    // one on macOS. On Linux nono makes /tmp writable, where nothing keeps the folder
+    // in place (docs/sandbox.md), so it stays in the checkout, if that is short enough.
+    const tmp = darwin ? fs.realpathSync(fs.mkdtempSync("/tmp/apcs-")) : f.at("tmp");
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    if (socketDirectories({ CLAUDE_CODE_TMPDIR: tmp }).length > 1)
+      return t.skip("the checkout's path is too long for a socket");
     const sockets = path.join(tmp, "cc-socks");
     const launchOf = (...args) => {
       const launch = f.launchOf(...args);
