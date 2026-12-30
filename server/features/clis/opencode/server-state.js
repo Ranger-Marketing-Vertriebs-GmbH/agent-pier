@@ -5,6 +5,13 @@
 const URL_SHAPE = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/;
 const PASSWORD = /^[0-9a-f]{64}$/;
 
+/**
+ * The shape of an OpenCode session id: 26 letters and digits after `ses_`, both in
+ * those 2.7.0 makes and in the one a launch pins (binding.js). Only such an id goes
+ * into a route of the server or on to the browser.
+ */
+export const SESSION_ID = /^ses_[A-Za-z0-9]{1,96}$/;
+
 /** The validated state of a `server` push, or null when it is none. */
 export function serverStateValue({ url, password, pid }) {
   if (typeof url !== "string" || typeof password !== "string") return null;

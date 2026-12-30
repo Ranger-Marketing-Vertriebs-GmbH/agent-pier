@@ -390,6 +390,23 @@ test("Codex and OpenCode shell requests use the same defaults and rules", async 
   });
   await approvals.remember(opencode, "project", session);
   assert.equal(approvals.rules.length, 1);
+  // Without a tool it covers nothing, also for a CLI that never renamed its shell tool.
+  const [stored] = approvals.rules;
+  for (const [cli, request] of [
+    ["opencode", once()],
+    [
+      "codex",
+      {
+        ...codex,
+        source: "codex",
+        subject: { ...codex.subject, command: "rm -rf dist" },
+      },
+    ],
+  ]) {
+    approvals.rules = [{ ...stored, cli, tool: undefined }];
+    assert.equal(await approvals.prepare(request, session), null, cli);
+  }
+  approvals.rules = [stored];
   const other = { ...once(), subject: { tool: "edit", command: "rm -rf dist" } };
   assert.equal(await approvals.prepare(other, session), null);
   // The same program under another CLI is not covered.

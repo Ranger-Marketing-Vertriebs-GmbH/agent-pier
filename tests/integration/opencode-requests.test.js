@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { requestCopy } from "../../server/lib/i18n/de/requests.js";
 import { RequestApprovals } from "../../server/features/requests/request-approvals.js";
 import { followOpenCode } from "../../server/features/requests/opencode-events.js";
 import {
@@ -166,7 +165,8 @@ test("a shell permission carries the whole command of its call", async (t) => {
   assert.equal(view.subject.command, "cd sub; echo hi > a.txt");
   assert.equal(view.subject.cwd, undefined);
   assert.match(view.subject.description, /^echo hi > a\.txt\n/);
-  assert.match(view.subject.description, /echo \*$/);
+  // Read in both UI languages: OpenCode's own word for the answer, no sentence.
+  assert.match(view.subject.description, /\nalways:\necho \*$/);
   assert.deepEqual(
     view.options.map(({ id, labelKey, scope }) => [id, labelKey, scope]),
     [
@@ -253,9 +253,9 @@ test("a command too long for the card is cut there and never answered by a rule"
   assert.equal(subject.command, undefined);
   assert.ok(subject.description.length < 32000);
   assert.ok(subject.description.includes(`/fake/project/sub\n${command.slice(0, 9000)}`));
-  assert.ok(subject.description.includes(requestCopy.truncated(40000)));
+  assert.ok(subject.description.includes("\n[… 40000 chars]"));
   // Resources, input and patterns say it too.
-  assert.equal(subject.description.split(requestCopy.truncated(50000)).length, 3);
+  assert.equal(subject.description.split("\n[… 50000 chars]").length, 3);
   assert.ok(view.options.some(({ id }) => id === "always"));
 
   // One that fits is shown whole; for another machine the description is bounded too.
@@ -273,7 +273,7 @@ test("a command too long for the card is cut there and never answered by a rule"
   }
   assert.equal(views.per_2.command.length, 32000);
   assert.equal(views.per_3.command, undefined);
-  assert.ok(views.per_3.description.includes(requestCopy.truncated(50000)));
+  assert.ok(views.per_3.description.includes("\n[… 50000 chars]"));
   assert.match(views.per_3.description, /z{9000}/);
   assert.equal(views.per_4.command, undefined);
   assert.match(views.per_4.description, /echo a␀b/);
@@ -560,6 +560,18 @@ test("an event that follows the answer does not ask again", async (t) => {
   f.ask(permission("per_2"));
   await f.published("per_2");
   assert.ok(!f.requests.has("per_1"));
+});
+
+test("the ended requests that are remembered are bounded", async (t) => {
+  const f = await follow(t);
+  const replied = (requestID) =>
+    f.server.emit("permission.replied", { sessionID: OWN, requestID, reply: "once" });
+  replied("per_first");
+  for (let i = 0; i < 300; i++) replied(`per_later${i}`);
+  f.ask(permission("per_later299"));
+  f.ask(permission("per_first"));
+  await f.published("per_first");
+  assert.ok(!f.requests.has("per_later299"));
 });
 
 test("a subagent's request reaches the chat; a foreign session's does not", async (t) => {

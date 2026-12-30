@@ -16,9 +16,6 @@ export const requestCopy = {
   planAcceptEdits: "Approve plan and auto-accept edits",
   planApprove: "Approve plan and review each edit",
   planKeep: "Keep planning",
-  alwaysRules:
-    "When always allowed, these patterns apply across the project from then on:",
-  truncated: (count) => `… truncated, ${count} characters in total`,
   cancel: "Cancel",
   unsupported: "Native requests require a supported CLI version.",
   approval: "Permission requested",

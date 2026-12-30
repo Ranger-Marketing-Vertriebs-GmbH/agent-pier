@@ -21,9 +21,11 @@ test("totals and cost come from the session and its subagents' sessions", async 
     ...usage(0.75, 1000, 200, 50, 4000, 100),
     time: { created: 1, updated: 1759312800000 },
   });
-  f.add(child("ses_child_a", usage(0.25, 100, 20, 5, 400, 10)));
-  f.add(child("ses_child_b", usage(0.05, 10, 2, 0, 40, 1)));
+  f.add(child("ses_childa", usage(0.25, 100, 20, 5, 400, 10)));
+  f.add(child("ses_childb", usage(0.05, 10, 2, 0, 40, 1)));
   f.add(child("ses_other", usage(9, 9, 9, 9, 9, 9), "ses_unrelated"));
+  // No id OpenCode gives out (SESSION_ID): not read, as the events ignore it.
+  f.add(child("ses_a-b", usage(9, 9, 9, 9, 9, 9)));
   const page = await f.history.readPage(f.session, NATIVE);
   const { totals } = page.observability;
   assert.deepEqual(
@@ -88,11 +90,11 @@ test("only the first page has totals", async (t) => {
 test("unusable counts leave totals unknown and a subagent without them unavailable", async (t) => {
   const f = await openCodeHistory(t);
   f.add({ cost: null, tokens: null }, [user("ask")]);
-  f.add(child("ses_child_a", usage(0.25, 100, 20, 5, 400, 10)));
-  f.add(child("ses_child_b", { cost: null, tokens: "many" }));
+  f.add(child("ses_childa", usage(0.25, 100, 20, 5, 400, 10)));
+  f.add(child("ses_childb", { cost: null, tokens: "many" }));
   const page = await f.history.readPage(f.session, NATIVE);
   assert.equal(page.messages.length, 1);
   assert.equal(page.observability.totals, null);
-  assert.deepEqual(Object.keys(page.observability.subagentUsage.agents), ["ses_child_a"]);
+  assert.deepEqual(Object.keys(page.observability.subagentUsage.agents), ["ses_childa"]);
   assert.equal(page.observability.subagentUsage.unavailable, 1);
 });
