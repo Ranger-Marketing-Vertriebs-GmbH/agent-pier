@@ -541,6 +541,24 @@ test("a planted link in place of Claude Code's socket folder is not granted", (t
   assert.equal(claudeSandboxLaunch(launch), launch);
 });
 
+// Owner and modes cannot tell the user's own link from one a sandboxed session made in
+// a folder its profile lets it write (docs/sandbox.md): neither is followed.
+test("Claude Code's socket folder is not granted behind a link of the user's", (t) => {
+  const { root, victim } = temporaryRoot(t);
+  const private700 = path.join(root, "own");
+  fs.mkdirSync(private700, { mode: 0o700 });
+  fs.symlinkSync(victim, path.join(private700, "tmp"));
+  const behind = (name) => ({
+    command: "/bin/claude",
+    env: { [name]: path.join(private700, "tmp") },
+  });
+  for (const name of ["CLAUDE_CODE_TMPDIR", "XDG_RUNTIME_DIR"]) {
+    const launch = behind(name);
+    assert.equal(claudeSandboxLaunch(launch), launch, name);
+  }
+  assert.deepEqual(fs.readdirSync(victim), []);
+});
+
 test("a sandboxed OpenCode can read the CA file the operator names", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

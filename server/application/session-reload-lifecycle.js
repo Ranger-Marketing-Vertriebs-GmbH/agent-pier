@@ -16,7 +16,8 @@ import { sessionHolder } from "../features/providers/model-access.js";
 
 export function createReloadLifecycle(services) {
   async function checkData(session, accountId, list = () => services.sessions.list()) {
-    if (!cliDefinition(session.tool)?.capabilities.dataCopies) return;
+    if (!isCodingCli(session.tool)) return;
+    if (!cliDefinition(session.tool).capabilities.dataCopies) return;
     const { accounts } = services;
     const tool = services.tools().find((t) => t.id === session.tool && t.installed);
     if (!tool) return;

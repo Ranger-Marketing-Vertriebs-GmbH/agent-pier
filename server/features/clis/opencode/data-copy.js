@@ -69,7 +69,8 @@ const SYSTEM = {
 };
 
 /**
- * The refusal of an OpenCode 2 start; `inUse`: another process holds the database.
+ * The refusal of an OpenCode 2 start, or of listing or deleting the copies; `inUse`:
+ * another process holds the database.
  * An error's own message would name private paths: it goes to the server log only.
  */
 function refusal(error) {
@@ -180,16 +181,24 @@ const shown = ({ name, path: folder, bytes, createdAt }) => ({
 
 /** The finished copies of `dataDir`, newest first. */
 export function listCopies(dataDir) {
-  return records(dataDir)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map(shown);
+  try {
+    return records(dataDir)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(shown);
+  } catch (error) {
+    throw refusal(error);
+  }
 }
 
 /** Deletes the copy `name`, one `listCopies` returned. */
 export async function deleteCopy(dataDir, name) {
-  const found = records(dataDir).find((record) => record.name === name);
+  const found = listCopies(dataDir).find((copy) => copy.name === name);
   if (!found) throw problem(serverMessages.accounts.openCodeDataCopyNotFound, 404);
-  await fsp.rm(found.path, { recursive: true, force: true });
+  try {
+    await fsp.rm(found.path, { recursive: true, force: true });
+  } catch (error) {
+    throw refusal(error);
+  }
   changed();
 }
 

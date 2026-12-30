@@ -96,7 +96,8 @@ export class ExtensionsStore {
       for (const [name, entry] of Object.entries(
         mcpEntries(locations.account.tool, config.data, locations.key),
       ))
-        if (record(entry)) servers.set(name, publicMcp(name, entry, config.file));
+        if (record(entry))
+          servers.set(name, publicMcp(name, entry, config.file, locations.account.tool));
     const records = this.installed();
     const skills = [];
     const visited = new Set();

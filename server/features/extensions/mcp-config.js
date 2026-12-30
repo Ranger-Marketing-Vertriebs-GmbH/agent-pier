@@ -59,7 +59,7 @@ export function mcpUrl(value) {
     throw problem(serverMessages.extensions.mcpUrlCredentialsForbidden);
   return url.href;
 }
-export function publicMcp(name, entry, source) {
+export function publicMcp(name, entry, source, tool) {
   let origin = "";
   try {
     origin = new URL(entry.url).origin;
@@ -80,7 +80,8 @@ export function publicMcp(name, entry, source) {
         : 0,
     environmentKeys: Object.keys(entry.env || entry.environment || {}),
     headerKeys: Object.keys(entry.http_headers || entry.headers || {}),
-    enabled: entry.enabled !== false && entry.disabled !== true,
+    // Only OpenCode reads `disabled`; the other CLIs load such an entry.
+    enabled: entry.enabled !== false && !(tool === "opencode" && entry.disabled === true),
   };
 }
 export function safePath(target, boundary) {
