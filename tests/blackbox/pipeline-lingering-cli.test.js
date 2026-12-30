@@ -20,6 +20,10 @@ let prompt='';process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{
  fs.mkdirSync(path.dirname(match[0]),{recursive:true});
  fs.writeFileSync(match[0],JSON.stringify({result:'pass',summary:'Created hello.txt'}));
  if(${complete})console.log(JSON.stringify({type:'step_finish',sessionID,part:{reason:'stop',tokens:{input:5,output:2}}}));
+ // As "run --standalone": a server of its own, in a process group of its own, that
+ // lives as long as the pipe from its parent.
+ const server=require('node:child_process').spawn(process.execPath,['-e',"process.stdin.resume().on('end',()=>process.exit())"],{detached:true,stdio:['pipe','ignore','ignore']});
+ fs.writeFileSync(${JSON.stringify(`${pidFile}.server`)},String(server.pid));
  fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid));
  setInterval(()=>{},1000);
 });
@@ -67,6 +71,13 @@ async function lingeringRun(t, pipelines, complete) {
   const command = app.application.accounts.command.bind(app.application.accounts);
   app.application.accounts.command = (id, _binaries, login, mode, options) =>
     command(id, { opencode: cli }, login, mode, options);
+  // The guard of the OpenCode 1 data copy (AccountStore.prepareData).
+  const guarded = [];
+  const prepare = app.application.accounts.prepareData.bind(app.application.accounts);
+  app.application.accounts.prepareData = (id, binary, ...rest) => {
+    guarded.push([id, binary]);
+    return prepare(id, binary, ...rest);
+  };
   const profile = app.application.pipelineDefinitions.saveProfile({
     name: "Lingering stage",
     enabled: true,
@@ -93,11 +104,15 @@ async function lingeringRun(t, pipelines, complete) {
   });
   assert.equal(started.status, 201);
   const id = (await started.json()).run.id;
-  return { app, id, pidFile };
+  return { app, id, pidFile, guarded, account, cli };
 }
 
 test("a native CLI that never exits after its completed turn is stopped and the stage concludes", async (t) => {
-  const { app, id, pidFile } = await lingeringRun(t, { completionGraceMs: 300 }, true);
+  const { app, id, pidFile, guarded, account, cli } = await lingeringRun(
+    t,
+    { completionGraceMs: 300 },
+    true,
+  );
   const run = await waitFor(app, id, (r) => r.status !== "running");
   assert.equal(
     run.status,
@@ -110,6 +125,13 @@ test("a native CLI that never exits after its completed turn is stopped and the 
   assert.equal(run.executionLog[0].quiesced, true);
   const pid = Number(await fs.readFile(pidFile, "utf8"));
   assert.equal(alive(pid), false);
+  // The stage's server ends with it.
+  const server = Number(await fs.readFile(`${pidFile}.server`, "utf8"));
+  for (const end = Date.now() + 5000; alive(server) && Date.now() < end;)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(alive(server), false);
+  // The headless launch passed the data guard before the CLI ran.
+  assert.ok(guarded.some(([id, binary]) => id === account.id && binary === cli));
 });
 
 test("a timed-out turn is stopped with its exit status kept, so it can be overridden", async (t) => {

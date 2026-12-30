@@ -628,20 +628,29 @@ launch of a managed account gets `npm_config_cache=<account folder>/cache/npm`
 instead, unless the launch already names a cache. Programs the session starts inherit
 the variable, so an `npm install` the agent runs uses that cache too.
 
-**OpenCode: the temporary folder, the unpack folder and the server's port.**
+**OpenCode: a temporary folder of its own and the server's port.**
 
-- OpenCode creates `<temporary folder>/opencode` (`$TMPDIR`, else `/tmp`) at every
-  start and does not start without it. A sandboxed launch gets that folder
-  read-write. All OpenCode processes of the user share it, sandboxed or not.
-- The terminal UI unpacks its native library into Bun's temporary folder before loading
-  it ("Failed to open library" where that is not writable). A sandboxed launch of a
-  managed account gets `BUN_TMPDIR=<account folder>/cache/tmp`, unless the launch
-  already names one. Programs the session starts inherit the variable.
+- OpenCode does not start without a temporary folder it may write: it creates
+  `opencode` there and unpacks the terminal UI's native library into it. Every sandboxed
+  launch gets a new, private one (mode 700) as `TMPDIR`, inside a folder it is granted
+  already: the session's own folder `native-sessions/<session id>/tmp-…`, which no other
+  session may write. Earlier ones are removed at the next launch, and with the session.
+  The shared temporary folders (`$TMPDIR`, `/tmp`) are not granted for OpenCode:
+  whoever can write them could plant a link, and a grant would follow it. No folder is
+  shared between sessions, accounts or with an unsandboxed OpenCode. Programs the
+  session starts inherit `TMPDIR`. The path is long (below AgentPier's data directory),
+  so a program that binds a Unix socket below `TMPDIR` can exceed the system's limit
+  of about 100 bytes and fail.
+- A profile that reads only the system folders also needs `/dev/null` writable, or
+  OpenCode cannot start its processes ("spawn EPERM").
 - A session is a private `opencode serve` on loopback, and its terminal UI and
   AgentPier's launch wrapper connect to it. A sandboxed launch names a random port
   between 20000 and 29999 (`AGENTPIER_OPENCODE_PORT`) and opens it (`--open-port`), so
-  that a profile that blocks the network does not block the session itself. Such a
-  profile must still allow the way to the model provider. Server, terminal UI, tools and
+  that a profile that blocks the network does not block the session itself. The flag
+  opens that one loopback port, which the session's own server holds while the session
+  runs: the port is checked free just before the launch, a taken one is tried once
+  more, and only then another port, which a blocked network denies (reload the session
+  then). Such a profile must still allow the way to the model provider. Server, terminal UI, tools and
   MCP servers all run inside the sandbox; a session never uses OpenCode's per-user
   background service.
 
@@ -655,11 +664,14 @@ model provider, in a disposable AgentPier whose home and temporary folders lie w
 the profile reads nothing, with a profile that reads only the system folders and with
 nono's built-in `default` profile: the TUI starts, the AgentBus, project memory,
 session tools and SSH MCP servers connect, the agent's shell commands run through
-AgentPier's wrapper without the server password, the inline configuration and the
-request variables, the request folder is readable and not writable, and stopping the
-session leaves no process. A headless `opencode run --standalone` under nono runs its
+AgentPier's wrapper without the server password, the inline configuration, the
+provider key and the request and binding variables (the session's secrets file stays
+readable: it holds the secrets assigned to that session), the request folder is readable and not writable, and stopping the
+session leaves no process and no listening port. A headless `opencode run --standalone` under nono runs its
 tools; it fails under a profile that blocks the network (pipeline stages are never
-sandboxed). `tests/matrix/nono-opencode-needs.test.js` runs the grants and a whole
+sandboxed; they also run without AgentPier's shell wrapper, so a stage's shell sees the
+inline configuration, with the MCP bearer tokens of its own tools, and the stage
+account's provider key, as it did with OpenCode 1). `tests/matrix/nono-opencode-needs.test.js` runs the grants and a whole
 session through a real nono. Not checked: nono 0.81.0 or later, Linux (Landlock), a
 signed-in provider login and its token refresh, and an OAuth login of an MCP server.
 nono's own OpenCode profile names `opencode --standalone`; AgentPier does not use

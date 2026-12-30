@@ -199,8 +199,8 @@ export function wrapWithNono({
  * What the CLI itself needs inside the sandbox, beyond AgentPier's integrations: a
  * trust store it can read, a folder it may bind its socket in (`<id>/sandbox.js`).
  */
-const cliSandboxLaunch = (tool, launch) =>
-  (isCodingCli(tool) && cliDriver(tool).sandboxLaunch?.(launch)) || launch;
+const cliSandboxLaunch = async (tool, launch) =>
+  (isCodingCli(tool) && (await cliDriver(tool).sandboxLaunch?.(launch))) || launch;
 /**
  * The last adapter of the launch chain. It rejects a sandboxed launch it cannot
  * honour instead of starting the CLI unconfined: an operator who asked for a
@@ -235,7 +235,7 @@ export class NonoSandbox {
       throw problem(serverMessages.sessions.sandboxProfileUnknown);
     if (cwd) this.onSandboxed({ cwd, profile });
     return wrapWithNono({
-      launch: this.prepareCli(tool, launch),
+      launch: await this.prepareCli(tool, launch),
       executable,
       profile,
       cwd,

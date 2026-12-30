@@ -245,11 +245,8 @@ export async function runOpenCodeLaunch(
   process.on("SIGHUP", stop);
 
   /** One attempt on a new port with a new password; `info` is null when it failed. */
-  // The first try takes the port a sandbox opened (clis/opencode/sandbox.js).
-  let opened = Number(env.AGENTPIER_OPENCODE_PORT) || 0;
-  const attempt = async (deadline) => {
-    const url = `http://127.0.0.1:${opened || (await freePort())}`;
-    opened = 0;
+  const attempt = async (deadline, port) => {
+    const url = `http://127.0.0.1:${port || (await freePort())}`;
     const password = randomBytes(32).toString("hex");
     // Server and terminal UI read the password here, never from argv.
     const serverEnv = { ...env, OPENCODE_SERVER_PASSWORD: password };
@@ -287,8 +284,11 @@ export async function runOpenCodeLaunch(
   try {
     const deadline = Date.now() + waitMs;
     let started;
+    // A sandbox opened one port (clis/opencode/sandbox.js). One taken for a moment is
+    // tried again; only the last try takes another, which a blocked network denies.
+    const opened = Number(env.AGENTPIER_OPENCODE_PORT) || 0;
     for (let left = ATTEMPTS; left > 0; left--) {
-      started = await attempt(deadline);
+      started = await attempt(deadline, left > 1 ? opened : 0);
       // Another process can take the port before the server listens on it.
       if (ending || started.info || !PORT_TAKEN.test(server.output())) break;
     }
