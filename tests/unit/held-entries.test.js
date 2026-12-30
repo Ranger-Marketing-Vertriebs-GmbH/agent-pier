@@ -16,7 +16,13 @@ const compared = (options) => {
   return { ...result, values: result.held.reduce(withEntry, options.canonical) };
 };
 const compare = (account, canonical, last = canonical, extra = {}) =>
-  compared({ account, canonical, profile: { written: entryHashes(last) }, ...extra });
+  compared({
+    account,
+    canonical,
+    profile: { written: entryHashes(last) },
+    tool: "claude",
+    ...extra,
+  });
 
 test("what only the account changed is held and stays in the account's own file", () => {
   const canonical = { mcpServers: { shared: { command: "a" }, both: { command: "b" } } };

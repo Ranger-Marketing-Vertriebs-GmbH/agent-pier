@@ -28,6 +28,8 @@ export const backupAllowlist = {
   },
 };
 export const configFiles = ["config.toml"];
+// The shared keys that hold a list; every other one holds a map.
+export const sharedLists = [];
 // The documents of the config root that profiles share (configuration.js): the file and
 // the keys that travel with it.
 export const sharedDocuments = (root) => [

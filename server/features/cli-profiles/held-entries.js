@@ -3,6 +3,7 @@
 // skills, subagents with their tools), so none of it reaches the CLI's own profile or
 // another account by itself: it is held in the account until the owner takes it over.
 import { createHash } from "node:crypto";
+import { cliDriver } from "../clis/drivers.js";
 import { publicMcp } from "../extensions/mcp-config.js";
 import { isOldServer, nestedServers } from "../extensions/mcp-section.js";
 
@@ -77,8 +78,7 @@ const withoutSecrets = (text) =>
   text.replace(/\/\/[^/\s]*@/g, "//").replace(/[?#].*$/s, "");
 
 const isList = (field, tool) =>
-  ["plugin", "tui:plugin"].includes(field) ||
-  (field === "plugins" && tool === "opencode");
+  cliDriver(tool).profileFiles.sharedLists.includes(field.replace(/^tui:/, ""));
 const hasServerMap = (section) =>
   isRecord(section?.servers) && !isOldServer(section, "servers");
 
