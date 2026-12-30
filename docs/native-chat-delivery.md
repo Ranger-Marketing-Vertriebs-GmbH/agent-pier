@@ -95,8 +95,13 @@ deduplicated, and the status clears when the native warning disappears, the
 observer disconnects, or the conversation/session/account changes.
 
 Recognition is deliberately limited to known native UI: Codex's styled warning
-cell (including wrapped lines and its model-switch dialog) and Claude's notifications below its ruled prompt.
-Claude Code assembles those from parts in an order AgentPier does not rely on, so a
+cell (including wrapped lines and its model-switch dialog) and Claude's notifications
+below its ruled prompt or on the row directly above it. That upper row is Claude Code's
+own: it draws "You've used 95% of your Fable limit · resets …" there right-aligned, cut
+with "…" in a narrow pane. AgentPier reads it only when it ends at that right edge,
+begins with the notice and does not continue transcript text, so a quoted notice in the
+conversation is not reported.
+Claude Code assembles its notices from parts in an order AgentPier does not rely on, so a
 row (or a wrapped run of rows) counts when it holds one of them: a share from 1 to
 100 on a row that names a limit, "Approaching" or "You're close to your" a limit,
 "You've hit your … limit", "… limit reached", "You've reached your … limit" and
@@ -105,8 +110,8 @@ a limit is named by usage, session, weekly, 5-hour, monthly spend, usage credit 
 model family AgentPier knows (`KNOWN_FAMILIES`), so context, time or token limits
 stay silent and a new family needs an entry there. A share without a limit name is
 not reported ("90% used · resets 3pm" alone, a form Claude Code's strings may
-produce, is left out because custom status lines show the same; to be revisited with
-a live capture). Context usage figures, subagent task rows and slash-command menu
+produce, is left out because custom status lines show the same; the notice seen in a
+live session names its limit). Context usage figures, subagent task rows and slash-command menu
 rows with their wrapped descriptions are not reported. The whole
 row is shown, including anything else Claude Code or a custom status line drew on
 it. A limit notice that Claude Code draws in the transcript or in a dialog that

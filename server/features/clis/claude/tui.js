@@ -385,15 +385,39 @@ function claudeNoticeRows(lines) {
   });
 }
 
+// Nothing but its own mark and "You've used" comes before the notice on that row.
+const claudeSlotStart = /^(?:[^\w\s]\s+)?(?:You['’]ve used\s+)?/;
+
+/**
+ * The notice on the row directly above the composer's top rule, or "" for none.
+ *
+ * Claude Code keeps that row for its own hints (effort, "Ctrl+Y to paste …",
+ * usage) and draws them right-aligned, ending two cells before the pane's edge;
+ * one that does not fit is cut with "…". The transcript ends above it, with a blank
+ * row, the spinner or the queue's send-now hint. So a row counts only when it ends
+ * at that column, begins with the notice and does not go on from transcript text:
+ * a quoted notice is left-aligned, inside a sentence or below its paragraph.
+ */
+function claudeSlotNotice(lines, top, width) {
+  const row = (lines[top - 1] || "").trimEnd();
+  if (!/^ {2}/.test(row) || row.length !== width - 2) return "";
+  const above = lines[top - 2] || "";
+  if (above.trim() && !/^[^\s❯⏺⎿] \S/.test(above) && !queueHint(above)) return "";
+  const value = row.trim();
+  const start = claudeSlotStart.exec(value)[0].length;
+  return claudeNotice.exec(value)?.index === start ? value : "";
+}
+
 /** `{ raw, pane, lines }`: the visible screen. */
 export function limitWarning({ raw, pane, lines }) {
-  // Claude 2.1.x notifications live below its ruled composer. Transcript
-  // quotes and drafts (even multiline drafts) are outside this region.
+  // Claude 2.1.x draws notices on the row above its ruled composer or below it.
+  // The transcript and drafts (even multiline drafts) are outside these regions.
   const box = claudeComposerBox(raw, pane);
   if (!box || box.clipped) return [];
   const rows = claudeNoticeRows(lines);
   const joined = (start, end) => rows.slice(start, end + 1).join(" ");
-  const warnings = new Set();
+  const slot = claudeSlotNotice(lines, box.top, pane.width);
+  const warnings = new Set(slot ? [slot] : []);
   // The first row not yet part of a reported notice.
   let floor = box.bottom + 1;
   for (let last = floor; last < rows.length; last++) {
