@@ -21,7 +21,7 @@ export const chatDeliveryCopy = {
   recoveryReadyServer:
     "Der Server der CLI hat die Nachricht möglicherweise schon. Mit Neu zustellen fragt AgentPier dort nach und sendet sie nur, wenn sie fehlt.",
   recoveryMissing:
-    "Der Server der CLI hat die Nachricht nicht. Öffne ihre Unterhaltung im Terminal und stelle sie neu zu.",
+    "Der Server der CLI hat die Nachricht nicht. Öffne ihre Unterhaltung im Terminal und stelle sie neu zu, oder hole sie als Entwurf zurück.",
   recoveryMissingQueued:
     "Der Server der CLI hat die Nachricht nicht. Andere Nachrichten warten noch auf ihre Zustellung; stelle sie danach neu zu.",
   recoveryMissingRequest:

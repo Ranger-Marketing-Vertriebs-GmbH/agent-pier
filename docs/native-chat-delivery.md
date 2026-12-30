@@ -302,9 +302,10 @@ server's event about that id confirms the message too, when the answer got lost.
 stays unclear, the message is unconfirmed and nothing is typed. **Deliver again** then asks
 the server for the id first, also after a restart of AgentPier or a reload of the session,
 and sends the message only if it is missing. It never types one the server may have. When
-the server does not have it and it cannot be sent either, the chat says so: another
-conversation is open in the terminal, a request waits for an answer, or other messages
-wait to be delivered.
+the server does not have it and it cannot be sent either, the chat says so: its
+conversation is not shown to be the open one or OpenCode refused the message (it can then
+be restored as a draft), a request waits for an answer, or other messages wait to be
+delivered.
 
 The terminal stays the way for what only it can do, at once and unread, at the cursor of
 whatever the box holds, with the notice that the prompt could not be read:

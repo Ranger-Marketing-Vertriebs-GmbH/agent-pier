@@ -1,6 +1,7 @@
 // How AgentPier reads the OpenCode 2 terminal: composer, prompt box, queued prompts and,
 // when no server report is available, activity. Pure screen parsing; the shared callers
 // dispatch here.
+import { parse } from "jsonc-parser";
 import { clean, unknownComposer } from "../tui-screen.js";
 
 /** The top of the start screen's logo, whose two halves a narrow terminal stacks. */
@@ -194,16 +195,13 @@ export function shownPrompt(raw, pane) {
  * `OPENCODE_CLI_CONFIG_CONTENT` with the terminal's title on, whatever the settings say:
  * turned off while OpenCode runs, the title would stay that of the conversation left
  * since. The user's own setting stays in `cli.json`, which this goes before. `content`
- * is what the variable held; what is no JSON object is left to OpenCode.
+ * is what the variable held, comments allowed; what is no such object is left to OpenCode.
  */
 export function titledConfig(content) {
-  let config;
-  try {
-    config = content ? JSON.parse(content) : {};
-  } catch {
+  const errors = [];
+  const config = content ? parse(content, errors, { allowTrailingComma: true }) : {};
+  if (errors.length || !config || typeof config !== "object" || Array.isArray(config))
     return content;
-  }
-  if (!config || typeof config !== "object" || Array.isArray(config)) return content;
   return JSON.stringify({ ...config, terminal: { ...config.terminal, title: true } });
 }
 

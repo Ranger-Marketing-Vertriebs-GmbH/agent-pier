@@ -13,7 +13,7 @@ import { serverMessages } from "../../../lib/i18n/de.js";
 import { removeTree } from "../../../lib/remove-tree.js";
 import { problem } from "../../../lib/storage.js";
 import { inFolder, openInside } from "../../assistants/project-open.js";
-import { isTable } from "../../chat/readonly-sqlite.js";
+import { hasColumns, isTable } from "../../chat/readonly-sqlite.js";
 import { safePath } from "../../plugins/plugin-schema.js";
 import { dataRoot } from "./profile.js";
 
@@ -118,13 +118,19 @@ export function needsCopy(dataDir) {
 
 /**
  * The folder the session `id` was started in; undefined without one. For the reload of a
- * session whose history cannot be read (yet).
+ * session whose history cannot be read (yet). A session can have written the database: a
+ * computed column is not asked, and a folder longer than any path reads as null.
  */
 export function storedFolder(env, home, id) {
   return reading(dataDirectory(env, home), (db) => {
     for (const table of ["session_v2", "session"]) {
-      if (!isTable(db, table)) continue;
-      const row = db.prepare(`SELECT directory FROM ${table} WHERE id=?`).get(id);
+      if (!isTable(db, table) || !hasColumns(db, table, ["id", "directory"])) continue;
+      const row = db
+        .prepare(
+          `SELECT CASE WHEN octet_length(directory)<=4096 THEN directory END AS directory
+           FROM ${table} WHERE id=?`,
+        )
+        .get(id);
       if (row) return row.directory;
     }
     return undefined;

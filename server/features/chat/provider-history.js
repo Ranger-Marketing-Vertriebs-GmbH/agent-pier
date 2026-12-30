@@ -135,7 +135,13 @@ export class ProviderHistory {
     if (result.old || result.busy) {
       const command = this.executable("opencode");
       // Copies data of OpenCode 1, and waits for a copy under way, which locks it.
-      await this.accounts.prepareData(session.accountId, command, env);
+      try {
+        await this.accounts.prepareData(session.accountId, command, env);
+      } catch (error) {
+        // Still locked, which may be OpenCode 2's data: no word about OpenCode 1.
+        if (result.busy && error.inUse) throw this.openCodeUnavailable();
+        throw error;
+      }
       if (result.busy) result = await stored();
       if (result.old) {
         await this.migrateOpenCode(command, env);

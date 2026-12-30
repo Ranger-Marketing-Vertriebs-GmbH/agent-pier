@@ -363,7 +363,7 @@ test("a database locked for its copy waits for that copy", async (t) => {
   assert.equal((await f.history.readPage(f.session, NATIVE)).messages.length, 1);
 });
 
-test("a database of OpenCode 2 that is locked starts no program", async (t) => {
+test("a database of OpenCode 2 that is locked starts no server", async (t) => {
   const f = await openCodeHistory(t);
   f.add({}, [user("ask")]);
   f.store();
@@ -373,7 +373,12 @@ test("a database of OpenCode 2 that is locked starts no program", async (t) => {
     return db;
   };
   const prepared = [];
-  f.history.accounts.prepareData = async (id) => prepared.push(id);
+  const { accounts } = f.history;
+  const prepareData = accounts.prepareData.bind(accounts);
+  accounts.prepareData = (id, ...rest) => {
+    prepared.push(id);
+    return prepareData(id, ...rest);
+  };
   // As when the last connection closes: it passes.
   const moment = lock();
   const reading = f.history.readPage(f.session, NATIVE);
@@ -388,7 +393,11 @@ test("a database of OpenCode 2 that is locked starts no program", async (t) => {
   kept.close();
   // Only a copy under way was waited for.
   assert.deepEqual(prepared, [f.session.accountId]);
-  assert.deepEqual(f.calls(), []);
+  // Which OpenCode this is was asked, nothing more.
+  assert.deepEqual(
+    f.calls().map(({ args }) => args),
+    [["--version"]],
+  );
 });
 
 test("bringing data up to date ends with the service", async (t) => {
