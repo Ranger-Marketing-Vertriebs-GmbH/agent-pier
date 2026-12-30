@@ -16,6 +16,7 @@ import { runOperations } from "../../scripts/operations.mjs";
 import { pruneUnpackFolder } from "../../server/features/system-status/unpack-prune.js";
 import { cliDefinition, codingCliIds } from "../../server/features/clis/catalog.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
+import { hideHostClis } from "../helpers/host-clis.js";
 
 const temporary = (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "unpack-")));
@@ -36,11 +37,12 @@ function planted(t) {
 }
 /**
  * Fake coding CLIs, each noting the BUN_TMPDIR it got: in one folder on an otherwise
- * bare PATH, or outside PATH in the folder `folderOf(id)`.
+ * bare PATH, or outside PATH in the folder `folderOf(id)`. The host's own stay hidden.
  */
 function fakeClis(t, root, folderOf) {
   const bin = path.join(root, "bin");
   const seen = path.join(root, "seen");
+  t.after(hideHostClis(root));
   for (const id of codingCliIds()) {
     const folder = folderOf?.(id) ?? bin;
     fs.mkdirSync(folder, { recursive: true });
@@ -128,33 +130,33 @@ test("the diagnostics script does the same", async (t) => {
   assert.deepEqual(ran(), expected(data));
 });
 
-test("diagnostics find the CLIs AgentPier launches outside the service PATH", async (t) => {
-  const layouts = {
-    "native installer": (root) => (id) =>
-      path.join(root, id === "opencode" ? ".opencode/bin" : ".local/bin"),
-    "own npm installation": (root, data) => (id) => path.join(data, "clis", id, "bin"),
-  };
-  for (const [name, layout] of Object.entries(layouts))
-    for (const script of [false, true]) {
+const layouts = {
+  "a native installation": (root) => (id) =>
+    path.join(root, id === "opencode" ? ".opencode/bin" : ".local/bin"),
+  "an own npm installation": (root, data) => (id) => path.join(data, "clis", id, "bin"),
+};
+for (const [name, layout] of Object.entries(layouts))
+  for (const by of ["the service", "the script"])
+    test(`diagnostics by ${by} find ${name} outside the service PATH`, async (t) => {
       const root = temporary(t);
       const data = path.join(root, "data");
       fs.mkdirSync(data, { mode: 0o700 });
       const ran = fakeClis(t, root, layout(root, data));
       const config = { dataDir: data, home: root };
-      const { checks } = script
-        ? await runOperations(["doctor"], { config, log: () => {} })
-        : await new Doctor({ ...config, ptyCheck: async () => {} }).run();
+      const { checks } =
+        by === "the script"
+          ? await runOperations(["doctor"], { config, log: () => {} })
+          : await new Doctor({ ...config, ptyCheck: async () => {} }).run();
       for (const id of codingCliIds()) {
         const check = checks.find((item) => item.id === `cli.${id}`);
         assert.deepEqual(
           [check.status, check.summaryId, check.summaryArgs],
           ["ok", "toolVersion", ["2.7.0"]],
-          `${name}: ${id}`,
+          id,
         );
       }
-      assert.deepEqual(ran(), expected(data), name);
-    }
-});
+      assert.deepEqual(ran(), expected(data));
+    });
 
 test("diagnostics leave a folder the running server may use", async (t) => {
   for (const serving of [true, false]) {
