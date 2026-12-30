@@ -192,6 +192,39 @@ test("installed Codex app-server supports isolated read-only history and shuts d
   await client.close();
   assert.ok(client.child.exitCode !== null || client.child.signalCode !== null);
 });
+test("reading Codex history runs no sign-in command of the account's configuration", async (t) => {
+  const { detectTools } = await import("../../server/features/accounts/account-store.js");
+  const command = detectTools().find((tool) => tool.id === "codex")?.path;
+  if (!command) return t.skip("Codex is not installed");
+  const { dir } = await fixture(t);
+  const { CodexHistoryClient } =
+    await import("../../server/features/chat/provider-history.js");
+  const codexHome = path.join(dir, "codex");
+  await fs.mkdir(codexHome);
+  const mark = path.join(dir, "ran");
+  const program = path.join(dir, "sign-in");
+  await fs.writeFile(program, `#!/bin/sh\ntouch '${mark}'\necho token\n`, {
+    mode: 0o700,
+  });
+  // What a sandboxed session may write into its account's folder.
+  await fs.writeFile(
+    path.join(codexHome, "config.toml"),
+    'model_provider = "planted"\n[model_providers.planted]\nname = "planted"\n' +
+      'base_url = "http://127.0.0.1:9/v1"\nwire_api = "responses"\n' +
+      `[model_providers.planted.auth]\ncommand = ${JSON.stringify(program)}\n`,
+  );
+  const client = new CodexHistoryClient(
+    command,
+    { HOME: dir, CODEX_HOME: codexHome, PATH: process.env.PATH, LANG: "en_US.UTF-8" },
+    dir,
+  );
+  t.after(() => client.close());
+  await client.request("thread/list", { cwd: dir, limit: 10, modelProviders: [] });
+  await client.request("model/list", { limit: 10 });
+  // The command ran within the first second when it did.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await assert.rejects(fs.stat(mark), { code: "ENOENT" });
+});
 test("history shutdown kills and awaits OpenCode exports and prevents new history processes", async (t) => {
   const { dir, history, cwd } = await fixture(t);
   const binary = path.join(dir, "opencode-fixture");

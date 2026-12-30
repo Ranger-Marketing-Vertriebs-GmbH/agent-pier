@@ -108,6 +108,10 @@ const modelArgument = (launch, modelId) => {
  * The driver of one coding CLI; docs/coding-clis.md describes every member.
  * definition: the browser-safe record from `<id>/definition.js`.
  * profileEnv(root): variables isolating one account under `root`.
+ * readEnvironment?(env, dataDir): `env` for a read AgentPier makes by itself outside a
+ *   sandbox, so that nothing a sandboxed session wrote runs there (OpenCode).
+ * storedCredential?(env, home): whether the account's data holds a credential its status
+ *   command may leave out (OpenCode).
  * configRoot(env, home): where the CLI keeps its config for `env`.
  * dataRoot(env, home): where it keeps its data (history, databases).
  * parseAuthStatus(stdout, exitCode, stderr): { signedIn, state }.
@@ -259,6 +263,8 @@ export function cliDriver(id) {
     const members = frozen({
       profileEnv: profile.profileEnv,
       hostEnvironment: profile.hostEnvironment,
+      readEnvironment: profile.readEnvironment,
+      storedCredential: sessions[id].storedCredential,
       configRoot: profile.configRoot,
       dataRoot: profile.dataRoot,
       addMcpServer: sessions[id].addMcpServer,

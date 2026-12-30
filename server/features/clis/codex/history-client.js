@@ -3,13 +3,19 @@ import { serverMessages } from "../../../lib/i18n/de.js";
 import { problem } from "../../../lib/storage.js";
 import { MAX_HISTORY } from "../../chat/history-files.js";
 
+// The app-server runs the sign-in command of the configured model provider as it starts,
+// and a sandboxed session may write the account's configuration. Reading history asks
+// no provider, so it names the built-in one, whose sign-in the file cannot replace.
+const BUILT_IN_PROVIDER = ["-c", 'model_provider="openai"'];
+
 /** Read-only JSON-RPC client. Never resumes a thread, submits a turn or answers approvals. */
 export class CodexHistoryClient {
   constructor(command, env, cwd, configArgs = []) {
     this.pending = new Map();
     this.sequence = 0;
     this.buffer = "";
-    this.child = spawn(command, [...configArgs, "app-server", "--listen", "stdio://"], {
+    const args = [...configArgs, ...BUILT_IN_PROVIDER];
+    this.child = spawn(command, [...args, "app-server", "--listen", "stdio://"], {
       env,
       cwd,
       stdio: ["pipe", "pipe", "pipe"],

@@ -67,9 +67,11 @@ export class AccountAuthStatus {
       (entry) => entry.id === account.tool && entry.installed,
     );
     if (!tool) return result;
+    const driver = cliDriver(account.tool);
     const controller = new AbortController();
     this.controllers.add(controller);
     try {
+      let env;
       let stdout;
       let stderr;
       let exitCode = 0;
@@ -79,8 +81,9 @@ export class AccountAuthStatus {
           ...this.accounts.credentialArgs(account.id),
           ...statusArgs[account.tool],
         ];
+        env = await this.accounts.runEnvironment(account.id, tool.path);
         ({ stdout, stderr } = await execute(tool.path, args, {
-          env: await this.accounts.runEnvironment(account.id, tool.path),
+          env: driver.readEnvironment?.(env, this.accounts.dataDir) ?? env,
           cwd: this.home,
           timeout: 6000,
           maxBuffer: 32768,
@@ -92,11 +95,9 @@ export class AccountAuthStatus {
         stderr = error.stderr;
         exitCode = error.code;
       }
-      result.state = cliDriver(account.tool).parseAuthStatus(
-        stdout,
-        exitCode,
-        stderr,
-      ).state;
+      result.state = driver.parseAuthStatus(stdout, exitCode, stderr).state;
+      if (result.state === "unauthenticated" && driver.storedCredential?.(env, this.home))
+        result.state = "authenticated";
     } catch {
       // A missing binary, unknown CLI version or timeout is not a logout result.
     } finally {

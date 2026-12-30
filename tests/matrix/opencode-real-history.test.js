@@ -31,10 +31,12 @@ test("a real session reads the same over its server and from an export", async (
   const server = await opencode.serve();
   const { client } = server;
   const cwd = fs.realpathSync(opencode.work);
+  const isolatedData = path.join(path.dirname(cwd), "agentpier");
+  fs.mkdirSync(isolatedData, { mode: 0o700 });
   let state = server;
   // The disposable data is OpenCode 2's own, so there is nothing to copy first.
   const history = new ProviderHistory({
-    accounts: { prepareData: async () => {} },
+    accounts: { dataDir: isolatedData, prepareData: async () => {} },
     home: cwd,
     serverState: () => state,
   });
