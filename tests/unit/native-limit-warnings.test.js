@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { stripVTControlCharacters } from "node:util";
+import { claudeComposerBox } from "../../server/features/sessions/claude-composer.js";
 import { nativeLimitWarnings } from "../../server/features/chat/native-limit-warnings.js";
 const frames = JSON.parse(
   fs.readFileSync(new URL("../fixtures/native-input-queue.json", import.meta.url)),
@@ -90,8 +92,15 @@ test("Claude reports notices assembled from the current CLI's parts in any order
     "weekly limit · 90% used · resets Oct 4 at 12pm",
     "90% used · resets 3pm · weekly limit",
     "session limit: 100% used",
-    "90% used · resets 3pm",
-    "resets soon · 1% used · resets 3pm",
+    "90% used · weekly limit · resets 3pm",
+    "Monthly spend limit reached",
+    "Session limit reached · resets 3pm",
+    "Opus 5 limit reached",
+    "Approaching Opus 5 limit",
+    "You've hit your org's monthly spend limit · resets Oct 4",
+    "You've hit your monthly limit",
+    "You've hit your weekly Opus limit · resets 3pm",
+    "You've hit your Opus 5 limit",
     "Approaching weekly limit · /usage for details",
     "● Approaching 5-hour limit",
     "Heads up · Approaching usage credits",
@@ -120,6 +129,18 @@ test("Claude's ordinary footer rows are no limit notices", () => {
     "Context left until auto-compact: 8%",
     "Context low (8% remaining) · Run /compact to compact & continue",
     "90% used",
+    "90% used · resets 3pm",
+    "5h 12% used · resets in 2h",
+    "Context limit reached · /compact",
+    "Time limit reached",
+    "Token limit reached",
+    "Rate limit reached",
+    "Output limit reached",
+    "File size limit reached",
+    "Approaching Context limit",
+    "You're close to your Turn limit",
+    "You've reached your Message limit",
+    "A discussion of the weekly limit and how 90% of it went",
     "0% of your weekly limit",
     "101% of your weekly limit",
     "weekly limit · 12% context used",
@@ -143,12 +164,88 @@ test("a wrapped Claude notice is joined without the rows around it", () => {
     ["weekly limit · 90% used ·", "resets 3pm"],
     ["weekly limit ·", "90% used · resets 3pm"],
     ["Fable limit reached · continuing on", "Opus 5"],
-    ["90% used ·", "resets 3pm"],
+    ["You've used", "90% of your weekly limit"],
+    ["Fable limit reached · Continuing on", "Opus 5"],
   ])
     assert.deepEqual(below(footer, "  " + first, "  " + second), [first + " " + second]);
   assert.deepEqual(below("  You've hit your limit", "", footer), [
     "You've hit your limit",
   ]);
+});
+test("a wrapped slash-menu description is no limit notice", () => {
+  assert.deepEqual(
+    below(
+      "  /rate-limit-options     Show what to do once the",
+      "                          Usage limit reached notice shows, or",
+      "                          Approaching weekly limit",
+      "  /usage                  Show the limits",
+    ),
+    [],
+  );
+  assert.deepEqual(
+    below("  /usage                  Show the limits", "  Approaching weekly limit"),
+    ["Approaching weekly limit"],
+  );
+});
+test("Claude notice text above the composer or in the draft is ignored", () => {
+  const border = "─".repeat(100);
+  const quote = "⏺ The screen said: Usage limit reached · resets 3pm";
+  assert.deepEqual(
+    nativeLimitWarnings(
+      "claude",
+      [quote, border, "❯ " + claude, border, "  ? for shortcuts", ""].join("\n"),
+      { width: 100, height: 6, cursorX: 2, cursorY: 2 },
+    ),
+    [],
+  );
+});
+
+// Every captured or reconstructed Claude Code screen under tests/fixtures.
+async function claudeScreens() {
+  const root = new URL("../fixtures/", import.meta.url);
+  const text = (name) => fs.readFileSync(new URL(name, root), "utf8");
+  const screens = [];
+  const add = (name, raw, pane) => {
+    const rows = raw.split("\n");
+    const prompt = rows.findLastIndex((row) =>
+      stripVTControlCharacters(row).startsWith("❯"),
+    );
+    screens.push({
+      name,
+      raw,
+      pane: pane || {
+        width: Math.max(...rows.map((row) => stripVTControlCharacters(row).length)),
+        height: rows.length,
+        cursorX: 2,
+        cursorY: Math.max(prompt, 0),
+      },
+    });
+  };
+  const walk = (name, value) => {
+    if (!value || typeof value !== "object") return;
+    if (typeof value.raw === "string") add(name, value.raw, value.pane);
+    for (const [key, item] of Object.entries(value)) walk(name + " " + key, item);
+  };
+  for (const file of fs.readdirSync(new URL("tui-input/", root)))
+    if (file.startsWith("claude")) walk(file, JSON.parse(text("tui-input/" + file)));
+  walk("native-input-queue.json", frames.claude);
+  for (const file of fs.readdirSync(new URL("models/", root)))
+    if (file.startsWith("claude") && file.endsWith(".ansi"))
+      add(file, text("models/" + file));
+  for (const file of ["added-folder", "folder-trust", "startup-prompts"]) {
+    const module = await import(`../fixtures/requests/claude-${file}.js`);
+    for (const [name, screen] of Object.entries(module))
+      if (typeof screen === "function") add(name, screen());
+  }
+  return screens;
+}
+test("no Claude Code fixture screen reads as a limit notice", async () => {
+  const screens = await claudeScreens();
+  assert.ok(screens.length > 200, String(screens.length));
+  const boxed = screens.filter(({ raw, pane }) => claudeComposerBox(raw, pane));
+  assert.ok(boxed.length > 100, String(boxed.length));
+  for (const { name, raw, pane } of screens)
+    assert.deepEqual(nativeLimitWarnings("claude", raw, pane), [], name);
 });
 test("a changed Claude counter replaces the shown notice", () => {
   for (const percent of [88, 89])

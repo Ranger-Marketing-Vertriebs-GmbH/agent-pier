@@ -121,7 +121,7 @@ test("a footer that shows only a model of any family is a ready prompt", () => {
   assert.equal(parseSessionActivity("claude", ruled("some other text")).state, "unknown");
 });
 
-test("a limit warning names any model family", () => {
+test("a limit warning names a known model family", () => {
   const border = "─".repeat(100);
   const read = (text) =>
     nativeLimitWarnings(
@@ -138,6 +138,7 @@ test("a limit warning names any model family", () => {
   // Not a family name: lower case, two words, or no warning at all.
   for (const text of [
     "Approaching some limit",
+    "Approaching Chapter limit",
     "Approaching The Speed limit",
     "Mythos limit",
     "5% context used",

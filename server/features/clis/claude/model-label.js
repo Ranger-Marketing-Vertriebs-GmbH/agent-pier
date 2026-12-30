@@ -4,6 +4,12 @@
 
 /** A family word: one capitalised word ("Fable"). */
 export const FAMILY = "[A-Z][a-z]+";
+/**
+ * The families known today. A usage notice names one of them: "Context limit
+ * reached" is shaped like "Fable limit reached", so any capitalised word will not
+ * do there. The families of `NATIVE_1M_FROM` (chat/context-window.js).
+ */
+export const KNOWN_FAMILIES = ["Fable", "Mythos", "Opus", "Sonnet", "Haiku"];
 /** `<Family> <major>[.<minor>]`, as a pattern source: "Fable 5.2", "Opus 5". */
 export const MODEL_NAME = String.raw`${FAMILY} \d+(?:\.\d+)?`;
 const before = "(?:^|[^A-Za-z0-9])";
