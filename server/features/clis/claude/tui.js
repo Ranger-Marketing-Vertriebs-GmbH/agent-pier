@@ -13,7 +13,7 @@ import {
 import { startupScreen } from "../../requests/claude-startup-prompts.js";
 import { addedFolders } from "../../requests/claude-added-folder.js";
 import {
-  FAMILY,
+  KNOWN_FAMILIES,
   displayedLabel,
   footerNamesModel,
   headerLabel,
@@ -345,27 +345,45 @@ export const modelPicker = {
 
 // Claude Code assembles its usage notices at run time and the order of the parts
 // is not fixed, so a row counts when it holds one of them anywhere.
-const claudeNamed = `(?:(?:session|weekly|5-hour|usage|usage credit|${FAMILY}) limit|usage credits)`;
+const claudeFamily = `(?:${KNOWN_FAMILIES.join("|")})(?: \\d+(?:\\.\\d+)?)?`;
+// What a usage limit is named after; "Context limit" or "Time limit" are none.
+const claudeKind = `(?:[Uu]sage credit|[Uu]sage|[Ss]ession|[Ww]eekly|5-hour|[Mm]onthly spend|${claudeFamily})`;
+const claudeNamed = `(?:${claudeKind} limit|usage credits)`;
 const claudeShare = `(?<![\\d.,])(?:100|[1-9][0-9]?)%`;
 const claudeNotice = new RegExp(
   [
     `${claudeShare} of your (?:${claudeNamed}|usage)\\b`,
+    // A share needs a limit's name: a status line's "12% used · resets" is none.
     `\\b${claudeNamed}\\b[^%]{0,80}?${claudeShare} used\\b`,
-    `${claudeShare} used · resets\\b`,
-    `\\bApproaching (?:${claudeNamed}|usage)\\b`,
+    `${claudeShare} used\\b[^%]{0,80}?\\b${claudeNamed}\\b`,
+    `\\bApproaching (?:${claudeNamed}|usage(?! \\w))`,
     `\\bYou['’]re close to your ${claudeNamed}\\b`,
-    `\\bYou['’]ve hit your (?:(?:session|weekly|5-hour|usage|usage credit|monthly spend|${FAMILY}) )?limit\\b`,
-    `\\b(?:Usage|5-hour|${FAMILY}) limit reached\\b`,
-    `\\bYou['’]ve reached your (?:session|weekly|5-hour|usage|${FAMILY}) limit\\b`,
-    `\\bYou['’]ve used your included ${FAMILY} usage for this week\\b`,
+    // "org's monthly spend", "weekly Opus": up to four words name the limit.
+    `\\bYou['’]ve hit your (?:[^\\s·]+ ){0,4}limit\\b`,
+    `\\b(?:${claudeKind}) limit reached\\b`,
+    `\\bYou['’]ve reached your ${claudeKind} limit\\b`,
+    `\\bYou['’]ve used your included ${claudeFamily} usage for this week\\b`,
   ].join("|"),
 );
 const claudeWrapUp =
   "Approaching your 5-hour usage limit — Claude will wrap up the current step.";
 // Task rows of subagents and slash-command menu rows carry free descriptions.
-const claudeListRow = /^\s*(?:◯|\/\S+\s{2,})/;
+const claudeTaskRow = /^\s*◯/;
+const claudeMenuRow = /^\s*\/\S+\s{2,}/;
 // A row ending like this goes on in the next one.
-const claudeGoesOn = /(?:·|continuing on)$/;
+const claudeGoesOn = /(?:·|[Cc]ontinuing on|You['’]ve used)$/;
+
+// The rows a notice may be on, trimmed; a blank string for the free descriptions
+// of subagent tasks and slash commands, with the rows a description wraps onto.
+function claudeNoticeRows(lines) {
+  let described = Infinity;
+  return lines.map((line) => {
+    if (line.search(/\S/) >= described) return "";
+    const menu = claudeMenuRow.exec(line);
+    described = menu ? menu[0].length : Infinity;
+    return menu || claudeTaskRow.test(line) ? "" : line.trim();
+  });
+}
 
 /** `{ raw, pane, lines }`: the visible screen. */
 export function limitWarning({ raw, pane, lines }) {
@@ -373,7 +391,7 @@ export function limitWarning({ raw, pane, lines }) {
   // quotes and drafts (even multiline drafts) are outside this region.
   const box = claudeComposerBox(raw, pane);
   if (!box || box.clipped) return [];
-  const rows = lines.map((line) => (claudeListRow.test(line) ? "" : line.trim()));
+  const rows = claudeNoticeRows(lines);
   const joined = (start, end) => rows.slice(start, end + 1).join(" ");
   const warnings = new Set();
   // The first row not yet part of a reported notice.
