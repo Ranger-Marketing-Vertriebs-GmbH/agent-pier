@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ReplyStreams } from "../../server/features/chat/reply-streams.js";
 import {
   nextReplies,
+  transcriptRows,
   visibleReplies,
   withoutEnded,
 } from "../../web/features/chat/reply-stream.js";
@@ -203,6 +204,60 @@ test("the browser folds frames by offset and refuses a gap", () => {
   runs = nextReplies(runs, { type: "stream-end", runId: "r" });
   assert.equal(runs.get("r").ended, true);
   assert.equal(withoutEnded(runs).size, 0);
+});
+
+// OpenCode's history holds a text while it is written, under the id of its live run,
+// and is not read again before the text ends.
+test("a live reply that outgrew its transcript message shows instead of it", (t) => {
+  const { value } = streams(t, { flushMs: 60000 });
+  const user = { id: "u", role: "user", text: "Q" };
+  const id = "msg_1:0";
+  const history = (text) => ({
+    providerSessionId: "main",
+    messages: text ? [user, { id, role: "assistant", text }] : [user],
+  });
+  const viewer = () => {
+    let runs = new Map();
+    value.subscribe("s", (frame) => (runs = nextReplies(runs, frame)));
+    return (snapshot) => {
+      const live = visibleReplies(runs, snapshot);
+      const rows = transcriptRows(snapshot.messages, live);
+      return [...rows.slice(1), ...live].map((shown) => shown.text);
+    };
+  };
+  const stream = (text) => {
+    value.streamText("s", id, { text, turn: "msg_1" });
+    for (const entry of value.sessions.values())
+      for (const subscriber of entry.subscribers)
+        for (const [runId, run] of entry.runs) value.streamTo(subscriber, runId, run);
+  };
+  const first = viewer();
+  stream("part1 ");
+  assert.deepEqual(first(history("")), ["part1 "]);
+  assert.deepEqual(first(history("part1 ")), ["part1 "], "the same text shows once");
+  stream("part1 part2 ");
+  assert.deepEqual(first(history("part1 ")), ["part1 part2 "], "the text grows");
+  // A page loaded now starts with a later snapshot and gets the whole run.
+  const reloaded = viewer();
+  assert.deepEqual(reloaded(history("part1 part2 ")), ["part1 part2 "]);
+  stream("part1 part2 part3");
+  for (const shown of [first, reloaded])
+    assert.deepEqual(shown(history("part1 part2 ")), ["part1 part2 part3"]);
+  // It ends before the history is read again: the text must not shrink meanwhile.
+  value.endStream("s", id);
+  assert.deepEqual(first(history("part1 ")), ["part1 part2 part3"]);
+  const done = history("part1 part2 part3");
+  assert.deepEqual(first(done), ["part1 part2 part3"]);
+  assert.equal(transcriptRows(done.messages, []), done.messages);
+});
+
+test("a transcript message that is no beginning of its live reply stays", () => {
+  const row = { id: "r", role: "assistant", text: "Rewritten text" };
+  const snapshot = { messages: [row] };
+  const runs = (text) => new Map([["r", { runId: "r", text }]]);
+  // Longer than the stream may hold, changed at the end, or the same.
+  for (const text of ["Rewritten", "Another text, and longer", "Rewritten text\n"])
+    assert.deepEqual(visibleReplies(runs(text), snapshot), [], text);
 });
 
 test("a live reply gives way to its transcript message by id, order or text", () => {

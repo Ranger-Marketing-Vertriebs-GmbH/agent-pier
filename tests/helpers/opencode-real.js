@@ -18,6 +18,9 @@ import { freePort } from "./ssh-openssh-fixture.js";
 export const MODEL = { providerID: "spike", id: "spike-model" };
 export const OTHER_MODEL = { providerID: "spike", id: "other-model" };
 const SLOW_MS = 6000;
+/** The pieces a prompt with `STREAM` is answered in, one every `STREAM_STEP_MS`. */
+export const STREAM_PARTS = Array.from({ length: 12 }, (_, i) => `part${i + 1} `);
+const STREAM_STEP_MS = 250;
 
 const textOf = (message) =>
   typeof message?.content === "string"
@@ -27,8 +30,8 @@ const textOf = (message) =>
 /**
  * The scripted provider. The last message steers it: a user text `TOOL:<name> <json>`
  * answers with that tool call (only where tools are offered, so a title request does
- * not call one), a user text with `SLOW` waits 6 s, a tool result answers
- * `TOOL-DONE`, anything else `SPIKE-OK`. `requests` records every completion asked.
+ * not call one), a user text with `SLOW` waits 6 s, one with `STREAM` is answered bit by
+ * bit (`STREAM_PARTS`), a tool result answers `TOOL-DONE`, anything else `SPIKE-OK`. `requests` records every completion asked.
  */
 async function scriptedProvider() {
   const requests = [];
@@ -79,6 +82,12 @@ async function scriptedProvider() {
         ],
       });
       choice({}, "tool_calls");
+    } else if (asked && tools.length && text.includes("STREAM")) {
+      for (const content of STREAM_PARTS) {
+        choice({ content });
+        await new Promise((resolve) => setTimeout(resolve, STREAM_STEP_MS));
+      }
+      choice({}, "stop");
     } else {
       choice({ content: last?.role === "tool" ? "TOOL-DONE" : "SPIKE-OK" });
       choice({}, "stop");

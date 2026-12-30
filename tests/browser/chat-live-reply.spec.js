@@ -25,10 +25,12 @@ async function chatFixture(page, tool) {
     tasks: [],
   };
   const sockets = new Map();
+  let running = null;
   await page.routeWebSocket("**/api/sessions/*/chat-stream", (socket) => {
     sockets.set(socket, 1);
     socket.onClose(() => sockets.delete(socket));
     socket.send(JSON.stringify({ type: "snapshot", sequence: 1, snapshot: data }));
+    if (running) socket.send(JSON.stringify(running));
   });
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
@@ -48,6 +50,10 @@ async function chatFixture(page, tool) {
   return {
     frame(value) {
       for (const socket of sockets.keys()) socket.send(JSON.stringify(value));
+    },
+    /** The run a socket opened from now on gets whole, as the server sends it. */
+    replay(runId, text) {
+      running = { type: "stream", runId, from: 0, text };
     },
     sync(messages) {
       data = { ...data, messages: [user, ...messages] };
@@ -175,6 +181,66 @@ for (const viewport of viewports)
       });
       await expect(live).toHaveCount(1);
       await expect(live).toContainText("Merged.");
+    });
+
+    test("an OpenCode reply grows past the part of it the history holds", async ({
+      page,
+    }) => {
+      const chat = await chatFixture(page, "opencode");
+      const live = page.locator(".chat-message.streaming");
+      const replies = page.locator(".chat-message.assistant");
+      const content = replies.locator(".message-content");
+      const id = "msg_1:0";
+      const row = (text) => [{ id, role: "assistant", text }];
+      const append = (from, text) =>
+        chat.frame({ type: "stream", runId: id, from, text, turn: "msg_1" });
+      // Every text the chat ever shows, to see a duplicate or a step back.
+      await page.evaluate(() => {
+        window.shownReplies = [];
+        const note = () => {
+          const shown = [
+            ...document.querySelectorAll(".chat-message.assistant .message-content"),
+          ].map((element) => element.textContent.trim());
+          if (JSON.stringify(shown) !== JSON.stringify(window.shownReplies.at(-1)))
+            window.shownReplies.push(shown);
+        };
+        new MutationObserver(note).observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      });
+      append(0, "part1 ");
+      await expect(live).toContainText("part1");
+      // OpenCode stores the text while it is written; this read stays the last one.
+      chat.sync(row("part1 "));
+      append(6, "part2 ");
+      await expect(content).toHaveText("part1 part2");
+      append(12, "part3 ");
+      await expect(content).toHaveText("part1 part2 part3");
+      await expect(live).toHaveCount(1);
+
+      // A page loaded meanwhile shows the text so far and goes on.
+      chat.replay(id, "part1 part2 part3 ");
+      chat.sync(row("part1 part2 "));
+      const shown = await page.evaluate(() => window.shownReplies);
+      await page.reload();
+      await expect(content).toHaveText("part1 part2 part3");
+      await expect(live).toHaveCount(1);
+      append(18, "part4");
+      await expect(content).toHaveText("part1 part2 part3 part4");
+
+      // The end comes before the read that follows it.
+      chat.frame({ type: "stream-end", runId: id });
+      await expect(live).toHaveCount(0);
+      await expect(content).toHaveText("part1 part2 part3 part4");
+      chat.sync(row("part1 part2 part3 part4"));
+      await expect(page.locator(`.chat-message[data-message-id="${id}"]`)).toHaveCount(1);
+      await expect(replies).toHaveCount(1);
+      await expect(content).toHaveText("part1 part2 part3 part4");
+      expect(shown.filter((texts) => texts.length > 1)).toEqual([]);
+      const texts = shown.map(([text = ""]) => text);
+      expect(texts).toEqual([...texts].sort((a, b) => a.length - b.length));
     });
 
     test("an OpenCode part streams and an ended run without history fades", async ({

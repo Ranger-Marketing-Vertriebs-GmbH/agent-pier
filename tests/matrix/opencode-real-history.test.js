@@ -8,8 +8,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
+import { ReplyStreams } from "../../server/features/chat/reply-streams.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
-import { MODEL, OTHER_MODEL, realOpenCode } from "../helpers/opencode-real.js";
+import { followOpenCode } from "../../server/features/requests/opencode-events.js";
+import {
+  nextReplies,
+  transcriptRows,
+  visibleReplies,
+} from "../../web/features/chat/reply-stream.js";
+import {
+  MODEL,
+  OTHER_MODEL,
+  STREAM_PARTS,
+  realOpenCode,
+} from "../helpers/opencode-real.js";
 
 const NATIVE = "ses_history000000000000000000";
 
@@ -121,6 +133,80 @@ test("a real session reads the same over its server and from an export", async (
   assert.deepEqual(stopped.messages, child.messages);
   assert.ok((await history.list(session)).some((entry) => entry.id === NATIVE));
   assert.ok(!fs.existsSync(path.join(cwd, "service.json")));
+});
+
+test("a reply being written shows further than the history read meanwhile", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const server = await opencode.serve();
+  const { client } = server;
+  const cwd = fs.realpathSync(opencode.work);
+  const history = new ProviderHistory({ home: cwd, serverState: () => server });
+  history.environment = () => opencode.env;
+  t.after(() => history.close());
+  const session = { id: "local", tool: "opencode", accountId: "one", cwd };
+  await client.post("/api/session", { id: NATIVE });
+
+  // The way of the text into the browser: event, native channel, chat stream.
+  const streams = new ReplyStreams();
+  let runs = new Map();
+  let ended = false;
+  streams.subscribe("local", (frame) => {
+    runs = nextReplies(runs, frame);
+    ended ||= frame.type === "stream-end";
+  });
+  const ignore = () => {};
+  const opened = Promise.withResolvers();
+  const channel = {
+    activity: () => opened.resolve(),
+    tasks: ignore,
+    prompt: ignore,
+    preparing: ignore,
+    streamText: (id, text, labels) =>
+      streams.streamText("local", id, { text, ...labels }),
+    streamEnd: (id) => streams.endStream("local", id),
+  };
+  const stop = followOpenCode({
+    client,
+    channel,
+    sessionId: NATIVE,
+    directory: cwd,
+  });
+  t.after(() => {
+    stop();
+    streams.close();
+  });
+  await opened.promise;
+  const until = async (check, what) => {
+    for (const end = Date.now() + 60_000; !check();)
+      if (Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 20));
+      else assert.fail(`timed out waiting for ${what}`);
+  };
+  const streamed = () => [...runs.values()].at(-1)?.text ?? "";
+  const shown = (messages) => {
+    const live = visibleReplies(runs, { messages });
+    return [...transcriptRows(messages, live), ...live]
+      .slice(1)
+      .map(({ text }) => text.trim());
+  };
+
+  await client.post(`/api/session/${NATIVE}/prompt`, { text: "STREAM" });
+  await until(() => streamed().includes("part2 "), "the first parts");
+  const { messages } = await history.readPage(session, NATIVE);
+  const [, partial] = messages;
+  const whole = STREAM_PARTS.join("");
+  assert.equal(partial.id, [...runs.keys()].at(-1), "the row has the run's id");
+  assert.ok(whole.startsWith(partial.text) && partial.text.length < whole.length);
+  for (const part of ["part5 ", "part9 "]) {
+    await until(() => streamed().includes(part), part);
+    assert.equal(ended, false);
+    assert.deepEqual(shown(messages), [streamed().trim()], "one text, and it grows");
+  }
+  await until(() => ended, "the end of the text");
+  assert.deepEqual(shown(messages), [whole.trim()]);
+  const finished = (await history.readPage(session, NATIVE)).messages;
+  assert.deepEqual(visibleReplies(runs, { messages: finished }), []);
+  assert.deepEqual(shown(finished), [whole.trim()]);
 });
 
 test("a session OpenCode 1 made keeps its history and its context", async (t) => {
