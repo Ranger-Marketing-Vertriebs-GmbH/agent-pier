@@ -23,6 +23,8 @@ for (const tool of ["codex", "claude", "opencode"]) {
     const calls = [];
     // Claude's prompt box shows the typed command until Enter submits it.
     let typed = "";
+    // The screens below are a current tmux's, whatever is installed here.
+    manager.legacyTmux = null;
     manager.tmux = async (args) => {
       if (args[0] === "display-message")
         return capturedChatTuiScreen(nativeDraftScreen(tool, screen, typed));

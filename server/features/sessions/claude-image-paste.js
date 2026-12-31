@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { captureStyled, styledScreen } from "./styled-screen.js";
 import { claudeComposerBox, claudeComposerState } from "./claude-composer.js";
 
 const chip = /\[Image\s+#\s*\d+\]/g;
@@ -114,25 +115,18 @@ export async function waitForClaudeImages(
       target,
       "#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}",
       ";",
-      "capture-pane",
-      "-e",
-      "-p",
-      "-t",
-      target,
+      ...captureStyled(manager, target),
     ]);
     const newline = captured.indexOf("\n");
+    const raw = newline < 0 ? "" : styledScreen(manager, captured.slice(newline + 1));
     const [cursorX, cursorY, width, height] = captured
       .slice(0, Math.max(newline, 0))
       .split("|")
       .map(Number);
     const pane = { cursorX, cursorY, width, height };
-    const count =
-      newline >= 0 ? claudeComposerImages(captured.slice(newline + 1), pane) : null;
+    const count = newline >= 0 ? claudeComposerImages(raw, pane) : null;
     if (count !== null && (exact ? count === expected : count >= expected)) return true;
-    if (
-      newline >= 0 &&
-      claudeComposerState(captured.slice(newline + 1), pane).state === "dialog"
-    )
+    if (newline >= 0 && claudeComposerState(raw, pane).state === "dialog")
       return "dialog";
     await sleep(50);
   } while (performance.now() < deadline);

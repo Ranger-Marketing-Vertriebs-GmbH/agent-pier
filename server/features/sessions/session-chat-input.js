@@ -15,6 +15,7 @@ import {
   splitSlashCommand,
 } from "./session-slash-command.js";
 import { problem } from "../../lib/storage.js";
+import { captureStyled, styledScreen } from "./styled-screen.js";
 import { SESSION_PREFIX } from "./tmux-naming.js";
 import {
   claudeComposerImages,
@@ -255,11 +256,7 @@ export async function chatInputSnapshot(manager, session) {
     `${manager.target(session.id)}:0.0`,
     "#{pane_id}|#{pane_pid}|#{session_created}|#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}|#{pane_dead}|#{pane_title}",
     ";",
-    "capture-pane",
-    "-e",
-    "-p",
-    "-t",
-    `${manager.target(session.id)}:0.0`,
+    ...captureStyled(manager, `${manager.target(session.id)}:0.0`),
   ]);
   const newline = captured.indexOf("\n");
   const [paneId, pid, started, x, y, width, height, dead, ...title] = captured
@@ -291,7 +288,7 @@ export async function chatInputSnapshot(manager, session) {
       ]),
     )
     .digest("hex");
-  const raw = captured.slice(newline + 1);
+  const raw = styledScreen(manager, captured.slice(newline + 1));
   const pane = {
     cursorX: Number(x),
     cursorY: Number(y),
