@@ -49,6 +49,16 @@ export const requestCopy = {
       description:
         "Claude asks whether it may read, edit and execute files in this folder. AgentPier created it for this session to hold the images you attach in chat. Exiting ends the session. Your chat draft is preserved until you decide.",
     },
+    sessionOwner: {
+      title: "This conversation belongs to another account",
+      description:
+        "Another account started this conversation. To go on, Claude copies it to the account this session uses now; the original stays with the other account.",
+    },
+    sessionCopy: {
+      title: "Copy the conversation to this account?",
+      description:
+        "The account this session uses now gets the whole history, including the files Claude read.",
+    },
     unknown: {
       title: "Claude is waiting for input",
       description:
@@ -64,6 +74,8 @@ export const requestCopy = {
     },
     autoModeBilling: { continue: "Continue in auto mode", cancel: "Cancel the action" },
     addedFolder: { add: "Add folder and continue", exit: "Exit session" },
+    sessionOwner: { copy: "Copy and continue", exit: "Exit session" },
+    sessionCopy: { continue: "Copy and continue", cancel: "Go back" },
   },
   title: "Native requests",
   permission: "Approval required",

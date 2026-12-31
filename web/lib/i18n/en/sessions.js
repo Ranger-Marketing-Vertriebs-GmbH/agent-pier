@@ -127,9 +127,9 @@ export const sessionReloadCopy = {
   retryCurrent: "Retry with current account",
   switchTitle: "Continue with another account",
   switchSummary:
-    "Resume this exact conversation with another signed-in account for the same CLI.",
+    "Resume this exact conversation with another signed-in account for the same CLI. That account gets the whole history, including the files the CLI read.",
   switchDetails:
-    "The conversation is copied; credentials stay separate. The original history is retained if the switch fails.",
+    "The conversation is copied; credentials stay separate and the original stays with its account. AgentPier answers Claude Code's questions about the copy and about trusting the folder for you.",
   switchNow: "Switch account & resume",
   targetAccount: "Target account",
   chooseAccount: "Choose an account …",

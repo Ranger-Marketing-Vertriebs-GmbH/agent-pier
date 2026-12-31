@@ -4,6 +4,7 @@ import { validId } from "./session-validation.js";
 import { problem } from "../../lib/storage.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { AccountSwitchStartup } from "./account-switch-startup.js";
 import { SANDBOX_REFUSED } from "../nono/sandbox-refusal.js";
 
 const failureMessage = serverMessages.sessionReload.failed;
@@ -52,6 +53,12 @@ async function startupPrompt(services, session) {
     return null;
   }
   if (!blocking) return null;
+  // Questions the switch answers itself need nobody.
+  if (
+    session.reload?.targetAccountId === session.accountId &&
+    cliDriver(session.tool).tui.answeredBySwitch?.(blocking.dialog)
+  )
+    return null;
   if (blocking.dialog === "trust") return { kind: "folder-trust" };
   if (typeof blocking.count === "number") return { kind: "hook-review" };
   return { kind: "startup" };
@@ -59,7 +66,13 @@ async function startupPrompt(services, session) {
 
 /** Durable intent; interrupted reloads are never automatically replayed. */
 export class SessionReload {
-  constructor({ services, pollMs = 1000, readinessMs = 0, modelCheckMs = 3000 }) {
+  constructor({
+    services,
+    pollMs = 1000,
+    readinessMs = 0,
+    modelCheckMs = 3000,
+    startup = {},
+  }) {
     this.services = services;
     this.queue = Promise.resolve();
     this.closed = false;
@@ -68,6 +81,7 @@ export class SessionReload {
     this.readinessMs = readinessMs;
     // How long a completed reload waits for the resumed CLI to show its model.
     this.modelCheckMs = modelCheckMs;
+    this.startup = new AccountSwitchStartup({ services, ...startup });
     // Called with the session id after every write of its reload state (assigned by
     // the wiring: the live `session.reload` topic).
     this.onChange = null;
@@ -159,6 +173,7 @@ export class SessionReload {
     const current = await this.services.sessions.get(session.id);
     session.reload = { ...current.reload, ...patch, updatedAt: new Date().toISOString() };
     await this.services.sessions.updateReload(session.id, session.reload);
+    if (session.reload.state !== "reloading") this.startup.forget(session.id);
     this.changed(session.id);
   }
   withAccounts(session, targetAccountId, operation) {
@@ -222,7 +237,13 @@ export class SessionReload {
           requestId: body.requestId,
           previousRequestIds,
           nativeId: value.nativeId,
-          targetAccountId: body.targetAccountId || null,
+          // A retry of a switch that failed after the account changed still is one.
+          targetAccountId:
+            body.targetAccountId ||
+            (session.reload?.state === "failed" &&
+            session.reload.targetAccountId === session.accountId
+              ? session.accountId
+              : null),
           mode: body.mode,
           interrupt: body.mode === "now" && body.interrupt === true,
           error: null,
@@ -243,7 +264,7 @@ export class SessionReload {
         modelFallback: plan.modelFallback || null,
       });
       await this.services.restartReload(session, plan);
-      if (!(await this.verifyRestart(session.id, plan.nativeId))) {
+      if (!(await this.resumed(session.id, plan.nativeId))) {
         this.pending.add(session.id);
         return;
       }
@@ -274,6 +295,8 @@ export class SessionReload {
       modelFallback: kept ? fallback : null,
     });
     this.services.activity.remove(session.id);
+    // A question of the CLI that came up meanwhile can be shown now.
+    this.services.requests?.changed?.(session.id);
   }
   async showsModel(id, displayed) {
     if (!this.services.models) return false;
@@ -288,6 +311,14 @@ export class SessionReload {
     } while (Date.now() < deadline);
     return false;
   }
+  /** The conversation is back and, after an account switch, its CLI asks nothing more. */
+  async resumed(id, nativeId) {
+    const session = await this.services.sessions.get(id);
+    const follows = session.status === "running" && this.startup.follows(session);
+    const seen = follows ? await this.startup.advance(session) : null;
+    if (!(await this.verifyRestart(id, nativeId))) return false;
+    return !follows || this.startup.settled(session, seen);
+  }
   async verifyRestart(id, nativeId) {
     const deadline = Date.now() + this.readinessMs;
     do {
@@ -297,8 +328,18 @@ export class SessionReload {
       const bound = await this.services.bindings.resolve(current);
       // A pinned id is known before its CLI is up (`starting`): only that proves it.
       if (bound?.id === nativeId && !bound.starting) return true;
-      if (bound?.id && bound.id !== nativeId)
-        throw problem(serverMessages.sessionReload.resumedCliDifferentConversation, 409);
+      if (bound?.id && bound.id !== nativeId) {
+        // Claude Code goes on in a copy of a conversation another account started.
+        const copied =
+          this.startup.follows(current) &&
+          (await this.startup.copied(current, bound.id, nativeId));
+        if (copied) return true;
+        if (copied === false)
+          throw problem(
+            serverMessages.sessionReload.resumedCliDifferentConversation,
+            409,
+          );
+      }
       if (Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200));
     } while (Date.now() < deadline);
     return false;
@@ -327,7 +368,7 @@ export class SessionReload {
               session.accountId !== session.reload.targetAccountId
             )
               continue;
-            if (!(await this.verifyRestart(id, session.reload.nativeId))) continue;
+            if (!(await this.resumed(id, session.reload.nativeId))) continue;
             await this.complete(session);
           } catch {
             await this.save(session, { state: "failed", error: failureMessage });

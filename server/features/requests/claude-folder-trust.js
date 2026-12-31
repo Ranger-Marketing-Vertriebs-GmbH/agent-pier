@@ -65,13 +65,13 @@ function trustThisFolder(screen, cwd) {
   const barred = rows.every((row) => row.startsWith(" │ "));
   if (!wrappedPath(barred ? rows.map((row) => row.slice(3)) : rows, cwd)) return null;
   return selectedOf(
-    text
-      .replace(/\s+/g, " ")
-      .match(
-        new RegExp(
-          "Files here can run code without asking\\. Learn more " + trustChoices.source,
-        ),
+    text.replace(/\s+/g, " ").match(
+      new RegExp(
+        // Without terminal links the address follows the text, wrapped where the row ends.
+        "Files here can run code without asking\\. Learn more(?:: https://code\\.claude\\.com/[\\w/ -]+)? " +
+          trustChoices.source,
       ),
+    ),
   );
 }
 

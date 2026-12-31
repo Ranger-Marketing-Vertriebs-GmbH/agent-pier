@@ -2,9 +2,11 @@
 
 Use **Continue with another account** in the session header (on a phone: in its **More actions** menu) when you want to resume a conversation with another signed-in account. AgentPier supports Codex → Codex and Claude Code → Claude Code. Create and sign in to the target account under Accounts first.
 
-Select the target account, then choose **Switch account & resume**, or queue the switch until the CLI is idle. Interrupting active work requires acknowledgment. Open the terminal if the CLI asks to approve hooks, trust the project, or sign in; closing the dialog does not cancel an in-progress switch.
+Select the target account, then choose **Switch account & resume**, or queue the switch until the CLI is idle. Interrupting active work requires acknowledgment. Open the terminal if the CLI asks to approve hooks or sign in; closing the dialog does not cancel an in-progress switch.
 
-The AgentPier session, native conversation ID, project directory, attachments, chat draft, delivery receipts and assigned hosts stay in place. Only this conversation's native files are copied into the target account's history. Claude's session-specific subagent files and rewind snapshots are included. Account credentials, account configuration, unrelated conversations and project files are not copied. The original history is retained.
+Claude Code asks up to three questions when another account takes over a conversation: whether the account trusts the folder, what to do with a conversation that belongs to another account, and whether to copy its history. The switch has decided these, so AgentPier answers them (`requests/claude-switch-answers.js`) and finishes once the prompt is usable. Any other question still waits for you. The same account questions outside a switch appear as cards in the chat.
+
+Claude Code continues in a copy with a new native conversation ID, titled "… (Branch)"; the session follows it. Otherwise the native conversation ID stays the same. The AgentPier session, project directory, attachments, chat draft, delivery receipts and assigned hosts stay in place. Only this conversation's native files are copied into the target account's history. Claude's session-specific subagent files and rewind snapshots are included. Account credentials, account configuration, unrelated conversations and project files are not copied. The original history is retained.
 
 If startup fails after switching, choose **Retry with current account**, or open **Reload & resume**. A server restart retains the failed operation for manual recovery. A queued switch retains its selected target and can be cancelled. Requests are idempotent; retrying an uncertain HTTP request does not restart twice.
 

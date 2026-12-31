@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSessionLifecycle } from "../../server/application/session-lifecycle.js";
 import { SessionReload } from "../../server/features/sessions/session-reload.js";
 import { resumeLaunch } from "../../server/application/session-reload-launch.js";
+import { switchFrames } from "../fixtures/requests/claude-account-switch.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 
 function fixture() {
@@ -329,6 +330,14 @@ for (const tool of ["codex", "claude", "opencode"]) {
     const f = fixture();
     f.session.tool = tool;
     f.session.accountId = "original";
+    // Claude Code may still ask questions: its prompt must be usable as well.
+    f.reload.startup.settleMs = 0;
+    f.services.sessions.control = async (_id, operation) =>
+      operation({
+        session: f.session,
+        screen: async () => switchFrames.titled100.raw,
+        keys: async () => assert.fail("nothing to answer"),
+      });
     f.session.reload = {
       state: "failed",
       replacementStarted: true,

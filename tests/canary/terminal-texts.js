@@ -35,6 +35,11 @@ export const terminalTexts = {
       "Make auto mode your default permission mode?",
     ),
     ...of("server/features/requests/claude-added-folder.js", "Adding a new directory:"),
+    ...of(
+      "server/features/requests/claude-account-dialogs.js",
+      "This session belongs to another account",
+      "Copy this session to",
+    ),
     // Usage limit notices.
     ...of(claudeLimits, "used your included"),
     // What `/usage` says to an account with a subscription. Its rows are assembled.

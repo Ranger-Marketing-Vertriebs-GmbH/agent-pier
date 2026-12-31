@@ -121,6 +121,12 @@ export function composerProblem(code) {
 }
 
 /**
+ * The prompt's upper rule in a named session: "──── Title (Branch) ─", in a narrow pane
+ * only " Title… ─". Rows of a draft are indented by two spaces.
+ */
+export const titledRule = /^─* \S.* ─$/;
+
+/**
  * The ruled Claude prompt box around the cursor, or null for any other screen.
  * In a short pane a multi-row draft pushes the bottom border and footer below
  * the last visible row; such a box is open (`clipped`) but still the prompt.
@@ -134,7 +140,12 @@ export function claudeComposerBox(raw, pane = {}) {
   const row = pane.cursorY;
   if (row < 1 || row >= lines.length || plain(lines[row]) === border) return null;
   let top = row - 1;
-  while (top >= 0 && plain(lines[top]) !== border) top--;
+  while (
+    top >= 0 &&
+    plain(lines[top]) !== border &&
+    !(titledRule.test(plain(lines[top])) && /^[❯!][ \u00a0]/.test(plain(lines[top + 1])))
+  )
+    top--;
   let bottom = row + 1;
   while (bottom < lines.length && plain(lines[bottom]) !== border) bottom++;
   if (top < 0) return null;
