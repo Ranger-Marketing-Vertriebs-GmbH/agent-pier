@@ -65,7 +65,7 @@ async function fixture(t) {
   const clock = { now: NOON };
   const held = heldTimers();
   const services = [];
-  const service = () => {
+  const service = (options) => {
     const authStatus = new AccountAuthStatus({ accounts, tools: cli.tools, home });
     const limits = new AccountPlanLimits({
       accounts,
@@ -74,6 +74,7 @@ async function fixture(t) {
       dataDir,
       now: () => clock.now,
       timers: held.timers,
+      ...options,
     });
     services.push(limits);
     return Object.assign(limits, { authStatus });
@@ -95,6 +96,26 @@ async function fixture(t) {
     account: (name, tool = "claude", extra = {}) =>
       accounts.create({ name, tool, ...extra }),
   };
+}
+/**
+ * An application whose only Claude Code and Codex are the fakes: first on PATH before
+ * it starts, because session launches keep the tool detection of the start.
+ */
+async function application(t, options) {
+  const before = process.env.PATH;
+  t.after(() => (process.env.PATH = before));
+  let cli;
+  const f = await applicationFixture(t, {
+    ...options,
+    prepareDataDir: async (dataDir) => {
+      cli = await planLimitsCli(path.dirname(dataDir), dataDir);
+      process.env.PATH = [path.dirname(cli.tools()[0].path), before].join(path.delimiter);
+    },
+  });
+  const detected = f.application.tools();
+  for (const { id, path: fake } of cli.tools())
+    assert.equal(detected.find((tool) => tool.id === id).path, fake);
+  return { f, cli };
 }
 const row = (limits, id) => limits.view().accounts.find((entry) => entry.id === id);
 const limitRuns = async (cli) =>
@@ -312,6 +333,41 @@ test("the history keeps eight days and 800 readings per limit", async (t) => {
   assert.equal((await fs.stat(f.history)).mode & 0o777, 0o600);
 });
 
+test("the history forgets after eight days without a good read", async (t) => {
+  const f = await fixture(t);
+  const failing = f.account("Failing").id;
+  const uninstalled = f.account("Code", "codex").id;
+  await f.cli.plan(failing, { usage: usage(40) });
+  await f.cli.plan(uninstalled, {
+    primary: { usedPercent: 12, windowDurationMins: null, resetsAt: null },
+  });
+  const limits = f.service();
+  await limits.refresh();
+  assert.equal(Object.keys((await f.readHistory()).accounts).length, 2);
+  await f.cli.plan(failing, { fail: true });
+  limits.tools = () => f.cli.tools().filter(({ id }) => id === "claude");
+  f.clock.now = NOON + 192 * HOUR;
+  await limits.refresh();
+  assert.equal(Object.keys((await f.readHistory()).accounts).length, 2);
+  // A start after the eight days reads nothing old either.
+  const old = await fs.readFile(f.history, "utf8");
+  f.clock.now += 1;
+  await limits.refresh();
+  assert.deepEqual((await f.readHistory()).accounts, {});
+  assert.equal(row(limits, failing).state, "stale");
+  assert.equal(row(limits, failing).checkedAt, null);
+  await fs.writeFile(f.history, old);
+  const later = f.service();
+  assert.deepEqual(row(later, uninstalled), {
+    id: uninstalled,
+    name: "Code",
+    tool: "codex",
+    state: "pending",
+    checkedAt: null,
+    limits: [],
+  });
+});
+
 test("the CLI runs in an empty private folder with the account's environment", async (t) => {
   const f = await fixture(t);
   const claude = f.account("Work");
@@ -428,6 +484,90 @@ test("an account written during its read is read again in the same round", async
   assert.equal(f.held.delays().length, 1);
 });
 
+test("an account in exclusive use is not read, and is read afterwards", async (t) => {
+  const f = await fixture(t);
+  const { id } = f.account("Work");
+  await f.cli.plan(id, { hang: true, storesLogin: true });
+  const limits = f.service();
+  const stored = path.join(f.accounts.profile(id), "claude", "refreshed-login");
+  const round = limits.refresh();
+  const { pid } = await f.cli.started(id);
+  const refused = limits.exclusive(id, async () => {
+    // The CLI is gone, with what it still had to store.
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    await fs.access(stored);
+    await f.cli.plan(id, { usage: usage(30) });
+    await limits.refresh();
+    assert.equal((await limitRuns(f.cli)).length, 1);
+    throw new Error("refused");
+  });
+  await assert.rejects(refused, /refused/);
+  await round;
+  await limits.refresh();
+  assert.equal(row(limits, id).limits[0].usedPercent, 30);
+  // Nothing was missed: no read follows.
+  const runs = (await limitRuns(f.cli)).length;
+  assert.equal(await limits.exclusive(id, () => "done"), "done");
+  assert.equal(limits.view().refreshing, false);
+  assert.equal((await limitRuns(f.cli)).length, runs);
+});
+
+test("an account with an open sign-in session is not read", async (t) => {
+  const f = await fixture(t);
+  const { id } = f.account("Work");
+  const other = f.account("Other").id;
+  for (const account of [id, other]) await f.cli.plan(account, { usage: usage(40) });
+  let open = true;
+  const limits = f.service({ signingIn: async (account) => open && account === id });
+  await limits.refresh();
+  assert.equal(row(limits, id).state, "pending");
+  assert.equal(row(limits, other).state, "ok");
+  open = false;
+  await limits.refresh();
+  assert.equal(row(limits, id).state, "ok");
+});
+
+test("a round survives a failing tool detection", async (t) => {
+  const f = await fixture(t);
+  const { id } = f.account("Work");
+  await f.cli.plan(id, { usage: usage(40) });
+  const limits = f.service();
+  const { tools } = limits;
+  const list = f.accounts.list;
+  limits.start();
+  const broken = () => {
+    throw new Error("broken");
+  };
+  limits.tools = broken;
+  await limits.refresh();
+  assert.deepEqual(f.held.delays(), [15 * MINUTE]);
+  limits.tools = tools;
+  assert.equal(row(limits, id).state, "stale");
+  assert.equal(limits.view().refreshing, false);
+  f.accounts.list = broken;
+  t.mock.method(console, "error", () => {});
+  await limits.refresh();
+  assert.deepEqual(f.held.delays(), [15 * MINUTE]);
+  f.accounts.list = list;
+  await limits.refresh();
+  assert.equal(row(limits, id).state, "ok");
+});
+
+test("the next expiry follows the rule of the view", async (t) => {
+  const f = await fixture(t);
+  const { id } = f.account("Work");
+  await f.cli.plan(id, { usage: `${usage(40)}\nCurrent session: 7% used` });
+  const limits = f.service();
+  assert.equal(limits.nextExpiryIn(), null);
+  await limits.refresh();
+  // The session limit has no reset time: it goes with its five hours.
+  assert.equal(limits.nextExpiryIn(), 5 * HOUR);
+  f.clock.now += 5 * HOUR;
+  assert.equal(limits.nextExpiryIn(), RESET - f.clock.now);
+  f.clock.now = RESET;
+  assert.equal(limits.nextExpiryIn(), null);
+});
+
 test("a corrupt history starts empty and is replaced by the next round", async (t) => {
   const f = await fixture(t);
   const { id } = f.account("Work");
@@ -498,9 +638,7 @@ test("close ends a running CLI and starts no further round", async (t) => {
 });
 
 test("switched off, nothing is ever asked", async (t) => {
-  const f = await applicationFixture(t);
-  const cli = await planLimitsCli(f.root, f.dataDir);
-  f.application.tools = cli.tools;
+  const { f, cli } = await application(t);
   const { id } = f.application.accounts.create({ name: "Work", tool: "claude" });
   await cli.plan(id, { usage: usage(40) });
   assert.equal(
@@ -523,18 +661,17 @@ test("the topic pushes changes and a passed reset", async (t) => {
       accounts: [
         {
           id: "work",
-          limits: clock.now() < 5000 ? [{ usedPercent: used, resetsAt: 5000 }] : [],
+          limits: clock.now() < 5000 ? [{ usedPercent: used, resetsAt: null }] : [],
         },
       ],
     }),
+    nextExpiryIn: () => (clock.now() < 5000 ? 5000 - clock.now() : null),
     onChange(callback) {
       listener = callback;
       return () => (listener = null);
     },
   };
-  hub.define(
-    accountLimitsTopic({ planLimits }, { timers: clock.timers, now: clock.now }),
-  );
+  hub.define(accountLimitsTopic({ planLimits }, { timers: clock.timers }));
   const frames = [];
   const subscribe = (principal, sink) =>
     hub.subscribe(principal, "accounts.limits", undefined, (frame) => sink.push(frame));
@@ -548,7 +685,7 @@ test("the topic pushes changes and a passed reset", async (t) => {
   listener();
   await clock.advance(1000);
   assert.equal(frames.at(-1).data.accounts[0].limits[0].usedPercent, 2);
-  // Nothing signals a reset: the topic reads again when the next one passes.
+  // Nothing signals an expiry: the topic reads again when the next one passes.
   await clock.advance(5000);
   assert.deepEqual(frames.at(-1).data.accounts[0].limits, []);
   stop();
@@ -559,11 +696,9 @@ test("the topic pushes changes and a passed reset", async (t) => {
 test("the routes, the topic, account writes and finished sign-ins", async (t) => {
   const clock = { now: NOON };
   const held = heldTimers();
-  const f = await applicationFixture(t, {
+  const { f, cli } = await application(t, {
     planLimits: { now: () => clock.now, timers: held.timers },
   });
-  const cli = await planLimitsCli(f.root, f.dataDir);
-  f.application.tools = cli.tools;
   assert.deepEqual(held.delays(), [MINUTE]);
   const live = openLive(f);
   t.after(() => live.ws.close());
@@ -606,16 +741,38 @@ test("the routes, the topic, account writes and finished sign-ins", async (t) =>
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), f.application.planLimits.view());
-  // Only the written account is read again.
+  // A new name is pushed; the readings stay and no CLI runs.
   const other = f.application.accounts.create({ name: "Other", tool: "claude" }).id;
   await f.application.planLimits.refresh();
-  const runs = (await limitRuns(cli)).length;
+  const count = async () => (await limitRuns(cli)).length;
+  const runs = await count();
   await cli.plan(id, { usage: usage(42) });
-  await cli.plan(other, { usage: usage(1) });
-  await f.request(`/api/accounts/${id}`, { method: "PATCH", body: { name: "Renamed" } });
+  const readings = async () => {
+    const file = path.join(f.dataDir, "plan-limits", "history.json");
+    return JSON.parse(await fs.readFile(file, "utf8")).accounts[id]?.readings.week.length;
+  };
+  const kept = await readings();
+  assert.ok(kept >= 2);
+  const patch = (body) =>
+    f.request(`/api/accounts/${id}`, {
+      method: "PATCH",
+      body: { name: "Renamed", ...body },
+    });
+  assert.equal((await patch({})).status, 200);
   const renamed = await pushed((accounts) => mine(accounts)?.name === "Renamed");
-  assert.equal(mine(renamed.data.accounts).limits[0].usedPercent, 42);
-  assert.equal((await limitRuns(cli)).length, runs + 1);
+  assert.equal(mine(renamed.data.accounts).limits[0].usedPercent, 41);
+  assert.equal(await readings(), kept);
+  assert.equal(await count(), runs);
+  // A stored key ends the account's plan; without it the account starts anew.
+  assert.equal((await patch({ apiKey: "fixture-key" })).status, 200);
+  await pushed((accounts) => !mine(accounts));
+  assert.equal(await readings(), undefined);
+  assert.equal((await patch({ removeApiKey: true })).status, 200);
+  await pushed((accounts) => mine(accounts)?.limits[0]?.usedPercent === 42);
+  assert.equal(await readings(), 1);
+  // Only the changed account was read, not the other one.
+  await cli.plan(other, { usage: usage(1) });
+  assert.equal(await count(), runs + 1);
   await f.request(`/api/accounts/${id}`, { method: "DELETE" });
   await pushed((accounts) => !mine(accounts));
   // Restricted users reach neither route nor topic; both answer like unknown ones.
@@ -635,4 +792,76 @@ test("the routes, the topic, account writes and finished sign-ins", async (t) =>
   user.send({ op: "sub", topic: "accounts.limits" });
   const refused = await user.next((frame) => frame.topic === "accounts.limits");
   assert.equal(refused.code, "unknown-topic");
+});
+
+test("a deletion, a key change and a sign-in wait for the running read", async (t) => {
+  const held = heldTimers();
+  const { f, cli } = await application(t, {
+    planLimits: { now: () => NOON, timers: held.timers },
+  });
+  const { accounts, planLimits } = f.application;
+  const reading = async (name, tool) => {
+    const { id } = accounts.create({ name, tool });
+    await cli.plan(id, { hang: true, storesLogin: true });
+    f.application.accountAuthStatus.forget(id);
+    void planLimits.refresh();
+    const { pid } = await cli.started(id);
+    return { id, pid, stored: path.join(accounts.profile(id), tool, "refreshed-login") };
+  };
+  const ended = (pid) => assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  const deleted = await reading("Deleted", "claude");
+  const profile = accounts.profile(deleted.id);
+  assert.equal(
+    (await f.request(`/api/accounts/${deleted.id}`, { method: "DELETE" })).status,
+    204,
+  );
+  ended(deleted.pid);
+  await assert.rejects(fs.access(profile), { code: "ENOENT" });
+  // The CLI has stored its login before the key is written, not after.
+  const changed = await reading("Changed", "codex");
+  const update = accounts.update.bind(accounts);
+  let before = null;
+  accounts.update = (...args) => {
+    ended(changed.pid);
+    before = accounts.get(changed.id).hasSecret;
+    return update(...args);
+  };
+  const key = await f.request(`/api/accounts/${changed.id}`, {
+    method: "PATCH",
+    body: { name: "Changed", apiKey: "fixture-key" },
+  });
+  assert.equal(key.status, 200);
+  assert.equal(before, false);
+  // A refused deletion leaves an account that is read as usual.
+  const kept = await reading("Kept", "claude");
+  await cli.plan(kept.id, { usage: usage(5) });
+  const remove = accounts.remove;
+  accounts.remove = () => {
+    throw Object.assign(new Error("refused"), { status: 409 });
+  };
+  const refused = await f.request(`/api/accounts/${kept.id}`, { method: "DELETE" });
+  accounts.remove = remove;
+  assert.equal(refused.status, 409);
+  await planLimits.refresh();
+  assert.equal(row(planLimits, kept.id).limits[0].usedPercent, 5);
+  // A sign-in session holds the account alone until it ends.
+  const login = await reading("Login", "codex");
+  await cli.plan(login.id, { signedIn: false });
+  const session = await f.request(`/api/accounts/${login.id}/login`, { method: "POST" });
+  assert.equal(session.status, 201);
+  ended(login.pid);
+  const runs = async () => (await limitRuns(cli)).filter(({ id }) => id === login.id);
+  f.application.accountAuthStatus.get = async () => ({ state: "authenticated" });
+  await planLimits.refresh();
+  assert.equal((await runs()).length, 1);
+  delete f.application.accountAuthStatus.get;
+  f.application.accountAuthStatus.forget();
+  // The operations poll sees the session open, then ended.
+  await f.application.operationsEvents.poll();
+  await cli.plan(login.id, {
+    primary: { usedPercent: 9, windowDurationMins: 300, resetsAt: RESET / 1000 },
+  });
+  await cli.started(login.id, 2);
+  await planLimits.refresh();
+  assert.equal(row(planLimits, login.id).limits[0].usedPercent, 9);
 });

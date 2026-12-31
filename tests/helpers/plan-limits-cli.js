@@ -17,18 +17,29 @@ const home = (codex ? process.env.CODEX_HOME : process.env.CLAUDE_CONFIG_DIR) ||
 const id = home.startsWith(profiles)
   ? home.slice(profiles.length).split(path.sep)[0]
   : codex ? "local-codex" : "local-claude";
-const kind = args.includes("status") ? "status" : args.includes("/usage") || args.includes("app-server") ? "limits" : "other";
+const kind = args.includes("status") ? "status" : args.includes("/usage") || args.includes("app-server") ? "limits" : args.includes("login") ? "login" : "other";
 const log = (event) =>
   fs.appendFileSync(path.join(directory, "log"), JSON.stringify({
     event, id, kind, pid: process.pid, args, cwd: process.cwd(), files: fs.readdirSync("."),
   }) + "\\n");
-let plan = { signedIn: false };
-try { plan = JSON.parse(fs.readFileSync(path.join(directory, id + ".json"), "utf8")); } catch {}
+const read = () => {
+  try { return JSON.parse(fs.readFileSync(path.join(directory, id + ".json"), "utf8")); } catch { return { signedIn: false }; }
+};
+const plan = read();
 if (kind === "status") {
   if (codex) console.error(plan.signedIn ? "Logged in using ChatGPT" : "Not logged in");
   else console.log(JSON.stringify({ loggedIn: plan.signedIn, email: ${JSON.stringify(PRIVATE[0])} }));
   process.exitCode = plan.signedIn ? 0 : 1;
+} else if (kind === "login") {
+  // A sign-in session: open until the account is signed in.
+  setInterval(() => read().signedIn && process.exit(0), 50);
 } else if (kind === "limits") {
+  // Stores a refreshed login while it is being ended, like the real CLIs.
+  if (plan.storesLogin) process.on("SIGTERM", () => setTimeout(() => {
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, "refreshed-login"), "x");
+    process.exit(0);
+  }, 300));
   log("start");
   const [email, account, raw] = ${JSON.stringify(PRIVATE)};
   const finish = (answer) => setTimeout(() => {

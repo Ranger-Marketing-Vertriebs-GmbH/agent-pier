@@ -31,8 +31,31 @@ const validLimit = (value) =>
   numberOrNull(value.resetsAt);
 const listOf = (value, valid) => (Array.isArray(value) ? value.filter(valid) : []);
 
+/**
+ * Drops from `entry` what is older than eight days, whether or not its account can
+ * still be read, and all but the newest readings of each limit.
+ */
+function trim(entry, now) {
+  const oldest = now - HISTORY_MS;
+  if (entry.checkedAt !== null && entry.checkedAt < oldest) {
+    entry.checkedAt = null;
+    entry.limits = [];
+  }
+  for (const [limitId, readings] of entry.readings) {
+    const kept = readings
+      .filter((reading) => reading.at >= oldest && reading.at <= now)
+      .slice(-MAX_READINGS);
+    if (kept.length) entry.readings.set(limitId, kept);
+    else entry.readings.delete(limitId);
+  }
+}
+
+/** When `limit` ends: without a reset time, once its whole window has passed. */
+const expiry = (limit, checkedAt) =>
+  limit.resetsAt ?? checkedAt + (limit.windowMinutes ?? Infinity) * 60_000;
+
 /** The stored accounts; whatever cannot be read is left out, never an error. */
-function loadHistory(file) {
+function loadHistory(file, now) {
   let stored = null;
   try {
     stored = readJSON(file, null);
@@ -47,12 +70,14 @@ function loadHistory(file) {
       limitId,
       listOf(list, validReading),
     ]);
-    entries.set(id, {
+    const entry = {
       state: "pending",
       checkedAt: value.checkedAt,
       limits: listOf(value.limits, validLimit),
       readings: new Map(readings),
-    });
+    };
+    trim(entry, now);
+    if (entry.checkedAt !== null) entries.set(id, entry);
   }
   return entries;
 }
@@ -83,17 +108,22 @@ export class AccountPlanLimits {
     authStatus,
     tools,
     dataDir,
+    // Whether a sign-in session of the account is open: it holds the account alone.
+    signingIn = async () => false,
     enabled = true,
     now = Date.now,
     timers = { setTimeout, clearTimeout },
   }) {
-    Object.assign(this, { accounts, authStatus, tools, enabled, now, timers });
+    Object.assign(this, { accounts, authStatus, tools, signingIn, enabled, now, timers });
     this.folder = path.join(dataDir, "plan-limits");
     this.file = path.join(this.folder, "history.json");
     // Per account: { state, checkedAt, limits, readings: limit id -> readings }.
-    this.entries = enabled ? loadHistory(this.file) : new Map();
-    // The running read of each account; an aborted one changes nothing any more.
+    this.entries = enabled ? loadHistory(this.file, now()) : new Map();
+    // The latest read of each account: { controller, probe, done }; an aborted one
+    // changes nothing any more.
     this.reads = new Map();
+    // Accounts in exclusive use: { count, missed }.
+    this.holds = new Map();
     this.listeners = new Set();
     this.round = null;
     this.timer = null;
@@ -119,14 +149,41 @@ export class AccountPlanLimits {
     if (!this.enabled || this.closed) return Promise.resolve();
     if (this.timer) this.timers.clearTimeout(this.timer);
     this.timer = null;
-    const ids = this.eligible().map(({ id }) => id);
-    return this.read(ids.filter((id) => !this.round?.asked.has(id)));
+    return this.read(this.askable().filter((id) => !this.round?.asked.has(id)));
   }
   /** Forgets the account and reads it, and only it, again. */
   reread(id) {
     this.forget(id);
     if (!this.started || this.closed) return;
-    if (this.eligible().some((account) => account.id === id)) void this.read([id]);
+    if (this.askable().includes(id)) void this.read([id]);
+  }
+  /**
+   * Runs `operation` while no read of the account runs or starts: a running one is
+   * aborted and its CLI gone first, because it may still store a refreshed login. A
+   * read this prevented follows afterwards, if the account is still there.
+   */
+  async exclusive(id, operation) {
+    const hold = this.holds.get(id) ?? { count: 0, missed: false };
+    hold.count += 1;
+    this.holds.set(id, hold);
+    try {
+      const read = this.reads.get(id);
+      if (read) {
+        hold.missed = true;
+        read.controller.abort();
+        await read.done;
+        // The sign-in probe is shared, so it is not aborted; it ends within seconds.
+        await read.probe?.catch(() => {});
+      }
+      return await operation();
+    } finally {
+      hold.count -= 1;
+      if (!hold.count) {
+        this.holds.delete(id);
+        if (hold.missed && !this.closed && this.askable().includes(id))
+          void this.read([id]);
+      }
+    }
   }
   /** Adds `ids` to the running round, or starts one. */
   read(ids) {
@@ -140,24 +197,30 @@ export class AccountPlanLimits {
   async run(round) {
     // Not within the caller, which may still be writing the account.
     await null;
-    this.changed();
-    try {
-      this.emptyWorkFolder();
-    } catch {
-      // Without the folder no CLI starts, and every read fails.
-    }
     const worker = async () => {
       while (round.queue.length && !this.closed) {
         await this.sample(round.queue.shift());
-        if (!this.closed) this.changed();
+        this.changed();
       }
     };
-    while (round.queue.length && !this.closed)
-      await Promise.all(Array.from({ length: MAX_PLAN_READS }, worker));
-    this.round = null;
+    try {
+      this.changed();
+      try {
+        this.emptyWorkFolder();
+      } catch {
+        // Without the folder no CLI starts, and every read fails.
+      }
+      while (round.queue.length && !this.closed)
+        await Promise.all(Array.from({ length: MAX_PLAN_READS }, worker));
+    } catch (error) {
+      console.error(
+        `AgentPier could not finish reading plan limits: ${error?.code || "unknown error"}`,
+      );
+    } finally {
+      this.round = null;
+      this.schedule(ROUND_INTERVAL_MS);
+    }
     this.save();
-    if (this.closed) return;
-    this.schedule(ROUND_INTERVAL_MS);
     this.changed();
   }
   /** The folder the CLIs run in: always the same one, so none collects projects. */
@@ -174,19 +237,45 @@ export class AccountPlanLimits {
         (account) => reportsAuthStatus(account) && cliDriver(account.tool).planLimits,
       );
   }
+  /** The ids of the accounts to ask; none while they cannot be listed. */
+  askable() {
+    try {
+      return this.eligible().map(({ id }) => id);
+    } catch {
+      return [];
+    }
+  }
   async sample(id) {
-    const account = this.eligible().find((entry) => entry.id === id);
-    const tool = this.tools().find(
-      (entry) => entry.id === account?.tool && entry.installed,
-    );
-    if (!account || !tool) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    this.reads.set(id, controller);
+    const hold = this.holds.get(id);
+    if (hold) {
+      hold.missed = true;
+      return;
+    }
+    const read = { controller: new AbortController(), probe: null };
+    // One CLI per account: an aborted read ends first.
+    const previous = this.reads.get(id)?.done;
+    this.reads.set(id, read);
+    read.done = this.ask(id, read, previous).finally(() => {
+      if (this.reads.get(id) === read) this.reads.delete(id);
+    });
+    await read.done;
+  }
+  /** One read of the account; every failure is a `stale` one. */
+  async ask(id, read, previous) {
+    const { signal } = read.controller;
     let state;
     let limits = [];
     try {
-      const auth = await unlessAborted(this.authStatus.get(id), signal);
+      await previous;
+      const account = this.eligible().find((entry) => entry.id === id);
+      const tool = this.tools().find(
+        (entry) => entry.id === account?.tool && entry.installed,
+      );
+      // An open sign-in session: its end reads the account.
+      if (!account || !tool || (await this.signingIn(id))) return;
+      signal.throwIfAborted();
+      read.probe = this.authStatus.get(id);
+      const auth = await unlessAborted(read.probe, signal);
       if (auth.state === "unauthenticated") state = "signedOut";
       else if (auth.state !== "authenticated") state = "stale";
       else {
@@ -203,11 +292,8 @@ export class AccountPlanLimits {
       }
     } catch {
       state = "stale";
-    } finally {
-      if (this.reads.get(id) === controller) this.reads.delete(id);
     }
-    if (signal.aborted) return;
-    this.record(id, state, limits);
+    if (!signal.aborted) this.record(id, state, limits);
   }
   record(id, state, limits) {
     const entry = this.entries.get(id) || {
@@ -231,25 +317,21 @@ export class AccountPlanLimits {
           ...(entry.readings.get(limitId) || []),
           { at, usedPercent, resetsAt },
         ]);
-      for (const [limitId, readings] of entry.readings) {
-        const kept = readings
-          .filter((reading) => reading.at >= at - HISTORY_MS && reading.at <= at)
-          .slice(-MAX_READINGS);
-        if (kept.length) entry.readings.set(limitId, kept);
-        else entry.readings.delete(limitId);
-      }
     }
   }
   save() {
-    const known = new Set(this.accounts.list().map(({ id }) => id));
-    for (const id of this.entries.keys()) if (!known.has(id)) this.entries.delete(id);
-    const accounts = [...this.entries]
-      .filter(([, entry]) => entry.checkedAt !== null)
-      .map(([id, { checkedAt, limits, readings }]) => [
-        id,
-        { checkedAt, limits, readings: Object.fromEntries(readings) },
-      ]);
     try {
+      const now = this.now();
+      const known = new Set(this.accounts.list().map(({ id }) => id));
+      for (const [id, entry] of this.entries)
+        if (known.has(id)) trim(entry, now);
+        else this.entries.delete(id);
+      const accounts = [...this.entries]
+        .filter(([, entry]) => entry.checkedAt !== null)
+        .map(([id, { checkedAt, limits, readings }]) => [
+          id,
+          { checkedAt, limits, readings: Object.fromEntries(readings) },
+        ]);
       writePrivate(this.file, { version: 1, accounts: Object.fromEntries(accounts) });
       this.unsaved = false;
     } catch (error) {
@@ -264,7 +346,7 @@ export class AccountPlanLimits {
   /** Drops the account's limits, readings and running read. */
   forget(id) {
     if (this.closed) return;
-    this.reads.get(id)?.abort();
+    this.reads.get(id)?.controller.abort();
     if (this.entries.delete(id)) this.save();
     this.changed();
   }
@@ -275,9 +357,6 @@ export class AccountPlanLimits {
         .filter((tool) => tool.installed)
         .map((tool) => tool.id),
     );
-    // A limit without a reset time has passed once its whole window has.
-    const current = (limit, checkedAt) =>
-      (limit.resetsAt ?? checkedAt + (limit.windowMinutes ?? Infinity) * 60_000) > now;
     const accounts = this.eligible().flatMap((account) => {
       const entry = this.entries.get(account.id);
       const state = entry?.state ?? "pending";
@@ -285,7 +364,7 @@ export class AccountPlanLimits {
       if (account.kind === "local" && state === "signedOut") return [];
       const limits = ["signedOut", "unreadable"].includes(state)
         ? []
-        : (entry?.limits ?? []).filter((limit) => current(limit, entry.checkedAt));
+        : (entry?.limits ?? []).filter((limit) => expiry(limit, entry.checkedAt) > now);
       return [
         {
           id: account.id,
@@ -310,20 +389,39 @@ export class AccountPlanLimits {
     });
     return { refreshing: !!this.round, accounts };
   }
+  /** The time until `view()` drops its next limit, or null when none will end. */
+  nextExpiryIn() {
+    const now = this.now();
+    const next = Math.min(
+      ...[...this.entries.values()]
+        .flatMap(({ limits, checkedAt }) =>
+          limits.map((limit) => expiry(limit, checkedAt)),
+        )
+        .filter((at) => at > now),
+    );
+    return Number.isFinite(next) ? next - now : null;
+  }
   /** Calls `listener` when a round starts or ends and after each account. */
   onChange(listener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+  /** Tells the listeners that the view changed, here or in the account itself. */
   changed() {
-    for (const listener of [...this.listeners]) listener();
+    if (this.closed) return;
+    for (const listener of [...this.listeners])
+      try {
+        listener();
+      } catch {
+        // A failing listener ends no round.
+      }
   }
   /** Ends the running CLIs; settles once they are gone. */
   async close() {
     this.closed = true;
     if (this.timer) this.timers.clearTimeout(this.timer);
     this.timer = null;
-    for (const controller of this.reads.values()) controller.abort();
+    for (const { controller } of this.reads.values()) controller.abort();
     await this.round?.promise;
   }
 }

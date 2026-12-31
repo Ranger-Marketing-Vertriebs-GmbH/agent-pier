@@ -42,6 +42,9 @@ export function accountsRoutes(services) {
         await (services.modelKeys?.createAccount(req.body) ?? accounts.create(req.body)),
       ),
   );
+  // Without a running plan limits read, whose CLI may write into the account's profile.
+  const exclusive = (id, operation) =>
+    services.planLimits?.exclusive(id, operation) ?? operation();
   async function assertMutable(id, requiresIdle, message) {
     const active = requiresIdle && (await activeFor(id));
     if (plugins.isBusy(id))
@@ -53,7 +56,7 @@ export function accountsRoutes(services) {
       !!req.body?.apiKey ||
       req.body?.removeApiKey === true ||
       Object.hasOwn(req.body || {}, "provider");
-    const account = await mutateAccount(req.params.id, async () => {
+    const update = async () => {
       await assertMutable(
         req.params.id,
         changesCredentials,
@@ -61,21 +64,33 @@ export function accountsRoutes(services) {
       );
       return await (services.modelKeys?.updateAccount(req.params.id, req.body) ??
         accounts.update(req.params.id, req.body));
-    });
+    };
+    const account = await mutateAccount(req.params.id, () =>
+      changesCredentials ? exclusive(req.params.id, update) : update(),
+    );
     res.json(account);
   });
   router.delete("/accounts/:id", async (req, res) => {
-    await mutateAccount(req.params.id, async () => {
+    const remove = async () => {
       await assertMutable(req.params.id, true, serverMessages.accounts.stopBeforeDelete);
       await (services.modelKeys?.removeAccount(req.params.id) ??
         accounts.remove(req.params.id));
       // A pending brokered MCP login of the account must not write into it later.
       services.codexMcpLogins?.prune();
-    });
+    };
+    await mutateAccount(req.params.id, () => exclusive(req.params.id, remove));
     res.status(204).end();
   });
   router.post("/accounts/:id/login", async (req, res) =>
-    res.status(201).json(publicSession(await launch({ accountId: req.params.id }, true))),
+    res
+      .status(201)
+      .json(
+        publicSession(
+          await exclusive(req.params.id, () =>
+            launch({ accountId: req.params.id }, true),
+          ),
+        ),
+      ),
   );
   return router;
 }
