@@ -48,7 +48,10 @@ const stub = (log, code) =>
  */
 export function isolatedHome(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-cli-mcp-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // A CLI may leave a helper that still writes here for a moment after its turn.
+  t.after(() =>
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }),
+  );
   const home = path.join(root, "home");
   fs.mkdirSync(home, { mode: 0o700 });
   if (path.resolve(home) === path.resolve(os.homedir()))
