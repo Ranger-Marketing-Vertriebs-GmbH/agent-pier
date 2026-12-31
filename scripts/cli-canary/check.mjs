@@ -35,7 +35,9 @@ class TimeUp extends CheckError {
     super("The time was up.");
   }
 }
-/** The CLI is installed and gives no version. */
+/** A program could not be started at all. */
+class NotStarted extends CheckError {}
+/** The CLI is installed and gives no version, whatever keeps it from that. */
 class NoVersion extends CheckError {}
 
 const newResult = ({ cli, minVersion }, version, system) => ({
@@ -161,13 +163,21 @@ export async function checkCli({
     const cut = left < limit;
     const file = path.join(work, `output-${runs}-${randomUUID()}`);
     const fd = fs.openSync(file, "w");
-    const child = spawn(command, args, {
-      cwd,
-      env,
-      detached: true,
-      stdio: ["ignore", fd, fd],
-    });
-    fs.closeSync(fd);
+    const notStarted = (error) =>
+      new NotStarted(`${command} could not be started: ${error.message}`);
+    let child;
+    try {
+      child = spawn(command, args, {
+        cwd,
+        env,
+        detached: true,
+        stdio: ["ignore", fd, fd],
+      });
+    } catch (error) {
+      throw notStarted(error);
+    } finally {
+      fs.closeSync(fd);
+    }
     running.add(child);
     const begun = Date.now();
     let timedOut = false;
@@ -184,7 +194,7 @@ export async function checkCli({
     try {
       [exitCode] = await once(child, "exit");
     } catch (error) {
-      throw new CheckError(`${command} could not be started: ${error.message}`);
+      throw notStarted(error);
     } finally {
       clearTimeout(timer);
       clearTimeout(force);
@@ -287,22 +297,28 @@ export async function checkCli({
     log(`npm install ${npmPackage}@${wanted}:\n${installed.output}`);
     if (installed.exitCode !== 0) throw new CheckError("The installation failed.");
     const command = path.join(prefix, "bin", cli);
-    const clis = foundClis(env);
-    if (clis.length !== 1 || clis[0].path !== command)
-      throw new CheckError(
-        `The tests would run ${clis.map((c) => c.path).join(", ") || "no CLI"}.`,
-      );
+    const clis = foundClis(env).map((found) => found.path);
+    if (clis.some((file) => file !== command))
+      throw new CheckError(`The tests would run ${clis.join(", ")}.`);
+    if (!clis.length)
+      throw new NoVersion(`${cli} ${wanted} is installed without a program ${cli}.`);
     await confirmVersion(prefix, wanted, env);
     return prefix;
   }
 
   async function confirmVersion(prefix, wanted, env, { last } = {}) {
     const command = path.join(prefix, "bin", cli);
-    const answer = await run(command, ["--version"], { env, limit: MINUTE, last });
+    const silent = `${cli} ${wanted} does not say its version.`;
+    const answer = await run(command, ["--version"], { env, limit: MINUTE, last }).catch(
+      (error) => {
+        if (!(error instanceof NotStarted)) throw error;
+        throw new NoVersion(`${silent} ${error.message}`);
+      },
+    );
     log(`${cli} --version: ${answer.output}`);
     if (answer.cut) throw new TimeUp();
     const found = answer.exitCode === 0 && parseCliVersion(answer.output);
-    if (!found) throw new NoVersion(`${cli} ${wanted} does not say its version.`);
+    if (!found) throw new NoVersion(silent);
     if (found !== wanted)
       throw new CheckError(`The installed ${cli} is not version ${wanted}.`);
   }
@@ -457,8 +473,15 @@ export async function checkCli({
       twice.push({ entry, failed: named.length ? named : [null] });
     }
 
-    // A CLI that replaced itself meanwhile: which release was tested is not known.
-    await confirmVersion(prefix, version, environment(prefix), { last: true });
+    // A CLI that replaced itself meanwhile: which release was tested is not known. One that
+    // gives no answer now, on a loaded runner too, takes back nothing that failed.
+    try {
+      await confirmVersion(prefix, version, environment(prefix), { last: true });
+    } catch (error) {
+      const found = twice.length || result.missingTexts.length;
+      if (!(error instanceof NoVersion) || !found) throw error;
+      log(`After the tests: ${error.message}\n`);
+    }
     if (unchecked.length) log(`Not checked for want of time: ${unchecked.join(", ")}\n`);
 
     let minimum = null;
