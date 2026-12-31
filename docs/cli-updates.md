@@ -73,11 +73,11 @@ AgentPier reads the installation method from the executable's resolved path (`se
 
 ### When the CLI canary opens an issue
 
-An issue with the label `cli-canary` says that the newest release of a CLI fails AgentPier's tests or no longer contains a text AgentPier waits for ([how it works](testing.md#cli-canary)). It names the tests and texts; the CLI's output is in the log of the linked run (artifact `canary-<cli>-<system>`, kept for 14 days).
+An issue with the label `cli-canary` says that the newest release of a CLI fails AgentPier's tests or no longer contains a text AgentPier waits for ([how it works](testing.md#cli-canary)). It names the tests, the missing texts and their parsers, or says that the release does not start; the CLI's output is in the log of the linked run (artifact `canary-<cli>-<system>`, kept for 14 days).
 
 1. Look at how each failed test fares with `minVersion`. **Passes with** the minimum: the release changed something. **Also fails with** it: the cause is probably AgentPier or the runner, so fix that and leave `minVersion` alone. **Not compared**: run step 2 with the minimum too.
 2. Reproduce it with the version from the issue: `node scripts/cli-canary/check.mjs --cli <id> --version <x.y.z> --out test-results/<id>.json`. A finding on one system only needs that system.
-3. Adapt AgentPier to the new release. For a missing text, find what the CLI shows instead, change the parser named beside the text in `tests/canary/terminal-texts.js`, and change the list with it.
+3. Adapt AgentPier to the new release. For a missing text, find what the CLI shows instead, change the parser the issue names, and change the text in `tests/canary/terminal-texts.js` with it.
 4. In the same change, raise `minVersion` in `server/features/clis/<id>/definition.js` and in the table above to the release you verified, and remove the handling of the older layout. A fault in a test alone needs no new minimum.
 5. Check the branch: a pull request that changes the canary or one of its tests runs it by itself, otherwise start it with `gh workflow run cli-canary.yml --ref <branch> -f cli=<id>`. This touches no issue.
 

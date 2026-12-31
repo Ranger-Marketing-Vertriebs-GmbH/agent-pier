@@ -3,14 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  main,
-  plan,
-  readResult,
-  readResults,
-  report,
-} from "../../scripts/cli-canary/report.mjs";
-import { target } from "../../scripts/cli-canary/targets.mjs";
+import { main, plan, report } from "../../scripts/cli-canary/report.mjs";
+import { readResult, readResults } from "../../scripts/cli-canary/results.mjs";
+import { STAGES, isResult } from "../../scripts/cli-canary/result-schema.mjs";
+import { CLIS, target } from "../../scripts/cli-canary/targets.mjs";
 import { terminalTexts } from "../canary/terminal-texts.js";
 
 const repository = "acme/agentpier";
@@ -150,6 +146,11 @@ test("a result that is not of the check's shape is refused", () => {
       { status: "passed", missingTexts: ["nobody's text"] },
       { status: "error", missingTexts: [text] },
       { status: "failed" },
+      { stage: "install" },
+      { stage: "prerequisites" },
+      { stage: "start" },
+      { status: "failed", stage: "install", failures: [failure()] },
+      { status: "failed", stage: "start", failures: [failure()] },
       { status: "failed", failures: Array.from({ length: 500 }, () => failure()) },
     ].map((over) => JSON.stringify({ ...good, ...over })),
     JSON.stringify({ ...good, flaky: undefined }),
@@ -358,9 +359,100 @@ test("results of another CLI or version are not used", () => {
   assert.equal(other.action, "none");
 });
 
-test("of two results for one system the failure counts", () => {
+test("the schema is one for the check and the report", () => {
+  assert.deepEqual(STAGES, ["install", "start", "prerequisites", "tests"]);
+  assert.ok(isResult(raw("linux")));
+  assert.ok(isResult(raw("linux", { status: "failed", stage: "start" })));
+  assert.ok(isResult(raw("linux", { status: "error", stage: "start" })));
+  assert.ok(!isResult(raw("linux", { stage: "start" })));
+});
+
+test("a release that does not start is a finding", () => {
+  const stuck = { status: "failed", stage: "start" };
+  const action = plan({ cli: "codex", results: both({}, stuck), issue: null });
+  assert.equal(action.action, "open");
+  const macos = action.body.split("### macOS")[1];
+  assert.match(macos, /Codex 0\.181\.0 does not start on macOS/);
+  assert.doesNotMatch(macos, /naming nothing/);
+  const issue = { ...openIssue(both(broken)), body: action.body };
+  const kept = plan({ cli: "codex", results: [read(raw("linux"))], issue });
+  assert.match(kept.body, /does not start on macOS/);
+  const changed = plan({ cli: "codex", results: both({}, broken), issue });
+  assert.match(changed.comment, /findings changed/);
+});
+
+test("of several results for one system none counts", () => {
   const results = [...both(broken), read(raw("linux"))];
-  assert.equal(plan({ cli: "codex", results, issue: null }).action, "open");
+  assert.equal(plan({ cli: "codex", results, issue: null }).action, "none");
+  const open = plan({ cli: "codex", results, issue: openIssue(both(broken)) });
+  assert.equal(open.action, "update");
+  assert.match(open.body.split("### macOS")[0], /Not checked/);
+});
+
+test("a body that would be too long names fewer tests", () => {
+  const names = ["claude", "codex", "opencode"].flatMap((cli) =>
+    ["openrouter", "zai", "adapter-route", "endpoint-own-header"].map(
+      (kind) => `${cli} ${kind} answers through the door`,
+    ),
+  );
+  const failures = names.map((one) => failure({ file: door, test: one }));
+  const results = both({ status: "failed", failures });
+  const full = plan({ cli: "codex", results, issue: null });
+  assert.doesNotMatch(full.body, /more$/m);
+  const budget = full.body.length - 100;
+  const cut = plan({ cli: "codex", results, issue: null, bodyBudget: budget });
+  assert.ok(cut.body.length <= budget);
+  assert.match(cut.body, /- and \d+ more/);
+  const again = plan({
+    cli: "codex",
+    results,
+    issue: { ...openIssue(results), body: cut.body },
+  });
+  assert.equal(again.comment, null);
+});
+
+test("an open issue says when nothing fails any more", () => {
+  const issue = openIssue(both(broken));
+  const kept = plan({ cli: "codex", results: both({}, couldNotRun), issue });
+  assert.match(kept.body, /found nothing that fails/);
+  assert.match(kept.body, /both systems pass in one run/);
+  const open = plan({ cli: "codex", results: both(broken), issue });
+  assert.doesNotMatch(open.body, /found nothing that fails/);
+});
+
+test("a check that could not run names its stage", () => {
+  const action = plan({ cli: "codex", results: both(broken, couldNotRun), issue: null });
+  assert.match(
+    action.body.split("### macOS")[1],
+    /the check could not run \(stage `install`\)/,
+  );
+});
+
+test("a missing text names the parser that needs it", () => {
+  const results = both({ status: "failed", missingTexts: [text] });
+  const { body } = plan({ cli: "codex", results, issue: null });
+  assert.ok(
+    body.includes(`\`${text}\` (needed by \`${terminalTexts.codex[0].parser}\`)`),
+  );
+});
+
+test("a damaged state is written anew without a comment", () => {
+  const issue = openIssue(both(broken));
+  const state = JSON.parse(
+    Buffer.from(/<!-- state:(\S+) -->/.exec(issue.body)[1], "base64"),
+  );
+  state.systems.linux.keys = "damaged";
+  const body = (value) =>
+    `${marker}\n<!-- state:${Buffer.from(value).toString("base64")} -->`;
+  for (const damaged of [`${marker}\nno state`, body("{"), body(JSON.stringify(state))]) {
+    const action = plan({
+      cli: "codex",
+      results: both(broken),
+      issue: { ...issue, body: damaged },
+    });
+    assert.equal(action.action, "update");
+    assert.equal(action.comment, null, damaged);
+  }
 });
 
 test("a long list of findings is cut off, in the body and its state", () => {
@@ -474,6 +566,7 @@ test("state that someone edited is validated", () => {
     version: "0.181.0",
     minVersion,
     run: "77",
+    start: false,
     keys: ["0123456789abcdef"],
     rows: [[file, title, 0, [["passed", 1]]]],
     more: 0,
@@ -498,6 +591,7 @@ test("state that someone edited is validated", () => {
       { rows: hostile },
       { more: hostile },
       { texts: [hostile] },
+      { start: hostile },
     ].map((over) =>
       encode({ version: "0.181.0", systems: { macos: { ...record, ...over } } }),
     ),
@@ -672,31 +766,37 @@ test("result files are read from the folders of the artifacts", (t) => {
     results: [],
     rejected: 0,
     misplaced: [],
+    repeated: [],
   });
 });
+
+function deliver(root, files) {
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), content);
+  }
+}
 
 test("a result counts only under the name of its CLI and system", async (t) => {
   const root = folder(t);
   const linux = JSON.stringify(failed("linux"));
-  const names = [
-    "canary-codex-linux/result.json",
-    "codex-linux.json",
+  const wrong = [
     "canary-codex-macos/codex-linux.json",
     "canary-claude-linux/result.json",
     "canary-codex-macos/canary-codex-linux/result.json",
     "result.json",
     "not-canary-codex-linux-2/result.json",
   ];
-  for (const name of names) {
-    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-    fs.writeFileSync(path.join(root, name), linux);
-  }
+  deliver(root, {
+    ...Object.fromEntries(wrong.map((name) => [name, linux])),
+    "canary-codex-linux/result.json": linux,
+    "codex-macos.json": JSON.stringify(failed("macos")),
+  });
   const { results, misplaced } = readResults(root);
   assert.equal(results.length, 2);
-  assert.equal(misplaced.length, names.length - 2);
-  const github = fakeGitHub();
+  assert.equal(misplaced.length, wrong.length);
   const summary = await report({
-    api: github.api,
+    api: fakeGitHub().api,
     repository,
     runUrl,
     results: [],
@@ -704,6 +804,32 @@ test("a result counts only under the name of its CLI and system", async (t) => {
     misplaced: misplaced.slice(0, 1),
   });
   assert.match(summary, /Dropped a result for Codex on Linux/);
+});
+
+test("several results for one system are all refused and counted", async (t) => {
+  const root = folder(t);
+  const many = Object.fromEntries(
+    Array.from({ length: 20 }, (_, index) => [
+      `canary-codex-linux/${index}.json`,
+      JSON.stringify(failed("linux")),
+    ]),
+  );
+  deliver(root, { ...many, "codex-macos.json": JSON.stringify(failed("macos")) });
+  const found = readResults(root);
+  assert.deepEqual(
+    found.results.map(({ system }) => system),
+    ["macos"],
+  );
+  assert.deepEqual(found.repeated, [{ cli: "codex", system: "linux", files: 20 }]);
+  const summary = await report({
+    api: fakeGitHub().api,
+    repository,
+    runUrl,
+    expected: expected(),
+    ...found,
+  });
+  assert.match(summary, /Refused 20 results for Codex on Linux/);
+  assert.match(summary.split("### Linux")[1], /Not checked/);
 });
 
 test("the entry reports from the environment of the job", async (t) => {
@@ -747,4 +873,105 @@ test("unnamed failures of one file keep both comparisons with minVersion", () =>
   const { body } = plan({ cli: "codex", results, issue: null });
   assert.ok(body.includes(`Also fails with ${minVersion}`));
   assert.ok(body.includes(`Passes with ${minVersion}`));
+});
+
+const three = CLIS.map((cli) => ({ cli, version: "9.0.0" }));
+const allBroken = CLIS.flatMap((cli) =>
+  ["linux", "macos"].map((system) =>
+    read(
+      raw(system, {
+        cli,
+        version: "9.0.0",
+        minVersion: target(cli).minVersion,
+        status: "failed",
+        stage: "start",
+      }),
+    ),
+  ),
+);
+const issueOf = (cli, number) => ({
+  number,
+  state: "open",
+  user: bot,
+  title: "old",
+  body: `<!-- agentpier:cli-canary:${cli} -->`,
+});
+
+test("a failed request of one CLI stops none of the others", async () => {
+  const github = fakeGitHub({ issues: [issueOf("claude", 1)] });
+  const api = async (method, url, body) => {
+    if (method === "PATCH") throw new Error("HTTP 502 <secret response>");
+    return github.api(method, url, body);
+  };
+  const failure_ = await report({
+    api,
+    repository,
+    runUrl,
+    results: allBroken,
+    expected: three,
+  }).catch((error) => error);
+  assert.ok(failure_ instanceof Error);
+  assert.match(failure_.message, /502/);
+  assert.equal(github.issues.length, 3);
+  assert.match(failure_.summary, /## Claude Code 9\.0\.0\n\nResult: the issue could not/);
+  assert.match(failure_.summary, /## OpenCode 9\.0\.0\n\nResult: issue opened/);
+  assert.doesNotMatch(failure_.summary, /secret response/);
+});
+
+test("the summary is written also when GitHub cannot be asked", async (t) => {
+  const root = folder(t);
+  deliver(root, { "codex-linux.json": JSON.stringify(failed("linux")) });
+  const printed = [];
+  const env = {
+    GITHUB_REPOSITORY: repository,
+    GITHUB_SERVER_URL: "https://github.com",
+    GITHUB_RUN_ID: "77",
+    GITHUB_STEP_SUMMARY: path.join(root, "summary.md"),
+    CANARY_EXPECTED: JSON.stringify(expected()),
+  };
+  const api = async () => {
+    throw new Error("HTTP 500");
+  };
+  await assert.rejects(
+    main([root], { env, api, print: (one) => printed.push(one) }),
+    /500/,
+  );
+  assert.match(printed.join(), /could not be read/);
+  assert.match(fs.readFileSync(env.GITHUB_STEP_SUMMARY, "utf8"), /Codex 0\.181\.0/);
+});
+
+test("a second open issue of a CLI is closed", async () => {
+  const body = openIssue(both(broken)).body;
+  const issues = [1, 2].map((number) => ({ ...issueOf("codex", number), body }));
+  const idle = fakeGitHub({ issues: structuredClone(issues) });
+  await daily(idle, []);
+  assert.deepEqual(idle.writes(), []);
+  const github = fakeGitHub({ issues });
+  await daily(github, both(broken));
+  assert.deepEqual(
+    github.issues.map(({ state }) => state),
+    ["open", "closed"],
+  );
+  assert.deepEqual(
+    github.comments.map(({ number, body: one }) => [number, /#1\b/.test(one)]),
+    [[2, true]],
+  );
+});
+
+test("the summary names ignored versions and flaky files", async () => {
+  const summary = await report({
+    api: fakeGitHub().api,
+    repository,
+    runUrl,
+    results: [
+      read(raw("linux", { flaky: [file] })),
+      read(raw("macos", { version: "0.9.0" })),
+    ],
+    expected: expected(),
+  });
+  assert.match(
+    summary,
+    /Ignored a result for Codex on macOS: it is for 0\.9\.0, not 0\.181\.0/,
+  );
+  assert.ok(summary.includes(`Passed only when run again on Linux: \`${file}\``));
 });
