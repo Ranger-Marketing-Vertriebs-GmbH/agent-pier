@@ -327,8 +327,8 @@ for (const { kind, shared, planted } of [
     // Asked without a HOME, the real binary would read the developer's own folders.
     const { read, peek } = cliVersions;
     t.after(() => Object.assign(cliVersions, { read, peek }));
-    cliVersions.read = async () => "2.7.0";
-    cliVersions.peek = async () => ({ settled: true, version: "2.7.0" });
+    cliVersions.read = async () => opencode.version;
+    cliVersions.peek = async () => ({ settled: true, version: opencode.version });
     const f = await applicationFixture(t);
     const app = f.application;
     // The session's home and temporary folder lie where no group of the profile
@@ -368,7 +368,7 @@ for (const { kind, shared, planted } of [
     app.accounts.command = async (id, _binaries, login, mode, accountOptions) => {
       const launch = await command(id, { opencode: opencode.bin }, login, mode, {
         ...accountOptions,
-        cliVersion: "2.7.0",
+        cliVersion: opencode.version,
       });
       const { PATH, BROWSER } = opencode.env;
       Object.assign(launch.env, {

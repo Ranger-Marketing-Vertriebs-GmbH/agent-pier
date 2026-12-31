@@ -75,7 +75,7 @@ async function pipelineApp(t) {
   app.accounts.command = async (id, _binaries, login, mode, options) => {
     const launch = await command(id, { opencode: bin }, login, mode, {
       ...options,
-      cliVersion: "2.7.0",
+      cliVersion: opencode.version,
     });
     const { PATH, BROWSER, SPIKE_KEY } = opencode.env;
     Object.assign(launch.env, { PATH, BROWSER, SPIKE_KEY });
