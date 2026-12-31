@@ -10,32 +10,14 @@ import {
   resolveVersions,
   target,
 } from "../../scripts/cli-canary/targets.mjs";
+import { titleMatcher } from "../../scripts/cli-canary/titles.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
-// The titles of a test file. A template's placeholders stand for a name of a CLI or a
-// string the file holds, so a misspelt title is none of them.
-function titles(source) {
-  const found = source.matchAll(
-    /(?<![\w.])(?:t\.)?test\(\s*(["'`])((?:\\.|(?!\1).)*)\1/g,
-  );
-  return [...found].map(([, , title]) => {
-    const parts = title.split(/\$\{[^}]*\}/);
-    const escaped = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    const pattern = new RegExp(`^${escaped.join("(.+)")}$`);
-    return (wanted) => {
-      const values = pattern.exec(wanted)?.slice(1);
-      return Boolean(
-        values?.every((one) => CLIS.includes(one) || source.includes(`"${one}"`)),
-      );
-    };
-  });
-}
-
 test("a misspelt title is not taken for a test", () => {
   const source = read("tests/integration/model-vault-e2e.test.js");
-  const has = (title) => titles(source).some((matches) => matches(title));
+  const has = titleMatcher(source);
   assert.ok(has("opencode adapter-route answers through the door"));
   assert.ok(!has("opencode adaptr-route answers through the door"));
 });
@@ -145,10 +127,7 @@ for (const cli of CLIS) {
         listed.some((entry) => entry.file === file),
         `${file} is listed`,
       );
-      assert.ok(
-        titles(read(file)).some((matches) => matches(title)),
-        `${file} has "${title}"`,
-      );
+      assert.ok(titleMatcher(read(file))(title), `${file} has "${title}"`);
       assert.ok(systems.length && systems.every((one) => SYSTEMS.includes(one)));
       assert.ok(reason?.length > 20, title);
     }

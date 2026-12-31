@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import { githubApi, readState } from "../ci-advisory-report.mjs";
 import { terminalTexts } from "../../tests/canary/terminal-texts.js";
 import { CLIS, SYSTEMS, target } from "./targets.mjs";
+import { titleMatcher } from "./titles.mjs";
 
 export const label = "cli-canary";
 const marker = (cli) => `<!-- agentpier:cli-canary:${cli} -->`;
@@ -63,18 +64,31 @@ function isResult(value) {
   return Boolean(failures.length || missingTexts.length) === (status === "failed");
 }
 
-// A title may be printed when the listed file holds it, every part of `a > b` for
-// itself, and it cannot leave a code span.
+// A title may be printed when the listed file has a test of that name, every part of
+// `a > b` for itself, and it cannot leave a code span.
 const printable = /^[^`\p{Cc}\p{Cf}\u2028\u2029]{1,200}$/u;
-const knownTitle = (title, source) =>
-  title.split(" > ").every((part) => printable.test(part) && source.includes(part));
+
+/** Whether a title of the listed `file` may be printed; reads each file once. */
+function knownTitles(root = checkout) {
+  const matchers = new Map();
+  return (file, title) => {
+    if (!printable.test(title)) return false;
+    if (!matchers.has(file))
+      matchers.set(file, titleMatcher(fs.readFileSync(path.join(root, file), "utf8")));
+    return title.split(" > ").every(matchers.get(file));
+  };
+}
+
+const hash = (value) => createHash("sha256").update(value).digest("hex").slice(0, 16);
+const listedFiles = (cli) => new Set(target(cli).files.map(({ file }) => file));
+const listedTexts = (cli) => new Set(terminalTexts[cli].map(({ text }) => text));
 
 /**
  * The content of one result file, or null when it is not what check.mjs writes. Names
  * that are not in our lists are dropped and counted; a failure of a listed file keeps
- * its file and is marked `unknown` when its title is not in it.
+ * its file, and of a title that is not known there only a short hash.
  */
-export function readResult(text, { root = checkout } = {}) {
+export function readResult(text, { root } = {}) {
   if (Buffer.byteLength(text) > resultBytes) return null;
   let value;
   try {
@@ -83,25 +97,21 @@ export function readResult(text, { root = checkout } = {}) {
     return null;
   }
   if (!isResult(value)) return null;
-  const files = new Set(target(value.cli).files.map(({ file }) => file));
-  const texts = new Set(terminalTexts[value.cli].map(({ text: one }) => one));
-  const sources = new Map();
-  const source = (file) => {
-    if (!sources.has(file))
-      sources.set(file, fs.readFileSync(path.join(root, file), "utf8"));
-    return sources.get(file);
-  };
+  const files = listedFiles(value.cli);
+  const texts = listedTexts(value.cli);
+  const known = knownTitles(root);
   let dropped = 0;
-  const keep = (names, known) =>
-    names.filter((name) => known.has(name) || (dropped++, false));
+  const keep = (names, listed) =>
+    names.filter((name) => listed.has(name) || (dropped++, false));
   const failures = value.failures.flatMap(({ file, test, minVersion }) => {
     if (!files.has(file)) {
       dropped++;
       return [];
     }
-    const unknown = test !== null && !knownTitle(test, source(file));
-    if (unknown) dropped++;
-    return [{ file, test: unknown ? null : test, unknown, minVersion }];
+    if (test === null || known(file, test))
+      return [{ file, test, unknown: false, minVersion }];
+    dropped++;
+    return [{ file, test: null, unknown: true, hash: hash(test), minVersion }];
   });
   const missingTexts = keep(value.missingTexts, texts);
   const flaky = keep(value.flaky, files);
@@ -111,7 +121,7 @@ export function readResult(text, { root = checkout } = {}) {
 const unique = (entries, key) => [
   ...new Map(entries.map((entry) => [key(entry), entry])).values(),
 ];
-const failureKey = ({ file, test, unknown }) => JSON.stringify([file, test, unknown]);
+const failureKey = ({ file, test, hash: title }) => JSON.stringify([file, test, title]);
 
 /**
  * Per system what its results say, or null when it was not checked. Of several results
@@ -143,32 +153,90 @@ function bySystem(cli, version, results) {
   );
 }
 
-// The set of findings of a system, as short hashes: the state is compared, never shown.
-const hash = (value) => createHash("sha256").update(value).digest("hex").slice(0, 16);
-function findingsOf(found) {
-  if (!found.failed) return [];
+// One row per named test, and one per file for the tests whose titles are not known:
+// [file, title or null, number of unknown tests (0: named), [[minVersion state, n]]].
+function rowsOf(failures) {
+  const rows = new Map();
+  for (const { file, test, unknown, hash: title, minVersion } of failures) {
+    const key = JSON.stringify([file, test, unknown]);
+    if (!rows.has(key))
+      rows.set(key, { file, test, titles: new Set(), states: new Map() });
+    const row = rows.get(key);
+    if (unknown) row.titles.add(title);
+    row.states.set(minVersion, (row.states.get(minVersion) ?? 0) + 1);
+  }
+  return [...rows.values()].map(({ file, test, titles, states }) => [
+    file,
+    test,
+    titles.size,
+    [...states],
+  ]);
+}
+
+/**
+ * What is kept of a system's findings: short hashes of all of them for the comparison,
+ * and what to show of them in a later run that could not check the system.
+ */
+function recordOf(found, { cli, version, runUrl }) {
+  if (!found.failed) return null;
   const keys = [
     ...found.failures.map(failureKey),
     ...found.missingTexts.map((text) => JSON.stringify(["text", text])),
   ];
-  return [...new Set((keys.length ? keys : ["unnamed"]).map(hash))].sort();
+  const rows = rowsOf(found.failures);
+  return {
+    version,
+    minVersion: target(cli).minVersion,
+    run: thisRun(runUrl)?.split("/").at(-1) ?? "",
+    keys: [...new Set((keys.length ? keys : ["unnamed"]).map(hash))].sort(),
+    rows: rows.slice(0, shown),
+    more: Math.max(0, rows.length - shown),
+    texts: found.missingTexts.slice(0, shown),
+  };
 }
 
 const encode = (state) => Buffer.from(JSON.stringify(state)).toString("base64");
 
-/** The state of our own issue; people with write access can edit it. */
-function trustedState(body) {
-  const { version, findings } = readState(body);
-  if (!isRelease(version)) return null;
-  const of = (system) => {
-    const keys = findings?.[system];
-    return Array.isArray(keys) && keys.length <= 400
-      ? keys.filter((key) => /^[0-9a-f]{16}$/.test(key)).sort()
-      : [];
+const count = (value) => Number.isInteger(value) && value >= 0 && value <= 1000;
+const states = ["passed", "failed", "unknown"];
+
+/** A record read back from an issue, or null: people with write access can edit it. */
+function trustedRecord(record, cli) {
+  const keys = [...["version", "minVersion", "run", "keys"], "rows", "more", "texts"];
+  if (!hasKeys(record, keys)) return null;
+  const files = listedFiles(cli);
+  const texts = listedTexts(cli);
+  const known = knownTitles();
+  const isRow = (row) => {
+    if (!Array.isArray(row) || row.length !== 4) return false;
+    const [file, test, unknown, seen] = row;
+    return (
+      files.has(file) &&
+      (test === null || (string(test) && known(file, test))) &&
+      count(unknown) &&
+      list(seen, states.length, (pair) => states.includes(pair?.[0]) && count(pair[1]))
+    );
   };
+  const valid =
+    isRelease(record.version) &&
+    isRelease(record.minVersion) &&
+    /^\d{0,20}$/.test(string(record.run) ? record.run : "x") &&
+    list(record.keys, 400, (key) => /^[0-9a-f]{16}$/.test(key)) &&
+    list(record.rows, shown, isRow) &&
+    count(record.more) &&
+    list(record.texts, shown, (text) => texts.has(text));
+  return valid ? record : null;
+}
+
+/** The state of our own issue. */
+function trustedState(body, cli) {
+  const { version, systems } = readState(body);
+  if (!isRelease(version)) return null;
   return {
     version,
-    findings: Object.fromEntries(SYSTEMS.map((system) => [system, of(system)])),
+    systems: Object.fromEntries(
+      SYSTEMS.map((system) => [system, trustedRecord(systems?.[system], cli)]),
+    ),
   };
 }
 
@@ -181,42 +249,54 @@ const comparison = (state, minVersion, version) => {
     : `Not compared with ${minVersion}.`;
 };
 
-function renderSystem(found, { minVersion, version }) {
-  if (!found) return "Not checked: this run has no result for this system.";
-  if (!found.failed) return "Passed.";
+function renderRecord(record) {
+  const { rows, more, texts, minVersion, version } = record;
   const lines = [];
-  if (found.failures.length) {
+  if (rows.length) {
     lines.push("Failed tests:", "");
-    for (const { file, test, unknown, minVersion: before } of found.failures.slice(
-      0,
-      shown,
-    )) {
+    for (const [file, test, unknown, seen] of rows) {
       const name = unknown
-        ? "a test this checkout does not know"
+        ? `${unknown} ${unknown === 1 ? "test" : "tests"} this checkout does not know`
         : test === null
           ? "the file failed with no failed test to name"
           : `\`${test}\``;
       lines.push(`- \`${file}\`: ${name}`);
-      lines.push(`  - ${comparison(before, minVersion, version)}`);
+      for (const [state, times] of seen) {
+        const of = seen.length > 1 ? `${times} of them: ` : "";
+        lines.push(`  - ${of}${comparison(state, minVersion, version)}`);
+      }
     }
-    if (found.failures.length > shown)
-      lines.push(`- and ${found.failures.length - shown} more`);
+    if (more) lines.push(`- and ${more} more`);
   }
-  if (found.missingTexts.length) {
+  if (texts.length) {
     if (lines.length) lines.push("");
     lines.push("Texts AgentPier waits for that are missing from the binary:", "");
-    for (const text of found.missingTexts.slice(0, shown)) lines.push(`- \`${text}\``);
-    if (found.missingTexts.length > shown)
-      lines.push(`- and ${found.missingTexts.length - shown} more`);
+    for (const text of texts) lines.push(`- \`${text}\``);
   }
   if (!lines.length) lines.push("Failed, naming nothing this checkout knows.");
   return lines.join("\n");
 }
 
-const sections = (systems, about) =>
-  SYSTEMS.map(
-    (system) => `### ${systemNames[system]}\n\n${renderSystem(systems[system], about)}\n`,
+// `records` holds what each system found, now or, when not checked, last.
+function sections(systems, records, { cli, repository }) {
+  const { name } = target(cli);
+  const render = (system) => {
+    const record = records[system];
+    if (systems[system]) return record ? renderRecord(record) : "Passed.";
+    if (!record) return "Not checked: this run has no result for this system.";
+    const run =
+      repository && record.run
+        ? ` ([run](https://github.com/${repository}/actions/runs/${record.run}))`
+        : "";
+    return (
+      `Not checked in this run. Last known findings, from ${name} ${record.version}` +
+      `${run}:\n\n${renderRecord(record)}`
+    );
+  };
+  return SYSTEMS.map(
+    (system) => `### ${systemNames[system]}\n\n${render(system)}\n`,
   ).join("\n");
+}
 
 const thisRun = (runUrl) => (runAddress.test(runUrl ?? "") ? runUrl : null);
 
@@ -235,7 +315,7 @@ function renderBody({ cli, version, systems, state, repository, runUrl }) {
       ? []
       : ["", `The last finding was with ${name} ${state.version}.`]),
     "",
-    sections(systems, { minVersion, version }),
+    sections(systems, state.systems, { cli, repository }),
     "### What to do",
     "",
     `Follow ${docs}.${run ? ` [The run](${run}) has the full output.` : ""}`,
@@ -244,6 +324,19 @@ function renderBody({ cli, version, systems, state, repository, runUrl }) {
     "",
   ].join("\n");
 }
+
+/** A system's record now; for one that was not checked, the last one. */
+const records = (systems, previous, about) =>
+  Object.fromEntries(
+    SYSTEMS.map((system) => [
+      system,
+      systems[system]
+        ? recordOf(systems[system], about)
+        : (previous?.systems[system] ?? null),
+    ]),
+  );
+
+const keysOf = (all) => JSON.stringify(SYSTEMS.map((system) => all[system]?.keys ?? []));
 
 /**
  * What to do with the issue of one CLI. `version` is the one that was to be checked;
@@ -264,46 +357,36 @@ export function plan({
   const systems = bySystem(cli, version, results);
   const checked = SYSTEMS.filter((system) => systems[system]);
   const found = checked.some((system) => systems[system].failed);
-  const previous = own ? trustedState(own.body) : null;
+  // Nothing was learned: whatever the issue says stays.
+  if (!checked.length) return nothing;
+  if (!found && !own) return nothing;
   const run = thisRun(runUrl);
   const link = run ? ` ([run](${run}))` : "";
+  if (!found && checked.length === SYSTEMS.length)
+    return {
+      ...nothing,
+      action: "close",
+      comment: `${name} ${version} passes on Linux and macOS${link}. Closing.`,
+    };
 
-  if (!found) {
-    if (!own) return nothing;
-    if (checked.length === SYSTEMS.length)
-      return {
-        ...nothing,
-        action: "close",
-        comment: `${name} ${version} passes on Linux and macOS${link}. Closing.`,
-      };
-    // Not shown to be fixed, and nothing new is broken: title and state stay.
-    const state = previous ?? { version, findings: {} };
-    const body = renderBody({ cli, version, systems, state, repository, runUrl });
-    return { action: "update", title: own.title, body, comment: null };
-  }
-
-  // What a system that was not checked had found still stands for the same version.
-  const same = previous?.version === version;
-  const findings = Object.fromEntries(
-    SYSTEMS.map((system) => [
-      system,
-      systems[system]
-        ? findingsOf(systems[system])
-        : same
-          ? previous.findings[system]
-          : [],
-    ]),
-  );
-  const state = { version, findings };
+  const previous = own ? trustedState(own.body, cli) : null;
+  const known = records(systems, previous, { cli, version, runUrl });
+  // The version of the title: the last one that was found not to work.
+  const state = {
+    version: found ? version : (previous?.version ?? version),
+    systems: known,
+  };
   const action = {
     action: own ? "update" : "open",
-    title: `CLI canary: ${name} ${version} does not work with AgentPier`,
+    title: found
+      ? `CLI canary: ${name} ${version} does not work with AgentPier`
+      : own.title,
     body: renderBody({ cli, version, systems, state, repository, runUrl }),
     comment: null,
   };
-  if (own && !same)
+  if (own && found && previous?.version !== version)
     action.comment = `Now checked with ${name} ${version}, which does not work either${link}.`;
-  else if (own && JSON.stringify(previous.findings) !== JSON.stringify(findings))
+  else if (previous && keysOf(previous.systems) !== keysOf(known))
     action.comment = `The findings changed with ${name} ${version}${link}.`;
   return action;
 }
@@ -375,6 +458,7 @@ export async function report({
   results,
   expected,
   rejected = 0,
+  misplaced = [],
   summaryOnly = false,
 }) {
   const valid = (one) => CLIS.includes(one?.cli) && isRelease(one.version);
@@ -388,19 +472,26 @@ export async function report({
     const action = plan({ cli, results, issue, version, repository, runUrl });
     if (!summaryOnly && action.action !== "none")
       await apply(api, repository, issue, action);
-    const { name, minVersion } = target(cli);
+    const { name } = target(cli);
     const systems = bySystem(cli, version, results);
+    const untouched = issue && SYSTEMS.every((system) => !systems[system]);
+    const outcome = untouched
+      ? "no system was checked, the open issue is left untouched"
+      : done[action.action];
     lines.push(
       `## ${name} ${version}`,
       "",
-      summaryOnly
-        ? "Summary only: no issue is touched."
-        : `Result: ${done[action.action]}.`,
+      summaryOnly ? "Summary only: no issue is touched." : `Result: ${outcome}.`,
       "",
-      sections(systems, { minVersion, version }),
+      sections(systems, records(systems, null, { cli, version }), { cli }),
     );
   }
   const dropped = results.reduce((sum, result) => sum + result.dropped, 0);
+  for (const { cli, system } of misplaced)
+    lines.push(
+      `Dropped a result for ${target(cli).name} on ${systemNames[system]}: ` +
+        "it was delivered under another name.",
+    );
   lines.push(
     `${rejected} result file(s) refused, ${dropped} unknown name(s) dropped.`,
     "",
@@ -409,28 +500,39 @@ export async function report({
 }
 
 /**
- * The results in the `*.json` files below `folder`. Links are not followed: the files
- * are unpacked from artifacts.
+ * The results in the `*.json` files below `folder`. A job can write anything into its
+ * artifact, so a result counts only under the name of its CLI and system: that of the
+ * artifact's folder, or of the file when it lies in `folder` itself. Links are not
+ * followed: the files are unpacked from artifacts.
  */
 export function readResults(folder, options) {
   const results = [];
+  const misplaced = [];
   let rejected = 0;
-  const walk = (at, depth) => {
+  const walk = (at, depth, delivered) => {
     for (const entry of fs.readdirSync(at, { withFileTypes: true })) {
       const file = path.join(at, entry.name);
-      if (entry.isDirectory() && depth < 3) walk(file, depth + 1);
+      if (entry.isDirectory() && depth < 3)
+        walk(file, depth + 1, delivered ?? entry.name);
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
       const result =
         fs.statSync(file).size <= resultBytes
           ? readResult(fs.readFileSync(file, "utf8"), options)
           : null;
-      if (result) results.push(result);
-      else rejected++;
+      if (!result) {
+        rejected++;
+        continue;
+      }
+      const { cli, system } = result;
+      const name = delivered ?? entry.name.slice(0, -".json".length);
+      if ([`canary-${cli}-${system}`, `${cli}-${system}`].includes(name))
+        results.push(result);
+      else misplaced.push({ cli, system });
     }
   };
   // No artifact at all: every check job failed before it wrote one.
   if (fs.existsSync(folder)) walk(folder, 0);
-  return { results, rejected };
+  return { results, rejected, misplaced };
 }
 
 export async function main(
