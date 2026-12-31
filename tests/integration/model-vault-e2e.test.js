@@ -104,7 +104,19 @@ if (enabled)
   );
 
 const nonoBin = spawnSync("nono", ["--version"]).status === 0 ? "nono" : null;
-const nonoSkip = !nonoBin && "nono is not installed";
+/** Why the test under nono cannot run on this machine, or false. */
+function nonoReason() {
+  if (!nonoBin) return "nono is not installed";
+  if (spawnSync("curl", ["--version"]).status !== 0) return "curl is not installed";
+  if (process.platform !== "linux") return false;
+  // Landlock limits the network from its fourth version on (Linux 6.7). Without it nono
+  // blocks more than the profile says, or refuses it. nono names what it found itself.
+  const { stdout } = spawnSync(nonoBin, ["setup", "--check-only"], { encoding: "utf8" });
+  return /TCP network rule support verified/.test(stdout ?? "")
+    ? false
+    : "this kernel's Landlock has no network rules (Linux 6.7 or newer has them)";
+}
+const nonoSkip = nonoReason();
 
 const vault = createVaultDaemonFixture();
 const cleanups = [];
