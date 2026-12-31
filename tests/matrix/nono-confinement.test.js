@@ -5,13 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   wrapWithNono,
   INSTALLATION_ROOT,
 } from "../../server/features/nono/nono-launch.js";
-import { profileNeedsProxy } from "../../server/features/nono/nono-profiles.js";
+import { profileProxy } from "../../server/features/nono/nono-profiles.js";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
 import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
 import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
@@ -541,27 +541,92 @@ test(
   },
 );
 
+/**
+ * A HOME of its own for nono, with the profiles `own` adds by name: `extends` takes no
+ * path, and the host's profile folder is not a test's to write.
+ */
+function ownHome(root) {
+  const home = path.join(root, "home");
+  const folder = path.join(home, ".config", "nono", "profiles");
+  fs.mkdirSync(folder, { recursive: true });
+  const { XDG_CONFIG_HOME: _config, XDG_STATE_HOME: _state, ...env } = inherited;
+  return {
+    home,
+    env: { ...env, HOME: home },
+    own(name, profile) {
+      const meta = { name };
+      fs.writeFileSync(
+        path.join(folder, `${name}.json`),
+        JSON.stringify({ ...restrictive, network: {}, ...profile, meta }),
+      );
+      return name;
+    },
+  };
+}
+/** What `command` prints under `profile`, nono's own messages included. */
+function startUnder(profile, command, { cwd, env }) {
+  const args = ["wrap", "-s", "--allow-cwd", "-p", profile, "--", ...command];
+  const options = { cwd, env, encoding: "utf8", timeout: 60_000 };
+  const { stdout, stderr } = spawnSync(executable, args, options);
+  return `${stdout}${stderr}`;
+}
+
 test(
-  "a profile that needs nono's proxy is refused before the launch, exactly where nono would",
+  "a profile that needs nono's proxy is known before the launch, exactly where nono refuses",
   options,
   async (t) => {
-    const { root, profile } = workspace(t);
+    const { root } = workspace(t);
     const cwd = path.join(root, "work");
-    // Which of the built-in ones it is depends on nono's version (docs/sandbox.md); an
-    // upstream proxy needs nono's own with every version.
-    const proxied = path.join(root, "proxied.json");
-    const network = { upstream_proxy: "127.0.0.1:3128" };
-    fs.writeFileSync(proxied, JSON.stringify({ ...restrictive, network }));
-    for (const name of [profile, proxied, "default", "node-dev"]) {
-      const output = run({
-        launch: { command: "/bin/echo", args: ["RAN"] },
-        profile: name,
-        cwd,
-      });
-      const needsProxy = await profileNeedsProxy({ executable, profile: name });
-      assert.equal(needsProxy, !output.includes("RAN"), `${name}: ${output}`);
-      if (name === proxied) assert.equal(needsProxy, true);
-      if (name === "default") assert.equal(needsProxy, false);
+    const { env, own } = ownHome(root);
+    const proxied = own("proxied", { network: { upstream_proxy: "127.0.0.1:3128" } });
+    const hosts = own("hosts", { network: { allow_domain: ["example.com"] } });
+    const service = own("service", { network: { credentials: ["openai"] } });
+    const extending = (name, base, network) => own(name, { extends: base, network });
+    // What docs/sandbox.md says about each setting: a profile that extends another turns
+    // these two off,
+    const starts = [
+      extending("filter-off", "node-dev", { network_profile: null }),
+      extending("service-off", service, { credentials: [] }),
+      own("plain", {}),
+      "default",
+    ];
+    // but not these two.
+    const hostsStay = extending("hosts-stay", hosts, { allow_domain: [] });
+    const proxyStays = extending("proxy-stays", proxied, { upstream_proxy: null });
+    const answers = {};
+    const others = [hosts, hostsStay, service, "node-dev"];
+    for (const name of [proxied, proxyStays, ...starts, ...others]) {
+      const output = startUnder(name, ["/bin/echo", "RAN"], { cwd, env });
+      answers[name] = await profileProxy({ executable, profile: name, env });
+      const expected = output.includes("RAN") ? "starts" : "refused";
+      assert.equal(answers[name].answer, expected, `${name}: ${output}`);
+      if (expected === "refused") assert.match(output, /does not support proxy mode/);
     }
+    for (const name of starts) assert.equal(answers[name].answer, "starts", name);
+    for (const name of [proxied, proxyStays])
+      assert.deepEqual(answers[name].settings, ["upstream_proxy"]);
+    assert.deepEqual(answers[hostsStay], answers[hosts]);
   },
 );
+
+test("reading what a profile needs never fetches its credentials", options, async (t) => {
+  const { root } = workspace(t);
+  const cwd = path.join(root, "work");
+  const { home, env, own } = ownHome(root);
+  const profile = own("login", { env_credentials: { "op://vault/item/field": "TOKEN" } });
+  // nono takes 1Password's CLI from PATH, but only below its HOME or the system's folders.
+  const bin = path.join(home, "bin");
+  const asked = path.join(root, "asked");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "op"), `#!/bin/sh\necho "$@" >> '${asked}'\nexit 1\n`, {
+    mode: 0o700,
+  });
+  env.PATH = `${bin}${path.delimiter}${env.PATH}`;
+  const { answer } = await profileProxy({ executable, profile, env });
+  assert.equal(answer, "starts");
+  assert.equal(fs.existsSync(asked), false);
+  // The control: starting anything under the profile asks for them.
+  const output = startUnder(profile, ["/bin/echo", "RAN"], { cwd, env });
+  assert.ok(fs.existsSync(asked), output);
+  assert.match(fs.readFileSync(asked, "utf8"), /op:\/\/vault\/item\/field/);
+});

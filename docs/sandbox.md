@@ -65,9 +65,12 @@ under a profile whose `allow_domain` names one host only, a program reached anot
 Do not rely on these settings for a session; `"network": { "block": true }` holds with both
 versions.
 
-AgentPier asks nono before every launch and reload, by starting `true` under the profile, and
-refuses with a message that names the profile (`409`, `SANDBOX_REFUSED`); a running CLI is not
-stopped for it. The launch dialog shows these profiles as **cannot start** and does not let you
+AgentPier reads this from nono before every launch and reload (`nono --version` and `nono
+profile show <profile> --json`) and refuses with a message that names the profile (`409`,
+`SANDBOX_REFUSED`); a running CLI is not stopped for it. Reading starts nothing under the
+profile and leaves its credentials alone (`env_credentials`; checked with a stand-in for
+1Password's CLI). If nono does not answer in time, a reload is refused as well and the CLI keeps
+running, while a launch leaves the decision to nono. The launch dialog shows these profiles as **cannot start** and does not let you
 choose them (`refusedProfiles` in the answer of `GET /api/sandbox-profiles`). To use one,
 create a profile of your own that extends it and turns the filter off:
 `{ "extends": "node-dev", "network": { "network_profile": null } }` starts with both versions.

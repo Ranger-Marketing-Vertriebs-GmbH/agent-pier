@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseSandboxProfiles,
-  profileNeedsProxy,
+  profileProxy,
   readSandboxProfiles,
+  refusedProfiles,
 } from "../../server/features/nono/nono-profiles.js";
 
 // Captured verbatim from `nono profile list --silent` (nono 0.77.0). The
@@ -117,28 +118,112 @@ test("readSandboxProfiles passes the profile list arguments", async () => {
   assert.deepEqual(calls, [["/opt/homebrew/bin/nono", ["profile", "list", "--silent"]]]);
 });
 
-test("a profile `nono wrap` cannot start is told from other failures by nono's own answer", async () => {
+// What `nono profile show <name> --json` prints about the network (0.79.0 to 0.84.0).
+const network = (settings = {}) => ({
+  block: false,
+  network_profile: null,
+  allow_domain: [],
+  credentials: [],
+  open_port: [],
+  listen_port: [],
+  no_proxy: [],
+  upstream_proxy: null,
+  upstream_bypass: [],
+  ...settings,
+});
+/** A nono of `version` that knows `profiles`; every call is kept in `calls`. */
+function stubNono(version, profiles, calls = []) {
+  return async (executable, args, options) => {
+    calls.push([executable, args, options.env]);
+    if (args[0] === "--version") return `nono ${version}\n`;
+    assert.deepEqual([args[0], args[1]], ["profile", "show"], "only read, never started");
+    const settings = profiles[args[2]];
+    if (settings instanceof Error) throw settings;
+    return JSON.stringify({ name: args[2], network: network(settings) });
+  };
+}
+
+test("a profile that needs nono's proxy is known from its settings and nono's version", async () => {
+  const profiles = {
+    default: {},
+    "node-dev": { network_profile: "developer" },
+    hosts: { allow_domain: ["example.com"], block: true },
+    login: { credentials: ["openai"] },
+    company: { upstream_proxy: "127.0.0.1:3128", allow_domain: ["example.com"] },
+    empty: { upstream_proxy: "" },
+    ports: { open_port: [4000], listen_port: [1], upstream_bypass: ["a"], block: true },
+  };
+  const ask = async (version) => {
+    const run = stubNono(version, profiles);
+    const answers = {};
+    for (const profile of Object.keys(profiles)) {
+      const { answer, settings } = await profileProxy({ executable: "n", profile, run });
+      assert.equal(answer, settings.length ? "refused" : "starts");
+      answers[profile] = settings.join();
+    }
+    return answers;
+  };
+  // Measured with every release from 0.79.0 to 0.84.0, on macOS and Linux.
+  const before = {
+    default: "",
+    "node-dev": "",
+    hosts: "",
+    login: "",
+    company: "upstream_proxy",
+    empty: "upstream_proxy",
+    ports: "",
+  };
+  const since = {
+    ...before,
+    "node-dev": "network_profile",
+    hosts: "allow_domain",
+    login: "credentials",
+    company: "allow_domain,upstream_proxy",
+  };
+  assert.deepEqual(await ask("0.79.0"), before);
+  assert.deepEqual(await ask("0.82.0"), before);
+  assert.deepEqual(await ask("0.83.0"), since);
+  assert.deepEqual(await ask("0.84.0"), since);
+  // A version nobody can read: only what every version refuses.
+  assert.deepEqual(await ask("from source"), before);
+});
+
+test("reading a profile starts nothing and uses the environment of the launch", async () => {
   const calls = [];
-  const ask = (output) =>
-    profileNeedsProxy({
-      executable: "/bin/nono",
-      profile: "node-dev",
-      env: { HOME: "/h" },
-      run: async (executable, args, options) => {
-        calls.push([executable, args, options.env]);
-        if (output) throw Object.assign(Error("exit 1"), { output });
-        return "";
-      },
-    });
-  const refusal =
-    "nono: Configuration parse error: nono wrap does not support proxy mode (activated by profile network settings). Use `nono run` instead.";
-  assert.equal(await ask(refusal), true);
-  assert.equal(await ask(null), false);
-  // Not this reason: the launch goes on and says itself what is wrong.
-  assert.equal(await ask("nono: Profile not found"), false);
-  assert.deepEqual(calls[0], [
-    "/bin/nono",
-    ["wrap", "-s", "--allow-cwd", "-p", "node-dev", "--", "/usr/bin/true"],
-    { HOME: "/h" },
+  const run = stubNono("0.84.0", { default: {} }, calls);
+  const env = { HOME: "/h" };
+  await profileProxy({ executable: "/bin/nono", profile: "default", env, run });
+  assert.deepEqual(calls, [
+    ["/bin/nono", ["--version"], env],
+    ["/bin/nono", ["profile", "show", "default", "--json", "--silent"], env],
   ]);
+});
+
+test("no answer in time is told from an answer nobody can read", async () => {
+  const late = Object.assign(Error("timed out"), { killed: true });
+  const ask = (failure, timeouts) => {
+    const calls = [];
+    const run = stubNono("0.84.0", { x: failure }, calls);
+    return profileProxy({ executable: "n", profile: "x", run, timeouts }).then(
+      ({ answer }) => [answer, calls.filter(([, args]) => args[0] === "profile").length],
+    );
+  };
+  assert.deepEqual(await ask(late, [1, 2]), ["silent", 2]);
+  // Any other failure is left to the launch, which says itself what is wrong.
+  assert.deepEqual(await ask(Error("nono: Profile not found"), [1, 2]), ["unknown", 1]);
+});
+
+test("the list of refused profiles asks for nono's version once", async () => {
+  const calls = [];
+  const late = Object.assign(Error("timed out"), { killed: true });
+  const run = stubNono(
+    "0.84.0",
+    { default: {}, "node-dev": { network_profile: "developer" }, slow: late },
+    calls,
+  );
+  const profiles = ["default", "node-dev", "slow"];
+  assert.deepEqual(await refusedProfiles({ executable: "n", profiles, run }), [
+    "node-dev",
+  ]);
+  assert.equal(calls.filter(([, args]) => args[0] === "--version").length, 1);
 });

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import os from "node:os";
 import { stripVTControlCharacters } from "node:util";
+import { atLeast } from "../tools/cli-version-compare.js";
 
 /**
  * `nono profile list` prints a summary line at column 0 ("nono profile: N
@@ -66,32 +66,65 @@ export async function profileWrites({ executable, profile, path, env, run = runN
   }
 }
 
-// How `nono wrap` refuses a profile that limits the network through nono's own proxy
-// (`network_profile`, `allow_domain`, `upstream_proxy`, …). Which settings count depends
-// on nono's version: 0.84.0 refuses seven of its built-in profiles, 0.79.0 none of them.
-const PROXY_MODE = /does not support proxy mode/;
+// `nono wrap`, which starts a session, has no network proxy. From this version on it refuses
+// a profile that needs one; before, it started such a profile without the setting, and
+// refused only `upstream_proxy`. Measured with every release from 0.79.0 to 0.84.0.
+const PROXY_REFUSED_FROM = "0.83.0";
+const isSet = (value) => (Array.isArray(value) ? value.length > 0 : value != null);
 
-/**
- * Whether `nono wrap`, the way AgentPier starts a session, refuses `profile` because it
- * needs nono's proxy. Asked by starting `true` under it: `--dry-run` of nono 0.79.0
- * accepts a profile that the start then refuses. Any other failure is left to the launch.
- */
-export async function profileNeedsProxy({ executable, profile, env, run = runNono }) {
-  const args = ["wrap", "-s", "--allow-cwd", "-p", profile, "--", "/usr/bin/true"];
-  try {
-    await run(executable, args, { env, cwd: os.tmpdir() });
-    return false;
-  } catch (error) {
-    return PROXY_MODE.test(stripVTControlCharacters(error?.output ?? ""));
-  }
+/** The version `nono --version` names, or null when it cannot be read. */
+async function nonoVersion({ executable, env, timeout, run = runNono }) {
+  const output = await run(executable, ["--version"], { env, timeout });
+  return /\bnono v?(\d+\.\d+\.\d+)/.exec(output)?.[1] ?? null;
 }
 
-/** Those of `profiles` that `nono wrap` refuses, asked in the server's environment. */
-export async function refusedProfiles({ executable, profiles }) {
-  const refused = await Promise.all(
-    profiles.map((profile) => profileNeedsProxy({ executable, profile })),
+/**
+ * Whether `nono wrap` refuses `profile` because it needs nono's proxy, and for which
+ * `settings` of its `network`: "refused", "starts", "silent" (no answer in time) or
+ * "unknown" (nono could not show it: the launch then says what is wrong).
+ *
+ * Read from the resolved profile, never asked by starting something under it: that would
+ * fetch the credentials the profile names (1Password, keychain). nono does not show
+ * `deny_domain` and `custom_credentials`, which it refuses as well (docs/sandbox.md).
+ */
+export async function profileProxy({
+  executable,
+  profile,
+  env,
+  timeouts = CHECK_TIMEOUTS,
+  run = runNono,
+  version = (timeout) => nonoVersion({ executable, env, timeout, run }),
+}) {
+  const args = ["profile", "show", profile, "--json", "--silent"];
+  for (const timeout of timeouts)
+    try {
+      const found = await version(timeout);
+      const output = await run(executable, args, { env, timeout });
+      const { network = {} } = JSON.parse(output.slice(output.indexOf("{")));
+      const settings = [
+        ...(atLeast(found, PROXY_REFUSED_FROM)
+          ? ["network_profile", "allow_domain", "credentials"]
+          : []),
+        "upstream_proxy",
+      ].filter((name) => isSet(network[name]));
+      return { answer: settings.length ? "refused" : "starts", settings };
+    } catch (error) {
+      if (!error?.killed) return { answer: "unknown", settings: [] };
+    }
+  return { answer: "silent", settings: [] };
+}
+
+/** Those of `profiles` that `nono wrap` refuses, read in the server's environment. */
+export async function refusedProfiles({ executable, profiles, run = runNono }) {
+  if (!profiles.length) return [];
+  const timeouts = CHECK_TIMEOUTS.slice(0, 1);
+  const found = await nonoVersion({ executable, run }).catch(() => null);
+  const read = await Promise.all(
+    profiles.map((profile) =>
+      profileProxy({ executable, profile, run, timeouts, version: () => found }),
+    ),
   );
-  return profiles.filter((_profile, index) => refused[index]);
+  return profiles.filter((_profile, index) => read[index].answer === "refused");
 }
 
 // How a nono without the rules, or without the command that checks a profile, says so.
