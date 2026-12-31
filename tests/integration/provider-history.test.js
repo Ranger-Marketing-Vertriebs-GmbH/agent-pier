@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { once } from "node:events";
 import {
   ProviderHistory,
   readJsonLines,
@@ -18,7 +19,8 @@ async function fixture(t) {
   const history = new ProviderHistory({ accounts, home: dir });
   t.after(async () => {
     await history.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    // A real Codex's own helpers (a git clone) may still write for a moment.
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const cwd = path.join(dir, "project");
   await fs.mkdir(cwd);
@@ -276,15 +278,21 @@ test("reading Codex history runs no sign-in command of the account's configurati
     cwd: dir,
     stdio: ["pipe", "ignore", "ignore"],
   });
-  t.after(() => control.kill("SIGKILL"));
+  const ended = once(control, "close");
   control.stdin.write(
     `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "t", title: "t", version: "1" } } })}\n`,
   );
-  for (const end = Date.now() + 20_000; Date.now() < end;) {
-    if (await fs.stat(mark).catch(() => null)) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  // Ended here, not in `t.after`: the fixture's hook, which removes the folder, runs first.
+  try {
+    for (const end = Date.now() + 20_000; Date.now() < end;) {
+      if (await fs.stat(mark).catch(() => null)) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.fail("the control ran no sign-in command");
+  } finally {
+    control.kill("SIGKILL");
+    await ended;
   }
-  assert.fail("the control ran no sign-in command");
 });
 test("Codex reload catalog reads are scoped, paginated and return only model identity", async (t) => {
   const { history, cwd, accounts } = await fixture(t);

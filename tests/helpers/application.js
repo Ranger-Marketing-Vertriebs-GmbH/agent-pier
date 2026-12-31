@@ -223,6 +223,11 @@ export async function applicationFixture(t, overrides = {}) {
   }
 
   t.after(dispose);
+  // A test that timed out during the steps above has run its hooks already.
+  if (t.signal?.aborted) {
+    await dispose();
+    throw new Error("The test ended before its application started.");
+  }
   try {
     // Seeds the disposable data directory before the first start, e.g. feature state.
     starting = (async () => {

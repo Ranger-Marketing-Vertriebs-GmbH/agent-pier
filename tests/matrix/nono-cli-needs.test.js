@@ -14,6 +14,11 @@ import {
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import { installShim } from "../../server/features/accounts/managed-logins.js";
 import { executablePackageGrants } from "../../server/features/clis/codex/sandbox.js";
+import { withoutSessionToolsCa } from "../../server/lib/clean-environment.js";
+
+// As the server drops it: this run may itself be a session behind an AgentPier's door,
+// whose certificate no sandbox here may read (Node then warns on stderr).
+const inherited = withoutSessionToolsCa(process.env);
 
 /**
  * What a coding CLI itself needs inside a sandbox (`<id>/sandbox.js`, the login
@@ -72,7 +77,7 @@ function run({ launch, profile, cwd }) {
       cwd,
       encoding: "utf8",
       timeout: 60000,
-      env: { ...process.env, NONO_THEME: "minimal", ...(wrapped.env || {}) },
+      env: { ...inherited, NONO_THEME: "minimal", ...(wrapped.env || {}) },
     });
   } catch (error) {
     return `${error.stdout || ""}${error.stderr || ""}`;
@@ -376,7 +381,7 @@ test(
           input: "",
           encoding: "utf8",
           timeout: 60000,
-          env: { ...process.env, NONO_THEME: "minimal", ...wrapped.env },
+          env: { ...inherited, NONO_THEME: "minimal", ...wrapped.env },
         },
       );
       return `STATUS:${result.status} ${result.stdout}${result.stderr}`;
@@ -520,7 +525,7 @@ test(
           cwd,
           encoding: "utf8",
           timeout: 60000,
-          env: { ...process.env, NONO_THEME: "minimal" },
+          env: { ...inherited, NONO_THEME: "minimal" },
         });
       } catch (error) {
         return `${error.stdout || ""}${error.stderr || ""}`;

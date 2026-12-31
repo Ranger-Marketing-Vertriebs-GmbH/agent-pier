@@ -55,6 +55,8 @@ async function fixture(page, { agents = false } = {}) {
         mcp: { servers: [], note: "Shared", path: "/fixture/.claude.json" },
         skills: { items: [], note: "Shared", installPath: "/fixture/.claude/skills" },
       };
+    else if (endpoint.endsWith("/extensions/held"))
+      result = { tool: "claude", accounts: [] };
     else if (endpoint.endsWith("/extensions/share")) result = { shared: true };
     else if (endpoint.endsWith("/plugins"))
       result = {

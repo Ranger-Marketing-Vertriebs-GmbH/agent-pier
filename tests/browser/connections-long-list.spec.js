@@ -16,7 +16,9 @@ const categories = (page) => page.getByRole("navigation", { name: "Categories" }
 test("500 SSH accesses stay a short, grouped list that filters and searches quickly", async ({
   page,
 }) => {
-  await connectionsFixture(page, { hosts: 500 });
+  // Noon: "Used today" goes by the local day, and one access was used minutes ago.
+  const now = new Date(2026, 5, 15, 12);
+  await connectionsFixture(page, { hosts: 500, now });
   const started = Date.now();
   await page.goto(baseURL + "/connections?section=ssh");
   await expect(rows(page).first()).toBeVisible();

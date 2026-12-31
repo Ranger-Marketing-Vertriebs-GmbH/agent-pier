@@ -12,6 +12,11 @@ import {
 } from "../../server/features/nono/nono-launch.js";
 import { diffStat } from "../../server/features/changes/git-read.js";
 import { setRepositoryConfinement } from "../../server/lib/git-repository-programs.js";
+import { withoutSessionToolsCa } from "../../server/lib/clean-environment.js";
+
+// As the server drops it: this run may itself be a session behind an AgentPier's door,
+// whose certificate no sandbox here may read (Node then warns on stderr).
+const inherited = withoutSessionToolsCa(process.env);
 
 /**
  * Where a sandboxed session works, asked of a real nono: a profile's `workdir`
@@ -80,7 +85,7 @@ function run({ profile, cwd }) {
       cwd,
       encoding: "utf8",
       timeout: 60000,
-      env: { ...process.env, NONO_THEME: "minimal" },
+      env: { ...inherited, NONO_THEME: "minimal" },
     });
   } catch (error) {
     return `${error.stdout || ""}${error.stderr || ""}`;
