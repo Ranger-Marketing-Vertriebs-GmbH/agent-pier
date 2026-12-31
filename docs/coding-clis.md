@@ -32,7 +32,8 @@ coding CLIs. They stay outside the catalog; tables that also cover them, such as
 | `<id>/transfer.js`        | Node          | The `transfer` members (Codex and Claude Code only)                                                                                                                             |
 | `<id>/sandbox.js`         | Node          | `sandboxLaunch`; `linked-folders.js` beside the CLI folders holds the helper all three share                                                                                    |
 | `claude/login-store.js`   | Node          | The `loginStore` members; `claude/keychain-shim.sh` is the `security` stand-in it installs                                                                                      |
-| `codex/history-client.js` | Node          | Codex's read-only app-server client for its history                                                                                                                             |
+| `<id>/plan-limits.js`     | Node          | The `planLimits` member (Codex and Claude Code only)                                                                                                                            |
+| `codex/history-client.js` | Node          | Codex's read-only app-server client for its history and plan limits                                                                                                             |
 | `codex/turn-items.js`     | Node          | Reads a Codex turn's items in small pages                                                                                                                                       |
 | `opencode/attachments.js` | Node          | OpenCode's attachment `references` entry (`grantDirectory`)                                                                                                                     |
 | `opencode/data-copy.js`   | Node          | `prepareData`: the copy of OpenCode 1 data before OpenCode 2 first touches it (through `session-config.js`)                                                                     |
@@ -183,6 +184,17 @@ from `launchModes` (`server/features/accounts/account-store.js`).
   `forget(root, { run, user })`, `localHidden(home, env)` and `managedHidden(root, env)`. Callers go through
   `accounts/managed-logins.js`; [sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)
   describes the behaviour.
+- `planLimits`: `null` (OpenCode), or
+  `read({ command, args, env, cwd, signal, now })` for the account's plan limits. `args`
+  are its credential arguments, `now` is epoch milliseconds. It resolves to
+  `[{ id, kind, model, windowMinutes, usedPercent, resetsAt }]`: `kind` is `session`
+  (5 hours), `week` or `other`, `model` is `null` for a limit over all models, and
+  `resetsAt` is epoch milliseconds or `null` when unknown. A window whose reset has
+  passed is left out, and an answer without a recognised limit is `[]`. A failed process,
+  the 30 s timeout and an aborted `signal` reject, once the process has ended; errors
+  carry no CLI output. Claude Code runs `claude -p /usage`, which takes no model turn,
+  with hooks and configured MCP servers off; Codex asks its app-server for
+  `account/rateLimits/read`. Neither result holds an email, account id or credit balance.
 - `sandboxLaunch?(launch)`: the launch with what the CLI itself needs inside a nono
   sandbox, applied by `nono/nono-launch.js` to sandboxed launches only: Codex's
   `SSL_CERT_FILE` on macOS and the operator's own CA file (`clis/ca-files.js`, also
@@ -415,6 +427,7 @@ member is used.
    `provider.environment` with `launch` or `endpointLaunch` and `catalogLaunch`, and
    `binding.idOptional` and `binding.addHooks`. Members marked `?` above are optional;
    `transfer`, `credentials` and `history.transcriptFiles` follow their capability.
+   `planLimits` stays `null` for a CLI that cannot report plan limits.
    Check whether the CLI keeps its login in the system keychain or verifies TLS
    through it: a sandboxed session reaches neither, so such a CLI needs a
    `loginStore` or a `sandboxLaunch` (see [sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)).
