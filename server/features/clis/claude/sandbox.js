@@ -137,7 +137,9 @@ export function sharedFolderGrants({ args = [], env = {} } = {}) {
  * Its other temporary files stay in `/tmp/claude-<uid>` where the profile lets a program
  * read and write there (`writes`). nono's own profiles on Linux let it write to /tmp but
  * not read there, and Claude Code ends at start when it cannot read that folder; the
- * session's own one takes its place then. A `CLAUDE_CODE_TMPDIR` of the launch stays.
+ * session's own one takes its place then. A `CLAUDE_CODE_TMPDIR` already in the launch
+ * would stay, but nothing in AgentPier sets one, and a session does not inherit the
+ * service's own (clean-environment.js).
  */
 export async function sandboxLaunch(
   launch,

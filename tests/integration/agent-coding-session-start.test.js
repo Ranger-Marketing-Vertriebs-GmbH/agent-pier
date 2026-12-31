@@ -154,6 +154,31 @@ test("a base branch only goes with a worktree", async (t) => {
   assert.equal(r.worktree.baseBranch, "main");
 });
 
+test("a sandbox profile nono cannot start is neither offered nor accepted", async (t) => {
+  const f = await agentSessionFixture(t);
+  const nono = path.join(f.dataDir, "nono");
+  fs.writeFileSync(
+    nono,
+    [
+      "#!/bin/sh",
+      'case "$1 $2" in',
+      '"--version ") echo "nono 0.84.0";;',
+      '"profile list") echo "    strict  Strict"; echo "    node-dev  Node.js";;',
+      '"profile show") [ "$3" = node-dev ] && set -- a b c \'"developer"\' || set -- a b c null',
+      '  echo "{\\"network\\":{\\"network_profile\\":$4}}";;',
+      "esac",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  f.services.nonoSandbox = { executable: () => nono };
+  const options = await f.call(await f.invocation(), { action: "options" });
+  assert.deepEqual(options.sandboxProfiles, ["strict"]);
+  const refused = start(f, { nonoProfile: "node-dev" });
+  assert.equal(await code(f.call(await f.invocation(), refused)), "INVALID_INPUT");
+  assert.equal(f.launches.length, 0);
+});
+
 test("every dialog option passes through unchanged", async (t) => {
   const f = await agentSessionFixture(t);
   // A nono binary that lists one sandbox profile.
