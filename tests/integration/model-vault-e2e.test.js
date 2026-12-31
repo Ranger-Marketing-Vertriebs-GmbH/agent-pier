@@ -399,7 +399,9 @@ const turnArgs = {
     "--skip-git-repo-check",
     PROMPT,
   ],
-  opencode: (args) => [...args, "run", PROMPT],
+  // OpenCode 2 takes a launch's flags after the command only. Never without
+  // `--standalone`: that would start its per-user background service.
+  opencode: (args) => ["run", "--standalone", ...args, PROMPT],
 };
 
 function collect(child) {
