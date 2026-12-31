@@ -5,6 +5,7 @@ import {
 } from "./claude-conversation-record.js";
 import { normalizeClaude } from "./history-parsers.js";
 import { observeClaude } from "./claude-observability.js";
+import { ownsTranscript } from "./claude-transcript-project.js";
 import { JsonlHistoryReader } from "./jsonl-history-reader.js";
 import { problem } from "../../lib/storage.js";
 import { serverMessages } from "../../lib/i18n/de.js";
@@ -42,7 +43,7 @@ async function readClaudeContent(history, session, id, state, file) {
   const reader = await JsonlHistoryReader.open(file, state?.identity);
   try {
     const metadata = await reader.metadata();
-    if (metadata.cwd !== session.cwd || metadata.sessionId !== id)
+    if (!ownsTranscript(metadata, { session, id, file }))
       throw problem(serverMessages.chat.sessionHistoryMismatch, 409);
     const indexed = await history.claudePages?.read(session, id, reader, state);
     if (indexed) return indexed;

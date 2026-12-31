@@ -117,6 +117,6 @@ export async function stageFile(source, temp, expected) {
   }
 }
 
-export function historyValidator(session, id, historyMode) {
-  return cliDriver(session.tool).transfer.validator({ session, id, historyMode, fail });
+export function historyValidator(source) {
+  return cliDriver(source.session.tool).transfer.validator({ ...source, fail });
 }

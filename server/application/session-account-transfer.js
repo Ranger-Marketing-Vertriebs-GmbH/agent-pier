@@ -133,7 +133,7 @@ export async function prepareAccountTransfer(
       const output = await checked(target, destination(entry));
       const previous = await optionalFingerprint(output);
       const validator =
-        entry === relative ? historyValidator(session, id, historyMode) : null;
+        entry === relative ? historyValidator({ session, id, historyMode, file }) : null;
       const data = await fingerprint(input, { onRecord: validator?.record });
       validator?.finish();
       entries.push({ input, entry: destination(entry), data, previous });

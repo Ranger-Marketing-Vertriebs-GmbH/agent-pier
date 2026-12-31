@@ -2,6 +2,7 @@ import fs from "node:fs";
 import readline from "node:readline";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
+import { isIdentityRow, ownsTranscript } from "./claude-transcript-project.js";
 import { text } from "./observability-values.js";
 
 /**
@@ -23,7 +24,7 @@ export async function readClaudeReloadContext(file, session, id) {
       continue; // The CLI may be in the middle of appending a record.
     }
     if (!record || typeof record !== "object" || record.isSidechain) continue;
-    if (!metadata && record.cwd && record.sessionId) metadata = record;
+    if (!metadata && isIdentityRow(record)) metadata = record;
     const message = record.message;
     if (
       record.type === "assistant" &&
@@ -36,7 +37,7 @@ export async function readClaudeReloadContext(file, session, id) {
       modelId = message.model;
   }
   if (!metadata) throw problem(serverMessages.chat.sessionHistoryBeingWritten, 404);
-  if (metadata.cwd !== session.cwd || metadata.sessionId !== id)
+  if (!ownsTranscript(metadata, { session, id, file }))
     throw problem(serverMessages.chat.sessionHistoryMismatch, 409);
   return { observability: { context: { modelId: text(modelId, 200) || null } } };
 }
