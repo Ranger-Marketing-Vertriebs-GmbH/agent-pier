@@ -1060,6 +1060,14 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      `KERN_PROCARGS2` system call, and the server accepted it. The same call returned
      the environment of a process outside the sandbox. Linux (Landlock) was not
      checked.
+   - **On Linux every program in a session can read the environment its top process was
+     started with**, from `/proc/<pid>/environ`: nono opens the `/proc` folder of the
+     process it turns into, and that is the CLI AgentPier starts. The environment holds the
+     session's `AGENTPIER_REQUEST_TOKEN` and whatever else the launch passes in variables,
+     also where the CLI hides a variable from the commands it runs. The environment of the
+     session's other processes, and of processes outside the sandbox, stays denied
+     (measured with nono 0.79.0 and 0.84.0 on a 7.0 kernel). The token is the session's
+     own, and the session can read it in its launch file as well.
    - **On macOS a sandboxed session can reach OpenCode servers that run outside a
      sandbox**, of any account of the same user, in the same way: it needs the port and
      the password, and both can be found while the server runs. Such a server runs
@@ -1184,7 +1192,8 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    the sandbox restricts file access by path but not connecting to a Unix socket the
    user may open: on Ubuntu 24.04 (kernel 6.8, Landlock V4) with nono 0.83.0 a session
    sandboxed with `--block-net` connected to the vault's forwarder socket without a
-   grant (below); other sessions' agent sockets were not tested there. Closing this gap
+   grant (below); other sessions' agent sockets were not tested there, but a session can
+   read their paths on Linux too (`/proc/<pid>/net/unix`, below). Closing this gap
    needs a peer check on the agent socket.
 
    With the [SSH key vault](ssh-access.md#ssh-key-vault) set up, neither the private
@@ -1257,8 +1266,12 @@ personal workspace, not an isolation boundary for mutually untrusted users.
    session on Linux that knew the path of such a socket could therefore reach HTTPS
    hosts through it even on a profile that blocks the network. This follows from
    Landlock's design (it does not confine Unix sockets); it was not verified with nono
-   on Linux. The socket names are hashes and their folders are not granted, so a
-   session has to learn a path some other way, as for the SSH agent sockets above.
+   on Linux. The socket names are hashes and their folders are not granted, but that hides
+   a path on macOS only as far as described for the SSH agent sockets above, and on Linux
+   not at all: a sandboxed session reads the paths of all Unix sockets of the host in
+   `/proc/<pid>/net/unix` of its own top process, and connected to one in a folder it
+   could not list (measured with nono 0.79.0 and 0.84.0 under `default`). On Linux, count
+   on a session reaching every Unix socket its user may open.
 
 8. **MCP servers outside the central list.** Stdio servers the owner added to a CLI
    outside AgentPier get no grants until they are adopted. A bound command that loads
