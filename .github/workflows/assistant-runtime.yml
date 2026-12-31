@@ -274,7 +274,8 @@ jobs:
     name: Hermes contracts (${{ matrix.runner }})
     needs: plan
     if: needs.plan.outputs.relevant == 'true'
-    timeout-minutes: 45
+    # A release run downloads everything itself, and waits for hosts that do not answer.
+    timeout-minutes: ${{ inputs.require-contracts && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix:
