@@ -130,21 +130,42 @@ const checked = (version, source) => {
   return version;
 };
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Before the second and the third try.
+const pauses = [5000, 20_000];
+
 /**
  * `[{ cli, version }]` to check: npm's `latest` tag of each CLI, or of `cli` alone,
- * or the given `version` of `cli` without asking npm.
+ * or the given `version` of `cli` without asking npm. The version is null when npm
+ * named no release in three tries; `log` gets the reasons.
  */
-export async function resolveVersions({ fetch = globalThis.fetch, cli, version } = {}) {
+export async function resolveVersions({
+  fetch = globalThis.fetch,
+  cli,
+  version,
+  wait = pause,
+  log = () => {},
+} = {}) {
   if (version && !cli) throw new Error("A version needs the CLI it belongs to.");
+  const latest = async (npmPackage) => {
+    const url = `https://registry.npmjs.org/-/package/${npmPackage}/dist-tags`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    if (!response.ok)
+      throw new Error(`npm answered ${response.status} for ${npmPackage}.`);
+    return checked((await response.json()).latest, npmPackage);
+  };
   return Promise.all(
     (cli ? [cli] : CLIS).map(async (id) => {
       const { npmPackage } = cliDefinition(id);
       if (version) return { cli: id, version: checked(version, "the input") };
-      const url = `https://registry.npmjs.org/-/package/${npmPackage}/dist-tags`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
-      if (!response.ok)
-        throw new Error(`npm answered ${response.status} for ${npmPackage}.`);
-      return { cli: id, version: checked((await response.json()).latest, npmPackage) };
+      for (let tries = 0; ; tries++)
+        try {
+          return { cli: id, version: await latest(npmPackage) };
+        } catch (error) {
+          log(`${id}, try ${tries + 1}: ${error.message}`);
+          if (tries === pauses.length) return { cli: id, version: null };
+          await wait(pauses[tries]);
+        }
     }),
   );
 }

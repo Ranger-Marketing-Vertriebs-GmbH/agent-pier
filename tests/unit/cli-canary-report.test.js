@@ -889,6 +889,47 @@ const allBroken = CLIS.flatMap((cli) =>
     ),
   ),
 );
+test("a CLI whose version npm did not tell is not checked, the others are", async () => {
+  const issue = openIssue(both(broken));
+  const github = fakeGitHub({ issues: [issue] });
+  const summary = await report({
+    api: github.api,
+    repository,
+    runUrl,
+    results: allBroken,
+    expected: [
+      { cli: "claude", version: "9.0.0" },
+      { cli: "codex", version: null },
+    ],
+  });
+  assert.match(
+    summary,
+    /## Codex\n\nNot checked: npm did not name its newest release\. No issue is touched\./,
+  );
+  assert.equal(github.issues.length, 2);
+  assert.match(github.issues[1].title, /Claude Code/);
+  assert.equal(github.issues[0].body, issue.body);
+});
+
+test("a run for an older release than the issue names leaves it alone", async () => {
+  const at = (version, over = broken) => both({ ...over, version }, { version });
+  const github = fakeGitHub();
+  await daily(github, at("0.182.0"), "0.182.0");
+  const before = structuredClone(github.issues);
+  const { length } = github.writes();
+  for (const over of [{}, broken])
+    for (const version of ["0.181.0", "0.99.99", "0.181.10"]) {
+      const summary = await daily(github, at(version, over), version);
+      assert.match(summary, /about a newer release, it is left untouched/);
+    }
+  assert.equal(github.writes().length, length);
+  assert.deepEqual(github.issues, before);
+  // Compared as numbers: 0.182.10 is newer than 0.182.9.
+  await daily(github, at("0.182.9"), "0.182.9");
+  await daily(github, at("0.182.10", {}), "0.182.10");
+  assert.equal(github.issues[0].state, "closed");
+});
+
 const issueOf = (cli, number) => ({
   number,
   state: "open",
@@ -974,4 +1015,48 @@ test("the summary names ignored versions and flaky files", async () => {
     /Ignored a result for Codex on macOS: it is for 0\.9\.0, not 0\.181\.0/,
   );
   assert.ok(summary.includes(`Passed only when run again on Linux: \`${file}\``));
+});
+
+test("a pass closes every open issue of the CLI with the same words", async () => {
+  const body = openIssue(both(broken)).body;
+  const issues = [1, 2].map((number) => ({ ...issueOf("codex", number), body }));
+  const github = fakeGitHub({ issues });
+  await daily(github, both());
+  assert.deepEqual(
+    github.issues.map(({ state, state_reason: why }) => [state, why]),
+    [
+      ["closed", "completed"],
+      ["closed", "completed"],
+    ],
+  );
+  assert.equal(github.comments.length, 2);
+  for (const { body: one } of github.comments) assert.match(one, /passes on Linux/);
+});
+
+test("the summary tells a failed second issue from a failed first one", async () => {
+  const body = openIssue(both(broken)).body;
+  for (const [results, outcome] of [
+    [both(broken), "issue updated"],
+    [both(), "issue closed"],
+  ]) {
+    const issues = [1, 2].map((number) => ({ ...issueOf("codex", number), body }));
+    const github = fakeGitHub({ issues });
+    const api = async (method, url, sent) => {
+      if (url.includes("/issues/2")) throw new Error("HTTP 502");
+      return github.api(method, url, sent);
+    };
+    const error = await report({
+      api,
+      repository,
+      runUrl,
+      results,
+      expected: expected(),
+    }).catch((thrown) => thrown);
+    assert.match(error.message, /502/);
+    assert.ok(
+      error.summary.includes(
+        `Result: ${outcome}. A second issue could not be closed; the job's log says why.`,
+      ),
+    );
+  }
 });

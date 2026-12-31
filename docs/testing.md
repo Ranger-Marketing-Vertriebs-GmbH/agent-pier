@@ -740,7 +740,7 @@ The assistant runtime workflow runs its Linux jobs on pull requests that touch i
 
 Each Chromium shard of `Verify` gets its own spec list from the `select tests` job, and every shard job runs its list in two parallel Playwright processes, each with its own test server port (4741, 4742), temporary data and `test-results/process-<n>` output directory; with two processes every log line starts with `[p1]` or `[p2]`, and the job fails when either process fails. WebKit shards and the nightly Chromium shards compute their lists the same way. `scripts/browser-shards.mjs` assigns specs longest-first to the lightest shard by the seconds recorded in `scripts/browser-shard-timings.json`; a spec without a measurement weighs the median, and without the file every process falls back to Playwright's `--shard`. A pull request plans one shard per about 600 recorded seconds, at most four.
 
-Every browser shard job (`.github/actions/browser-shard/action.yml`) restores the newest cached set of the browser's Ubuntu system packages and hands them to apt before `playwright install-deps`, so apt downloads only the packages that changed since. Right after the install, a changed set is saved under a key named after its file list, so a later failing or cancelled spec run does not lose it. The Ubuntu mirror has trickled the 117 MB of WebKit packages for longer than a shard's time limit.
+Every browser shard job (`.github/actions/browser-shard/action.yml`) restores the newest cached set of the browser's Ubuntu system packages and hands them to apt before `playwright install-deps`, so apt downloads only the packages that changed since. Right after the install, a changed set is saved under a key named after its file list, so a later failing or cancelled spec run does not lose it. The Ubuntu mirror has trickled the 117 MB of WebKit packages for longer than a shard's time limit. A release run uses neither this cache nor any other ([release channels](release-channels.md#publishing)), so there a slow mirror can cost a shard; start the failed job again.
 
 Refresh the timings when shards drift apart, for example after many new specs. The command reads the logs of the latest successful merge-queue and nightly runs through the GitHub CLI and keeps each spec's median:
 
@@ -759,10 +759,10 @@ A red section stops counting once it is superseded. A pull request section whose
 
 ### CLI canary
 
-The **CLI canary** workflow (`.github/workflows/cli-canary.yml`) finds coding CLI releases that break AgentPier. It runs daily at 05:17 UTC, after the nightly suite, and always checks npm's `latest` release of Claude Code, Codex and OpenCode, also when it is the one of the day before, because `main` changes too. What to do about an issue it opens is in [CLI updates](cli-updates.md#when-the-cli-canary-opens-an-issue).
+The **CLI canary** workflow (`.github/workflows/cli-canary.yml`) finds coding CLI releases that break AgentPier. It is scheduled daily for 05:17 UTC, though GitHub often starts scheduled runs hours later, and always checks npm's `latest` release of Claude Code, Codex and OpenCode, also when it is the one of the day before, because `main` changes too. What to do about an issue it opens is in [CLI updates](cli-updates.md#when-the-cli-canary-opens-an-issue).
 
-- **`canary versions`** reads the releases from npm. Prereleases are never checked.
-- **`canary <cli> (<system>)`**, one job per CLI and system, runs `scripts/cli-canary/check.mjs`. It installs exactly that release into a throwaway folder and runs the tests listed for the CLI in `scripts/cli-canary/targets.mjs`, each with a fresh home folder. It also searches the installed binary for the texts AgentPier waits for on the CLI's screens (`tests/canary/terminal-texts.js`). A file that fails runs once more; one that then passes is only noted as flaky. What failed twice also runs with the CLI's `minVersion`, as far as time allows, to tell a break in the release from a fault in AgentPier or the runner.
+- **`canary versions`** reads the releases from npm, trying up to three times. Prereleases are never checked. A CLI whose release npm does not name is reported as not checked and its issue stays as it is; the others are checked, and the job **`canary versions complete`** turns the run red.
+- **`canary <cli> (<system>)`**, one job per CLI and system, runs `scripts/cli-canary/check.mjs`. It installs exactly that release into a throwaway folder and runs the tests listed for the CLI in `scripts/cli-canary/targets.mjs`, each with a fresh home folder. It also searches the installed binary for the texts AgentPier waits for on the CLI's screens (`tests/canary/terminal-texts.js`). A file that fails runs once more; one that then passes is only noted as flaky. What failed twice also runs with the CLI's `minVersion`, as far as time allows, to tell a break in the release from a fault in AgentPier or the runner. The macOS checks run one at a time over all runs, because the repository gets only a few macOS runners at once and the merge queue and releases need them too.
 - **`canary report`** runs `scripts/cli-canary/report.mjs`, which writes the run's summary and keeps the issues.
 
 A listed file in which nothing ran, or a test that was skipped without being named in `allowedSkips` of `targets.mjs`, is a failure: a CLI that is no longer found must not look healthy. A check that could not run at all (installation, tmux, nono, a missing kernel feature) leaves its job red and says nothing about the CLI. A release that is installed but cannot say its version, while `minVersion` can on the same runner, is a finding: it does not start, and no test runs. The check gives itself 65 minutes and ends within 70: when the time is up, what failed until then is reported, also without a second run, and a check in which nothing had failed yet counts as one that could not run. The result and the full log of each check are kept for 14 days as the artifact `canary-<cli>-<system>`.
@@ -773,11 +773,14 @@ There is at most one open issue per CLI, written by `github-actions[bot]` with t
 - Its text is updated with every daily run that checked at least one system. A comment is added only when a newer version fails too or when the findings change.
 - When only one system was checked, the other one keeps its last findings, marked with the version and run they come from. When none was checked, the issue stays as it is. When a checked system finds nothing and the other was not checked, the text says so.
 - It is closed with a comment once both systems pass in the same run. A closed issue is never reopened; the next finding opens a new one.
-- A second open issue of a CLI is closed with a pointer to the older one.
+- A run that checked an older release than the one the issue names, such as an earlier run started again, leaves the issue alone. If a CLI's maker withdraws a release and npm's `latest` goes back to an older one, close the issue by hand.
+- A second open issue of a CLI is closed with a pointer to the older one, or together with it when both systems pass.
 
 The report takes one result per CLI and system, delivered under their names; several for the same pair are all refused and the system counts as not checked. A request to GitHub that fails leaves the other CLIs' issues and the summary in place, and the job ends red.
 
 The repository is public and the check jobs run third-party code. They have a read-only token, no secret, no Git credentials and no cache. The report job alone has `issues: write`. It runs no CLI, installs no package and prints only names found in our own lists and test files: a test title it does not know appears as a number, and the CLI's output stays in the log.
+
+Two limits remain, because a release that takes its runner over can use the runner's own token, which `permissions` does not restrict. It could replace the result of another check, so the results of a run are only as trustworthy as the least trustworthy CLI in it: a false finding, or a false pass that closes an issue. It could also save a cache entry on `main`. [Release runs](release-channels.md#publishing) therefore restore no cache; nightly runs, the merge queue and pull requests do.
 
 A pull request that changes the canary or one of its tests runs the checks without the report; add a test file to the workflow's `paths` when you add it to `targets.mjs` (`tests/unit/cli-canary-workflow.test.js` compares them). These checks are not required, and the `Advisory report` comment does not cover them. A run by hand, for all CLIs or one of them, writes its summary and touches no issue:
 
@@ -786,7 +789,7 @@ gh workflow run cli-canary.yml
 gh workflow run cli-canary.yml --ref <branch> -f cli=codex -f version=0.180.0
 ```
 
-The check also runs locally, with nono and tmux installed. It keeps the CLI and its home in throwaway folders and never uses your own installation or accounts. It writes the result file and, beside it, `<file>.log`:
+The check also runs locally, with nono and tmux installed. It keeps the CLI and its home in throwaway folders and never uses your own installation or accounts. It refuses to start (exit code 2) when Claude Code, Codex or OpenCode is installed in a system-wide folder such as `/opt/homebrew/bin` or `/usr/local/bin`, because AgentPier would find that one too; start a run by hand on GitHub instead. It writes the result file and, beside it, `<file>.log`:
 
 ```sh
 node scripts/cli-canary/check.mjs --cli codex --version 0.180.0 --out test-results/codex.json
@@ -794,7 +797,7 @@ node scripts/cli-canary/check.mjs --cli codex --version 0.180.0 --out test-resul
 
 Its exit code is 0 when the release passed, 1 for a finding and 2 when the check could not run.
 
-The canary has no login, so it does not see screens that need one, such as usage limit notices and the model list of a subscription. A text found in the binary is no proof that the CLI still draws it in the same place. GitHub may start a scheduled run late, and stops schedules after 60 days without activity in the repository.
+The canary has no login, so it does not see screens that need one, such as usage limit notices and the model list of a subscription. A text found in the binary is no proof that the CLI still draws it in the same place. GitHub stops schedules after 60 days without activity in the repository.
 
 ### Affected-test selection
 

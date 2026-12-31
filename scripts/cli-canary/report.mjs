@@ -3,8 +3,8 @@
 //   node scripts/cli-canary/report.mjs <folder with results>
 // The result files come from jobs that ran third-party code, and the repository is
 // public: an issue holds nothing of them but names found in our own lists and version
-// numbers. CANARY_EXPECTED holds the output of the `versions` job ([{ cli, version }]);
-// only results for these versions count. With CANARY_CLI or CANARY_VERSION set (a run
+// numbers. CANARY_EXPECTED holds the output of the `versions` job ([{ cli, version }],
+// version null for a CLI npm named none for); only results for these versions count. With CANARY_CLI or CANARY_VERSION set (a run
 // by hand) or on a pull request, the run writes its summary and touches no issue.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 import { githubApi } from "../ci-advisory-report.mjs";
 import { SHOWN, clip, recordOf, trustedState } from "./issue-state.mjs";
 import { marker, renderBody, sections, systemNames, thisRun } from "./issue-text.mjs";
-import { isRelease, wasChecked } from "./result-schema.mjs";
+import { isNewer, isRelease, wasChecked } from "./result-schema.mjs";
 import { readResults } from "./results.mjs";
 import { CLIS, SYSTEMS, target } from "./targets.mjs";
 
@@ -85,6 +85,10 @@ export function plan({
   const found = checked.some((system) => systems[system].status === "failed");
   // Nothing was learned: whatever the issue says stays.
   if (!checked.length) return nothing;
+  const previous = own ? trustedState(own.body, cli) : null;
+  // An older run started again, for example: it says nothing about the newer release.
+  if (previous && isNewer(previous.version, version))
+    return { ...nothing, action: "outdated" };
   if (!found && !own) return nothing;
   const run = thisRun(runUrl);
   const link = run ? ` ([run](${run}))` : "";
@@ -95,7 +99,6 @@ export function plan({
       comment: `${name} ${version} passes on Linux and macOS${link}. Closing.`,
     };
 
-  const previous = own ? trustedState(own.body, cli) : null;
   const records = recordsOf(systems, previous, run?.split("/").at(-1) ?? "");
   // The version of the title: the last one that was found not to work.
   const last = found ? version : (previous?.version ?? version);
@@ -178,19 +181,24 @@ async function apply(api, repository, issue, { action, title, body, comment }) {
 
 const done = {
   none: "no issue to change",
+  outdated: "the open issue is about a newer release, it is left untouched",
   open: "issue opened",
   update: "issue updated",
   close: "issue closed",
 };
 
-/** At most one issue per CLI stays open: the oldest. */
-async function closeExtra(api, repository, kept, extra) {
-  for (const { number } of extra) {
-    const issue = `/repos/${repository}/issues/${number}`;
-    await api("POST", `${issue}/comments`, {
+/** At most one issue per CLI stays open: the oldest, and none after a pass. */
+async function closeExtra(api, repository, kept, extra, action) {
+  for (const issue of extra) {
+    if (action.action === "close") {
+      await apply(api, repository, issue, action);
+      continue;
+    }
+    const url = `/repos/${repository}/issues/${issue.number}`;
+    await api("POST", `${url}/comments`, {
       body: `#${kept.number} covers this CLI. Closing this second issue.`,
     });
-    await api("PATCH", issue, { state: "closed", state_reason: "not_planned" });
+    await api("PATCH", url, { state: "closed", state_reason: "not_planned" });
   }
 }
 
@@ -232,7 +240,8 @@ export async function report({
   repeated = [],
   summaryOnly = false,
 }) {
-  const valid = (one) => CLIS.includes(one?.cli) && isRelease(one.version);
+  const valid = (one) =>
+    CLIS.includes(one?.cli) && (one.version === null || isRelease(one.version));
   if (!Array.isArray(expected) || !expected.every(valid))
     throw new Error("The expected versions are not a list of { cli, version }.");
   if (!thisRun(runUrl)) throw new Error("Not the address of a run.");
@@ -247,6 +256,15 @@ export async function report({
   }
   const lines = ["## CLI canary", ""];
   for (const { cli, version } of expected) {
+    if (version === null) {
+      lines.push(
+        `## ${target(cli).name}`,
+        "",
+        "Not checked: npm did not name its newest release. No issue is touched.",
+        "",
+      );
+      continue;
+    }
     const [issue = null, ...extra] = open?.get(cli) ?? [];
     const systems = bySystem(cli, version, results);
     const checked = SYSTEMS.some((system) => wasChecked(systems[system]));
@@ -256,12 +274,17 @@ export async function report({
     else if (!summaryOnly)
       try {
         const action = plan({ cli, results, issue, version, repository, runUrl });
-        if (action.action !== "none") await apply(api, repository, issue, action);
-        if (checked) await closeExtra(api, repository, issue, extra);
+        const changes = ["open", "update", "close"].includes(action.action);
+        if (changes) await apply(api, repository, issue, action);
         outcome =
           issue && !checked
             ? "Result: no system was checked, the open issue is left untouched."
             : `Result: ${done[action.action]}.`;
+        if (changes)
+          await closeExtra(api, repository, issue, extra, action).catch((error) => {
+            errors.push(`${cli}: ${error.message}`);
+            outcome += " A second issue could not be closed; the job's log says why.";
+          });
       } catch (error) {
         errors.push(`${cli}: ${error.message}`);
         outcome = "Result: the issue could not be changed; the job's log says why.";
