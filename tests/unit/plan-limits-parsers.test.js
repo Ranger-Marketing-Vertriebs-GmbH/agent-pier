@@ -54,6 +54,15 @@ test("a session limit without a date resets at the next such time", () => {
   );
 });
 
+test("a session time further ahead than the window has just passed", () => {
+  const session = (reset) =>
+    parseClaudeUsage(`Current session: 9% used · resets ${reset} (UTC)`, now);
+  assert.deepEqual(session("11:59am"), []);
+  assert.deepEqual(session("12pm"), []);
+  assert.deepEqual(session("5:01pm"), []);
+  assert.equal(session("5pm")[0].resetsAt, Date.parse("2026-12-31T17:00:00Z"));
+});
+
 test("a time that has passed today is tomorrow's, in the zone of the answer", () => {
   assert.equal(claudeReset("1am (Europe/Berlin)"), Date.parse("2027-01-01T00:00:00Z"));
   // 12:00 UTC is already January 1 in Kiritimati (UTC+14).
@@ -168,18 +177,70 @@ test("Codex windows come from every limit id, without credits or account ids", (
   ]);
 });
 
-test("Codex windows of unknown length stay apart", () => {
-  const window = { usedPercent: 3, windowDurationMins: null, resetsAt: null };
+const codexIds = (rateLimitsByLimitId) =>
+  normalizeCodexLimits({ rateLimitsByLimitId }, now).map(({ id }) => id);
+
+test("Codex windows of one length are told apart by their slot", () => {
+  const window = { usedPercent: 3, windowDurationMins: 300, resetsAt: null };
+  const week = { ...window, windowDurationMins: 10080 };
+  const unknown = { ...window, windowDurationMins: null };
+  assert.deepEqual(codexIds({ codex: { primary: window, secondary: window } }), [
+    "codex:300:primary",
+    "codex:300:secondary",
+  ]);
+  assert.deepEqual(codexIds({ codex: { primary: window, secondary: week } }), [
+    "codex:300",
+    "codex:10080",
+  ]);
+  assert.deepEqual(codexIds({ codex: { primary: unknown, secondary: unknown } }), [
+    "codex:unknown:primary",
+    "codex:unknown:secondary",
+  ]);
+  // The id does not change when the other window's reset passes.
   assert.deepEqual(
-    normalizeCodexLimits(
-      { rateLimits: { limitId: "codex", primary: window, secondary: window } },
-      now,
-    ).map(({ id, kind, windowMinutes }) => [id, kind, windowMinutes]),
-    [
-      ["codex:primary", "other", null],
-      ["codex:secondary", "other", null],
-    ],
+    codexIds({ codex: { primary: { ...window, resetsAt: 1 }, secondary: window } }),
+    ["codex:300:secondary"],
   );
+});
+
+test("a Codex limit without an id of its own takes its key", () => {
+  const primary = { usedPercent: 3, windowDurationMins: 300, resetsAt: null };
+  assert.deepEqual(
+    codexIds({
+      one: { primary },
+      two: { limitId: null, primary },
+      x: { limitId: "three", primary },
+    }),
+    ["one:300", "two:300", "three:300"],
+  );
+});
+
+test("Codex values are validated and bounded", () => {
+  const read = (window, entry = {}) =>
+    normalizeCodexLimits(
+      {
+        rateLimits: {
+          limitId: "codex",
+          ...entry,
+          primary: { usedPercent: 5, ...window },
+        },
+      },
+      now,
+    )[0];
+  assert.equal(read({ usedPercent: 130 }).usedPercent, 100);
+  assert.equal(read({ usedPercent: -1 }).usedPercent, 0);
+  assert.equal(read({ usedPercent: "5" }), undefined);
+  for (const windowDurationMins of [0, -5, 1.5, "300", {}])
+    assert.equal(read({ windowDurationMins }).windowMinutes, null);
+  for (const resetsAt of ["soon", -1, 1.5, Number.MAX_SAFE_INTEGER])
+    assert.equal(read({ resetsAt }).resetsAt, null);
+  assert.equal(read({}, { limitName: { email: "private" } }).model, null);
+  assert.equal(read({}, { limitName: "x".repeat(500) }).model.length, 120);
+  assert.equal(read({}, { limitId: "x".repeat(500) }).id, `${"x".repeat(120)}:unknown`);
+  const primary = { usedPercent: 3, windowDurationMins: 300, resetsAt: null };
+  const many = Array.from({ length: 50 }, (_, index) => [`limit${index}`, { primary }]);
+  assert.equal(codexIds(Object.fromEntries(many)).length, 16);
+  assert.deepEqual(codexIds([{ primary }]), []);
 });
 
 test("a past Codex window and an answer without windows yield no limits", () => {

@@ -1,7 +1,7 @@
 import { list, object, text, tokens, timestamp } from "./observability-values.js";
 
-const MAX_BUCKETS = 16;
-const percent = (value) =>
+export const MAX_BUCKETS = 16;
+export const percent = (value) =>
   typeof value === "number" && Number.isFinite(value)
     ? Math.min(100, Math.max(0, value))
     : null;

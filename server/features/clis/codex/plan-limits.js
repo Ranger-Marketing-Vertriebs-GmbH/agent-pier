@@ -1,37 +1,53 @@
+import { object, text, tokens } from "../../chat/observability-values.js";
+import { MAX_BUCKETS, percent } from "../../chat/rate-limits.js";
 import { CodexHistoryClient } from "./history-client.js";
 
 const KINDS = { 300: "session", 10080: "week" };
+
+function planWindow(raw) {
+  const value = object(raw);
+  const usedPercent = percent(value.usedPercent);
+  if (usedPercent === null) return null;
+  const seconds = tokens(value.resetsAt);
+  return {
+    windowMinutes: tokens(value.windowDurationMins) || null,
+    usedPercent,
+    resetsAt: seconds === null ? null : tokens(seconds * 1000),
+  };
+}
 
 /**
  * The plan limits in an `account/rateLimits/read` answer: the windows of every limit id,
  * without those whose reset has passed. Credits and account ids are never taken over.
  */
 export function normalizeCodexLimits(result, now) {
-  const byId = Object.values(result?.rateLimitsByLimitId ?? {});
-  const limits = [];
-  for (const entry of byId.length ? byId : [result?.rateLimits])
-    for (const slot of ["primary", "secondary"]) {
-      const window = entry?.[slot];
-      if (!Number.isFinite(window?.usedPercent)) continue;
-      const windowMinutes = window.windowDurationMins ?? null;
-      const resetsAt = Number.isFinite(window.resetsAt) ? window.resetsAt * 1000 : null;
-      if (resetsAt !== null && resetsAt <= now) continue;
-      limits.push({
-        id: `${entry.limitId ?? "codex"}:${windowMinutes ?? slot}`,
-        kind: KINDS[windowMinutes] ?? "other",
-        model: entry.limitName ?? null,
-        windowMinutes,
-        usedPercent: window.usedPercent,
-        resetsAt,
-      });
-    }
-  return limits;
+  const byId = Object.entries(object(result?.rateLimitsByLimitId));
+  const entries = byId.length ? byId : [["codex", result?.rateLimits]];
+  return entries.slice(0, MAX_BUCKETS).flatMap(([key, raw]) => {
+    const entry = object(raw);
+    const limitId = text(entry.limitId, 120) || text(key, 120);
+    const primary = planWindow(entry.primary);
+    const secondary = planWindow(entry.secondary);
+    const sameLength =
+      primary && secondary && primary.windowMinutes === secondary.windowMinutes;
+    return Object.entries({ primary, secondary })
+      .filter(
+        ([, window]) => window && !(window.resetsAt !== null && window.resetsAt <= now),
+      )
+      .map(([slot, window]) => ({
+        id: `${limitId}:${window.windowMinutes ?? "unknown"}${sameLength ? `:${slot}` : ""}`,
+        kind: KINDS[window.windowMinutes] ?? "other",
+        model: text(entry.limitName, 120) || null,
+        ...window,
+      }));
+  });
 }
 
 /**
  * The account's plan limits (`driver.planLimits.read`), from an app-server of its own.
  * The client allows 15 s for the start and 15 s for the answer. The promise settles once
- * the app-server is gone.
+ * the app-server is gone. The client's own errors speak of the chat history, so a failure
+ * is named anew.
  */
 export async function read({ command, args = [], env, cwd, signal, now }) {
   signal?.throwIfAborted();
@@ -42,7 +58,11 @@ export async function read({ command, args = [], env, cwd, signal, now }) {
     return normalizeCodexLimits(await client.request("account/rateLimits/read"), now);
   } catch (error) {
     signal?.throwIfAborted();
-    throw error;
+    throw new Error(
+      error.status === 504
+        ? "Codex took too long to report its plan limits"
+        : "Codex failed to report its plan limits",
+    );
   } finally {
     signal?.removeEventListener("abort", abort);
     await client.close();

@@ -50,6 +50,18 @@ ${body}
 }
 
 const gone = (pid) => assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+/** An orphan is reaped by init, shortly after its signal. */
+async function ended(pid) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  gone(pid);
+}
 const withoutSecret = (error) => {
   assert.ok(error instanceof Error);
   assert.doesNotMatch(`${error.stack}${JSON.stringify(error)}`, /owner@example/);
@@ -127,6 +139,47 @@ test("Claude Code: an answer without a limit is empty, a failure rejects without
   );
 });
 
+test("Claude Code: the event list of a verbose profile is read by its last result", async (t) => {
+  const read = async (events) =>
+    cliDriver("claude").planLimits.read(
+      (await fakeCli(t, `console.log(${JSON.stringify(JSON.stringify(events))});`))
+        .options,
+    );
+  const result = (percent, is_error = false) => ({
+    type: "result",
+    is_error,
+    result: `Current session: ${percent}% used`,
+  });
+  const system = { type: "system", result: "Current session: 1% used" };
+  const limits = await read([system, result(2), { type: "assistant" }, result(3)]);
+  assert.deepEqual(
+    limits.map(({ usedPercent }) => usedPercent),
+    [3],
+  );
+  await assert.rejects(read([system, result(2, true)]), /plan limits/);
+  await assert.rejects(read([system, { type: "assistant" }]), /plan limits/);
+  await assert.rejects(read([]), /plan limits/);
+});
+
+test("Claude Code: a background child holding stdout neither delays nor loses the answer", async (t) => {
+  for (const detached of [false, true]) {
+    const { dir, options } = await fakeCli(
+      t,
+      `const child = require("node:child_process").spawn(process.execPath,
+  ["-e", "setTimeout(() => {}, 15000)"], { stdio: ["ignore", "inherit", "ignore"], detached: ${detached} });
+fs.writeFileSync("child.pid", String(child.pid));
+child.unref();
+console.log(JSON.stringify({ is_error: false, result: "Current session: 4% used" }));`,
+    );
+    const answer = await requestClaudeUsage(options, 5000);
+    const pid = Number(await fs.readFile(path.join(dir, "child.pid"), "utf8"));
+    assert.equal(answer.result, "Current session: 4% used");
+    // One that left the process group is out of reach, but does not hold the answer up.
+    if (detached) process.kill(pid, "SIGKILL");
+    else await ended(pid);
+  }
+});
+
 test("Claude Code: an abort or a timeout ends a process that ignores SIGTERM", async (t) => {
   const aborted = await fakeCli(t, HANG);
   const controller = new AbortController();
@@ -184,15 +237,16 @@ test("Codex: a refused request and a crash reject without output", async (t) => 
     t,
     appServer(`send({ id, error: { code: -32600, message: "${SECRET}" } });`),
   );
-  await assert.rejects(
-    cliDriver("codex").planLimits.read(refused.options),
-    withoutSecret,
-  );
+  const neutral = (error) =>
+    withoutSecret(error) && error.message === "Codex failed to report its plan limits";
+  await assert.rejects(cliDriver("codex").planLimits.read(refused.options), neutral);
   gone((await refused.started()).pid);
   const crashed = await fakeCli(t, `console.error("${SECRET}"); process.exitCode = 1;`);
+  await assert.rejects(cliDriver("codex").planLimits.read(crashed.options), neutral);
+  const command = path.join(crashed.dir, "missing");
   await assert.rejects(
-    cliDriver("codex").planLimits.read(crashed.options),
-    withoutSecret,
+    cliDriver("codex").planLimits.read({ ...crashed.options, command }),
+    neutral,
   );
 });
 
