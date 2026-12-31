@@ -15,32 +15,31 @@ const matrix = (name, env = {}) => ({ file: `tests/matrix/${name}.test.js`, env 
 
 // "$CLI" stands for the path of the checked executable.
 const mcp = { AGENTPIER_CLI_MCP_CONTRACT: "1" };
+const probe = { AGENTPIER_CLI_MCP_LOGIN_PROBE: "1" };
 const hooks = { AGENTPIER_CLI_HOOK_CONTRACT: "1" };
 const codexBin = { AGENTPIER_TEST_CODEX_BIN: "$CLI" };
 const openCodeBin = { AGENTPIER_TEST_OPENCODE: "$CLI" };
 
 const everyCli = [
   integration("cli-mcp-contract", mcp),
+  integration("cli-mcp-login-probe", probe),
   integration("model-vault-e2e", { AGENTPIER_CLI_MODEL_DOOR_CONTRACT: "1" }),
   matrix("adapter-cli-smoke"),
 ];
 
 const files = {
   claude: [
-    everyCli[0],
+    ...everyCli,
     integration("claude-activity-hooks-contract", hooks),
     integration("claude-plan-approval-contract", hooks),
-    everyCli[1],
-    everyCli[2],
     matrix("claude-real-reads"),
     matrix("nono-cli-needs"),
   ],
   codex: [
-    everyCli[0],
+    ...everyCli,
     integration("codex-mcp-login-contract", mcp),
-    everyCli[1],
-    everyCli[2],
     matrix("codex-endpoint-catalog-cli"),
+    integration("provider-history"),
     integration("codex-activity-native", codexBin),
     integration("codex-remote-reload-native", codexBin),
     integration("codex-account-transfer-native", codexBin),
@@ -59,12 +58,13 @@ const skip = (file, test, reason, systems = SYSTEMS) => ({ file, test, systems, 
 const modelDoor = "tests/integration/model-vault-e2e.test.js";
 const nonoNeeds = "tests/matrix/nono-cli-needs.test.js";
 
-// Permanent exceptions only. "<another CLI> is not installed" is not listed here: the
-// check accepts it by itself, since it installs one CLI at a time.
+// Permanent exceptions only. That another CLI is missing is not listed here: the check
+// installs one CLI at a time and accepts the skip reasons that say so (verdict.mjs has
+// their forms).
 const doorUnderNono = skip(
   modelDoor,
   "the same under nono with a network-blocking profile",
-  "nono's --open-port under a blocking profile is verified on macOS only",
+  "whether nono's --open-port works under a blocking profile on Linux is not known; once it is tried there, the test runs and this entry goes",
   ["linux"],
 );
 const nonoSkips = [
@@ -74,11 +74,6 @@ const nonoSkips = [
     "a sandboxed Codex can read the CA bundle its launch names",
     "covers the CA bundle of the macOS trust store, which Linux does not use",
     ["linux"],
-  ),
-  skip(
-    nonoNeeds,
-    "the installed standalone Codex's package folder is readable in a sandbox",
-    "the canary installs from npm, which makes no standalone Codex package folder",
   ),
 ];
 

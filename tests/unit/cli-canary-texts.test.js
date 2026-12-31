@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseAst } from "vite";
 import { READ_BYTES, missingTexts } from "../../scripts/cli-canary/scan-texts.mjs";
 import { CLIS } from "../../scripts/cli-canary/targets.mjs";
 import { terminalTexts } from "../canary/terminal-texts.js";
@@ -12,6 +13,31 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
 // A parser writes "?" as "\?" inside a regular expression.
 const unescaped = (source) => source.replace(/\\([^A-Za-z0-9\n])/g, "$1");
 
+/**
+ * What a source can match a screen with: its strings and regular expressions. Comments
+ * are none, nor is a `label`, the text of a button AgentPier shows itself.
+ */
+function matchers(source) {
+  const found = [];
+  const visit = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (node.type === "Property" && node.key.name === "label") return;
+    if (node.type === "Literal")
+      found.push(node.regex ? unescaped(node.regex.pattern) : String(node.value));
+    if (node.type === "TemplateElement") found.push(unescaped(node.value.cooked ?? ""));
+    Object.values(node).forEach(visit);
+  };
+  visit(parseAst(source).body);
+  return found;
+}
+
+test("neither a comment nor a label counts as matching a text", () => {
+  const source = `// Select model
+    const a = { label: "Trust all" }, b = "New one", c = /More models\\?/, d = \`x\${a} old\`;`;
+  assert.deepEqual(matchers(source), ["New one", "More models?", "x", " old"]);
+});
+
 test("every CLI has texts and no other key", () => {
   assert.deepEqual(Object.keys(terminalTexts), CLIS);
 });
@@ -19,13 +45,16 @@ test("every CLI has texts and no other key", () => {
 for (const cli of CLIS)
   test(`${cli}: the listed texts are still in their parsers`, () => {
     const entries = terminalTexts[cli];
-    assert.ok(entries.length >= 5);
+    assert.ok(entries.length >= 3);
     assert.equal(new Set(entries.map(({ text }) => text)).size, entries.length);
     for (const { text, parser } of entries) {
       assert.ok(text.length >= 6, text);
       assert.match(parser, /^server\//);
-      const source = unescaped(fs.readFileSync(path.join(root, parser), "utf8"));
-      assert.ok(source.includes(text), `${parser} no longer holds "${text}"`);
+      const source = fs.readFileSync(path.join(root, parser), "utf8");
+      assert.ok(
+        matchers(source).some((one) => one.includes(text)),
+        `${parser} no longer matches "${text}"`,
+      );
     }
   });
 

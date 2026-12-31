@@ -659,8 +659,9 @@ gets nothing beyond the executable.
 - An npm install whose prefix the sandbox profile does not read (below the home
   folder, as with a Node version manager, or `/usr/local/lib`, which the built-in
   `default` profile does not read) is not covered: the launch names npm's script, and
-  the binary lies in another package beside it. Grant the prefix in the sandbox
-  profile. This case was not run.
+  the binary lies in another package beside it. Codex then ends at start with
+  `ERR_INVALID_PACKAGE_CONFIG` (0.180.0 on macOS, with a profile that reads only what
+  a binary needs to start). Grant the prefix in the sandbox profile.
 
 **Codex: nono is the only sandbox.** Codex confines the commands it runs with a
 sandbox of its own (`sandbox_mode`, Seatbelt on macOS). macOS refuses a second
