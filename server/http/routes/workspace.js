@@ -17,9 +17,10 @@ export function workspaceRoutes(services) {
   router.get("/state", async (_req, res) =>
     res.json(await workspaceStateOf(services).read({ fresh: true })),
   );
-  // The profile list runs `nono profile list`, starts `true` under each profile and looks at account folders. This
-  // router is behind owner authentication, so one shared owner budget: the launch
-  // dialog reads the list once each time it opens, far below this.
+  // The profile list runs `nono profile list`, reads each profile with `nono profile
+  // show` and looks at account folders. This router is behind owner authentication, so
+  // one shared owner budget: the launch dialog reads the list once each time it opens,
+  // far below this.
   const sandboxProfilesLimit = rateLimit({
     windowMs: 60_000,
     limit: SANDBOX_PROFILES_PER_MINUTE,

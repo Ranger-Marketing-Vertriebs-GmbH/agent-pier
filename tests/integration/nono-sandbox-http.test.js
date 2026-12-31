@@ -91,17 +91,20 @@ test("the profile list names the profiles nono cannot start", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-nono-http-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const fakeNono = path.join(root, "nono");
+  const started = path.join(root, "started");
   fs.writeFileSync(
     fakeNono,
     [
       "#!/bin/sh",
-      'if [ "$1" = profile ]; then',
+      'case "$1 $2" in',
+      '"--version ") echo "nono 0.84.0";;',
+      '"profile list")',
       '  echo "    default  default  extends base"',
-      '  echo "    node-dev  Node.js  extends default"',
-      "  exit 0",
-      "fi",
-      'case "$*" in *node-dev*)',
-      '  echo "nono: nono wrap does not support proxy mode" >&2; exit 1;;',
+      '  echo "    node-dev  Node.js  extends default";;',
+      '"profile show")',
+      '  if [ "$3" = node-dev ]; then echo \'{"network":{"network_profile":"developer"}}\'',
+      '  else echo \'{"network":{"network_profile":null}}\'; fi;;',
+      `*) echo started >> '${started}'; exit 1;;`,
       "esac",
       "",
     ].join("\n"),
@@ -113,6 +116,8 @@ test("the profile list names the profiles nono cannot start", async (t) => {
     profiles: ["default", "node-dev"],
     refusedProfiles: ["node-dev"],
   });
+  // Starting a profile resolves its credentials: the list never does.
+  assert.equal(fs.existsSync(started), false);
 });
 
 test("the profile list names the accounts whose login a sandbox cannot read", async (t) => {

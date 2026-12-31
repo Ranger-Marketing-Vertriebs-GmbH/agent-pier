@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { mergeGrants } from "./sandbox-grants.js";
 import {
   CHECK_TIMEOUTS,
-  profileNeedsProxy,
+  profileProxy,
   profileSupport,
   profileWrites,
   readSandboxProfiles,
@@ -227,7 +227,7 @@ export class NonoSandbox {
     platform = process.platform,
     detect,
     readProfiles = readSandboxProfiles,
-    needsProxy = profileNeedsProxy,
+    readProxy = profileProxy,
     prepareCli = cliSandboxLaunch,
     onSandboxed = () => {},
     timeouts = CHECK_TIMEOUTS,
@@ -239,7 +239,7 @@ export class NonoSandbox {
     // Told about every sandboxed launch: where it works and under which profile.
     this.onSandboxed = onSandboxed;
     this.readProfiles = readProfiles;
-    this.needsProxy = needsProxy;
+    this.readProxy = readProxy;
     this.prepareCli = prepareCli;
     this.timeouts = timeouts;
     // Sessions whose profile nono accepted right before their CLI was stopped.
@@ -252,9 +252,10 @@ export class NonoSandbox {
   }
   /**
    * The nono to start `profile` with; refuses when either is missing, or when nono would
-   * refuse the profile. `env` is the launch's.
+   * refuse the profile. `env` is the launch's. With `stopsCli` a running CLI ends for the
+   * launch: then no answer in time refuses as well.
    */
-  async available(profile, env) {
+  async available(profile, env, { stopsCli = false } = {}) {
     const executable = this.executable();
     if (!executable) throw sandboxRefusal(serverMessages.sessions.sandboxUnavailable);
     // Read per launch rather than per process: a sandbox profile added while
@@ -263,11 +264,17 @@ export class NonoSandbox {
     if (!profiles.includes(profile))
       throw sandboxRefusal(serverMessages.sessions.sandboxProfileUnknown);
     const outer = env && separateEnvironment(env).outer;
-    if (await this.needsProxy({ executable, profile, env: outer }))
-      throw sandboxRefusal(
-        serverMessages.sessions.sandboxProfileNeedsProxy(profile),
-        409,
-      );
+    const { answer } = await this.readProxy({
+      executable,
+      profile,
+      env: outer,
+      timeouts: this.timeouts,
+    });
+    const { sessions } = serverMessages;
+    if (answer === "refused")
+      throw sandboxRefusal(sessions.sandboxProfileNeedsProxy(profile), 409);
+    if (answer === "silent" && stopsCli)
+      throw sandboxRefusal(sessions.sandboxProfileNoAnswer(profile), 409);
     return executable;
   }
   /**
@@ -277,7 +284,7 @@ export class NonoSandbox {
    */
   async check({ id, profile, cwd, env, grants = [] }) {
     this.checked.delete(id);
-    const executable = await this.available(profile, env);
+    const executable = await this.available(profile, env, { stopsCli: true });
     if (!this.dataDir) return;
     const known = checkGrantRoots(grants, { dataDir: this.dataDir, cwd });
     if (this.platform !== "darwin") return;
