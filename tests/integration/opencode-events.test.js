@@ -741,6 +741,11 @@ test("session.prompt reaches only the conversation it names", async (t) => {
   const f = await follow(t);
   const { onCommand } = f.channel;
   const prompt = { id: "msg_notice", text: "New message", delivery: "queue" };
+  // Following the session reads from the server in the background.
+  const sent = () =>
+    f.server.requests
+      .filter(({ method }) => method !== "GET")
+      .map(({ method, path, body }) => [method, path, body]);
   f.server.requests.length = 0;
   for (const params of [undefined, { sessionID: OWN }, { sessionID: OWN, text: 1 }])
     await assert.rejects(onCommand("session.prompt", params), {
@@ -750,14 +755,11 @@ test("session.prompt reaches only the conversation it names", async (t) => {
     await assert.rejects(onCommand("session.prompt", { ...prompt, sessionID }), {
       message: "another conversation is open",
     });
-  assert.deepEqual(f.server.requests, []);
+  assert.deepEqual(sent(), []);
   await onCommand("session.prompt", { ...prompt, sessionID: OWN });
   await onCommand("session.prompt", { ...prompt, sessionID: OWN, resume: false });
-  assert.deepEqual(
-    f.server.requests.map(({ method, path, body }) => [method, path, body]),
-    [
-      ["POST", `/api/session/${OWN}/prompt`, prompt],
-      ["POST", `/api/session/${OWN}/prompt`, { ...prompt, resume: false }],
-    ],
-  );
+  assert.deepEqual(sent(), [
+    ["POST", `/api/session/${OWN}/prompt`, prompt],
+    ["POST", `/api/session/${OWN}/prompt`, { ...prompt, resume: false }],
+  ]);
 });

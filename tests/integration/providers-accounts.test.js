@@ -8,7 +8,10 @@ import { AccountStore } from "../../server/features/accounts/account-store.js";
 function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-providers-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  return { dataDir, store: new AccountStore({ dataDir, home: dataDir }) };
+  // A CLI that names no version; `echo --version` of newer Linux systems prints its own.
+  const cli = path.join(dataDir, "cli");
+  fs.writeFileSync(cli, "#!/bin/sh\n", { mode: 0o700 });
+  return { dataDir, cli, store: new AccountStore({ dataDir, home: dataDir }) };
 }
 const provider = { id: "openrouter", modelId: "anthropic/claude-sonnet-4.6" };
 
@@ -42,7 +45,7 @@ test("provider validation rejects UI-supplied context and unknown model IDs befo
 });
 
 test("key removal disables gateway launch and rotation restores it", async (t) => {
-  const { store } = setup(t);
+  const { cli, store } = setup(t);
   const account = store.create({
     name: "Router",
     tool: "opencode",
@@ -52,26 +55,23 @@ test("key removal disables gateway launch and rotation restores it", async (t) =
   store.update(account.id, { name: "Router", removeApiKey: true });
   assert.equal(store.get(account.id).hasSecret, false);
   assert.equal(store.environment(account.id).OPENROUTER_API_KEY, undefined);
-  await assert.rejects(async () => store.command(account.id, { opencode: "/bin/echo" }), {
+  await assert.rejects(async () => store.command(account.id, { opencode: cli }), {
     status: 409,
   });
   store.update(account.id, { name: "Router", apiKey: "new-key" });
   assert.equal(
-    (await store.command(account.id, { opencode: "/bin/echo" })).env.OPENROUTER_API_KEY,
+    (await store.command(account.id, { opencode: cli })).env.OPENROUTER_API_KEY,
     "new-key",
   );
   assert.equal(JSON.stringify(store.get(account.id)).includes("new-key"), false);
 });
 
 test("gateway profiles cannot enter OAuth even after their key is removed", async (t) => {
-  const { store } = setup(t);
+  const { cli, store } = setup(t);
   const account = store.create({ name: "Router", tool: "claude", provider });
-  await assert.rejects(
-    async () => store.command(account.id, { claude: "/bin/echo" }, true),
-    {
-      status: 409,
-    },
-  );
+  await assert.rejects(async () => store.command(account.id, { claude: cli }, true), {
+    status: 409,
+  });
 });
 
 test("switching providers cannot forward the previous provider's key", async (t) => {

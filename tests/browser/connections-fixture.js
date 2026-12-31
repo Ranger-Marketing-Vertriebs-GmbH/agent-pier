@@ -6,9 +6,11 @@ import { setupAssistantSettings } from "../helpers/assistant-settings-browser.js
 // assistant settings fixture (`state.access`, `state.work`), so both sides read the
 // same policy.
 
-export const now = new Date();
-const minutesAgo = (minutes) => new Date(now.getTime() - minutes * 60_000).toISOString();
-const daysAgo = (days) => new Date(now.getTime() - days * 86_400_000).toISOString();
+/** The fixture's times, counted back from `now`. */
+const timesBefore = (now) => ({
+  minutesAgo: (minutes) => new Date(now.getTime() - minutes * 60_000).toISOString(),
+  daysAgo: (days) => new Date(now.getTime() - days * 86_400_000).toISOString(),
+});
 export const hostId = (index) =>
   `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
 
@@ -16,7 +18,8 @@ export const hostId = (index) =>
  * `count` synthetic accesses: every 50th failed its last test, host 7 reports a
  * changed host key, every 3rd is SFTP, projects rotate over app/docs/global.
  */
-export function syntheticHosts(count) {
+export function syntheticHosts(count, now = new Date()) {
+  const { minutesAgo, daysAgo } = timesBefore(now);
   return Array.from({ length: count }, (_, index) => {
     const failed = index % 50 === 3;
     return {
@@ -70,6 +73,7 @@ export function syntheticHosts(count) {
 /** GET /connections/usage from the agent's current grants and the fixture's hooks. */
 function usage(state) {
   const grants = state.access.sshAccesses || [];
+  const { minutesAgo, daysAgo } = timesBefore(state.now);
   return {
     agentsEnabled: true,
     lastUseCovers: [
@@ -137,13 +141,16 @@ function problems(state) {
   };
 }
 
-export async function connectionsFixture(page, { hosts = 12, ...options } = {}) {
+/** `now` fixes the page's clock too, for a test that depends on the local day. */
+export async function connectionsFixture(page, { hosts = 12, now, ...options } = {}) {
+  if (now) await page.clock.setFixedTime(now);
   const state = await setupAssistantSettings(page, {
     access: { revision: 0, projectIds: [], pipelineIds: [], sshAccesses: [] },
     catalog: { projects: [], pipelines: [], sshHosts: [] },
     ...options,
   });
-  state.hosts = typeof hosts === "number" ? syntheticHosts(hosts) : hosts;
+  state.now = now ?? new Date();
+  state.hosts = typeof hosts === "number" ? syntheticHosts(hosts, state.now) : hosts;
   state.catalog.sshHosts = state.hosts;
   state.hooks = [{ id: "hook-1", name: "Monitoring", hostId: hostId(0) }];
   state.mcpServers = options.mcpServers || [];

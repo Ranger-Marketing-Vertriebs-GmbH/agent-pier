@@ -242,12 +242,13 @@ export async function openCodeHistory(t) {
      */
     storeBefore() {
       this.store();
+      // json() around the subquery: SQLite 3.54 no longer passes its JSON on as such.
       this.alter(`UPDATE session_message SET data=json_set(data,'$.content',
-          (SELECT json_group_array(json(CASE WHEN call_id IS NULL
+          json((SELECT json_group_array(json(CASE WHEN call_id IS NULL
              THEN json_set(p.data,'$.type',p.type)
              ELSE json_set(p.data,'$.type',p.type,'$.id',call_id) END))
            FROM (SELECT * FROM session_part WHERE message_id=session_message.id
-             ORDER BY ordinal) p)) WHERE type='assistant';
+             ORDER BY ordinal) p))) WHERE type='assistant';
         DROP TABLE session_part; DELETE FROM migration; ALTER TABLE session_v2 DROP COLUMN time_busy;`);
     },
     /** As `store()`, but OpenCode 2 has not been at the data of OpenCode 1 yet. */

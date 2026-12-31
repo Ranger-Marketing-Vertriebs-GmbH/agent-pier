@@ -35,6 +35,7 @@ function timedOut(timeout, prepareMs) {
 // A test that times out while its application still starts used to leave that
 // application running, so the test process never ended.
 for (const [when, timeout, prepareMs] of [
+  ["before its folders exist", 1, 0],
   ["before its application starts", 200, 1500],
   ["while its application starts", 60, 0],
 ])

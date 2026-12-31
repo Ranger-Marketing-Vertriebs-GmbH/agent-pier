@@ -20,6 +20,11 @@ import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { AgentBus } from "../../server/features/agentbus/agent-bus.js";
 import { diffStat } from "../../server/features/changes/git-read.js";
 import { setRepositoryConfinement } from "../../server/lib/git-repository-programs.js";
+import { withoutSessionToolsCa } from "../../server/lib/clean-environment.js";
+
+// As the server drops it: this run may itself be a session behind an AgentPier's door,
+// whose certificate no sandbox here may read (Node then warns on stderr).
+const inherited = withoutSessionToolsCa(process.env);
 
 /**
  * The grant-composition tests assert what AgentPier puts on the command line.
@@ -105,7 +110,7 @@ function run({ launch, profile, cwd, stdin = "" }) {
       input: stdin,
       encoding: "utf8",
       timeout: 60000,
-      env: { ...process.env, NONO_THEME: "minimal" },
+      env: { ...inherited, NONO_THEME: "minimal" },
     });
   } catch (error) {
     return `${error.stdout || ""}${error.stderr || ""}`;
@@ -466,7 +471,7 @@ test(
     const output = await new Promise((resolve) => {
       const child = spawn(wrapped.command, ["wrap", "-s", ...wrapped.args.slice(1)], {
         cwd,
-        env: { ...process.env, NONO_THEME: "minimal" },
+        env: { ...inherited, NONO_THEME: "minimal" },
       });
       let text = "";
       child.stdout.on("data", (chunk) => (text += chunk));

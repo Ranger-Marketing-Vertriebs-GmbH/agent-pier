@@ -14,6 +14,11 @@ import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { RequestBroker } from "../../server/features/requests/request-broker.js";
 import { NativeSessionBinding } from "../../server/features/sessions/native-session-binding.js";
 import { resolveAgentBusProcess } from "../../server/features/agentbus/agentbus-process.js";
+import { withoutSessionToolsCa } from "../../server/lib/clean-environment.js";
+
+// As the server drops it: this run may itself be a session behind an AgentPier's door,
+// whose certificate no sandbox here may read (Node then warns on stderr).
+const inherited = withoutSessionToolsCa(process.env);
 
 /**
  * A sandboxed session's binding receipt, through a real nono. On macOS nono denies
@@ -154,7 +159,7 @@ test(
     });
     const child = spawn(wrapped.command, ["wrap", "-s", ...wrapped.args.slice(1)], {
       cwd,
-      env: { ...process.env, NONO_THEME: "minimal", ...wrapped.env },
+      env: { ...inherited, NONO_THEME: "minimal", ...wrapped.env },
       stdio: ["pipe", "pipe", "pipe"],
     });
     t.after(() => child.kill("SIGKILL"));
