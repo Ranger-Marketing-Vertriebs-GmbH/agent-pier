@@ -1,0 +1,215 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { cliDefinition } from "../../server/features/clis/catalog.js";
+import {
+  CLIS,
+  SYSTEMS,
+  resolveVersions,
+  target,
+} from "../../scripts/cli-canary/targets.mjs";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+
+// The titles of a test file, a template's placeholders matching anything.
+function titles(source) {
+  const found = source.matchAll(
+    /(?<![\w.])(?:t\.)?test\(\s*(["'`])((?:\\.|(?!\1).)*)\1/g,
+  );
+  return [...found].map(([, , title]) => {
+    const parts = title.split(/\$\{[^}]*\}/);
+    const escaped = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp(`^${escaped.join(".+")}$`);
+  });
+}
+
+const env = Object.fromEntries(
+  [
+    ["AGENTPIER_CLI_MCP_CONTRACT", "1", "cli-mcp-contract", "codex-mcp-login-contract"],
+    [
+      "AGENTPIER_CLI_HOOK_CONTRACT",
+      "1",
+      "claude-activity-hooks-contract",
+      "claude-plan-approval-contract",
+    ],
+    ["AGENTPIER_CLI_MODEL_DOOR_CONTRACT", "1", "model-vault-e2e"],
+    [
+      "AGENTPIER_TEST_CODEX_BIN",
+      "$CLI",
+      "codex-activity-native",
+      "codex-remote-reload-native",
+      "codex-account-transfer-native",
+    ],
+    [
+      "AGENTPIER_TEST_OPENCODE",
+      "$CLI",
+      "opencode-real-contract",
+      "opencode-real-history",
+      "opencode-real-launch",
+      "opencode-real-pipeline",
+      "opencode-real-reads",
+      "nono-opencode-needs",
+    ],
+  ].flatMap(([name, value, ...files]) => files.map((file) => [file, { [name]: value }])),
+);
+
+const files = {
+  claude: [
+    "cli-mcp-contract",
+    "claude-activity-hooks-contract",
+    "claude-plan-approval-contract",
+    "model-vault-e2e",
+    "adapter-cli-smoke",
+    "claude-real-reads",
+    "nono-cli-needs",
+  ],
+  codex: [
+    "cli-mcp-contract",
+    "codex-mcp-login-contract",
+    "model-vault-e2e",
+    "adapter-cli-smoke",
+    "codex-endpoint-catalog-cli",
+    "codex-activity-native",
+    "codex-remote-reload-native",
+    "codex-account-transfer-native",
+    "nono-cli-needs",
+  ],
+  opencode: [
+    "cli-mcp-contract",
+    "model-vault-e2e",
+    "adapter-cli-smoke",
+    "opencode-real-contract",
+    "opencode-real-history",
+    "opencode-real-launch",
+    "opencode-real-pipeline",
+    "opencode-real-reads",
+    "nono-opencode-needs",
+  ],
+};
+
+test("the CLIs and systems are the fixed ones", () => {
+  assert.deepEqual(CLIS, ["claude", "codex", "opencode"]);
+  assert.deepEqual(SYSTEMS, ["linux", "macos"]);
+});
+
+for (const cli of CLIS) {
+  test(`${cli} names its package, minimum version and test files`, () => {
+    const found = target(cli);
+    const definition = cliDefinition(cli);
+    assert.equal(found.cli, cli);
+    assert.equal(found.name, definition.name);
+    assert.equal(found.npmPackage, definition.npmPackage);
+    assert.equal(found.minVersion, definition.minVersion);
+    assert.deepEqual(
+      found.files.map(({ file }) => path.basename(file, ".test.js")),
+      files[cli],
+    );
+    for (const { file, env: own } of found.files) {
+      assert.ok(fs.existsSync(path.join(root, file)), file);
+      assert.deepEqual(own, env[path.basename(file, ".test.js")] ?? {}, file);
+      for (const name of Object.keys(own))
+        assert.ok(
+          read(file).includes(name) ||
+            read("tests/helpers/opencode-real.js").includes(name),
+          `${file} reads ${name}`,
+        );
+    }
+  });
+
+  test(`${cli} allows only skips of existing tests, each with a reason`, () => {
+    const { files: listed, allowedSkips } = target(cli);
+    for (const { file, test: title, systems, reason } of allowedSkips) {
+      assert.ok(
+        listed.some((entry) => entry.file === file),
+        `${file} is listed`,
+      );
+      assert.ok(
+        titles(read(file)).some((pattern) => pattern.test(title)),
+        `${file} has "${title}"`,
+      );
+      assert.ok(systems.length && systems.every((one) => SYSTEMS.includes(one)));
+      assert.ok(reason?.length > 20, title);
+    }
+  });
+}
+
+test("a caller cannot change the lists", () => {
+  target("codex").files.length = 0;
+  target("codex").allowedSkips[0].systems.length = 0;
+  assert.ok(target("codex").files.length > 0);
+  assert.ok(target("codex").allowedSkips[0].systems.length > 0);
+  assert.throws(() => target("vim"), /Unknown coding CLI/);
+});
+
+function registry(tags, status = 200) {
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(url);
+    return { ok: status === 200, status, json: async () => tags(url) };
+  };
+  return { asked, fetch };
+}
+const latest = { claude: "2.1.358", codex: "0.180.0", opencode: "2.7.0" };
+const byPackage = (url) => ({
+  latest: latest[CLIS.find((cli) => url.includes(cliDefinition(cli).npmPackage))],
+  beta: "9.0.0-beta.1",
+});
+
+test("the versions are the latest tag of each package", async () => {
+  const { asked, fetch } = registry(byPackage);
+  assert.deepEqual(
+    await resolveVersions({ fetch }),
+    CLIS.map((cli) => ({ cli, version: latest[cli] })),
+  );
+  assert.deepEqual(
+    asked.sort(),
+    CLIS.map(
+      (cli) =>
+        `https://registry.npmjs.org/-/package/${cliDefinition(cli).npmPackage}/dist-tags`,
+    ).sort(),
+  );
+});
+
+test("one CLI gives one entry, a given version asks nothing", async () => {
+  const one = registry(byPackage);
+  assert.deepEqual(await resolveVersions({ fetch: one.fetch, cli: "codex" }), [
+    { cli: "codex", version: "0.180.0" },
+  ]);
+  assert.equal(one.asked.length, 1);
+  const none = registry(byPackage);
+  assert.deepEqual(
+    await resolveVersions({ fetch: none.fetch, cli: "codex", version: "0.181.2" }),
+    [{ cli: "codex", version: "0.181.2" }],
+  );
+  assert.deepEqual(none.asked, []);
+});
+
+test("the empty inputs of a scheduled run mean every CLI", async () => {
+  const { fetch } = registry(byPackage);
+  assert.equal((await resolveVersions({ fetch, cli: "", version: "" })).length, 3);
+});
+
+test("anything but a plain release version is refused", async () => {
+  for (const version of ["2.7.0-beta.1", "latest", "1.2", "1.2.3\n", 3]) {
+    const { fetch } = registry(() => ({ latest: version }));
+    await assert.rejects(resolveVersions({ fetch, cli: "opencode" }), /version/i);
+    if (version !== 3)
+      await assert.rejects(
+        resolveVersions({ fetch, cli: "opencode", version }),
+        /version/i,
+      );
+  }
+  const missing = registry(() => ({}));
+  await assert.rejects(resolveVersions({ fetch: missing.fetch }), /version/i);
+});
+
+test("an HTTP error, an unknown CLI or a version for all CLIs is refused", async () => {
+  const down = registry(byPackage, 500);
+  await assert.rejects(resolveVersions({ fetch: down.fetch }), /500/);
+  const { fetch } = registry(byPackage);
+  await assert.rejects(resolveVersions({ fetch, cli: "vim" }), /Unknown coding CLI/);
+  await assert.rejects(resolveVersions({ fetch, version: "1.2.3" }), /CLI/);
+});
