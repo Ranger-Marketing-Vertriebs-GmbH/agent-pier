@@ -291,7 +291,7 @@ export class AccountPlanLimits {
         limits = await cliDriver(account.tool).planLimits.read({
           command: tool.path,
           args: this.accounts.credentialArgs(id),
-          env: this.accounts.environment(id),
+          env: await this.accounts.runEnvironment(id, tool.path),
           cwd: this.workFolder,
           signal,
           now: this.now(),

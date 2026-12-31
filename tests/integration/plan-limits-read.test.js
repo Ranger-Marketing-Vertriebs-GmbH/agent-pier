@@ -254,7 +254,15 @@ test("Codex: read asks the app-server for the limits and closes it", async (t) =
     ],
   );
   const { pid, args } = await started();
-  assert.deepEqual(args, ["-c", "a=1", "app-server", "--listen", "stdio://"]);
+  const provider = ["-c", 'model_provider="openai"'];
+  assert.deepEqual(args, [
+    "-c",
+    "a=1",
+    ...provider,
+    "app-server",
+    "--listen",
+    "stdio://",
+  ]);
   gone(pid);
 });
 
