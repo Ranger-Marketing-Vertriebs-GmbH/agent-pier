@@ -19,7 +19,7 @@ import { terminalTexts } from "../../tests/canary/terminal-texts.js";
 import { markedProcesses, sweepRun } from "../test-process-sweep.mjs";
 import { missingTexts } from "./scan-texts.mjs";
 import { SCHEMA, isRelease } from "./result-schema.mjs";
-import { CLIS, target as targetOf } from "./targets.mjs";
+import { CLIS, otherClisOnly, target as targetOf } from "./targets.mjs";
 import { fileVerdict, passedTests } from "./verdict.mjs";
 
 const checkout = fileURLToPath(new URL("../..", import.meta.url));
@@ -365,6 +365,7 @@ export async function checkCli({
         ...["--import", helper("forced-exit-collect.js").href],
         ...["--import", watch.href],
         ...["--test", "--test-force-exit", `--test-timeout=${testTimeoutMs}`],
+        `--test-skip-pattern=${otherClisOnly(cli)}`,
         ...["--test-reporter=spec", "--test-reporter-destination=stdout"],
         `--test-reporter=${new URL("reporter.mjs", import.meta.url).href}`,
         `--test-reporter-destination=${lines}`,
