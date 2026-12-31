@@ -9,12 +9,13 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { detectTools } from "../../server/features/accounts/account-store.js";
 import { parseCliVersion } from "../../server/features/tools/cli-version.js";
 import { terminalTexts } from "../../tests/canary/terminal-texts.js";
-import { sweepRun } from "../test-process-sweep.mjs";
+import { markedProcesses, sweepRun } from "../test-process-sweep.mjs";
 import { missingTexts } from "./scan-texts.mjs";
 import { CLIS, target as targetOf } from "./targets.mjs";
 import { fileVerdict, passedTests } from "./verdict.mjs";
@@ -129,6 +130,15 @@ export async function checkCli({
     }
   };
 
+  /** Whether the group of `child` still has a process. */
+  const alive = (child) => {
+    try {
+      return process.kill(-child.pid, 0);
+    } catch {
+      return false;
+    }
+  };
+
   /**
    * One command in a process group of its own, which ends with it or at `limit`.
    * Its output goes to a file, so a process that keeps it open delays nothing.
@@ -161,11 +171,23 @@ export async function checkCli({
     } finally {
       clearTimeout(timer);
       clearTimeout(force);
+      // The runner of node:test may leave before its test file, whose exit handler
+      // stops the tmux servers it started.
+      if (child.pid) {
+        for (let waited = 0; !timedOut && waited < 5000 && alive(child); waited += 50)
+          await delay(50);
+        kill(child, "SIGKILL");
+      }
       running.delete(child);
-      if (child.pid) kill(child, "SIGKILL");
     }
     if (signal?.aborted) throw new CheckError("The check was stopped.");
-    const left = sweepRun([`AGENTPIER_TEST_RUN=${env.AGENTPIER_TEST_RUN}`, env.TMPDIR]);
+    // A session whose terminal is gone ends its CLI first, which takes a second or two.
+    const markers = [`AGENTPIER_TEST_RUN=${env.AGENTPIER_TEST_RUN}`, env.TMPDIR];
+    for (let tries = 0; !timedOut && tries < 20; tries++) {
+      if (!markedProcesses(markers).length) break;
+      await delay(250);
+    }
+    const left = sweepRun(markers);
     const output = [
       fs.readFileSync(file, "utf8"),
       ...left.map((entry) => `STOPPED (outlived its run): ${entry.command}\n`),
