@@ -190,7 +190,7 @@ Without either variable the test is reported as skipped.
 
 The model door contract is opt-in too. `tests/integration/model-vault-e2e.test.js`
 always runs a real vault daemon, unprivileged, with provider keys moved into it, a
-loopback fake provider, nono with curl on macOS, server and vault restarts, a down
+loopback fake provider, nono with curl (and Claude Code, where the CLI contract runs), server and vault restarts, a down
 vault and a sweep of the data directory for the key. With the switch it also runs the
 installed Claude Code, Codex and OpenCode, each launched as AgentPier launches them,
 against OpenRouter, Z.ai, an endpoint with its own key header, an adapter route and a

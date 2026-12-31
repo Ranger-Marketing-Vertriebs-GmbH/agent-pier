@@ -33,7 +33,7 @@ import { runtimePaths } from "../../server/features/assistants/runtime-paths.js"
 import { cliDefinition } from "../../server/features/clis/catalog.js";
 import {
   INSTALLATION_ROOT,
-  wrapWithNono,
+  NonoSandbox,
 } from "../../server/features/nono/nono-launch.js";
 import { validateEndpoint } from "../../server/features/providers/endpoint-config.js";
 import { sessionHolder } from "../../server/features/providers/model-access.js";
@@ -104,12 +104,7 @@ if (enabled)
   );
 
 const nonoBin = spawnSync("nono", ["--version"]).status === 0 ? "nono" : null;
-const nonoSkip =
-  process.platform !== "darwin"
-    ? `nono's --open-port under a blocking profile is verified on macOS only`
-    : !nonoBin
-      ? "nono is not installed"
-      : false;
+const nonoSkip = !nonoBin && "nono is not installed";
 
 const vault = createVaultDaemonFixture();
 const cleanups = [];
@@ -526,12 +521,13 @@ const restrictive = {
 };
 
 /**
- * Runs `command args` as the sandboxed session `session` runs: wrapped by nono with
- * the session's grants and open ports and `restrictive`. nono keeps its state in HOME,
+ * Runs `command args` as the sandboxed session `session` of `tool` runs: through the nono
+ * adapter, with the session's grants and open ports and `restrictive`, and with a folder
+ * of its own, where Claude Code keeps its temporary files if the profile shares none. nono keeps its state in HOME,
  * which must lie outside the folders its system group reads: HOME and the profile lie
  * under the repository's .cache (nono refuses a state root below /private or /tmp).
  */
-async function inNono(t, session, { command, args, grants = [] }) {
+async function inNono(t, session, { tool = "shell", command, args, grants = [] }) {
   const scratch = path.join(INSTALLATION_ROOT, ".cache");
   fs.mkdirSync(scratch, { recursive: true });
   const box = fs.mkdtempSync(path.join(scratch, "ap-me2e-nono-"));
@@ -540,15 +536,29 @@ async function inNono(t, session, { command, args, grants = [] }) {
   fs.writeFileSync(profile, JSON.stringify(restrictive));
   const home = path.join(box, "home");
   fs.mkdirSync(home);
-  const wrapped = wrapWithNono({
+  const own = path.join(box, "native-sessions/s");
+  fs.mkdirSync(own, { recursive: true, mode: 0o700 });
+  const sandbox = new NonoSandbox({
+    detect: () => [{ id: "nono", installed: true, path: nonoBin }],
+    readProfiles: async () => [profile],
+  });
+  const wrapped = await sandbox.prepare({
+    tool,
     launch: {
       ...session,
       command,
       args,
-      env: { ...cliEnv(session.env), HOME: home },
-      sandboxGrants: [...(session.sandboxGrants ?? []), ...grants],
+      env: {
+        ...cliEnv(session.env),
+        HOME: home,
+        AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
+      },
+      sandboxGrants: [
+        ...(session.sandboxGrants ?? []),
+        { access: "allow", path: own },
+        ...grants,
+      ],
     },
-    executable: nonoBin,
     profile,
     cwd: w.project,
   });
@@ -590,6 +600,7 @@ test(
       const before = w.fake.requests.length;
       const real = fs.realpathSync(bins.claude);
       const cli = await inNono(t, session, {
+        tool: "claude",
         command: real,
         args: turnArgs.claude(session.args),
         grants: [{ access: "read", path: path.dirname(real) }],
