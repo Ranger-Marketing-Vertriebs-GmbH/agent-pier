@@ -263,8 +263,10 @@ const alive = (pid) => {
   try {
     const args = ["-o", "stat=", "-p", String(pid)];
     return !/^(Z|$)/.test(execFileSync("/bin/ps", args, { encoding: "utf8" }).trim());
-  } catch {
-    return false;
+  } catch (error) {
+    // `ps` answers 1 when there is no such process. Anything else says nothing about it.
+    if (error.status === 1) return false;
+    throw error;
   }
 };
 const listening = (port) =>

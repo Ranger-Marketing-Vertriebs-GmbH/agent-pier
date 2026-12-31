@@ -58,9 +58,9 @@ const skip = (file, test, reason, systems = SYSTEMS) => ({ file, test, systems, 
 const modelDoor = "tests/integration/model-vault-e2e.test.js";
 const nonoNeeds = "tests/matrix/nono-cli-needs.test.js";
 
-// Each with the reason it holds, and nothing a CLI release could change. That another CLI is missing is not listed here: the check
-// installs one CLI at a time and accepts the skip reasons that say so (verdict.mjs has
-// their forms).
+// Each with the reason it holds, and nothing a CLI release could change. That another CLI
+// is missing is not listed here: the check installs one CLI at a time and accepts the
+// skip reasons that say so (verdict.mjs has their forms).
 const nonoSkips = [
   skip(
     nonoNeeds,
