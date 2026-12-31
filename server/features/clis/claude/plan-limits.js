@@ -6,6 +6,8 @@ const EXIT_GRACE = 500;
 const OUTPUT_LIMIT = 1024 * 1024;
 // How the answer of an account with a plan begins, also when its limits are missing.
 const SUBSCRIPTION = /^You are currently using your subscription\b/m;
+// Limits are there, whether or not the parser knows their wording.
+const LIMIT_TEXT = /\d ?% used\b|^Current (session|week)\b/m;
 const WINDOW_MINUTES = { session: 300, week: 10_080 };
 const MONTHS = [
   "jan",
@@ -228,7 +230,7 @@ export async function read({ now, ...options }) {
   const { result } = await requestClaudeUsage(options);
   if (typeof result !== "string") return [];
   const limits = parseClaudeUsage(result, now);
-  if (!limits.length && SUBSCRIPTION.test(result))
+  if (!limits.length && SUBSCRIPTION.test(result) && !LIMIT_TEXT.test(result))
     throw new Error("Claude Code could not get its plan limits");
   return limits;
 }
