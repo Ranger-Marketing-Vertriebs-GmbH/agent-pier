@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 
 const TIMEOUT = 30_000;
 const KILL_DELAY = 1500;
+const EXIT_GRACE = 500;
 const OUTPUT_LIMIT = 1024 * 1024;
 const WINDOW_MINUTES = { session: 300, week: 10_080 };
 const MONTHS = [
@@ -58,7 +59,8 @@ function fromWallClock(wall, zone) {
   return wall - (wallClock(guess, zone) - guess);
 }
 
-function resetTime(text, now) {
+/** The reset time in the rest of a limit line, or null when it cannot be read. */
+function resetTime(text, now, windowMinutes) {
   const match = RESET.exec(text);
   if (!match) return null;
   const [, monthName, day, year, hour, minute = 0, half, zone] = match;
@@ -68,9 +70,12 @@ function resetTime(text, now) {
     const today = new Date(wallClock(now, zone));
     const at = (y, m, d) => fromWallClock(Date.UTC(y, m, d, hours, Number(minute)), zone);
     if (!monthName) {
-      const date = [today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()];
-      const next = at(...date);
-      return next > now ? next : at(date[0], date[1], date[2] + 1);
+      const [before, current, after] = [-1, 0, 1].map((offset) =>
+        at(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset),
+      );
+      const [last, next] = current > now ? [before, current] : [current, after];
+      // No window ends later than its own length from now: that reset has just passed.
+      return next - now > windowMinutes * 60_000 ? last : next;
     }
     const month = MONTHS.indexOf(monthName.toLowerCase());
     if (month < 0) return null;
@@ -98,13 +103,14 @@ export function parseClaudeUsage(text, now) {
     if (!match) continue;
     const [, kind, scope, percent, rest] = match;
     const model = scope && scope !== "all models" ? scope : null;
-    const resetsAt = resetTime(rest, now);
+    const windowMinutes = WINDOW_MINUTES[kind];
+    const resetsAt = resetTime(rest, now, windowMinutes);
     if (resetsAt !== null && resetsAt <= now) continue;
     limits.push({
       id: model ? `${kind}:${model.toLowerCase().replaceAll(" ", "-")}` : kind,
       kind,
       model,
-      windowMinutes: WINDOW_MINUTES[kind],
+      windowMinutes,
       usedPercent: Number(percent),
       resetsAt,
     });
@@ -113,9 +119,9 @@ export function parseClaudeUsage(text, now) {
 }
 
 /**
- * The JSON answer of `claude -p /usage`, which takes no model turn. The CLI runs in its
- * own process group; an abort or the timeout ends it, and the promise settles once it
- * is gone. Errors never carry its output.
+ * The result object of `claude -p /usage`, which takes no model turn. The CLI runs in
+ * its own process group; an abort or the timeout ends it, and the promise settles once
+ * it is gone. Errors never carry its output.
  */
 export async function requestClaudeUsage(
   { command, args = [], env, cwd, signal },
@@ -140,7 +146,8 @@ export async function requestClaudeUsage(
     );
     let text = "",
       failure = null,
-      killTimer;
+      killTimer,
+      exitTimer;
     const kill = (name) => {
       try {
         process.kill(-child.pid, name);
@@ -162,6 +169,7 @@ export async function requestClaudeUsage(
     const finish = () => {
       clearTimeout(timer);
       clearTimeout(killTimer);
+      clearTimeout(exitTimer);
       signal?.removeEventListener("abort", abort);
     };
     child.stdout.setEncoding("utf8");
@@ -174,8 +182,17 @@ export async function requestClaudeUsage(
       finish();
       reject(new Error("Claude Code could not be started to read its plan limits"));
     });
+    // A background child may keep stdout open: the answer is complete without it.
+    child.on("exit", () => {
+      clearTimeout(timer);
+      exitTimer = setTimeout(() => {
+        kill("SIGKILL");
+        child.stdout.destroy();
+      }, EXIT_GRACE);
+    });
     child.on("close", (code) => {
       finish();
+      kill("SIGKILL");
       if (failure) reject(failure);
       else if (code !== 0)
         reject(new Error("Claude Code failed to report its plan limits"));
@@ -186,7 +203,10 @@ export async function requestClaudeUsage(
   try {
     answer = JSON.parse(output);
   } catch {}
-  if (!answer || answer.is_error)
+  // With `verbose: true` in its settings Claude Code prints every event, the result last.
+  if (Array.isArray(answer))
+    answer = answer.findLast((entry) => entry?.type === "result");
+  if (!answer || typeof answer !== "object" || answer.is_error)
     throw new Error("Claude Code reported no plan limits answer");
   return answer;
 }
