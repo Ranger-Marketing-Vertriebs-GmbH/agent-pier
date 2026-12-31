@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { chatTaskRoutes } from "../../server/http/routes/chat-tasks.js";
@@ -28,7 +30,7 @@ function write(file, text) {
 /** An Express app with the task routes over stub chat, history and sessions. */
 async function app(
   t,
-  { tool = "claude", subagents = [], shells = [], history = {} } = {},
+  { tool = "claude", subagents = [], shells = [], history = {}, known = ["s1"] } = {},
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "task-reads-"));
   const temp = path.join(root, "tmp");
@@ -40,7 +42,7 @@ async function app(
   const session = { id: "s1", tool, cwd: "/work", status: "running" };
   const chat = {
     read: async (id) => {
-      if (id !== "s1") throw problem("Missing", 404);
+      if (!known.includes(id)) throw problem("Missing", 404);
       return {
         availability: "ready",
         providerSessionId: NATIVE,
@@ -49,7 +51,7 @@ async function app(
     },
     shellOutputFile: (id, shell) => {
       opened.push(["shellOutputFile", id, shell]);
-      return id === "s1" ? (outputs.get(shell) ?? null) : null;
+      return known.includes(id) ? (outputs.get(shell) ?? null) : null;
     },
   };
   const sessions = {
@@ -89,7 +91,19 @@ async function app(
     const response = await fetch(`${base}/api/sessions/${suffix}`);
     return { status: response.status, body: await response.json() };
   };
-  return { get, root, temp, sessionsRoot, project, outputs, opened };
+  /** The same with the path as it stands: `fetch` resolves `..` before it asks. */
+  const getRaw = async (suffix) => {
+    const { port } = listener.address();
+    const request = http.get({
+      host: "127.0.0.1",
+      port,
+      path: `/api/sessions/${suffix}`,
+    });
+    const [response] = await once(request, "response");
+    const text = (await response.toArray()).join("");
+    return { status: response.statusCode, body: JSON.parse(text) };
+  };
+  return { get, getRaw, reads, root, temp, sessionsRoot, project, outputs, opened };
 }
 
 const subagent = (id, status = "completed") => ({ id, name: "x", task: "t", status });
@@ -442,6 +456,40 @@ test("a sandboxed session's shell output is read from its own temporary folder o
   fs.renameSync(path.join(f.sessionsRoot, "s1"), path.join(f.root, "away"));
   fs.symlinkSync(path.join(f.sessionsRoot, "s2"), path.join(f.sessionsRoot, "s1"));
   assert.equal((await read("s1", "t-a1b2c3")).gone, true);
+});
+
+test("a session id never leads out of the sessions' folder", async (t) => {
+  const tail = path.join("claude-4242", "slug", NATIVE, "tasks", `${SHELL}.output`);
+  const ids = ["..", ".", "", "../x", "s1/../../x", "/x", "unknown", "s1\0"];
+  const plant = (f) => {
+    // Where each id would lead when it were joined to the folder's path.
+    for (const folder of ["", "x", "native-sessions", "native-sessions/s1"])
+      write(path.join(f.root, folder, "t-a1b2c3", tail), SECRET);
+  };
+  const f = await app(t, { shells: [shell(SHELL)] });
+  plant(f);
+  for (const id of ids.filter(Boolean)) {
+    const { status, body } = await f.getRaw(
+      `${encodeURIComponent(id).replaceAll(".", "%2e")}/tasks/${SHELL}/output`,
+    );
+    assert.equal(status, 404, id);
+    assert.equal(JSON.stringify(body).includes(SECRET), false, id);
+  }
+  assert.deepEqual(f.opened, []);
+  // Also when something before it took the id for a session's.
+  const lax = await app(t, { shells: [shell(SHELL)], known: ids });
+  plant(lax);
+  for (const id of ids) {
+    assert.deepEqual(await lax.reads.ownRoots(id), [], JSON.stringify(id));
+    for (const folder of ["", "x", "native-sessions"]) {
+      lax.outputs.set(SHELL, path.join(lax.root, folder, "t-a1b2c3", tail));
+      assert.equal((await lax.reads.output(id, SHELL)).gone, true, JSON.stringify(id));
+    }
+  }
+  // A link in place of the session's folder is none of its folders.
+  fs.symlinkSync(path.join(lax.root, "x"), path.join(lax.sessionsRoot, "unknown"));
+  assert.deepEqual(await lax.reads.ownRoots("unknown"), []);
+  assert.equal((await lax.reads.ownRoots("s1")).length, 2);
 });
 
 test("a temp root that is a link serves paths reported under either spelling", async (t) => {
