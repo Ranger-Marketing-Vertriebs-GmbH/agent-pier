@@ -19,6 +19,11 @@ export function wireAccountProbes(services, config) {
     authStatus: services.accountAuthStatus,
     tools,
     dataDir: config.dataDir,
+    signingIn: async (id) =>
+      (await services.sessions.list()).some(
+        ({ accountId, purpose, status }) =>
+          accountId === id && purpose === "login" && status === "running",
+      ),
     enabled: config.planLimits !== false,
     ...config.planLimits,
   });
