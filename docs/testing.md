@@ -769,10 +769,13 @@ A listed file in which nothing ran, or a test that was skipped without being nam
 
 There is at most one open issue per CLI, written by `github-actions[bot]` with the label `cli-canary` and recognized by its author and a hidden marker:
 
-- It is opened when at least one system has a finding, and names the version, the failed tests and missing texts per system, and how they fare with `minVersion`.
+- It is opened when at least one system has a finding, and names the version and per system the failed tests with how they fare with `minVersion`, the missing texts with the parser that needs each, or that the release does not start there.
 - Its text is updated with every daily run that checked at least one system. A comment is added only when a newer version fails too or when the findings change.
-- When only one system was checked, the other one keeps its last findings, marked with the version and run they come from. When none was checked, the issue stays as it is.
+- When only one system was checked, the other one keeps its last findings, marked with the version and run they come from. When none was checked, the issue stays as it is. When a checked system finds nothing and the other was not checked, the text says so.
 - It is closed with a comment once both systems pass in the same run. A closed issue is never reopened; the next finding opens a new one.
+- A second open issue of a CLI is closed with a pointer to the older one.
+
+The report takes one result per CLI and system, delivered under their names; several for the same pair are all refused and the system counts as not checked. A request to GitHub that fails leaves the other CLIs' issues and the summary in place, and the job ends red.
 
 The repository is public and the check jobs run third-party code. They have a read-only token, no secret, no Git credentials and no cache. The report job alone has `issues: write`. It runs no CLI, installs no package and prints only names found in our own lists and test files: a test title it does not know appears as a number, and the CLI's output stays in the log.
 
