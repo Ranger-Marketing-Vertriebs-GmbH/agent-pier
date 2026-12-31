@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CODING_CLI_IDS, cliDefinition } from "../../server/features/clis/catalog.js";
 import {
@@ -143,10 +145,34 @@ test("what a runner must allow is named for one system, with a reason", () => {
       assert.match(command[0], /^\//);
       assert.ok(reason.length > 20);
     }
-  assert.deepEqual(
-    target("codex").prerequisites.map(({ system }) => system),
-    ["linux"],
+  assert.ok(
+    target("codex").prerequisites.some(({ command }) => command[0].endsWith("/unshare")),
   );
+});
+
+test("every check on Linux needs a nono that can open single ports", (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "canary-nono-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const ends = (command, says) => {
+    fs.writeFileSync(
+      path.join(bin, "nono"),
+      `#!/bin/sh\n[ "$*" = "setup --check-only" ] || exit 3\n${says}\n`,
+      { mode: 0o755 },
+    );
+    return spawnSync(command[0], command.slice(1), {
+      env: { PATH: `${bin}:/usr/bin:/bin` },
+    }).status;
+  };
+  for (const cli of CLIS) {
+    const { system, command } = target(cli).prerequisites.find(({ reason }) =>
+      /Landlock/.test(reason),
+    );
+    assert.equal(system, "linux");
+    const supported = "echo '  * TCP network rule support verified'";
+    assert.equal(ends(command, supported), 0);
+    assert.notEqual(ends(command, "echo 'Landlock enabled'"), 0);
+    assert.notEqual(ends(command, "exit 1"), 0);
+  }
 });
 
 test("a caller cannot change the lists", () => {

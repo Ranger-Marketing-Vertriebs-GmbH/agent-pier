@@ -89,8 +89,23 @@ const allowedSkips = {
 
 // What a runner must allow beyond tmux and nono, as a command that ends with 0 there.
 // Without it the tests fail for the runner's sake, so the check stops before them.
+const everyRunner = [
+  {
+    system: "linux",
+    command: [
+      "/bin/sh",
+      "-c",
+      "nono setup --check-only | grep 'TCP network rule support verified'",
+    ],
+    reason:
+      "the sandbox tests open single ports, which needs Landlock's network rules (Linux 6.7)",
+  },
+];
 const prerequisites = {
+  claude: everyRunner,
+  opencode: everyRunner,
   codex: [
+    ...everyRunner,
     {
       system: "linux",
       command: ["/usr/bin/unshare", "--user", "--map-root-user", "/bin/true"],
@@ -110,7 +125,7 @@ export function target(cli) {
     ...structuredClone({
       files: files[cli],
       allowedSkips: allowedSkips[cli],
-      prerequisites: prerequisites[cli] ?? [],
+      prerequisites: prerequisites[cli],
     }),
   };
 }
