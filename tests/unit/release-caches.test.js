@@ -140,6 +140,7 @@ test("jobs that download more in a release run get more time there", () => {
     ["webkit.yml", "webkit-shards", 40, 60],
     ["full.yml", "chromium", 35, 55],
     ["assistant-runtime.yml", "native-contracts", 30, 50],
+    ["assistant-runtime.yml", "hermes-contracts", 45, 60],
     ["android-devices.yml", "contract", 30, 50],
   ]) {
     assert.equal(minutes(file, job, {}), usual, file);
