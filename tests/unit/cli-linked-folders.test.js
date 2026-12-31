@@ -18,11 +18,14 @@ const layouts = {
     native: ".codex",
     account: "codex",
     env: (home, root) => ({ HOME: home, CODEX_HOME: path.join(root, "codex") }),
+    always: [],
   },
   opencode: {
     native: ".config/opencode",
     account: "config/opencode",
     env: (home, root) => ({ HOME: home, XDG_CONFIG_HOME: path.join(root, "config") }),
+    // Every sandboxed launch on Linux carries it, whatever the account links to.
+    always: [{ access: "read", path: "/proc" }],
   },
 };
 
@@ -42,8 +45,13 @@ function sharedProfile(t, tool) {
   }
   fs.writeFileSync(path.join(shared, "auth.json"), "{}");
   const launch = { command: `/bin/${tool}`, args: [], env: layout.env(home, account) };
-  const grants = async (value = launch) =>
-    (await cliDriver(tool).sandboxLaunch(value, linux)).sandboxGrants || [];
+  // What the links add to the grants the CLI always gets.
+  const grants = async (value = launch) => {
+    const all = (await cliDriver(tool).sandboxLaunch(value, linux)).sandboxGrants || [];
+    const links = all.length - layout.always.length;
+    assert.deepEqual(all.slice(links), layout.always);
+    return all.slice(0, links);
+  };
   return { root, home, shared, config, launch, grants };
 }
 

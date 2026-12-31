@@ -267,8 +267,8 @@ if (process.platform === "linux")
       assert.match(
         denied,
         /CHILD:134\b/,
-        "This OpenCode starts without reading /proc (Bun 1.5): remove the grant in " +
-          `clis/opencode/sandbox.js once minVersion does too. It said:\n${denied}`,
+        "This OpenCode starts without reading /proc (Bun 1.5): raise its minVersion to " +
+          `it and remove the grant in clis/opencode/sandbox.js. It said:\n${denied}`,
       );
     },
   );

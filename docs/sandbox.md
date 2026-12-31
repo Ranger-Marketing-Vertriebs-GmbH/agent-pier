@@ -857,7 +857,8 @@ which aborts at start when it cannot read `/proc/self/maps`. nono opens that fol
 for the process it turns into, not for OpenCode's server and terminal UI below it, so
 AgentPier adds `--read /proc`, read-only, to sandboxed launches of OpenCode on Linux, and
 to no other. The price is in [limitation 5](#known-limitations): **the session sees the
-command lines of all your processes, also passwords given to a program as an argument.**
+command lines of every process on the machine, those of root and of other users included,
+and with them passwords given to a program as an argument.**
 Bun 1.5 no longer reads the file; the grant goes once OpenCode's oldest supported version
 has it.
 
@@ -1086,12 +1087,15 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      `KERN_PROCARGS2` system call, and the server accepted it. The same call returned
      the environment of a process outside the sandbox. On Linux the session reads the
      password from `/proc/<pid>/environ` of its own server, which the grant below opens.
-   - **On Linux an OpenCode session can read what `/proc` tells about the user's other
-     processes**, because it is granted that folder, read-only: their command lines,
-     status, statistics, control group and mounts, and how many files they have open. So
-     it reads every password or token that you or a program of yours passes as an
-     argument. Their environment, memory, memory map, working folder and the names of
-     their open files stay denied. Of the session's own processes it can read the
+   - **On Linux an OpenCode session can read what `/proc` tells about every other
+     process on the machine**, because it is granted that folder, read-only: command
+     lines and status of all processes, those of root and of other users included, and
+     for the user's own also statistics, control group, mounts and how many files they
+     have open. So it reads every password or token that any program is given as an
+     argument. That is what every user of the machine can see with `ps`, unless
+     `/proc` is mounted with `hidepid`; other sandboxed sessions do not see it. Their
+     environment, memory, memory map, working folder and the names of their open files
+     stay denied. Of the session's own processes it can read the
      environment as well. Measured with nono 0.79.0 and 0.84.0 on a 7.0 kernel. Sessions
      of Claude Code and Codex, and every session on macOS, have no such grant.
    - **On Linux every program in a session can read the environment its top process was
