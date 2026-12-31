@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -262,6 +263,54 @@ test("a symlinked output file or folder is gone", async (t) => {
   });
   fs.symlinkSync(real, path.join(f.temp, "claude-4242", "slug", NATIVE));
   assert.equal((await f.get(output(SHELL))).body.gone, true);
+});
+
+test("an output with a second name, and one that is no file, are gone at once", async (t) => {
+  const f = await app(t, { shells: [shell(SHELL)] });
+  // A hard link shows another file of the same user under the task's name.
+  const target = path.join(f.root, "target.txt");
+  write(target, SECRET);
+  const file = shellFile(f);
+  f.outputs.set(SHELL, file);
+  fs.rmSync(file);
+  fs.linkSync(target, file);
+  assert.equal((await f.get(output(SHELL))).body.gone, true);
+  // Opening a pipe nobody writes to would wait for ever.
+  fs.rmSync(file);
+  execFileSync("mkfifo", [file]);
+  const held = setTimeout(() => fs.closeSync(fs.openSync(file, "r+")), 3000);
+  const before = Date.now();
+  assert.equal((await f.get(output(SHELL))).body.gone, true);
+  clearTimeout(held);
+  assert.ok(Date.now() - before < 2500, "the read waited for a writer");
+});
+
+test("a folder swapped for a link after it was looked at is not followed", async (t) => {
+  const f = await app(t, { shells: [shell(SHELL)] });
+  const tail = path.join("claude-4242", "slug", NATIVE, "tasks", `${SHELL}.output`);
+  const other = path.join(f.root, "other");
+  write(path.join(other, tail), SECRET);
+  for (const folder of [f.temp, path.join(f.sessionsRoot, "s1", "t-a1b2c3")]) {
+    const file = path.join(folder, tail);
+    write(file, "own");
+    f.outputs.set(SHELL, file);
+    assert.equal((await f.get(output(SHELL))).body.text, "own");
+    // The swap a session can make at the worst moment: right before the open.
+    const swapped = path.dirname(path.dirname(file));
+    const open = fs.promises.open;
+    fs.promises.open = async (...args) => {
+      fs.promises.open = open;
+      fs.renameSync(swapped, `${swapped}-away`);
+      fs.symlinkSync(path.join(other, path.relative(folder, swapped)), swapped);
+      return open(...args);
+    };
+    try {
+      assert.equal((await f.get(output(SHELL))).body.gone, true, folder);
+      assert.equal(fs.lstatSync(swapped).isSymbolicLink(), true, "the swap happened");
+    } finally {
+      fs.promises.open = open;
+    }
+  }
 });
 
 // Threads of a legacy store: `thread/read` carries the turns, the turn list answers 409.
