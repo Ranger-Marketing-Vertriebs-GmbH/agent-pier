@@ -113,13 +113,19 @@ export class TaskReads {
   /**
    * The temporary folder a sandboxed launch got in the session's own folder
    * (clis/claude/sandbox.js). Only AgentPier's folder is resolved: the session can
-   * change what is below it, and a link there is refused by the open.
+   * change what is below it, and a link there is refused by the open. The id chooses
+   * among the folders that are there and is no part of a path itself.
    */
   async ownRoots(sessionId) {
     if (!this.sessionsRoot) return [];
     try {
-      const folder = ownFolder(await fs.realpath(this.sessionsRoot), sessionId);
-      const named = ownFolder(this.sessionsRoot, sessionId);
+      const real = await fs.realpath(this.sessionsRoot);
+      const session = (await fs.readdir(real, { withFileTypes: true })).find(
+        (entry) => entry.name === sessionId && entry.isDirectory(),
+      );
+      if (!session) return [];
+      const folder = ownFolder(real, session.name);
+      const named = ownFolder(this.sessionsRoot, session.name);
       return (await fs.readdir(folder, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory() && isTemporaryFolder(entry.name))
         .flatMap(({ name }) =>
