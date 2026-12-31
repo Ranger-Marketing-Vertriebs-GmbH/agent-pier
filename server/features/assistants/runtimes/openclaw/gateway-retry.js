@@ -29,7 +29,26 @@ import { setTimeout as delay } from "node:timers/promises";
 //   a user message it may already have written is keyed `<key>:user`, which the
 //   repeat replays instead of appending again. A fresh request is authorized against
 //   the current session. Without the key OpenClaw would mint a new run id, so such a
-//   send is passed on.
+//   send is passed on;
+// - a sessions.send with its idempotency key that OpenClaw 2026.12.18 refused because
+//   the configuration it compares (the agent's model, its tools, the plugins) changed
+//   while it prepared the session, as when settings are saved during a send ("Error:
+//   Session preparation changed; retry.", no `retryable`, no `details`). Only two
+//   functions of chat-send-session.ts throw that text, and both run inside
+//   `prepareAndAdmitChatSend` (chat-send-setup.ts), which `handleChatSendWithStorage`
+//   (chat-send-input-dispatch.ts) awaits before it writes the user message
+//   (`stageApproved`, `persistGatewayUserTurnTranscript`), acknowledges the send or
+//   calls `startChatDispatch`:
+//   - `loadChatSendSessionContext`, before the send reserves its run. The error leaves
+//     the handler, and the Gateway answers it as UNAVAILABLE;
+//   - `withCurrentChatSendSession`, called only by `commitChatWorkAdmission` in
+//     `admitChatSend` (chat-send-admission.ts), which clears the reservation
+//     and releases the admission before it answers INVALID_REQUEST
+//     (`respondChatSendAdmissionError`).
+//   So no user message exists yet, nothing is cached under the key, and the repeat is
+//   the first to write or run anything. Were a message already written, its key
+//   `<key>:user` would replay it as above. Both answers are matched by their whole
+//   text: any other plain error may come after the message was written.
 //
 // This layer alone repeats those; live-patch.js keeps only the control-plane budget
 // of config.patch (a retryable refusal without such a reason) and passes the ones
@@ -65,9 +84,15 @@ export const refusedBeforeDispatch = (error) =>
 export const refusedSessionChanged = (error) =>
   error?.code === "INVALID_REQUEST" &&
   error.details?.code === "SESSION_MUTATION_AUTHORIZATION_CHANGED";
-// Methods whose session-changed refusal is answered before anything is dispatched,
-// when the request carries an idempotency key.
-const sessionChangedMethods = new Set(["sessions.send"]);
+/** Whether it says the configuration changed while the send prepared its session. */
+export const refusedPreparationChanged = (error) =>
+  ["UNAVAILABLE", "INVALID_REQUEST"].includes(error?.code) &&
+  error.message === "Error: Session preparation changed; retry." &&
+  error.details === undefined &&
+  error.retryable === undefined;
+// Methods whose session-changed or preparation-changed refusal is answered before
+// anything is dispatched, when the request carries an idempotency key.
+const keyedMethods = new Set(["sessions.send"]);
 
 /**
  * Whether `method` may be sent again after `error` (a GatewayClient rejection);
@@ -77,7 +102,9 @@ export const repeatable = (method, error, keyed = false) =>
   error?.answered === true &&
   ((error.retryable === true &&
     (error.beforeDispatch === true || repeatableReads.has(method))) ||
-    (error.sessionChanged === true && keyed && sessionChangedMethods.has(method)));
+    ((error.sessionChanged === true || error.preparationChanged === true) &&
+      keyed &&
+      keyedMethods.has(method)));
 
 /**
  * Runs `attempt(timeoutMs)` and repeats it while `repeatable` allows, at most

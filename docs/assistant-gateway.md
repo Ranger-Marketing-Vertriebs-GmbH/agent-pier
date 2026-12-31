@@ -740,7 +740,10 @@ becomes `failed` with `failure` `degraded`, `starting` or `refused`
 (`sendRefusal`, `conversation-turns.js`), and the chat says that the message was not
 delivered. A timeout, a lost connection or any other answer stays `uncertain`. The
 attempt evidence records the error code in both cases, and a refusal is logged with
-its code only, never the message text.
+its code only, never the message text. A send refused because its session or, with
+settings saved meanwhile, the agent's configuration changed before OpenClaw admitted
+it is first sent again under the same idempotency key, within the call's timeout
+(`gateway-retry.js`); only a refusal that outlasts this reaches the attempt.
 
 ### Degraded agents (AGENTPIER-238)
 

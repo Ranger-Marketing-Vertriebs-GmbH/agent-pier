@@ -10,6 +10,7 @@ import { readGatewayPin } from "./gateway-tls.js";
 import { claimGatewayOwnerName } from "./gateway-owner-name.js";
 import {
   refusedBeforeDispatch,
+  refusedPreparationChanged,
   refusedSessionChanged,
   repeating,
 } from "./gateway-retry.js";
@@ -214,6 +215,11 @@ export class GatewayClient extends EventEmitter {
                   // The session changed between authorization and admission
                   // (OpenClaw 2026.11.6): a keyed sessions.send may go again.
                   ...(refusedSessionChanged(frame.error) ? { sessionChanged: true } : {}),
+                  // The configuration changed while the send prepared its session
+                  // (OpenClaw 2026.12.18): the same, and the marker replaces the text.
+                  ...(refusedPreparationChanged(frame.error)
+                    ? { preparationChanged: true }
+                    : {}),
                   ...(Number.isFinite(frame.error?.retryAfterMs) &&
                   frame.error.retryAfterMs >= 0
                     ? { retryAfterMs: frame.error.retryAfterMs }
@@ -225,6 +231,7 @@ export class GatewayClient extends EventEmitter {
                   // INVALID_REQUEST from another (a stale base hash); never
                   // logged or shown.
                   ...(frame.error?.code === "INVALID_REQUEST" &&
+                  !refusedPreparationChanged(frame.error) &&
                   typeof frame.error.message === "string"
                     ? { remoteMessage: frame.error.message.slice(0, 300) }
                     : {}),

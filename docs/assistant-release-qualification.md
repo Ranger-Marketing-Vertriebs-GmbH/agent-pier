@@ -1642,6 +1642,20 @@ The runtime cross-version test checks schema 48.
   `tests/helpers/gateway-refusals.js`). `GatewayClient` publishes it on a diagnostics
   channel nothing in the product subscribes to; its errors, the logs and the browser
   never carry it.
+- **A send refused because settings were saved.** 2026.12.18 refuses a
+  `sessions.send` with "Error: Session preparation changed; retry." when the
+  configuration it compares (the agent's model, its tools, the plugins) changed while
+  it prepared the session: `UNAVAILABLE` before the send reserved its run
+  (`loadChatSendSessionContext`), `INVALID_REQUEST` during its admission
+  (`withCurrentChatSendSession`), both without `retryable` and `details`, so the rule
+  for a changed session did not cover them. OpenClaw writes the user message only
+  after both, so `gateway-retry.js` now sends such a request again under its
+  idempotency key, within its existing bounds, and only for exactly this answer.
+  Measured with sends racing `config.patch` of `tools`, two runs of four minutes each:
+  before, 3,162 of 8,334 messages were refused (788 `UNAVAILABLE`, 2,374
+  `INVALID_REQUEST`), none of them in a transcript; after, the Gateway refused 4,550
+  attempts and all 5,902 messages were accepted. In both, every accepted message was
+  once in its transcript and once in a model call.
 - **The Codex harness, never installed.** A ready Gateway converges its plugins in a
   child process (`openclaw update plugins`), which installs `@openclaw/codex` from
   npm under the plugin lifecycle lease while an agent names an `openai/…` model whose

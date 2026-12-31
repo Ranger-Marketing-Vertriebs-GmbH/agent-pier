@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { inspect } from "node:util";
 import { GatewayClient } from "../../server/features/assistants/runtimes/openclaw/gateway-client.js";
 import { repeating } from "../../server/features/assistants/runtimes/openclaw/gateway-retry.js";
 import { gatewayFixture } from "../helpers/assistant-gateway-fixture.js";
@@ -46,7 +47,7 @@ async function connected(t, refusals) {
   t.after(() => client.close());
   await client.connect();
   const sent = (method) => fixture.calls.filter((c) => c.method === method).length;
-  return { client, sent };
+  return { client, sent, calls: fixture.calls };
 }
 
 test("a refusal before dispatch is sent again for any method; a read's too", async (t) => {
@@ -187,6 +188,121 @@ test("a session-changed refusal is passed on without a key or for another method
     code: "INVALID_REQUEST",
   });
   assert.equal(sent("sessions.patch"), 1);
+});
+
+// As OpenClaw 2026.12.18 refuses a sessions.send whose agent, model or tool
+// configuration changed while it prepared the session: UNAVAILABLE before the send
+// reserved its run, INVALID_REQUEST during its admission. No `retryable`, no details.
+const preparationChanged = (code, fields) => ({
+  code,
+  message: "Error: Session preparation changed; retry.",
+  ...fields,
+});
+const turn = { key: "agent:ap-1:dashboard:1", message: "Hi", idempotencyKey: "a-1" };
+
+test("a sessions.send refused because the configuration changed is sent again under its key", async (t) => {
+  const { client, calls } = await connected(t, {
+    "sessions.send": [
+      preparationChanged("UNAVAILABLE"),
+      preparationChanged("INVALID_REQUEST"),
+    ],
+  });
+  // One answer for the caller; every attempt is the same request, key included.
+  assert.deepEqual(await client.call("sessions.send", turn), { value: 42 });
+  assert.deepEqual(
+    calls.filter((c) => c.method === "sessions.send").map((c) => c.params),
+    [turn, turn, turn],
+  );
+});
+
+test("a configuration-changed refusal is passed on without a key or for another method", async (t) => {
+  const { client, sent } = await connected(t, {
+    "sessions.send": ["UNAVAILABLE", "INVALID_REQUEST", "UNAVAILABLE"].map((code) =>
+      preparationChanged(code),
+    ),
+    "chat.send": [preparationChanged("INVALID_REQUEST")],
+    "sessions.steer": [preparationChanged("UNAVAILABLE")],
+  });
+  for (const [n, params] of [
+    { key: "k", message: "Hi" },
+    { key: "k", message: "Hi", idempotencyKey: "" },
+    { key: "k", message: "Hi", idempotencyKey: 7 },
+  ].entries()) {
+    await assert.rejects(client.call("sessions.send", params), (error) => {
+      assert.equal(error.preparationChanged, true);
+      // The marker says it; the Gateway's text stays off the error.
+      assert.doesNotMatch(inspect(error, { showHidden: true }), /Session preparation/);
+      return true;
+    });
+    assert.equal(sent("sessions.send"), n + 1);
+  }
+  for (const method of ["chat.send", "sessions.steer"]) {
+    await assert.rejects(client.call(method, turn), { preparationChanged: true });
+    assert.equal(sent(method), 1);
+  }
+});
+
+test("another plain error or a similar refusal of a keyed sessions.send is not repeated", async (t) => {
+  const others = [
+    { code: "UNAVAILABLE", message: "Error: Something else failed" },
+    { code: "UNAVAILABLE", message: "Error: Session preparation changed" },
+    { code: "UNAVAILABLE", message: "Session preparation changed; retry." },
+    {
+      code: "UNAVAILABLE",
+      message: "Error: Session preparation changed; retry. <- Error: write failed",
+    },
+    { code: "INVALID_REQUEST", message: "Error: Session changed; retry." },
+    preparationChanged("RPC_FAILED"),
+    preparationChanged("UNAVAILABLE", { details: { reason: "chat-input-failed" } }),
+    preparationChanged("INVALID_REQUEST", { retryable: false }),
+    { code: "UNAVAILABLE" },
+  ];
+  const { client, sent } = await connected(t, { "sessions.send": [...others] });
+  for (const [n, { code }] of others.entries()) {
+    await assert.rejects(client.call("sessions.send", turn), (error) => {
+      assert.equal(error.code, code);
+      assert.equal(error.preparationChanged, undefined);
+      return true;
+    });
+    assert.equal(sent("sessions.send"), n + 1);
+  }
+});
+
+test("a configuration that keeps changing ends within the bounds of every repeat", async () => {
+  const refused = Object.assign(new Error("refused"), {
+    code: "INVALID_REQUEST",
+    answered: true,
+    preparationChanged: true,
+  });
+  const run = async (timeoutMs) => {
+    let clock = 0;
+    const waits = [];
+    let calls = 0;
+    await assert.rejects(
+      repeating(
+        "sessions.send",
+        async () => {
+          calls++;
+          throw refused;
+        },
+        {
+          timeoutMs,
+          keyed: true,
+          now: () => clock,
+          sleep: async (ms) => {
+            waits.push(ms);
+            clock += ms;
+          },
+        },
+      ),
+      (error) => error === refused,
+    );
+    assert.ok(waits.every((ms) => ms === 250));
+    return calls;
+  };
+  // At most ten repeats, and none with less than three quarters of the timeout left.
+  assert.equal(await run(60000), 11);
+  assert.equal(await run(4000), 5);
 });
 
 test("a connection that closes during the wait ends it; the repeat never goes out", async (t) => {
