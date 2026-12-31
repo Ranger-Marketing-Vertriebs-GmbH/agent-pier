@@ -189,13 +189,98 @@ test("unknown names are dropped and counted", () => {
   assert.equal(result.dropped, 7);
 });
 
-test("a title is known when every part of it is in the listed file", () => {
-  const source = fs.readFileSync(path.join(import.meta.dirname, "../..", file), "utf8");
-  assert.ok(source.includes(title) && source.includes("installed Codex"));
-  const [found] = read(
-    failed("linux", { failures: [failure({ test: `installed Codex > ${title}` })] }),
-  ).failures;
-  assert.equal(found.test, `installed Codex > ${title}`);
+const door = "tests/integration/model-vault-e2e.test.js";
+const smoke = "tests/matrix/adapter-cli-smoke.test.js";
+const reload = "tests/integration/codex-remote-reload-native.test.js";
+const openCodeNono = "tests/matrix/nono-opencode-needs.test.js";
+const titleOf = (cli, name, test_) =>
+  read(
+    failed("linux", {
+      cli,
+      minVersion: target(cli).minVersion,
+      failures: [failure({ file: name, test: test_ })],
+    }),
+  ).failures[0].test;
+
+// Titles the check reported in real runs: most are built from templates.
+test("a template title is known with values from the file or the CLI ids", () => {
+  for (const [cli, name, one] of [
+    [
+      "codex",
+      smoke,
+      "Codex round-trips a exec_command call through the adapter from messages",
+    ],
+    [
+      "codex",
+      smoke,
+      "Codex round-trips a exec_command call through the adapter from chatCompletions",
+    ],
+    [
+      "codex",
+      reload,
+      "installed Codex reloads default through the request bridge with history and permissions intact",
+    ],
+    [
+      "codex",
+      reload,
+      "installed Codex reloads yolo through the request bridge with history and permissions intact",
+    ],
+    [
+      "codex",
+      "tests/matrix/nono-cli-needs.test.js",
+      "Codex's app server starts in a sandbox with a managed account's linked folders",
+    ],
+    [
+      "opencode",
+      openCodeNono,
+      "a headless OpenCode 2 run works under a profile without the temporary folder",
+    ],
+    [
+      "opencode",
+      openCodeNono,
+      "a sandboxed OpenCode 2 session under a profile with it, where a link was planted",
+    ],
+    ["opencode", door, "opencode openrouter answers through the door"],
+    ["opencode", door, "opencode endpoint-own-header answers through the door"],
+    ["opencode", door, "opencode adapter-route answers through the door"],
+  ])
+    assert.equal(titleOf(cli, name, one), one);
+});
+
+test("only the titles of test calls are known", () => {
+  for (const one of [
+    "installed Codex",
+    "node:test",
+    "codex @everyone answers through the door",
+    "vim adapter-route answers through the door",
+    `codex ${"x".repeat(300)} answers through the door`,
+  ])
+    assert.equal(titleOf("codex", door, one), null, one);
+  const both_ =
+    "a down vault gives the readable 502 > a down vault gives the readable 502";
+  assert.equal(titleOf("codex", door, both_), both_);
+});
+
+test("tests with unknown titles are counted per file and told apart", () => {
+  const unnamed = (...names) =>
+    both({ status: "failed", failures: names.map((n) => failure({ test: n })) });
+  const issue = openIssue(unnamed("secret one", "secret two"));
+  assert.ok(issue.body.includes(`\`${file}\`: 2 tests this checkout does not know`));
+  assert.doesNotMatch(issue.body, /secret/);
+  const state = Buffer.from(/<!-- state:(\S+) -->/.exec(issue.body)[1], "base64");
+  assert.doesNotMatch(String(state), /secret/);
+  const same = plan({
+    cli: "codex",
+    results: unnamed("secret two", "secret one"),
+    issue,
+  });
+  assert.equal(same.comment, null);
+  const other = plan({
+    cli: "codex",
+    results: unnamed("secret one", "secret six"),
+    issue,
+  });
+  assert.match(other.comment, /findings changed/);
 });
 
 test("no listed text can leave its code span", () => {
@@ -232,7 +317,7 @@ test("a finding opens an issue with what both systems found", () => {
     ),
   );
   assert.ok(macos.includes("no failed test to name"));
-  assert.ok(macos.includes("a test this checkout does not know"));
+  assert.ok(macos.includes("1 test this checkout does not know"));
   assert.ok(!action.body.includes("no such test"));
   assert.ok(action.body.includes(runUrl));
   assert.ok(
@@ -278,18 +363,18 @@ test("of two results for one system the failure counts", () => {
   assert.equal(plan({ cli: "codex", results, issue: null }).action, "open");
 });
 
-test("a long list of findings is cut off", () => {
-  const source = fs.readFileSync(path.join(import.meta.dirname, "../..", file), "utf8");
-  const words = [...new Set(source.match(/[a-zA-Z]{3,}/g))].slice(0, 60);
-  assert.equal(words.length, 60);
-  const failures = words.map((word) => failure({ test: word }));
-  const action = plan({
-    cli: "codex",
-    results: both({ status: "failed", failures }),
-    issue: null,
-  });
-  assert.match(action.body, /- and 30 more/);
-  assert.ok(action.body.length < 60_000);
+test("a long list of findings is cut off, in the body and its state", () => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, "../..", door), "utf8");
+  const words = [...new Set(source.match(/(?<=")[a-zA-Z-]{3,}(?=")/g))];
+  const failures = ["claude", "codex", "opencode"]
+    .flatMap((cli) => words.map((word) => `${cli} ${word} answers through the door`))
+    .slice(0, 100)
+    .map((one) => failure({ file: door, test: one }));
+  assert.ok(failures.length > 60);
+  const results = both({ status: "failed", failures }, { status: "failed", failures });
+  const action = plan({ cli: "codex", results, issue: null, repository, runUrl });
+  assert.match(action.body, new RegExp(`- and ${failures.length - 30} more`));
+  assert.ok(action.body.length < 60_000, String(action.body.length));
 });
 
 const openIssue = (results) => {
@@ -303,32 +388,57 @@ test("only a pass of both systems closes, and the comment names the version", ()
   assert.equal(closed.action, "close");
   assert.match(closed.comment, /Codex 0\.181\.0/);
   assert.ok(closed.comment.includes(runUrl));
-  for (const results of [
-    [read(raw("linux"))],
-    both({}, couldNotRun),
-    both(couldNotRun, couldNotRun),
-    [],
-  ]) {
+  for (const results of [[read(raw("linux"))], both({}, couldNotRun)]) {
     const kept = plan({ cli: "codex", results, issue, version: "0.181.0" });
     assert.equal(kept.action, "update");
-    assert.equal(kept.comment, null);
     assert.match(kept.body, /Not checked/);
   }
 });
 
-test("a newer version that one system could not check keeps title and state", () => {
+test("an issue is left untouched when no system was checked", () => {
   const issue = openIssue(both(broken));
-  const passed = [read(raw("linux", { version: "0.182.0" }))];
-  const kept = plan({ cli: "codex", results: passed, issue });
-  assert.equal(kept.title, issue.title);
-  assert.equal(kept.comment, null);
-  assert.match(kept.body, /0\.182\.0/);
-  const after = plan({
+  for (const results of [both(couldNotRun, couldNotRun), []]) {
+    const kept = plan({ cli: "codex", results, issue, version: "0.182.0" });
+    assert.equal(kept.action, "none");
+  }
+});
+
+test("the findings of a system that was not checked stay, marked as earlier", () => {
+  const issue = {
+    ...openIssue(both(broken)),
+    body: plan({
+      cli: "codex",
+      results: both(broken, { status: "failed", missingTexts: [text] }),
+      issue: null,
+      repository,
+      runUrl,
+    }).body,
+  };
+  const later = runUrl.replace("77", "78");
+  const at = (version, ...results) =>
+    plan({ cli: "codex", results, issue, version, repository, runUrl: later });
+  const next = at("0.182.0", read(failed("linux", { version: "0.182.0" })));
+  const macos = next.body.split("### macOS")[1];
+  assert.match(macos, /Not checked in this run/);
+  assert.match(macos, /Codex 0\.181\.0/);
+  assert.ok(macos.includes(runUrl));
+  assert.ok(macos.includes(`\`${text}\``));
+  assert.match(next.title, /0\.182\.0/);
+
+  // Linux passes, macOS is still unknown: the title keeps the version that broke.
+  const passed = at("0.182.0", read(raw("linux", { version: "0.182.0" })));
+  assert.equal(passed.title, issue.title);
+  assert.match(passed.comment, /findings changed/);
+  assert.match(passed.body.split("### macOS")[1], /Codex 0\.181\.0/);
+  const again = plan({
     cli: "codex",
-    results: both(broken),
-    issue: { ...issue, body: kept.body },
+    results: [read(raw("linux", { version: "0.182.0" }))],
+    issue: { ...issue, body: passed.body },
+    repository,
+    runUrl: later,
   });
-  assert.equal(after.comment, null);
+  assert.equal(again.comment, null);
+  assert.ok(again.body.split("### macOS")[1].includes(runUrl));
 });
 
 test("a system that could not be checked changes no set of findings", () => {
@@ -358,19 +468,44 @@ test("a changed set of findings gets a comment", () => {
 });
 
 test("state that someone edited is validated", () => {
-  const issue = openIssue(both(broken));
+  const issue = openIssue(both(broken, broken));
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64");
+  const record = {
+    version: "0.181.0",
+    minVersion,
+    run: "77",
+    keys: ["0123456789abcdef"],
+    rows: [[file, title, 0, [["passed", 1]]]],
+    more: 0,
+    texts: [],
+  };
+  const hostile = "@everyone";
   for (const state of [
     "%%%",
-    encode("@everyone"),
-    encode({ version: "@everyone", findings: { linux: "x" } }),
-    encode({ version: "0.181.0", findings: { linux: ["@everyone"], macos: 7 } }),
-    encode({ version: "0.181.0", findings: null }),
+    encode(hostile),
+    encode({ version: hostile, systems: {} }),
+    encode({ version: "0.181.0", systems: null }),
+    ...[
+      { version: hostile },
+      { minVersion: hostile },
+      { run: hostile },
+      { keys: [hostile] },
+      { rows: [[hostile, null, 0, []]] },
+      { rows: [[file, hostile, 0, [["passed", 1]]]] },
+      { rows: [[file, null, hostile, []]] },
+      { rows: [[file, null, 1, [[hostile, 1]]]] },
+      { rows: [[file, null, 1, [["passed", hostile]]]] },
+      { rows: hostile },
+      { more: hostile },
+      { texts: [hostile] },
+    ].map((over) =>
+      encode({ version: "0.181.0", systems: { macos: { ...record, ...over } } }),
+    ),
   ]) {
     const edited = { ...issue, body: `${marker}\n<!-- state:${state} -->` };
     for (const results of [both(broken), both(), [read(raw("linux"))]]) {
-      const action = plan({ cli: "codex", results, issue: edited });
-      assert.doesNotMatch(`${action.body}${action.comment}`, /@everyone/);
+      const action = plan({ cli: "codex", results, issue: edited, repository, runUrl });
+      assert.doesNotMatch(`${action.body}${action.comment}`, /@everyone/, state);
     }
   }
 });
@@ -464,6 +599,11 @@ test("a run by hand or without results touches no issue", async () => {
   const missing = await daily(github, []);
   assert.deepEqual(github.writes(), []);
   assert.match(missing, /not checked/i);
+
+  const open = fakeGitHub({ issues: [openIssue(both(broken))] });
+  const untouched = await daily(open, both(couldNotRun, couldNotRun));
+  assert.deepEqual(open.writes(), []);
+  assert.match(untouched, /left untouched/);
 });
 
 test("the summary counts what was refused and dropped", async () => {
@@ -521,21 +661,54 @@ test("result files are read from the folders of the artifacts", (t) => {
   fs.writeFileSync(path.join(outside, "linked.json"), JSON.stringify(raw("macos")));
   fs.symlinkSync(path.join(outside, "linked.json"), path.join(root, "linked.json"));
   fs.symlinkSync(outside, path.join(root, "linked"));
-  const { results, rejected } = readResults(root);
+  const { results, rejected, misplaced } = readResults(root);
   assert.deepEqual(
     results.map(({ system, status }) => [system, status]),
     [["linux", "failed"]],
   );
   assert.equal(rejected, 2);
+  assert.deepEqual(misplaced, []);
   assert.deepEqual(readResults(path.join(root, "absent")), {
     results: [],
     rejected: 0,
+    misplaced: [],
   });
+});
+
+test("a result counts only under the name of its CLI and system", async (t) => {
+  const root = folder(t);
+  const linux = JSON.stringify(failed("linux"));
+  const names = [
+    "canary-codex-linux/result.json",
+    "codex-linux.json",
+    "canary-codex-macos/codex-linux.json",
+    "canary-claude-linux/result.json",
+    "canary-codex-macos/canary-codex-linux/result.json",
+    "result.json",
+    "not-canary-codex-linux-2/result.json",
+  ];
+  for (const name of names) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), linux);
+  }
+  const { results, misplaced } = readResults(root);
+  assert.equal(results.length, 2);
+  assert.equal(misplaced.length, names.length - 2);
+  const github = fakeGitHub();
+  const summary = await report({
+    api: github.api,
+    repository,
+    runUrl,
+    results: [],
+    expected: expected(),
+    misplaced: misplaced.slice(0, 1),
+  });
+  assert.match(summary, /Dropped a result for Codex on Linux/);
 });
 
 test("the entry reports from the environment of the job", async (t) => {
   const root = folder(t);
-  fs.writeFileSync(path.join(root, "linux.json"), JSON.stringify(failed("linux")));
+  fs.writeFileSync(path.join(root, "codex-linux.json"), JSON.stringify(failed("linux")));
   const summaryFile = path.join(root, "summary.md");
   const env = {
     GITHUB_REPOSITORY: repository,
