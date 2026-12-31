@@ -247,6 +247,10 @@ export async function realOpenCode(t, { config = {} } = {}) {
 
   const answer = spawnSync(bin, ["--version"], { env, encoding: "utf8", timeout: 20000 });
   const version = parseCliVersion(answer.stdout);
-  if (!version) throw new Error(`${bin} --version gave no version: ${answer.stderr}`);
+  // A binary the system cannot start has no version; `serve()` then says why.
+  if (!version && answer.pid)
+    throw new Error(
+      `${bin} --version gave no version: ${answer.error?.message ?? answer.stderr}`,
+    );
   return { bin, version, env, env1, home: isolated.home, work, serve, provider };
 }
