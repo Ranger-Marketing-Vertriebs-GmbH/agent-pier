@@ -80,7 +80,7 @@ under the profile and leaves its credentials alone (`env_credentials`; checked w
 for 1Password's CLI). If nono does not answer in time, a reload is refused as well and the CLI
 keeps running, while a launch leaves the decision to nono. The launch dialog shows these profiles
 as **cannot start** and does not let you choose them (`refusedProfiles` in the answer of
-`GET /api/sandbox-profiles`).
+`GET /api/sandbox-profiles`). Agents that start sessions are not offered them either.
 
 From 0.83.0 nono also refuses `deny_domain` and `custom_credentials`, but `nono profile show`
 does not print them. AgentPier cannot name such a profile beforehand: the session ends at once,
@@ -544,12 +544,11 @@ it. A profile that does not make the shared temporary folder writable denies the
 For a sandboxed Claude Code launch AgentPier creates that folder (mode 0700) from the
 environment the session gets and grants it with `--allow-unix-socket-dir-bind`, which
 covers binding and connecting sockets directly inside it. The path to it may contain no
-link but the system's own (macOS's `/tmp` and `/var`): behind one you made yourself, for
-example an `XDG_RUNTIME_DIR` or `CLAUDE_CODE_TMPDIR` that leads through a link, there is no
+link but the system's own (macOS's `/tmp` and `/var`): behind one you made yourself there is no
 grant, and AgentBus cannot wake the session where the profile denies the bind. AgentPier
 cannot tell such a link from one a sandboxed session planted, because both belong to the
-same user. Name the real folder instead. Sessions of the same user
-share this folder, as they do without a sandbox; each socket has its own key. The grant
+same user. Sessions inherit neither of the two variables from the
+AgentPier service. Sessions of the same user share this folder, as they do without a sandbox; each socket has its own key. The grant
 is more than sockets: a session can list, read, write and delete every entry of that
 folder (measured with nono 0.79.0), so it can remove another session's socket or leave a
 link there. On macOS it cannot replace the folder itself
@@ -565,8 +564,8 @@ built-in profiles on Linux let a program write to `/tmp`, not read there, `linux
 excepted (0.79.0 and 0.84.0). AgentPier therefore asks nono (`nono why`) whether the chosen
 profile lets a program read and write `/tmp/claude-<uid>`. If it does not, the session gets the
 private folder in its own `native-sessions/<session id>` as `CLAUDE_CODE_TMPDIR`. nono's
-built-in profiles on macOS share the folder, so nothing changes there. A `CLAUDE_CODE_TMPDIR`
-the launch names itself stays, whatever the profile says. The chat shows the output of a
+built-in profiles on macOS share the folder, so nothing changes there. Setting
+`CLAUDE_CODE_TMPDIR` for the AgentPier service changes nothing: sessions do not inherit it. The chat shows the output of a
 background shell from this session's own folder too, never from another session's. The
 folder goes with the next launch of the session: after a reload the output of earlier
 background shells is no longer available. Programs the agent starts inherit

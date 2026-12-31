@@ -1,4 +1,4 @@
-import { readSandboxProfiles } from "../../nono/nono-profiles.js";
+import { readSandboxProfiles, refusedProfiles } from "../../nono/nono-profiles.js";
 import { cliDefinition, cliName, codingCliIds } from "../../clis/catalog.js";
 
 /** The coding CLIs an agent may start; never a shell. */
@@ -43,6 +43,14 @@ function models(s, connection) {
   ];
 }
 
+// The nono profiles a session can start with; those nono refuses are left out.
+async function sandboxProfiles(executable) {
+  if (!executable) return [];
+  const profiles = await readSandboxProfiles({ executable });
+  const refused = await refusedProfiles({ executable, profiles });
+  return profiles.filter((name) => !refused.includes(name));
+}
+
 /**
  * What the agent may choose from when it starts a session in this turn (`ctx`): its
  * projects with sessions on, the coding CLI accounts and launchable provider
@@ -78,6 +86,6 @@ export async function sessionOptions(w, ctx) {
       id,
       name,
     })),
-    sandboxProfiles: executable ? await readSandboxProfiles({ executable }) : [],
+    sandboxProfiles: await sandboxProfiles(executable),
   };
 }
