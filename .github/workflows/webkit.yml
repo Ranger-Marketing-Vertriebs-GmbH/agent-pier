@@ -41,8 +41,10 @@ jobs:
     # refreshed timings put the suite at 132 min, 22.1 min per shard with six
     # (26.6 with five). Setup usually takes 1-2 min but took up to 9 min on the
     # pull request run, so the limit leaves room for that. The WebKit system
-    # packages come from the browser-shard action's cache, not a slow mirror.
-    timeout-minutes: 40
+    # packages come from the browser-shard action's cache, not a slow mirror. A
+    # release run uses no cache: it loads them and the browser from that mirror, and
+    # gets 20 minutes more (nightly shards with caches took up to 31 in December 2026).
+    timeout-minutes: ${{ inputs.no-caches && 60 || 40 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

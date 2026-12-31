@@ -16,6 +16,7 @@ export const assistantRuntimePaths = [
   "server/lib/storage.js",
   "scripts/*assistant*.mjs",
   "scripts/*hermes*.mjs",
+  "scripts/contract-asset-retry.mjs",
   "tests/**/*hermes*",
   "scripts/assistant-contract-shards.json",
   "scripts/assistant-runtime-paths.mjs",

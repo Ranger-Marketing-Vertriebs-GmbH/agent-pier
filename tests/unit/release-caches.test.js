@@ -20,9 +20,15 @@ const inner = (value) =>
 /** The value of an expression that reads nothing but `inputs`. */
 const evaluate = (value, inputs) => {
   if (typeof value !== "string" || !value.includes("${{")) return value;
-  const source = inner(value).replaceAll("inputs.no-caches", 'inputs["no-caches"]');
-  return new Function("inputs", `return (${source})`)(inputs);
+  const source = inner(value).replace(/inputs\.([\w-]+)/g, 'inputs["$1"]');
+  return new Function("inputs", "matrix", "startsWith", `return (${source})`)(
+    inputs,
+    { runner: "ubuntu-latest" },
+    (text, start) => text.startsWith(start),
+  );
 };
+
+const switches = ["no-caches", "require-contracts"];
 
 /** Every step and call a workflow reaches, each with the inputs it runs with. */
 function reach(file, inputs, found = []) {
@@ -34,10 +40,13 @@ function reach(file, inputs, found = []) {
         ? path.join(called, "action.yml")
         : called;
       // GitHub hands a composite action every input as a string.
-      const given = evaluate(step.with?.["no-caches"], inputs);
       const composite = next.endsWith("action.yml");
-      reach(next, { "no-caches": composite ? String(given ?? "false") : given }, found);
-    } else if (step.uses) found.push({ owner, step, inputs });
+      const given = switches.map((name) => {
+        const value = evaluate(step.with?.[name], inputs);
+        return [name, composite ? String(value ?? "false") : value];
+      });
+      reach(next, Object.fromEntries(given), found);
+    } else found.push({ owner, step, inputs });
   };
   if (document.runs) for (const step of document.runs.steps) visit(file, step);
   for (const [id, job] of Object.entries(document.jobs ?? {})) {
@@ -49,6 +58,7 @@ function reach(file, inputs, found = []) {
 
 /** Whether a step uses the Actions cache. */
 function caches({ owner, step, inputs }) {
+  if (!step.uses) return false;
   if (step.uses.startsWith("actions/setup-node@"))
     return Boolean(evaluate(step.with.cache, inputs));
   if (!step.uses.startsWith("actions/cache")) return false;
@@ -75,7 +85,7 @@ test("no job of a release run restores or saves a cache", () => {
     ".github/actions/native-filesystem-matrix/action.yml",
   ])
     assert.ok(files.has(file), file);
-  for (const one of steps) {
+  for (const one of steps.filter(({ step }) => step.uses)) {
     // Another action may cache on its own: look at it before adding it here.
     assert.match(one.step.uses, known, one.owner);
     assert.equal(caches(one), false, `${one.owner}: ${one.step.uses}`);
@@ -96,12 +106,44 @@ test("nightly runs, the merge queue and pull requests keep their caches", () => 
   ]) {
     // Without a caller `inputs` is empty, whatever default the input names.
     const steps = reach(`.github/workflows/${file}`, {});
-    const own = steps.filter(({ step }) => step.uses.startsWith("actions/cache"));
+    const own = steps.filter(({ step }) => step.uses?.startsWith("actions/cache"));
     assert.ok(own.every(caches), file);
     assert.ok(
       steps.filter(caches).length >= least,
       `${file}: ${steps.filter(caches).length}`,
     );
+  }
+});
+
+const assetScripts = ["android-device-assets.mjs", "assistant-embedding-assets.mjs"];
+const requiredIn = (file) =>
+  assetScripts.map((script) => {
+    const found = reach(`.github/workflows/${file}`, {}).filter(({ step }) =>
+      step.run?.includes(script),
+    );
+    assert.equal(found.length, 1, `${file}: ${script}`);
+    const [{ step, inputs }] = found;
+    assert.ok(step.run.includes("${REQUIRED:+--required}"), script);
+    return Boolean(evaluate(step.env.REQUIRED, inputs));
+  });
+
+test("a release run needs the contracts whose files are downloaded, a nightly does not", () => {
+  assert.deepEqual(requiredIn("release.yml"), [true, true]);
+  assert.deepEqual(requiredIn("full.yml"), [false, false]);
+});
+
+test("jobs that download more in a release run get more time there", () => {
+  const minutes = (file, job, inputs) =>
+    evaluate(load(`.github/workflows/${file}`).jobs[job]["timeout-minutes"], inputs);
+  const releaseRun = Object.fromEntries(switches.map((name) => [name, true]));
+  for (const [file, job, usual, released] of [
+    ["webkit.yml", "webkit-shards", 40, 60],
+    ["full.yml", "chromium", 35, 55],
+    ["assistant-runtime.yml", "native-contracts", 30, 50],
+    ["android-devices.yml", "contract", 30, 50],
+  ]) {
+    assert.equal(minutes(file, job, {}), usual, file);
+    assert.equal(minutes(file, job, releaseRun), released, file);
   }
 });
 

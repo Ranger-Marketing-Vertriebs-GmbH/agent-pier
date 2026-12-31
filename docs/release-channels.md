@@ -34,8 +34,10 @@ rate limit. Stable checks do not require the release-list API.
    save cache entries, also one that runs third-party code, such as the
    [CLI canary](testing.md#cli-canary). It therefore downloads npm packages, browsers,
    system packages, the assistant runtimes and the Android SDK anew and takes longer
-   than a nightly run. Look for warnings that the Android device or semantic memory
-   contract was left out because its download failed, and start that job again.
+   than a nightly run. It also leaves no contract out: when the Android SDK or the
+   embedding server and model cannot be downloaded, the job tries again after 1, 3 and
+   5 minutes and then fails, and nothing is published. Use **Re-run failed jobs** once
+   the download host is back.
    `tests/unit/release-caches.test.js` fails when a job of a release run gets a cache.
 3. Select Preview in Settings → Operations → Updates on a test installation, check for updates,
    stage the candidate and activate it. Publish a new numbered RC for each revision;
