@@ -71,7 +71,6 @@ export class SessionManager {
     this.ready = this.initialize();
   }
   async initialize() {
-    this.legacyTmux = legacyTmux(await execute(this.tmuxPath, ["-V"]).catch(() => ""));
     for (const directory of [this.directory, path.dirname(this.socketPath)])
       await privateDirectory(directory);
     await privateWrite(
@@ -81,6 +80,10 @@ export class SessionManager {
       // Touch scrolling in terminal-touch.js assumes tmux's default wheel bindings.
       'set -g remain-on-exit on\nset -g default-shell /bin/sh\nset -g prefix None\nset -g history-limit 10000\nset -g status off\nset -g mouse on\nset -g default-terminal "tmux-256color"\nset -g set-clipboard on\nset -as terminal-features ",*:clipboard"\nset -g exit-empty off\nset -g escape-time 0\n',
     );
+    // The program's release, until a server says its own: one that is already running may
+    // be older than the program after an upgrade.
+    this.legacyTmux = legacyTmux(await execute(this.tmuxPath, ["-V"]).catch(() => ""));
+    await readTmuxServer(this).catch(() => {});
   }
   /** Ends the session's tmux session; only with `strict` can a failure surface. */
   async killSession(id, { strict = false } = {}) {

@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   captureStyled,
   legacyTmux,
   styledScreen,
 } from "../../server/features/sessions/styled-screen.js";
+import { SessionManager } from "../../server/features/sessions/session-manager.js";
+import { readTmuxServer } from "../../server/features/sessions/tmux-server-identity.js";
 import { inspectChatComposer } from "../../server/features/sessions/session-chat-input.js";
 import { nativePromptState } from "../../server/features/sessions/native-prompt.js";
 import { parseSessionActivity } from "../../server/features/sessions/session-activity.js";
@@ -114,4 +118,47 @@ test("a row tmux 3.3 leaves open is closed, a full one is not", () => {
       styledScreen(manager, `6\n${rows.join("\n")}`).split("\n"),
       expected,
     );
+});
+
+test("the tmux server decides the form, not the program installed beside it", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-tmux-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // A tmux whose program and server are the releases the files name.
+  const release = (kind, version) => fs.writeFileSync(path.join(root, kind), version);
+  const tmuxPath = path.join(root, "tmux");
+  fs.writeFileSync(
+    tmuxPath,
+    `#!/bin/sh
+case "$*" in
+  -V) cat '${root}/program';;
+  *list-sessions*) [ -s '${root}/server' ] || { echo "no server running" >&2; exit 1; }
+    printf '1|2|%s\\n' "$(cat '${root}/server')";;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const started = async (name) => {
+    const manager = new SessionManager({ dataDir: path.join(root, name), tmuxPath });
+    t.after(() =>
+      fs.rmSync(path.dirname(manager.socketPath), { recursive: true, force: true }),
+    );
+    await manager.ready;
+    return manager;
+  };
+  // Upgraded while the server went on, and the other way round.
+  release("program", "tmux 3.5a");
+  release("server", "3.3a");
+  const manager = await started("upgraded");
+  assert.equal(manager.legacyTmux, "3.3");
+  // The next server is a new one: AgentPier reads its identity when it starts a session.
+  release("server", "3.5a");
+  assert.deepEqual(await readTmuxServer(manager), { pid: 1, startTime: 2 });
+  assert.equal(manager.legacyTmux, null);
+  // Without a server the program is all there is to ask.
+  release("program", "tmux 3.2a");
+  release("server", "");
+  const alone = await started("alone");
+  assert.equal(alone.legacyTmux, "3.2");
+  assert.equal(await readTmuxServer(alone), null);
+  assert.equal(alone.legacyTmux, "3.2");
 });

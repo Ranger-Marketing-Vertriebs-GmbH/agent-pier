@@ -8,10 +8,10 @@
 //   reverse video, a filled composer), and the rest is worked out here.
 // Text from tmux 3.4 on is never touched.
 
-const LEGACY = /^tmux 3\.([23])/;
+const LEGACY = /^(?:tmux )?3\.([23])/;
 const PLAIN = { attributes: [], fg: "39", bg: "49", underline: "59" };
 
-/** Which old form `tmux -V` stands for: "3.2", "3.3" or null. */
+/** Which old form a release (`tmux -V` or `#{version}`) stands for: "3.2", "3.3" or null. */
 export const legacyTmux = (version) => {
   const minor = LEGACY.exec(version ?? "")?.[1];
   return minor ? `3.${minor}` : null;
