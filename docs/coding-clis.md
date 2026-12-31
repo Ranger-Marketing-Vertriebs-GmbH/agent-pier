@@ -198,7 +198,8 @@ windowMinutes, usedPercent, resetsAt }]`: `kind` is `session` (5 hours), `week` 
   Claude Code's answer that a subscription is in use but without a limit (offline)
   rejects too, and so does one that took a model turn: that error has `usedPlan: true`,
   and the account is not asked again with this CLI. Claude Code runs `claude -p /usage`,
-  which takes no model turn, with hooks and configured MCP servers off; Codex asks its
+  which takes no model turn, with hooks and configured MCP servers off (offline,
+  2.1.358 repeats its last answer for up to an hour, then names no limit); Codex asks its
   app-server for `account/rateLimits/read`. Neither result holds an email, account id or
   credit balance. Codex's client (`codex/history-client.js`, also behind the chat
   history) runs the app-server in its own process group: closing it ends the group with

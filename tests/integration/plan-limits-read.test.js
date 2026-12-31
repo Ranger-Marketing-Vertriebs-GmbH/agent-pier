@@ -130,6 +130,9 @@ test("Claude Code: an answer without a limit is empty, a failure rejects without
   // What Claude Code answers offline: a plan, but none of its limits.
   const offline = `${SUBSCRIPTION}\n\nWhat's contributing to your usage?\n ${SECRET}`;
   await assert.rejects(read(print({ is_error: false, result: offline })), withoutSecret);
+  // Limits in words the parser does not know are an unreadable answer, not a failed read.
+  const reworded = `${SUBSCRIPTION}\n\nThis week, all models: 77% used, new on Friday`;
+  assert.deepEqual(await read(print({ is_error: false, result: reworded })), []);
   const limit = `${SUBSCRIPTION}\n\nCurrent session: 5% used`;
   assert.equal((await read(print({ is_error: false, result: limit }))).length, 1);
   await assert.rejects(read(print({ is_error: true, result: SECRET })), withoutSecret);

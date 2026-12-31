@@ -136,6 +136,8 @@ entered in the CLI itself, or a provider have no plan limits, and neither has Op
 - **An account whose values may be old** says how old they are: after a failed read
   (**Last read failed**), after an answer AgentPier could not read, after a restart
   until its first read, or when the last read is more than 30 minutes ago. A limit disappears as soon as its reset has passed.
+  Without a network, Claude Code repeats its own last answer for up to an hour without
+  saying so; AgentPier cannot tell and shows those values as current.
 - **An account without values** says why: **Reading …**, **Could not be read**, **Not
   signed in**, **No current values** (every limit has reset since the last read) or
   **The CLI's answer could not be read**, when the CLI answered in a way this AgentPier
