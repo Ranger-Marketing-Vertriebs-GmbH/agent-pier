@@ -23,14 +23,24 @@ const npmPackage = "agentpier-canary-stand-in";
 const executable = { mode: 0o755 };
 const { minVersion } = realTarget("codex");
 
-/** An npm registry with one package; its `codex` prints the version it is told. */
-async function registry(t, root, versions, bin = { codex: "codex" }) {
+/**
+ * An npm registry with one package; its `codex` prints the version it is told.
+ * `releases` replaces the `bin` or the `program` of single versions; null leaves the
+ * program out.
+ */
+async function registry(
+  t,
+  root,
+  versions,
+  { bin: bins = { codex: "codex" }, releases = {} } = {},
+) {
   const tarballs = {};
   const listed = {};
   let url;
   for (const [version, printed] of Object.entries(versions)) {
     const folder = path.join(root, `package-${version}`, "package");
     fs.mkdirSync(folder, { recursive: true });
+    const { bin = bins, program } = releases[version] ?? {};
     const manifest = {
       name: npmPackage,
       version,
@@ -39,12 +49,11 @@ async function registry(t, root, versions, bin = { codex: "codex" }) {
       scripts: { postinstall: `echo ${printed} > version` },
     };
     fs.writeFileSync(path.join(folder, "package.json"), JSON.stringify(manifest));
-    fs.writeFileSync(
-      path.join(folder, "codex"),
-      // The texts are looked for in executables of at least a megabyte.
-      `#!/bin/sh\ncat "$(dirname "$(readlink -f "$0")")/version"\nexit $?\n# Select model ${"x".repeat(1100000)}\n`,
-      executable,
-    );
+    // The texts are looked for in executables of at least a megabyte.
+    const text =
+      program ??
+      `#!/bin/sh\ncat "$(dirname "$(readlink -f "$0")")/version"\nexit $?\n# Select model ${"x".repeat(1100000)}\n`;
+    if (program !== null) fs.writeFileSync(path.join(folder, "codex"), text, executable);
     const file = path.join(root, `${version}.tgz`);
     execFileSync("tar", ["-czf", file, "-C", path.dirname(folder), "package"]);
     tarballs[`/${version}.tgz`] = fs.readFileSync(file);
@@ -89,7 +98,7 @@ import assert from "node:assert/strict";
 async function check(
   t,
   sources,
-  { versions, bins, tools, version = "2.0.0", ...options } = {},
+  { versions, bins, releases, tools, version = "2.0.0", ...options } = {},
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-canary-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -107,7 +116,7 @@ async function check(
     t,
     root,
     versions ?? { "1.0.0": "codex 1.0.0", "2.0.0": "codex 2.0.0" },
-    bins,
+    { bin: bins, releases },
   );
   const out = path.join(root, "out", "result.json");
   const temporary = () =>
@@ -287,6 +296,45 @@ test("a release that cannot say its version does not start", async (t) => {
   await fault(t, "install", /codex 2\.0\.0 does not say its version/, {
     versions: { "2.0.0": "" },
   });
+});
+
+for (const [kind, release] of Object.entries({
+  "a program of another format": { program: "\x7fELF not for this machine" },
+  "a program whose interpreter is missing": { program: "#!/nowhere/interpreter\n" },
+  "no program where its package names one": { program: null },
+  "its command under another name": { bin: { "codex-next": "codex" } },
+}))
+  test(`a release with ${kind} does not start`, async (t) => {
+    const { code, result, log } = await check(
+      t,
+      { good },
+      { releases: { "2.0.0": release } },
+    );
+    assert.equal(code, 1, log);
+    assert.deepEqual([result.status, result.stage], ["failed", "start"]);
+    // minVersion the same: it may be the runner.
+    await fault(t, "install", /ERROR: codex 2\.0\.0 /, {
+      releases: { "1.0.0": release, "2.0.0": release },
+    });
+  });
+
+test("a CLI that no longer answers after the tests keeps what failed", async (t) => {
+  const breaks = `test("breaks the CLI", () => {
+      const folder = fs.realpathSync(process.env.CANARY_BIN).replace(/[^/]+$/, "");
+      fs.writeFileSync(folder + "version", "");
+    });`;
+  const sources = {
+    good: `${good} ${breaks}`,
+    broken: `test("broken", () => assert.fail());`,
+  };
+  const { code, result, log } = await check(t, sources);
+  assert.equal(code, 1, log);
+  assert.deepEqual(result.failures, [
+    { file: name("broken"), test: "broken", minVersion: "failed" },
+  ]);
+  assert.match(log, /codex 2\.0\.0 does not say its version/);
+  // Nothing failed: which release passed is not known.
+  await fault(t, "tests", /does not say its version/, undefined, { good: sources.good });
 });
 
 test("a CLI that replaced itself during the tests is no finding", (t) =>
