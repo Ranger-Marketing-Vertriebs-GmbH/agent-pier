@@ -18,6 +18,7 @@ import { terminalTexts } from "../canary/terminal-texts.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const lists = (cli, file) => target(cli).files.some((one) => one.file === file);
 
 test("a misspelt title is not taken for a test", () => {
   const source = read("tests/integration/model-vault-e2e.test.js");
@@ -160,6 +161,20 @@ test("a check leaves out the tests that name only other CLIs", () => {
       "a sandboxed session runs the hook dispatcher of a release activated after it started",
     ],
   );
+});
+
+test("a file listed for one CLI loses no test by its title", () => {
+  const lost = [];
+  for (const cli of CLIS)
+    for (const { file } of target(cli).files) {
+      if (CLIS.some((one) => one !== cli && lists(one, file))) continue;
+      const [, pattern, flags] = /^\/(.*)\/(\w*)$/.exec(otherClisOnly(cli));
+      for (const [, , title] of read(file).matchAll(/\btest\(\s*(["'`])(.+?)\1,/g))
+        if (new RegExp(pattern, flags).test(title)) lost.push(`${cli}: ${title}`);
+    }
+  // These read recorded files and start no CLI; the normal Node suite runs them.
+  assert.equal(lost.length, 3, lost.join("\n"));
+  for (const title of lost) assert.match(title, /^codex: .*claude/i);
 });
 
 test("what a runner must allow is named for one system, with a reason", () => {
