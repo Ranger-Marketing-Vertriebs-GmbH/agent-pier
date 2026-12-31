@@ -32,6 +32,7 @@ const raw = (system, over = {}) => ({
   failures: [],
   missingTexts: [],
   flaky: [],
+  unchecked: [],
   ...over,
 });
 const failed = (system, over = {}) =>
@@ -140,6 +141,10 @@ test("a result that is not of the check's shape is refused", () => {
       { missingTexts: [1] },
       { missingTexts: "Select model" },
       { flaky: [null] },
+      { unchecked: [null] },
+      { unchecked: undefined },
+      { unchecked: [file] },
+      { status: "error", unchecked: [file] },
       { extra: true },
       // What the check never writes.
       { status: "passed", failures: [failure()] },
@@ -544,6 +549,46 @@ test("a system that could not be checked changes no set of findings", () => {
     issue: { ...issue, body: partly.body },
   });
   assert.equal(again.comment, null);
+});
+
+test("files the check did not reach are counted, and change no set of findings", async () => {
+  const other = "tests/integration/provider-history.test.js";
+  const late = failure({ file: other, test: null });
+  const all = { status: "failed", failures: [failure(), late] };
+  const count = target("codex").files.length;
+  const issue = openIssue(both(all));
+  assert.doesNotMatch(issue.body, /not reached/);
+  const next = (over) => {
+    const action = plan({ cli: "codex", results: both(over), issue });
+    assert.equal(action.action, "update");
+    issue.body = action.body;
+    return action;
+  };
+  // What fits into the time differs from day to day.
+  const partly = next({ ...broken, unchecked: [other, "tests/unlisted.test.js"] });
+  assert.equal(partly.comment, null);
+  const said = `1 of ${count} test files was not reached in the time of the check`;
+  assert.ok(partly.body.split("### macOS")[0].includes(said), partly.body);
+  assert.equal(
+    next({ ...all, unchecked: ["tests/matrix/nono-cli-needs.test.js"] }).comment,
+    null,
+  );
+  assert.equal(next(all).comment, null);
+  // A finding that is gone counts once everything was reached, a new one at once.
+  assert.equal(next({ ...broken, unchecked: [other] }).comment, null);
+  assert.match(next(broken).comment, /findings changed/);
+  assert.match(
+    next({ ...broken, missingTexts: [text], unchecked: [other] }).comment,
+    /findings changed/,
+  );
+  const summary = await report({
+    api: fakeGitHub().api,
+    repository,
+    runUrl,
+    results: both({ ...broken, unchecked: [other] }),
+    expected: expected(),
+  });
+  assert.ok(summary.includes(said));
 });
 
 test("a changed set of findings gets a comment", () => {
