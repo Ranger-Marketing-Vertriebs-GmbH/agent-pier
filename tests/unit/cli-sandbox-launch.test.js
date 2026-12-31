@@ -439,7 +439,50 @@ test("a sandboxed OpenCode gets a temporary folder of its own", async (t) => {
   assert.deepEqual(fs.readdirSync(victim), ["kept"]);
 });
 
-// Claude Code unpacks a library when a feature needs one; only that moves.
+// nono's profiles on Linux let a program write to /tmp, not read there, and Claude Code
+// ends at start when it cannot read `/tmp/claude-<uid>`.
+test("a sandboxed Claude Code gets its own temporary folder where the profile shares none", async (t) => {
+  const { root } = temporaryRoot(t);
+  const own = path.join(root, "native-sessions", "s");
+  fs.mkdirSync(own, { recursive: true });
+  const env = { AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json") };
+  const asked = [];
+  const launch = (more, shared) =>
+    claudeSandboxLaunch(
+      { command: "/bin/claude", env: { ...env, ...more } },
+      {
+        uid: process.getuid(),
+        ensure: (directory) => directory,
+        writes: async (folder) => {
+          asked.push(folder);
+          return shared;
+        },
+      },
+    );
+  const sockets = ({ sandboxGrants }) => sandboxGrants.map((grant) => grant.path);
+
+  const moved = await launch({}, false);
+  assert.deepEqual(asked, [`/tmp/claude-${process.getuid()}`]);
+  assert.equal(path.dirname(moved.env.CLAUDE_CODE_TMPDIR), own);
+  assert.equal(moved.env.CLAUDE_CODE_TMPDIR, moved.env.BUN_TMPDIR);
+  // The socket follows the folder, as the CLI works it out from the same environment.
+  assert.deepEqual(sockets(moved), socketDirectories(moved.env, process.getuid()));
+  assert.equal(sockets(moved)[0], path.join(moved.env.CLAUDE_CODE_TMPDIR, "cc-socks"));
+
+  // A profile that shares the folder changes nothing.
+  const shared = await launch({}, true);
+  assert.equal("CLAUDE_CODE_TMPDIR" in shared.env, false);
+  assert.deepEqual(sockets(shared), ["/tmp/cc-socks"]);
+
+  // One the launch names itself stays, whatever the profile says about it.
+  asked.length = 0;
+  const named = await launch({ CLAUDE_CODE_TMPDIR: root }, false);
+  assert.equal(named.env.CLAUDE_CODE_TMPDIR, root);
+  assert.deepEqual(sockets(named), [path.join(root, "cc-socks")]);
+  assert.deepEqual(asked, []);
+});
+
+// Claude Code unpacks a library when a feature needs one; that folder moves always.
 test("a sandboxed Claude Code unpacks into a folder of its session's own", async (t) => {
   const { root, victim } = temporaryRoot(t);
   const own = path.join(root, "native-sessions", "s");
