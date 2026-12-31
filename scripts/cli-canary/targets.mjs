@@ -61,14 +61,7 @@ const nonoNeeds = "tests/matrix/nono-cli-needs.test.js";
 // Each with the reason it holds, and nothing a CLI release could change. That another CLI is missing is not listed here: the check
 // installs one CLI at a time and accepts the skip reasons that say so (verdict.mjs has
 // their forms).
-const doorUnderNono = skip(
-  modelDoor,
-  "the same under nono with a network-blocking profile",
-  "nono's --open-port lets the door through on Linux too (tried by hand with nono 0.84.0), but Claude Code cannot read its own folder in /tmp under nono there, which the test needs",
-  ["linux"],
-);
 const nonoSkips = [
-  doorUnderNono,
   skip(
     nonoNeeds,
     "a sandboxed Codex can read the CA bundle its launch names",
@@ -81,7 +74,6 @@ const allowedSkips = {
   claude: nonoSkips,
   codex: nonoSkips,
   opencode: [
-    doorUnderNono,
     skip(
       modelDoor,
       "opencode adapter-route answers through the door",

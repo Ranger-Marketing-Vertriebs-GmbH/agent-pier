@@ -392,8 +392,10 @@ before the port exists, so it writes a placeholder that the terminal launcher re
 once the adapter has bound. AgentPier adds the flag regardless of the profile, because
 it cannot resolve built-in or inherited profiles. With an open network the flag grants
 nothing new. The adapter already holds that port. With a blocking profile, it opens the
-one hole the session needs. This has been verified on macOS; Linux behavior is
-unverified. See [the adapter's security model](protocol-adapter.md#security).
+one hole the session needs. This has been verified on macOS. On Linux it is for the same
+flag on the model door's port, not for the adapter's: under a profile that blocks the
+network, Claude Code reached its model through the door and no other server
+(`tests/integration/model-vault-e2e.test.js`, nono 0.79.0 and 0.84.0, 7.0 kernel). See [the adapter's security model](protocol-adapter.md#security).
 
 <a id="github-connections-in-the-key-vault"></a>
 
