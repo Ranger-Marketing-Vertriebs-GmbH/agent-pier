@@ -1961,6 +1961,7 @@
   "sessions.sandboxNotForLogin": "de:c4895fb1ad15 en:5692cb1e280a",
   "sessions.sandboxNotForPipeline": "de:2958aa11735f en:55418845f4aa",
   "sessions.sandboxNotForTaskProfile": "de:3ca2bfa3f0c9 en:5e9dfb574b5e",
+  "sessions.sandboxProfileNeedsProxy": "de:da3828258fba en:5b0f25fdc1fc",
   "sessions.sandboxProfileUnknown": "de:58b34d7683d3 en:3bd43764103b",
   "sessions.sandboxProfileUnverified": "de:7f8836d7bbab en:c7c8a686367c",
   "sessions.sandboxProfilesRateLimited": "de:366b1240b890 en:8de2b90f5c3c",

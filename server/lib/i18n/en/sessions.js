@@ -13,6 +13,8 @@ export const sessions = Object.freeze({
     "nono is not installed on this machine. The session was not started.",
   sandboxProfileUnknown:
     "This sandbox profile is unavailable. Please select another one.",
+  sandboxProfileNeedsProxy: (profile) =>
+    `The session was not started or reloaded: nono cannot start the sandbox profile “${profile}” here, because it limits the network through nono's proxy. Choose another profile, or create one of your own that extends it and turns the network filter off ("network_profile": null).`,
   sandboxNotForLogin: "Sign-in sessions cannot run in the sandbox.",
   sandboxLoginPending:
     "The session was not started: this account's sign-in is still in the macOS keychain, which a sandbox cannot read. Stop the account's sessions; AgentPier then moves the sign-in into the account's folder. After that, start the sandboxed session again.",

@@ -11,6 +11,7 @@ import {
   wrapWithNono,
   INSTALLATION_ROOT,
 } from "../../server/features/nono/nono-launch.js";
+import { profileNeedsProxy } from "../../server/features/nono/nono-profiles.js";
 import { SshIntegration } from "../../server/features/ssh/ssh-integration.js";
 import { capabilityFolder } from "../../server/features/ssh/ssh-capability.js";
 import { sshManagementSocket } from "../../server/features/ssh/ssh-management-client.js";
@@ -537,5 +538,30 @@ test(
     assert.equal((await diffStat(cwd, "HEAD")).files, 0);
     assert.equal(fs.existsSync(inside), true);
     assert.equal(fs.existsSync(outside), false);
+  },
+);
+
+test(
+  "a profile that needs nono's proxy is refused before the launch, exactly where nono would",
+  options,
+  async (t) => {
+    const { root, profile } = workspace(t);
+    const cwd = path.join(root, "work");
+    // Which of the built-in ones it is depends on nono's version (docs/sandbox.md); an
+    // upstream proxy needs nono's own with every version.
+    const proxied = path.join(root, "proxied.json");
+    const network = { upstream_proxy: "127.0.0.1:3128" };
+    fs.writeFileSync(proxied, JSON.stringify({ ...restrictive, network }));
+    for (const name of [profile, proxied, "default", "node-dev"]) {
+      const output = run({
+        launch: { command: "/bin/echo", args: ["RAN"] },
+        profile: name,
+        cwd,
+      });
+      const needsProxy = await profileNeedsProxy({ executable, profile: name });
+      assert.equal(needsProxy, !output.includes("RAN"), `${name}: ${output}`);
+      if (name === proxied) assert.equal(needsProxy, true);
+      if (name === "default") assert.equal(needsProxy, false);
+    }
   },
 );

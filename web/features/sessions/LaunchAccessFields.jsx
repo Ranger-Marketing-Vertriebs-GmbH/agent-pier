@@ -40,7 +40,14 @@ export default function LaunchAccessFields({
           onChange={(value) => access.setNonoProfile(value || null)}
           options={[
             { value: "", label: launchCopy.noSandboxProfile },
-            ...access.sandboxProfiles.map((name) => ({ value: name, label: name })),
+            ...access.sandboxProfiles.map((name) => {
+              const refused = access.refusedProfiles.includes(name);
+              return {
+                value: name,
+                label: refused ? launchCopy.sandboxProfileRefused(name) : name,
+                disabled: refused,
+              };
+            }),
           ]}
         />
       </label>
@@ -52,6 +59,9 @@ export default function LaunchAccessFields({
         access.nonoProfile && (
           <p className="field-description">{launchCopy.sandboxHint}</p>
         )
+      )}
+      {!sandboxDisabled && access.refusedProfiles.length > 0 && (
+        <p className="field-description">{launchCopy.sandboxProfilesRefused}</p>
       )}
       {hiddenLogin && (
         <p className="form-note launch-mode-warning" role="note">

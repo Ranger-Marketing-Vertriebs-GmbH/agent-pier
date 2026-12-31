@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { mergeGrants } from "./sandbox-grants.js";
 import {
   CHECK_TIMEOUTS,
+  profileNeedsProxy,
   profileSupport,
   profileWrites,
   readSandboxProfiles,
@@ -226,6 +227,7 @@ export class NonoSandbox {
     platform = process.platform,
     detect,
     readProfiles = readSandboxProfiles,
+    needsProxy = profileNeedsProxy,
     prepareCli = cliSandboxLaunch,
     onSandboxed = () => {},
     timeouts = CHECK_TIMEOUTS,
@@ -237,6 +239,7 @@ export class NonoSandbox {
     // Told about every sandboxed launch: where it works and under which profile.
     this.onSandboxed = onSandboxed;
     this.readProfiles = readProfiles;
+    this.needsProxy = needsProxy;
     this.prepareCli = prepareCli;
     this.timeouts = timeouts;
     // Sessions whose profile nono accepted right before their CLI was stopped.
@@ -247,8 +250,11 @@ export class NonoSandbox {
       this.detect().find((tool) => tool.id === "nono" && tool.installed)?.path || null
     );
   }
-  /** The nono to start `profile` with; refuses when either is missing. */
-  async available(profile) {
+  /**
+   * The nono to start `profile` with; refuses when either is missing, or when nono would
+   * refuse the profile. `env` is the launch's.
+   */
+  async available(profile, env) {
     const executable = this.executable();
     if (!executable) throw sandboxRefusal(serverMessages.sessions.sandboxUnavailable);
     // Read per launch rather than per process: a sandbox profile added while
@@ -256,6 +262,12 @@ export class NonoSandbox {
     const profiles = await this.readProfiles({ executable });
     if (!profiles.includes(profile))
       throw sandboxRefusal(serverMessages.sessions.sandboxProfileUnknown);
+    const outer = env && separateEnvironment(env).outer;
+    if (await this.needsProxy({ executable, profile, env: outer }))
+      throw sandboxRefusal(
+        serverMessages.sessions.sandboxProfileNeedsProxy(profile),
+        409,
+      );
     return executable;
   }
   /**
@@ -265,7 +277,7 @@ export class NonoSandbox {
    */
   async check({ id, profile, cwd, env, grants = [] }) {
     this.checked.delete(id);
-    const executable = await this.available(profile);
+    const executable = await this.available(profile, env);
     if (!this.dataDir) return;
     const known = checkGrantRoots(grants, { dataDir: this.dataDir, cwd });
     if (this.platform !== "darwin") return;
@@ -302,7 +314,7 @@ export class NonoSandbox {
   }
   async prepare({ id, launch, profile, tool, cwd }) {
     if (!profile) return wrapWithNono({ launch, executable: null, profile: null });
-    const executable = await this.available(profile);
+    const executable = await this.available(profile, launch.env);
     if (cwd) this.onSandboxed({ cwd, profile });
     // `writes(folder)`: whether the profile itself shares that folder.
     const prepared = await this.prepareCli(tool, launch, {

@@ -64,6 +64,9 @@ export const launchDialogCopy = {
   sandboxUnavailable: "nono is not installed on this machine.",
   sandboxUnavailableForTaskProfile:
     "The sandbox profile is unavailable for task-profile launches.",
+  sandboxProfileRefused: (name) => `${name} · cannot start`,
+  sandboxProfilesRefused:
+    'Profiles that cannot start limit the network through nono\'s proxy, which nono cannot use for sessions. A profile of your own that extends one starts with "network_profile": null, then without a network filter.',
   sandboxHint:
     "The session's coding CLI runs inside nono with this sandbox profile. AgentPier adds the access its own integrations need.",
   sandboxLoginLocal:
