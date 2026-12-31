@@ -450,6 +450,11 @@ member is used.
 7. Add the CLI's mark to `web/components/ProviderMark.jsx`; UI copy goes through the
    German and English catalogs.
 8. Update [CLI updates](cli-updates.md), [providers](providers.md) and the READMEs.
+9. Add the CLI to the [CLI canary](testing.md#cli-canary): `CLIS`, its test files and its
+   allowed skips in `scripts/cli-canary/targets.mjs`, the texts its parsers wait for in
+   `tests/canary/terminal-texts.js`, and the `cli` options and `paths` in
+   `.github/workflows/cli-canary.yml`. `tests/unit/cli-canary-*.test.js` fail for a CLI
+   of `CODING_CLI_IDS` that is missing there.
 
 ## Guard tests
 

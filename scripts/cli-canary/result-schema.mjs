@@ -15,6 +15,13 @@ const release = /^\d+\.\d+\.\d+$/;
 export const isRelease = (value) =>
   typeof value === "string" && value.length <= 32 && release.test(value);
 
+/** Whether release `a` is newer than release `b`. */
+export function isNewer(a, b) {
+  const [left, right] = [a, b].map((one) => one.split(".").map(BigInt));
+  const at = left.findIndex((part, index) => part !== right[index]);
+  return at >= 0 && left[at] > right[at];
+}
+
 export const hasKeys = (value, keys) =>
   Boolean(value) &&
   typeof value === "object" &&

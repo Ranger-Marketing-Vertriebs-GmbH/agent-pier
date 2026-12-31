@@ -9,9 +9,15 @@ name: CLI canary
 # starts on a fresh runner, runs only its own checkout and reads the results as data.
 # No job uses a cache: a release under test could change what is saved from its
 # runner, and a later job would unpack it.
+#
+# Known limits: a release that takes its runner over can use the runner's own token,
+# which `permissions` does not restrict. It could replace the artifact of another
+# check, so all results of a run are only as trustworthy as its least trustworthy CLI:
+# a false finding or a false pass, still in names from our own lists. It could also
+# save a cache entry for main; release runs therefore restore none (full.yml).
 on:
   schedule:
-    # After the nightly suite (01:23 UTC).
+    # GitHub often starts scheduled runs hours late; nothing depends on the time.
     - cron: "17 5 * * *"
   # A run by hand writes a summary and touches no issue.
   workflow_dispatch:
@@ -63,7 +69,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      # The releases to check; also those npm did not name, with version null; and
+      # whether it named all.
       versions: ${{ steps.versions.outputs.versions }}
+      expected: ${{ steps.versions.outputs.expected }}
+      complete: ${{ steps.versions.outputs.complete }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,25 +93,41 @@ jobs:
           import fs from "node:fs";
           import { resolveVersions } from "./scripts/cli-canary/targets.mjs";
           const { CANARY_CLI: cli, CANARY_VERSION: version } = process.env;
-          const versions = await resolveVersions({ cli: cli === "all" ? "" : cli, version });
-          const named = versions.map((one) => `- ${one.cli} ${one.version}\n`).join("");
+          const expected = await resolveVersions({
+            cli: cli === "all" ? "" : cli,
+            version,
+            log: console.log,
+          });
+          const versions = expected.filter((one) => one.version);
+          const named = expected
+            .map((one) => `- ${one.cli} ${one.version ?? "not checked: npm did not name its release"}\n`)
+            .join("");
           process.stdout.write(named);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Releases to check:\n\n${named}`);
-          fs.appendFileSync(
-            process.env.GITHUB_OUTPUT,
-            `versions=${JSON.stringify(versions)}\n`,
-          );
+          const complete = versions.length === expected.length;
+          for (const [name, value] of Object.entries({ versions, expected, complete }))
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${JSON.stringify(value)}\n`);
           EOF
   check:
     name: canary ${{ matrix.release.cli }} (${{ matrix.system }})
     needs: versions
+    # An empty matrix is an error of its own.
+    if: ${{ needs.versions.outputs.versions != '[]' }}
+    # One macOS check at a time, over all runs: only a few macOS runners are ours at
+    # once, and the merge queue and releases need them. `queue: max` keeps every
+    # waiting check; by default a newer one would push it out.
+    concurrency:
+      group: ${{ matrix.system == 'macos' && 'cli-canary-macos' || format('cli-canary-linux-{0}-{1}', github.run_id, matrix.release.cli) }}
+      queue: max
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
         release: ${{ fromJSON(needs.versions.outputs.versions) }}
         system: [linux, macos]
     runs-on: ${{ matrix.system == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
-    # The tests alone may take 50 minutes (budgetMs in check.mjs).
+    # check.mjs gives itself 65 minutes for everything and ends within 70 (budgetMs).
+    # The step gets 80, and the job 10 more to set up and to upload.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,8 +162,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/nono" --version
       # Codex runs its commands in bubblewrap, which needs unprivileged user
-      # namespaces. Ubuntu 24.04 restricts them through AppArmor; without this the
-      # check of Codex ends as "could not run". Older kernels have no such key.
+      # namespaces. Ubuntu restricts them through AppArmor since 24.04; without this
+      # the check of Codex ends as "could not run". Other kernels have no such key.
       - name: Allow unprivileged user namespaces
         if: runner.os == 'Linux'
         shell: bash
@@ -203,8 +229,24 @@ jobs:
       # hand ("all" by default), which makes the report write its summary only.
       - name: Report the findings
         env:
-          CANARY_EXPECTED: ${{ needs.versions.outputs.versions }}
+          CANARY_EXPECTED: ${{ needs.versions.outputs.expected }}
           CANARY_CLI: ${{ inputs.cli }}
           CANARY_VERSION: ${{ inputs.version }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/cli-canary/report.mjs "$RUNNER_TEMP/canary-results"
+  # Turns the run red when npm did not name a release. A job of its own, so that the
+  # other CLIs are still checked and reported.
+  complete:
+    name: canary versions complete
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the release of every CLI
+        env:
+          COMPLETE: ${{ needs.versions.outputs.complete }}
+        run: |
+          if [ "$COMPLETE" != true ]; then
+            echo "::error::npm did not name the newest release of every CLI; see the canary versions job."
+            exit 1
+          fi

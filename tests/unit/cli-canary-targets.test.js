@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cliDefinition } from "../../server/features/clis/catalog.js";
+import { CODING_CLI_IDS, cliDefinition } from "../../server/features/clis/catalog.js";
 import {
   CLIS,
   SYSTEMS,
@@ -11,6 +11,7 @@ import {
   target,
 } from "../../scripts/cli-canary/targets.mjs";
 import { titleMatcher } from "../../scripts/cli-canary/titles.mjs";
+import { terminalTexts } from "../canary/terminal-texts.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
@@ -91,8 +92,9 @@ const files = {
   ],
 };
 
-test("the CLIs and systems are the fixed ones", () => {
-  assert.deepEqual(CLIS, ["claude", "codex", "opencode"]);
+test("every supported coding CLI is checked, on the fixed systems", () => {
+  assert.deepEqual([...CLIS].sort(), [...CODING_CLI_IDS].sort());
+  assert.deepEqual(Object.keys(terminalTexts).sort(), [...CLIS].sort());
   assert.deepEqual(SYSTEMS, ["linux", "macos"]);
 });
 
@@ -163,6 +165,7 @@ function registry(tags, status = 200) {
   };
   return { asked, fetch };
 }
+const wait = async () => {};
 const latest = { claude: "2.1.358", codex: "0.180.0", opencode: "2.7.0" };
 const byPackage = (url) => ({
   latest: latest[CLIS.find((cli) => url.includes(cliDefinition(cli).npmPackage))],
@@ -206,20 +209,53 @@ test("the empty inputs of a scheduled run mean every CLI", async () => {
 test("anything but a plain release version is refused", async () => {
   for (const version of ["2.7.0-beta.1", "latest", "1.2", "1.2.3\n", 3]) {
     const { fetch } = registry(() => ({ latest: version }));
-    await assert.rejects(resolveVersions({ fetch, cli: "opencode" }), /version/i);
+    assert.deepEqual(await resolveVersions({ fetch, cli: "opencode", wait }), [
+      { cli: "opencode", version: null },
+    ]);
     if (version !== 3)
       await assert.rejects(
         resolveVersions({ fetch, cli: "opencode", version }),
         /version/i,
       );
   }
-  const missing = registry(() => ({}));
-  await assert.rejects(resolveVersions({ fetch: missing.fetch }), /version/i);
 });
 
-test("an HTTP error, an unknown CLI or a version for all CLIs is refused", async () => {
-  const down = registry(byPackage, 500);
-  await assert.rejects(resolveVersions({ fetch: down.fetch }), /500/);
+test("npm is asked up to three times, with a pause", async () => {
+  const pauses = [];
+  let answers = 0;
+  const { asked, fetch } = registry(byPackage);
+  const flaky = async (url) => {
+    if (++answers === 1) throw new Error("socket hang up");
+    if (answers === 2) return { ok: false, status: 503 };
+    return fetch(url);
+  };
+  const options = { cli: "codex", wait: async (ms) => pauses.push(ms) };
+  assert.deepEqual(await resolveVersions({ ...options, fetch: flaky }), [
+    { cli: "codex", version: "0.180.0" },
+  ]);
+  assert.equal(asked.length, 1);
+  assert.equal(pauses.length, 2);
+  assert.ok(pauses.every((ms) => ms >= 1000));
+});
+
+test("a CLI npm does not answer for stops none of the others", async () => {
+  const { fetch } = registry(byPackage);
+  const { npmPackage } = cliDefinition("codex");
+  let asked = 0;
+  const partly = async (url) =>
+    url.includes(npmPackage) ? (asked++, { ok: false, status: 503 }) : fetch(url);
+  const said = [];
+  const log = (line) => said.push(line);
+  assert.deepEqual(
+    await resolveVersions({ fetch: partly, wait, log }),
+    CLIS.map((cli) => ({ cli, version: cli === "codex" ? null : latest[cli] })),
+  );
+  assert.equal(asked, 3);
+  assert.equal(said.length, 3);
+  assert.match(said[2], /503/);
+});
+
+test("an unknown CLI or a version for all CLIs is refused", async () => {
   const { fetch } = registry(byPackage);
   await assert.rejects(resolveVersions({ fetch, cli: "vim" }), /Unknown coding CLI/);
   await assert.rejects(resolveVersions({ fetch, version: "1.2.3" }), /CLI/);
