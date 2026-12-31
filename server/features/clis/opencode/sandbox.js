@@ -120,12 +120,34 @@ async function serverPort(launch, free) {
   return null;
 }
 
+/**
+ * Linux only: glibc reads `/proc/self/maps` for Bun's stack bounds, and Bun 1.4.x aborts
+ * at start when it may not. nono grants `/proc/<pid>` of the process it turns into, not
+ * of the server and the terminal UI below that. Their process ids are not known before,
+ * so the whole folder is granted, read-only: what a session then learns about other
+ * processes is in docs/sandbox.md (known limitations).
+ *
+ * To be removed once OpenCode's minVersion runs on Bun 1.5, which does not read the file;
+ * tests/matrix/nono-opencode-needs.test.js fails when OpenCode no longer needs it.
+ */
+const processFolderGrants = (platform) =>
+  platform === "linux" ? [{ access: "read", path: "/proc" }] : [];
+
 /** The launch with what OpenCode needs inside a nono sandbox. */
 export async function sandboxLaunch(
   launch,
-  { free = portFree, uid = process.getuid?.() ?? 0, writes = async () => false } = {},
+  {
+    free = portFree,
+    uid = process.getuid?.() ?? 0,
+    writes = async () => false,
+    platform = process.platform,
+  } = {},
 ) {
-  const grants = [...sharedFolderGrants(launch.env), ...trustStoreGrants(launch.env)];
+  const grants = [
+    ...sharedFolderGrants(launch.env),
+    ...trustStoreGrants(launch.env),
+    ...processFolderGrants(platform),
+  ];
   const port = await serverPort(launch, free);
   const set = {
     ...(port ? { AGENTPIER_OPENCODE_PORT: String(port) } : {}),
