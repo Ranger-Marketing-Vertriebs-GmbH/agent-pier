@@ -26,8 +26,10 @@ export const sessions = Object.freeze({
     "nono ist auf diesem Rechner nicht installiert. Die Session wurde nicht gestartet.",
   sandboxProfileUnknown:
     "Dieses Sandbox-Profil ist nicht verfügbar. Bitte wählen Sie ein anderes.",
-  sandboxProfileNeedsProxy: (profile) =>
-    `Die Session wurde nicht gestartet oder neu geladen: nono kann das Sandbox-Profil „${profile}“ hier nicht starten, weil es das Netzwerk über den Proxy von nono begrenzt. Wähle ein anderes Profil, oder lege ein eigenes an, das dieses erweitert und den Netzwerkfilter abschaltet ("network_profile": null).`,
+  sandboxProfileNeedsProxy: (profile, override) =>
+    `Die Session wurde nicht gestartet oder neu geladen: nono kann das Sandbox-Profil „${profile}“ hier nicht starten, weil es das Netzwerk über den Proxy von nono regelt. Wähle ein anderes Profil, oder lege ein eigenes an, das dieses erweitert und das abschaltet: "network": { ${override} }. Der Netzwerkfilter entfällt damit.`,
+  sandboxProfileSetsProxy: (profile, settings) =>
+    `Die Session wurde nicht gestartet oder neu geladen: nono kann das Sandbox-Profil „${profile}“ hier nicht starten, weil es das Netzwerk über den Proxy von nono regelt (${settings}). Wähle ein anderes Profil, oder entferne diese Einstellung dort, wo sie steht: im Profil selbst oder in einem, das es erweitert. Ein Profil, das dieses nur erweitert, behält sie.`,
   sandboxProfileNoAnswer: (profile) =>
     `Die Session wurde nicht neu geladen, ihre CLI läuft weiter: nono hat nicht rechtzeitig geantwortet, ob es das Sandbox-Profil „${profile}“ starten kann. Versuche es später erneut.`,
   sandboxNotForLogin: "Login-Sessions können nicht in der Sandbox laufen.",

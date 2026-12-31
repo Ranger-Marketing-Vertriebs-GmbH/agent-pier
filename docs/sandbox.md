@@ -51,30 +51,41 @@ same sandbox profile.
 <a id="profiles-that-cannot-start"></a>
 
 **Profiles that cannot start.** AgentPier starts a session with `nono wrap`, which has no
-network proxy. A profile that limits the network through nono's proxy (`network_profile`,
-`allow_domain`, `upstream_proxy`) is therefore refused by nono: "nono wrap does not support
-proxy mode". Measured on macOS and Linux:
+network proxy. A profile that needs nono's proxy is therefore refused by nono: "nono wrap does
+not support proxy mode". Which settings of a profile's `network` that concerns depends on
+nono's version. Measured on macOS and Linux with every release from 0.79.0 to 0.84.0:
 
-| nono   | Refused                                                                                                                                               | Started                                                  |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 0.84.0 | `bun-dev`, `go-dev`, `java-dev`, `mise-dev`, `node-dev`, `python-dev`, `rust-dev`; your own with one of the three settings, or extending one of these | `default`, `linux-host-compat`                           |
-| 0.79.0 | your own with `upstream_proxy`                                                                                                                        | all nine built-in ones, and your own with `allow_domain` |
+| Setting           | Refused by nono           | To use such a profile                                                                                               |
+| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `network_profile` | from 0.83.0               | A profile of your own that extends it: `{ "extends": "node-dev", "network": { "network_profile": null } }`          |
+| `credentials`     | from 0.83.0               | A profile of your own that extends it, with `"credentials": []`                                                     |
+| `allow_domain`    | from 0.83.0               | Remove the setting where it stands. A profile that extends it keeps the hosts, whatever it says (`[]` adds nothing) |
+| `upstream_proxy`  | by every measured version | Remove the setting where it stands. A profile that extends it keeps the proxy, with `null` as well                  |
 
-nono 0.79.0 starts such a profile **without applying its limit**: under `node-dev`, and
-under a profile whose `allow_domain` names one host only, a program reached another server.
-Do not rely on these settings for a session; `"network": { "block": true }` holds with both
-versions.
+Without the setting the network is open, unless the profile blocks it. Seven of nono's
+built-in profiles set `network_profile`: `bun-dev`, `go-dev`, `java-dev`, `mise-dev`,
+`node-dev`, `python-dev` and `rust-dev`. `default` and `linux-host-compat` start with every
+version.
+
+A nono older than 0.83.0 starts a profile with one of the first three settings **without
+applying it**: with 0.79.0, a program under `node-dev`, and one under a profile whose
+`allow_domain` names one host only, reached another server. Do not rely on these settings for
+a session; `"network": { "block": true }` holds with every version, but next to
+`allow_domain` nono 0.83.0 refuses the profile all the same.
 
 AgentPier reads this from nono before every launch and reload (`nono --version` and `nono
-profile show <profile> --json`) and refuses with a message that names the profile (`409`,
-`SANDBOX_REFUSED`); a running CLI is not stopped for it. Reading starts nothing under the
-profile and leaves its credentials alone (`env_credentials`; checked with a stand-in for
-1Password's CLI). If nono does not answer in time, a reload is refused as well and the CLI keeps
-running, while a launch leaves the decision to nono. The launch dialog shows these profiles as **cannot start** and does not let you
-choose them (`refusedProfiles` in the answer of `GET /api/sandbox-profiles`). To use one,
-create a profile of your own that extends it and turns the filter off:
-`{ "extends": "node-dev", "network": { "network_profile": null } }` starts with both versions.
-Its network is then open.
+profile show <profile> --json`) and refuses with a message that names the profile and what to
+change (`409`, `SANDBOX_REFUSED`); a running CLI is not stopped for it. Reading starts nothing
+under the profile and leaves its credentials alone (`env_credentials`; checked with a stand-in
+for 1Password's CLI). If nono does not answer in time, a reload is refused as well and the CLI
+keeps running, while a launch leaves the decision to nono. The launch dialog shows these profiles
+as **cannot start** and does not let you choose them (`refusedProfiles` in the answer of
+`GET /api/sandbox-profiles`).
+
+From 0.83.0 nono also refuses `deny_domain` and `custom_credentials`, but `nono profile show`
+does not print them. AgentPier cannot name such a profile beforehand: the session ends at once,
+with nono's own message in its terminal, and a reload ends the running CLI. Remove the setting
+from the profile.
 
 ## What can be sandboxed
 

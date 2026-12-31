@@ -68,7 +68,7 @@ export const launchDialogCopy = {
     "Das Sandbox-Profil ist bei Starts mit Aufgabenprofil nicht verfügbar.",
   sandboxProfileRefused: (name) => `${name} · nicht startbar`,
   sandboxProfilesRefused:
-    'Nicht startbare Profile begrenzen das Netzwerk über den Proxy von nono, den nono bei Sessions nicht einsetzen kann. Ein eigenes Profil, das ein solches erweitert, startet mit "network_profile": null, dann ohne Netzwerkfilter.',
+    'Nicht startbare Profile regeln das Netzwerk über den Proxy von nono, den nono bei Sessions nicht einsetzen kann. Die mitgelieferten (network_profile) startet ein eigenes Profil, das sie erweitert, mit "network_profile": null, dann ohne Netzwerkfilter. allow_domain und upstream_proxy musst du im Profil selbst entfernen; ein Profil, das es erweitert, behält sie.',
   sandboxHint:
     "Die Coding-CLI der Session läuft in nono mit diesem Sandbox-Profil. AgentPier ergänzt die Zugriffe, die seine eigenen Integrationen brauchen.",
   sandboxLoginLocal:
