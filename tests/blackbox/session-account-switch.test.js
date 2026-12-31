@@ -26,6 +26,10 @@ for (const tool of ["codex", "claude"]) {
     const cli = path.join(f.root, "fixture-cli.mjs"),
       capture = path.join(f.root, "launches.jsonl"),
       fail = path.join(f.root, "fail");
+    // An account switch of Claude Code is over once its prompt is on screen.
+    const rule = "─".repeat(60);
+    const screen =
+      tool === "claude" ? `Ready\n${rule}\n❯ \n${rule}\n  ? for shortcuts` : "Ready";
     const binding = new URL(
       "../../server/features/sessions/native-session-binding.js",
       import.meta.url,
@@ -50,7 +54,7 @@ if(!resume) fs.writeFileSync(file,JSON.stringify(${tool === "codex" ? "{type:'se
 if(!fs.existsSync(file)) process.exit(25);
 recordNativeSession({session_id:id,cwd:process.cwd()},process.env,{pid:process.pid});
 fs.appendFileSync(${JSON.stringify(capture)},JSON.stringify({root,id,args})+'\\n');
-console.log('Ready'); process.stdin.resume(); setInterval(()=>{},1000);
+console.log(${JSON.stringify(screen)}); process.stdin.resume(); setInterval(()=>{},1000);
 `,
       { mode: 0o700 },
     );
