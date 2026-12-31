@@ -64,6 +64,7 @@ const definition = {
     hostRegistration: false,
     clearResetsBinding: false,
     typedCommandArguments: true,
+    planLimits: true,
   },
   mcpLoginCommand: () => "/mcp",
   mcpSetup: ({ quoted }) => ({

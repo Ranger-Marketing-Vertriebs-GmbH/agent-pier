@@ -26,7 +26,7 @@ test("a first visit starts from the defaults", () => {
   assert.deepEqual(readStartLayout(memoryStorage()), startLayoutDefaults);
   assert.deepEqual(readStartLayout(null), startLayoutDefaults);
   // No plan limits card before one has shown.
-  assert.equal(startLayoutDefaults.limits, 0);
+  assert.deepEqual(startLayoutDefaults.limits, { accounts: 0, lines: 0 });
 });
 
 test("the known parts are remembered and read back over the defaults", () => {
@@ -35,14 +35,15 @@ test("the known parts are remembered and read back over the defaults", () => {
     { agents: false, attention: 2, sessions: { items: 24, rows: 18 } },
     storage,
   );
-  rememberStartLayout({ runs: 3, limits: 4, tools: undefined, agentList: null }, storage);
+  const limits = { accounts: 3, lines: 4 };
+  rememberStartLayout({ runs: 3, limits, tools: undefined, agentList: null }, storage);
   assert.deepEqual(readStartLayout(storage), {
     ...startLayoutDefaults,
     agents: false,
     attention: 2,
     sessions: { items: 24, rows: 18 },
     runs: 3,
-    limits: 4,
+    limits,
   });
 });
 
@@ -68,11 +69,19 @@ test("broken or foreign values fall back to the defaults", () => {
       sessions: { items: 2, rows: 5 },
       agentList: { items: 3 },
       tools: "4",
-      limits: -2,
+      limits: { accounts: 2, lines: -2 },
       extra: 1,
     }),
     { runs: 999, sessions: { items: 2, rows: 2 } },
   );
+});
+
+test("every account of the plan limits has at least one line", () => {
+  assert.deepEqual(cleanStartLayout({ limits: { accounts: 3, lines: 2 } }).limits, {
+    accounts: 3,
+    lines: 3,
+  });
+  assert.equal(cleanStartLayout({ limits: 4 }).limits, undefined);
 });
 
 test("storage that refuses access neither throws nor remembers", () => {

@@ -112,6 +112,7 @@ Capabilities (every one is read; a new CLI states each of them):
 | `npmPlugins`            | can install plugins as npm packages when no catalog is available                                                     | no    | no     | yes      |
 | `clearResetsBinding`    | starts a new native thread on `/clear`, which the web app waits to confirm                                           | yes   | no     | no       |
 | `typedCommandArguments` | runs a command only when typed; the chat types a discovered command, pastes its multi-line arguments                 | no    | yes    | no       |
+| `planLimits`            | reports the plan limits of a signed-in account (`planLimits` driver member)                                          | yes   | yes    | no       |
 
 Several capabilities are **bound to one CLI**: setting the flag does not give a new CLI
 a generic behaviour, it runs the owning CLI's code or shows its copy. The pins in
@@ -427,7 +428,8 @@ member is used.
    `provider.environment` with `launch` or `endpointLaunch` and `catalogLaunch`, and
    `binding.idOptional` and `binding.addHooks`. Members marked `?` above are optional;
    `transfer`, `credentials` and `history.transcriptFiles` follow their capability.
-   `planLimits` stays `null` for a CLI that cannot report plan limits.
+   `planLimits` stays `null`, and its capability `false`, for a CLI that cannot report
+   plan limits.
    Check whether the CLI keeps its login in the system keychain or verifies TLS
    through it: a sandboxed session reaches neither, so such a CLI needs a
    `loginStore` or a `sandboxLaunch` (see [sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)).

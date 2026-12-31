@@ -62,6 +62,7 @@ const definition = {
     hostRegistration: false,
     clearResetsBinding: true,
     typedCommandArguments: false,
+    planLimits: true,
   },
   mcpLoginCommand: (name) => `codex mcp login ${name}`,
   mcpSetup: ({ quoted }) => ({

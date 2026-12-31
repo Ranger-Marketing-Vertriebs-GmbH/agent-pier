@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CODING_CLI_IDS } from "../../server/features/clis/catalog.js";
+import { CODING_CLI_IDS, cliDefinition } from "../../server/features/clis/catalog.js";
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import {
   normalizeClaude,
@@ -123,6 +123,8 @@ test("Codex and Claude Code read plan limits, OpenCode has none", () => {
   assert.equal(typeof cliDriver("codex").planLimits.read, "function");
   assert.equal(typeof cliDriver("claude").planLimits.read, "function");
   assert.equal(cliDriver("opencode").planLimits, null);
+  for (const id of CODING_CLI_IDS)
+    assert.equal(cliDefinition(id).capabilities.planLimits, !!cliDriver(id).planLimits);
 });
 
 test("every driver provides prepareRequests, shellToolName and startupDialogs", () => {

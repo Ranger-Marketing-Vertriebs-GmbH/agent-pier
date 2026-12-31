@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { CODING_CLI_IDS, cliDefinition } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
-const execute = promisify(execFile);
+import { runStatusCommand } from "./status-command.js";
+
 // CLI status probes that run at once across accounts; more wait their turn.
 export const MAX_AUTH_PROBES = 3;
 export const statusArgs = Object.fromEntries(
@@ -15,11 +14,13 @@ export const reportsAuthStatus = (account) =>
 
 /** Read native authentication state without exposing the CLI's credential metadata. */
 export class AccountAuthStatus {
-  constructor({ accounts, tools, home }) {
-    Object.assign(this, { accounts, tools, home });
+  constructor({ accounts, tools, home, timeout = 6000 }) {
+    Object.assign(this, { accounts, tools, home, timeout });
     this.cache = new Map();
     this.pending = new Map();
-    this.controllers = new Set();
+    this.controller = new AbortController();
+    // The status commands that are running.
+    this.commands = new Set();
     // Raised by forget() (of every account, or of one in `generations`): a probe
     // started before it never fills the cache; other accounts' probes still do.
     this.generation = 0;
@@ -66,45 +67,36 @@ export class AccountAuthStatus {
   }
   async run(account, generation) {
     const result = { state: "unknown", checkedAt: Date.now() };
+    if (this.controller.signal.aborted) return result;
     const tool = this.tools().find(
       (entry) => entry.id === account.tool && entry.installed,
     );
     if (!tool) return result;
     const driver = cliDriver(account.tool);
-    const controller = new AbortController();
-    this.controllers.add(controller);
     try {
-      let env;
-      let stdout;
-      let stderr;
-      let exitCode = 0;
-      try {
-        await this.accounts.settleLogin?.(account.id);
-        const args = [
-          ...this.accounts.credentialArgs(account.id),
-          ...statusArgs[account.tool],
-        ];
-        env = await this.accounts.runEnvironment(account.id, tool.path);
-        ({ stdout, stderr } = await execute(tool.path, args, {
-          env: driver.readEnvironment?.(env, this.accounts.dataDir) ?? env,
-          cwd: this.home,
-          timeout: 6000,
-          maxBuffer: 32768,
-          signal: controller.signal,
-        }));
-      } catch (error) {
-        if (error.code !== 1) return result;
-        stdout = error.stdout;
-        stderr = error.stderr;
-        exitCode = error.code;
-      }
+      await this.accounts.settleLogin?.(account.id);
+      const args = [
+        ...this.accounts.credentialArgs(account.id),
+        ...statusArgs[account.tool],
+      ];
+      const env = await this.accounts.runEnvironment(account.id, tool.path);
+      const command = runStatusCommand(tool.path, args, {
+        env: driver.readEnvironment?.(env, this.accounts.dataDir) ?? env,
+        cwd: this.home,
+        timeout: this.timeout,
+        signal: this.controller.signal,
+      });
+      this.commands.add(command);
+      const { stdout, stderr, exitCode } = await command.finally(() =>
+        this.commands.delete(command),
+      );
+      if (exitCode !== 0 && exitCode !== 1) return result;
       result.state = driver.parseAuthStatus(stdout, exitCode, stderr).state;
       if (result.state === "unauthenticated" && driver.storedCredential?.(env, this.home))
         result.state = "authenticated";
     } catch {
       // A missing binary, unknown CLI version or timeout is not a logout result.
-    } finally {
-      this.controllers.delete(controller);
+      return result;
     }
     if (generation !== this.stamp(account.id)) return result;
     if (this.cache.size >= 1000) this.cache.clear();
@@ -130,8 +122,10 @@ export class AccountAuthStatus {
       this.pending.delete(id);
     }
   }
-  close() {
-    for (const controller of this.controllers) controller.abort();
+  /** Ends the running status commands and starts no other; settles once they are gone. */
+  async close() {
+    this.controller.abort();
     this.cache.clear();
+    await Promise.allSettled(this.commands);
   }
 }

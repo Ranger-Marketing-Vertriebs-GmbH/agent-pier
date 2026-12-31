@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { AccountAuthStatus } from "../../server/features/accounts/auth-status.js";
 import { applicationFixture } from "../helpers/application.js";
 
 test("Claude login status uses the selected profile and returns no native credential details", async (t) => {
@@ -133,4 +134,88 @@ test("managed Codex status probe overrides both credential stores; local Codex d
     (await (await f.request(`/api/accounts/${id}/auth-status`)).json()).state;
   assert.equal(await state(account.id), "authenticated");
   assert.equal(await state("local-codex"), "unknown");
+});
+
+/**
+ * A probe service whose Claude Code never answers and ignores SIGTERM; `wrapped`, only
+ * the child of the installed command does, as with an npm launcher. `pid()` resolves
+ * with the stubborn process.
+ */
+async function stubbornProbe(t, { wrapped = false, ...options } = {}) {
+  const f = await applicationFixture(t);
+  const { id } = f.application.accounts.create({ name: "Work", tool: "claude" });
+  const stubborn = path.join(f.root, "stubborn-cli");
+  const pidFile = path.join(f.root, "stubborn-pid");
+  await fs.writeFile(
+    stubborn,
+    `#!${process.execPath}\nprocess.on("SIGTERM",()=>{});setInterval(()=>{},1000);require("node:fs").writeFileSync(${JSON.stringify(pidFile)},String(process.pid));`,
+    { mode: 0o700 },
+  );
+  const wrapper = path.join(f.root, "wrapper-cli");
+  await fs.writeFile(
+    wrapper,
+    `#!${process.execPath}\nrequire("node:child_process").spawn(${JSON.stringify(stubborn)},{stdio:"inherit"});`,
+    { mode: 0o700 },
+  );
+  const status = new AccountAuthStatus({
+    accounts: f.application.accounts,
+    tools: () => [{ id: "claude", installed: true, path: wrapped ? wrapper : stubborn }],
+    home: f.home,
+    ...options,
+  });
+  // Read before the fixture's folder is gone, so that a failed test leaves no process.
+  let running = null;
+  const pid = async () => {
+    for (let attempt = 0; attempt < 1000; attempt++) {
+      const text = await fs.readFile(pidFile, "utf8").catch(() => "");
+      if (text) return (running = Number(text));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error("The stubborn CLI did not start");
+  };
+  t.after(() => {
+    try {
+      if (running) process.kill(running, "SIGKILL");
+    } catch {}
+  });
+  return { id, status, pid };
+}
+const within = (promise, ms) =>
+  Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(resolve, ms, "late").unref()),
+  ]);
+/** Waits until `pid` is gone; a killed grandchild is reaped a moment later. */
+async function gone(pid) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      assert.equal(error.code, "ESRCH");
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail("The CLI is still running");
+}
+
+for (const wrapped of [false, true])
+  test(`a status CLI that ignores SIGTERM is gone soon after the timeout${wrapped ? ", also below a launcher" : ""}`, async (t) => {
+    const { id, status, pid } = await stubbornProbe(t, { wrapped, timeout: 800 });
+    const probe = status.get(id);
+    const running = await pid();
+    const result = await within(probe, 5000);
+    assert.equal(result.state, "unknown");
+    await gone(running);
+  });
+
+test("closing ends a status CLI that ignores SIGTERM and starts no other", async (t) => {
+  const { id, status, pid } = await stubbornProbe(t);
+  const probe = status.get(id);
+  const running = await pid();
+  assert.notEqual(await within(status.close(), 4000), "late");
+  await gone(running);
+  assert.equal((await probe).state, "unknown");
+  status.tools = () => assert.fail("a closed service starts no CLI");
+  assert.equal((await status.get(id)).state, "unknown");
 });

@@ -253,6 +253,35 @@ for (const [name, viewport] of [
     await noSidewaysScroll(page);
   });
 
+test("the skeleton also fits after a change of the layout", async ({
+  page,
+  liveStub,
+}) => {
+  const desktop = { width: 1440, height: 1000 };
+  const phone = { width: 360, height: 780 };
+  await page.setViewportSize(desktop);
+  await openStart(page, liveStub, [work(), home(), codex()]);
+  await expect(card(page).getByRole("meter")).toHaveCount(4);
+  let release;
+  await page.route("**/api/accounts/limits", async (route) => {
+    await new Promise((resolve) => (release = resolve));
+    await route.fallback();
+  });
+  for (const viewport of [phone, desktop]) {
+    await page.setViewportSize(viewport);
+    await page.reload();
+    await startPageLoaded(page);
+    await expect(card(page)).toHaveAttribute("aria-busy", "true");
+    const waiting = await card(page).boundingBox();
+    await expect.poll(() => Boolean(release)).toBe(true);
+    release();
+    release = null;
+    await expect(card(page).getByRole("meter")).toHaveCount(4);
+    const loaded = await card(page).boundingBox();
+    expect(Math.abs(waiting.height - loaded.height)).toBeLessThanOrEqual(2);
+  }
+});
+
 test("on a phone the card follows the system status and a long name fits", async ({
   page,
   liveStub,
@@ -322,6 +351,38 @@ for (const [name, viewport] of [
     await liveStub.waitForSubscribe(TOPIC);
     await expect(group).toHaveCount(0);
   });
+
+test("an account's detail holds the room of its limits while they load", async ({
+  page,
+  liveStub,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.clock.setFixedTime(NOW);
+  const controls = await fixture(page, { account: managed("work", "Arbeit") });
+  controls.state.accounts.push(managed("key", "Mit Schlüssel", { hasSecret: true }));
+  await serveLimits(page, liveStub, [work()]);
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  await page.route("**/api/accounts/limits", async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  const group = page.getByRole("region", { name: "Plan-Limits" });
+  // An account that cannot have plan limits gets no skeleton.
+  await page.goto("/coding/clis?tab=accounts&item=key");
+  await expect(page.locator(".accounts-detail")).toContainText("Mit Schlüssel");
+  await expect(group).toHaveCount(0);
+  await page.goto("/coding/clis?tab=accounts&item=work");
+  await expect(group).toHaveAttribute("aria-busy", "true");
+  await expect(group.locator(".visually-hidden")).toHaveText("Wird geladen");
+  const name = page.locator('.accounts-detail input[name="name"]');
+  const before = await name.boundingBox();
+  release();
+  await expect(group.getByRole("meter")).toHaveCount(2);
+  await expect(group).not.toHaveAttribute("aria-busy");
+  const after = await name.boundingBox();
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
+});
 
 test("the card reads in English", async ({ page, liveStub }) => {
   await openStart(page, liveStub, [work(), home({ state: "stale" }), codex()], {

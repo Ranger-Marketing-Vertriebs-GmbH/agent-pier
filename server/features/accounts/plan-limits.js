@@ -172,7 +172,7 @@ export class AccountPlanLimits {
         hold.missed = true;
         read.controller.abort();
         await read.done;
-        // The sign-in probe is shared, so it is not aborted; it ends within seconds.
+        // The sign-in probe is shared, so it is not aborted; its own timeout ends it for certain (status-command.js).
         await read.probe?.catch(() => {});
       }
       return await operation();

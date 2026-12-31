@@ -83,7 +83,7 @@ export function createShutdown({ services, wss, server }) {
     // registry closes what is left of the agents' sockets after the sessions'.
     await services.sshAgents?.close();
     await services.sshAgentRegistry?.close();
-    services.accountAuthStatus?.close();
+    await services.accountAuthStatus?.close();
     await limitsClosed;
     services.codexMcpLogins?.close();
     services.agency?.close();

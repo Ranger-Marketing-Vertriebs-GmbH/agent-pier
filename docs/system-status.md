@@ -51,7 +51,7 @@ content: the header's summary line, the Needs you cards, the session, agent, run
 tool rows, the system figures and the plan limits. Their number follows what the page
 showed last time in this browser (`web/features/dashboard/start-layout.js` keeps only counts: whether
 agents were on, how many items needed you, how many sessions, agents, runs and tools
-there were, and how many lines the plan limits took); a first visit assumes agents on,
+there were, and how many accounts and lines the plan limits had); a first visit assumes agents on,
 no item waiting, three sessions and agents, one run, four tools and no plan limits. The
 content then replaces the skeletons in place, so the tiles neither appear one after another nor move. A loading tile carries
 `aria-busy="true"` and a single "Loading" label for screen readers. Loading the page
@@ -118,7 +118,8 @@ first hour.
 
 The **Plan limits** card shows, for every signed-in Claude Code and Codex account, one
 bar per limit of its plan: the 5-hour window, the week, a model's own limit (named after
-the model) or another window by its length. The same bars are in the account's detail
+the model) or another window by its length. Limits that would read the same also carry
+the CLI's name for them or a number. The same bars are in the account's detail
 under **CLIs and extensions › Accounts**; an account name on the card leads there.
 Accounts with an API key or a provider and OpenCode have no plan limits and do not
 appear. ⌘K finds the card as **Overview › Plan limits**, also by "Usage" or "Quota".
@@ -134,7 +135,7 @@ appear. ⌘K finds the card as **Overview › Plan limits**, also by "Usage" or 
 - **An account whose values may be old** says how old they are: after a failed read
   (**Last read failed**), after a restart until its first read, or when the last read is
   more than 30 minutes ago. A limit disappears as soon as its reset has passed.
-- **An account without values** says why: **Being read …**, **Could not be read**, **Not
+- **An account without values** says why: **Reading …**, **Could not be read**, **Not
   signed in**, **No current values** (every limit has reset since the last read) or
   **The CLI's answer could not be read**, when the CLI answered in a way this AgentPier
   does not know, for example after an update of the CLI.

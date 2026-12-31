@@ -4,6 +4,7 @@ import GroupLabel from "../../../components/GroupLabel.jsx";
 import Icon from "../../../components/Icon.jsx";
 import ListCard from "../../../components/ListCard.jsx";
 import ListRow, { CheckboxRow } from "../../../components/ListRow.jsx";
+import { SkeletonLabel } from "../../../components/Skeleton.jsx";
 import { names } from "../../../lib/providers.js";
 import { cliDefinition } from "../../../../server/features/clis/catalog.js";
 import { sameValue } from "../../../lib/settings/draft-state.js";
@@ -19,6 +20,8 @@ import {
 import ProviderAccountSummary from "../../providers/ProviderAccountSummary.jsx";
 import AccountDetail, { AccountSaveBar } from "../../accounts/AccountDetail.jsx";
 import PlanLimitBars from "../../accounts/limits/PlanLimitBars.jsx";
+import PlanLimitSkeleton from "../../accounts/limits/PlanLimitSkeleton.jsx";
+import { canHavePlanLimits } from "../../accounts/limits/plan-limits-view.js";
 import usePlanLimits from "../../accounts/limits/usePlanLimits.js";
 import FieldRow from "../../accounts/FieldRow.jsx";
 import LegacyProviderEditor from "./LegacyProviderEditor.jsx";
@@ -53,18 +56,33 @@ function SignInGroup({ account, auth, state, act, refresh }) {
   );
 }
 
+// A session limit, a weekly one and the age, as most accounts have them.
+const USUAL_LINES = 3;
+
 // The account's plan limits as on the start page; nothing for an account without any
-// (a key or a provider, another CLI).
-function PlanLimitsGroup({ accountId }) {
+// (a key or a provider, another CLI). `expected`: hold their room until they are known.
+function PlanLimitsGroup({ accountId, expected }) {
   const id = useId();
-  const { accounts, now } = usePlanLimits();
+  const { accounts, loading, now } = usePlanLimits();
   const account = accounts?.find((entry) => entry.id === accountId);
-  if (!account) return null;
+  const waiting = loading && expected;
+  if (!account && !waiting) return null;
   return (
-    <section className="accounts-detail-group" aria-labelledby={id}>
+    <section
+      className="accounts-detail-group"
+      aria-labelledby={id}
+      aria-busy={waiting || undefined}
+    >
       <GroupLabel id={id}>{planLimitsCopy.title}</GroupLabel>
       <ListCard labelledBy={id}>
-        <PlanLimitBars account={account} now={now} showAge />
+        {account ? (
+          <PlanLimitBars account={account} now={now} showAge />
+        ) : (
+          <>
+            <SkeletonLabel />
+            <PlanLimitSkeleton lines={USUAL_LINES} />
+          </>
+        )}
       </ListCard>
     </section>
   );
@@ -186,7 +204,16 @@ export default function NativeAccountDetail({
           refresh={refresh}
         />
       )}
-      {account && <PlanLimitsGroup accountId={account.id} />}
+      {account && (
+        <PlanLimitsGroup
+          key={account.id}
+          accountId={account.id}
+          expected={
+            canHavePlanLimits(account) &&
+            tools.some(({ id, installed }) => id === account.tool && installed)
+          }
+        />
+      )}
       {account?.provider && (
         <section className="accounts-detail-group">
           <p className="field-description">{connectionCopy.legacy}</p>
