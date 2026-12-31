@@ -9,9 +9,13 @@ concurrency:
   group: agentpier-release-publication
   cancel-in-progress: false
 jobs:
-  # No package without a green full suite on this exact commit.
+  # No package without a green full suite on this exact commit. No job of a release
+  # run restores a cache: any run of main can save one, also a run whose third-party
+  # code took its runner over (tests/unit/release-caches.test.js).
   full:
     uses: ./.github/workflows/full.yml
+    with:
+      no-caches: true
   installer:
     needs: full
     runs-on: macos-15
@@ -23,6 +27,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
+          package-manager-cache: false
       - run: node scripts/installer-package.mjs release-artifacts
       - run: node scripts/homebrew-formula.mjs release-artifacts
       - run: node --test tests/unit/homebrew-formula.test.js tests/integration/installer-package.test.js tests/integration/installer-online.test.js tests/integration/installer-release-publication.test.js tests/integration/homebrew-tap-update.test.js
@@ -60,7 +65,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - run: npm run build
       - name: Verify native relocation, install and update
@@ -93,11 +98,29 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
+          package-manager-cache: false
+      # Each by its name: a pattern would also take an artifact that another job of
+      # this run uploaded under a similar one.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: agentpier-*
+          name: agentpier-installer
           path: release-artifacts
-          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agentpier-darwin-arm64
+          path: release-artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agentpier-darwin-x64
+          path: release-artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agentpier-linux-x64
+          path: release-artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agentpier-linux-arm64
+          path: release-artifacts
       - name: Create reproducible channel metadata
         run: RELEASED_AT=$(git show -s --format=%cI "$GITHUB_SHA") node scripts/release-manifest.mjs release-artifacts
       - name: Verify and publish complete tagged release
@@ -117,6 +140,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
+          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agentpier-installer

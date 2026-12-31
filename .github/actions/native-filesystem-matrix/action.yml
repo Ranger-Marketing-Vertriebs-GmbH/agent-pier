@@ -1,12 +1,18 @@
 name: Native filesystem matrix
 description: Real disk images and loop devices for the file explorer.
+inputs:
+  no-caches:
+    description: Restore and save no cache (release runs)
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
       with:
         node-version: ">=24.22.1 <25"
-        cache: npm
+        cache: ${{ inputs.no-caches != 'true' && 'npm' || '' }}
+        package-manager-cache: false
     - name: Install terminal test prerequisite
       shell: bash
       run: |

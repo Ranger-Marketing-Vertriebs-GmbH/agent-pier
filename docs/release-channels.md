@@ -29,6 +29,14 @@ rate limit. Stable checks do not require the release-list API.
    assets, verifies their checksums, then publishes a GitHub prerelease titled
    `AgentPier 1.29.0-rc.1` (every release is titled `AgentPier <version>`). It does
    not replace the latest stable release or update the stable Homebrew formula.
+   A release run restores no cache, neither in its own jobs nor in the full suite it
+   calls (`no-caches` in `full.yml` and everything below it): every run on `main` can
+   save cache entries, also one that runs third-party code, such as the
+   [CLI canary](testing.md#cli-canary). It therefore downloads npm packages, browsers,
+   system packages, the assistant runtimes and the Android SDK anew and takes longer
+   than a nightly run. Look for warnings that the Android device or semantic memory
+   contract was left out because its download failed, and start that job again.
+   `tests/unit/release-caches.test.js` fails when a job of a release run gets a cache.
 3. Select Preview in Settings → Operations → Updates on a test installation, check for updates,
    stage the candidate and activate it. Publish a new numbered RC for each revision;
    published assets remain immutable.
