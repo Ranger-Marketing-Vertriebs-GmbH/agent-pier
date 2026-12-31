@@ -578,9 +578,10 @@ for (const { kind, shared, planted } of [
     assert.ok(unpacked(given("BUN")).length > 0);
     assert.deepEqual(unpacked(temporary), []);
     if (kept) {
+      // By its name alone: the checkout's path may be too long for a socket address.
       const probe =
-        'require("net").createServer().listen(process.env.TMPDIR+"/s.sock",' +
-        "function(){console.log('BOUND');this.close()})";
+        'process.chdir(process.env.TMPDIR);require("net").createServer()' +
+        ".listen('s.sock',function(){console.log('BOUND');this.close()})";
       assert.match(
         await shell(`'${process.execPath}' -e '${probe.replaceAll("'", '"')}'`),
         /BOUND/,

@@ -152,7 +152,13 @@ this grant; a compiled binary execs without it, but AgentPier cannot assume ever
 manages ships as one or the other. A CLI that AgentPier installed itself needs its whole
 install directory, not only that file: its modules live beside the script that
 `<dataDir>/clis/<tool>` points at, so the account store resolves that symlink and grants
-the directory read access. A CLI installed outside AgentPier needs no such grant. The
+the directory read access. A CLI installed outside AgentPier gets no
+such grant. A single binary needs none, and Codex's standalone package folder is granted
+separately. An npm installation of Codex, which is a script with its modules beside it,
+starts only under a sandbox profile that reads its folder: nono's built-in profiles read
+Homebrew's, one below your home folder (nvm, fnm, an npm prefix of your own) needs a
+profile that names it. The Node such a script runs on is always AgentPier's own, which
+comes first on a session's PATH and is granted. The
 working directory is granted through
 `--allow-cwd` at whatever level the sandbox profile's `workdir` field sets, and at
 least read-only through `--read <session folder>` (see above). The rest of
