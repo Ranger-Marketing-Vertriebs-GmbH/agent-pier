@@ -109,7 +109,10 @@ test("a sandboxed Codex launch carries the package grant, with and without the w
   const { release, command, env } = standalone(t);
   const grant = { access: "read", path: release };
   // A launch that runs Codex itself (a login, a headless run).
-  const direct = cliDriver("codex").sandboxLaunch({ command, args: [], env }, linux);
+  const direct = await cliDriver("codex").sandboxLaunch(
+    { command, args: [], env },
+    linux,
+  );
   assert.deepEqual(direct.sandboxGrants, [grant]);
   // A session runs the wrapper; its executable is declared where it is still known.
   const grants = [];
@@ -120,5 +123,8 @@ test("a sandboxed Codex launch carries the package grant, with and without the w
   assert.equal(wrapped.command, process.execPath);
   assert.deepEqual(grants.slice(0, 2), [{ access: "read", path: command }, grant]);
   // The wrapper's interpreter is no Codex package.
-  assert.equal(cliDriver("codex").sandboxLaunch(wrapped, linux).sandboxGrants, undefined);
+  assert.equal(
+    (await cliDriver("codex").sandboxLaunch(wrapped, linux)).sandboxGrants,
+    undefined,
+  );
 });

@@ -667,9 +667,18 @@ gets nothing beyond the executable.
 start, for which SQLite needs a temporary file it may write and read. nono's `default`
 profile on Linux lets a program write to `/tmp` but not read there (checked with nono
 0.79.0 and 0.84.0), and Codex 0.180.0 then ends with "unable to open database file". A
-sandboxed launch on Linux therefore sets `SQLITE_TMPDIR` to the account's `CODEX_HOME`,
-unless the variable is set already. Nothing more is granted. A local account's
-`~/.codex` is still the sandbox profile's to allow.
+sandboxed launch on Linux therefore sets `SQLITE_TMPDIR`; nothing more is granted. A
+session gets a new, private folder inside its own session folder, which it is granted
+anyway; the next launch and the end of the session remove it. A login or a headless run
+has no session folder and uses Codex's own folder: the account's `CODEX_HOME`, or
+`~/.codex` for a local account. Codex keeps its databases there, so the sandbox profile
+must let a local account write and read `~/.codex` in any case.
+
+- An `SQLITE_TMPDIR` set for the AgentPier server does not reach its sessions, with or
+  without a sandbox: AgentPier passes on only the variables it knows.
+- The commands a session runs inherit the variable. The temporary files of `sqlite3`, or
+  of a test suite that uses SQLite, then lie in the data directory for as long as they
+  are open; a large sort needs its space there, not in `/tmp`.
 
 **Codex: nono is the only sandbox.** Codex confines the commands it runs with a
 sandbox of its own (`sandbox_mode`, Seatbelt on macOS). macOS refuses a second

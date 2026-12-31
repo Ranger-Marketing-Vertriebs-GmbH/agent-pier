@@ -58,13 +58,13 @@ const skip = (file, test, reason, systems = SYSTEMS) => ({ file, test, systems, 
 const modelDoor = "tests/integration/model-vault-e2e.test.js";
 const nonoNeeds = "tests/matrix/nono-cli-needs.test.js";
 
-// Permanent exceptions only. That another CLI is missing is not listed here: the check
+// Each with the reason it holds, and nothing a CLI release could change. That another CLI is missing is not listed here: the check
 // installs one CLI at a time and accepts the skip reasons that say so (verdict.mjs has
 // their forms).
 const doorUnderNono = skip(
   modelDoor,
   "the same under nono with a network-blocking profile",
-  "whether nono's --open-port works under a blocking profile on Linux is not known; once it is tried there, the test runs and this entry goes",
+  "nono's --open-port lets the door through on Linux too (tried by hand with nono 0.84.0), but Claude Code cannot read its own folder in /tmp under nono there, which the test needs",
   ["linux"],
 );
 const nonoSkips = [

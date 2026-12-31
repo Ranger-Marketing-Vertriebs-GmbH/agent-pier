@@ -157,9 +157,9 @@ test(
   },
 );
 
-test("a sandboxed Codex can read the CA bundle its launch names", macOnly, (t) => {
+test("a sandboxed Codex can read the CA bundle its launch names", macOnly, async (t) => {
   const { profile, cwd } = workspace(t);
-  const launch = cliDriver("codex").sandboxLaunch({
+  const launch = await cliDriver("codex").sandboxLaunch({
     command: "/bin/sh",
     args: ["-c", 'grep -c "BEGIN CERTIFICATE" "$SSL_CERT_FILE"'],
     env: { PATH: "/usr/bin:/bin" },
@@ -169,7 +169,7 @@ test("a sandboxed Codex can read the CA bundle its launch names", macOnly, (t) =
   assert.ok(Number(output.trim().split("\n").at(-1)) > 10, output);
 });
 
-test("a sandboxed Codex can read the CA file the operator names", options, (t) => {
+test("a sandboxed Codex can read the CA file the operator names", options, async (t) => {
   const { root, profile, cwd } = workspace(t);
   const bundle = path.join(root, "corp-ca.pem");
   fs.writeFileSync(bundle, "-----BEGIN CERTIFICATE-----\nCORP\n");
@@ -178,7 +178,7 @@ test("a sandboxed Codex can read the CA file the operator names", options, (t) =
     args: ["-c", 'echo "CA:$(grep -c CORP "$CODEX_CA_CERTIFICATE" 2>&1)"'],
     env: { PATH: "/usr/bin:/bin", CODEX_CA_CERTIFICATE: bundle },
   };
-  const prepared = cliDriver("codex").sandboxLaunch(launch);
+  const prepared = await cliDriver("codex").sandboxLaunch(launch);
   assert.equal(prepared.env.SSL_CERT_FILE, undefined);
   assert.match(run({ launch: prepared, profile, cwd }), /CA:1/);
   // The control: the file lies outside everything else the sandbox may read.
@@ -434,7 +434,7 @@ const codexExecutable = onPath("codex");
 test(
   "Codex's app server starts in a sandbox with a managed account's linked folders",
   reason || codexExecutable ? options : { skip: "codex is not installed" },
-  (t) => {
+  async (t) => {
     const { root, profile, cwd } = workspace(t);
     const { account, env } = linkedAccount(root, "codex");
     const launch = {
@@ -462,7 +462,7 @@ test(
       );
       return `STATUS:${result.status} ${result.stdout}${result.stderr}`;
     };
-    const granted = start(cliDriver("codex").sandboxLaunch(launch));
+    const granted = start(await cliDriver("codex").sandboxLaunch(launch));
     assert.match(granted, /^STATUS:0 /);
     assert.doesNotMatch(granted, /not permitted|denied/i);
     // The control: without the grants the server ends before it serves anything.
@@ -476,7 +476,7 @@ test(
 test(
   "a sandboxed standalone Codex reads its package folder and no more of the profile",
   options,
-  (t) => {
+  async (t) => {
     const { root, profile, cwd } = workspace(t);
     // Codex's standalone install: `~/.local/bin/codex` links into `~/.codex/packages`.
     const home = path.join(root, "home");
@@ -516,7 +516,7 @@ test(
       env: { HOME: home, PATH: "/usr/bin:/bin" },
     };
     const granted = run({
-      launch: cliDriver("codex").sandboxLaunch(launch),
+      launch: await cliDriver("codex").sandboxLaunch(launch),
       profile,
       cwd,
     });
