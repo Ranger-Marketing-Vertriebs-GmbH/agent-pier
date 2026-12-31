@@ -8,7 +8,7 @@ import {
   profileProxy,
   profileSupport,
   profileWrites,
-  readSandboxProfiles,
+  sandboxProfilesInTime,
 } from "./nono-profiles.js";
 import { sandboxRefusal } from "./sandbox-refusal.js";
 import {
@@ -244,7 +244,7 @@ export class NonoSandbox {
     dataDir = null,
     platform = process.platform,
     detect,
-    readProfiles = readSandboxProfiles,
+    readProfiles = sandboxProfilesInTime,
     readProxy = profileProxy,
     prepareCli = cliSandboxLaunch,
     onSandboxed = () => {},
@@ -260,8 +260,8 @@ export class NonoSandbox {
     this.readProxy = readProxy;
     this.prepareCli = prepareCli;
     this.timeouts = timeouts;
-    // Sessions whose profile nono accepted right before their CLI was stopped.
-    this.checked = new Set();
+    // The profile nono accepted for a session right before its CLI was stopped.
+    this.checked = new Map();
   }
   executable() {
     return (
@@ -271,26 +271,32 @@ export class NonoSandbox {
   /**
    * The nono to start `profile` with; refuses when either is missing, or when nono would
    * refuse the profile. `env` is the launch's. With `stopsCli` a running CLI ends for the
-   * launch: then no answer in time refuses as well.
+   * launch: then no answer in time refuses as well. With `checked` it has ended, after
+   * nono knew the profile: a late list does not keep it from coming back.
    */
-  async available(profile, env, { stopsCli = false } = {}) {
+  async available(profile, env, { stopsCli = false, checked = false } = {}) {
     const executable = this.executable();
     if (!executable) throw sandboxRefusal(serverMessages.sessions.sandboxUnavailable);
     // Read per launch rather than per process: a sandbox profile added while
     // AgentPier runs is usable, and a removed one stops being accepted.
-    const profiles = await this.readProfiles({ executable });
-    if (!profiles.includes(profile))
-      throw sandboxRefusal(serverMessages.sessions.sandboxProfileUnknown);
+    const { timeouts } = this;
+    const { sessions } = serverMessages;
+    const noAnswer = () => sandboxRefusal(sessions.sandboxProfileNoAnswer(profile), 409);
+    const profiles = await this.readProfiles({ executable, timeouts });
+    if (!profiles && stopsCli) throw noAnswer();
+    if (!profiles && !checked)
+      throw sandboxRefusal(sessions.sandboxProfileUnverified, 409);
+    if (profiles && !profiles.includes(profile))
+      throw sandboxRefusal(sessions.sandboxProfileUnknown);
     const outer = env && separateEnvironment(env).outer;
     const { answer, settings } = await this.readProxy({
       executable,
       profile,
       env: outer,
-      timeouts: this.timeouts,
+      timeouts,
     });
     if (answer === "refused") throw sandboxRefusal(proxyMessage(profile, settings), 409);
-    if (answer === "silent" && stopsCli)
-      throw sandboxRefusal(serverMessages.sessions.sandboxProfileNoAnswer(profile), 409);
+    if (answer === "silent" && stopsCli) throw noAnswer();
     return executable;
   }
   /**
@@ -301,7 +307,10 @@ export class NonoSandbox {
   async check({ id, profile, cwd, env, grants = [] }) {
     this.checked.delete(id);
     const executable = await this.available(profile, env, { stopsCli: true });
-    if (!this.dataDir) return;
+    if (this.dataDir) await this.checkRoots({ executable, profile, cwd, env, grants });
+    this.checked.set(id, profile);
+  }
+  async checkRoots({ executable, profile, cwd, env, grants }) {
     const known = checkGrantRoots(grants, { dataDir: this.dataDir, cwd });
     if (this.platform !== "darwin") return;
     const probe = `check-${randomUUID()}`;
@@ -311,7 +320,6 @@ export class NonoSandbox {
     } finally {
       discardPinnedProfile(this.dataDir, probe);
     }
-    this.checked.add(id);
   }
   /**
    * Writes the session's profile and asks nono about it: whether it can start with it.
@@ -337,7 +345,9 @@ export class NonoSandbox {
   }
   async prepare({ id, launch, profile, tool, cwd }) {
     if (!profile) return wrapWithNono({ launch, executable: null, profile: null });
-    const executable = await this.available(profile, launch.env);
+    const checked = this.checked.get(id) === profile;
+    this.checked.delete(id);
+    const executable = await this.available(profile, launch.env, { checked });
     if (cwd) this.onSandboxed({ cwd, profile });
     // `writes(folder)`: whether the profile itself shares that folder.
     const prepared = await this.prepareCli(tool, launch, {
@@ -355,6 +365,7 @@ export class NonoSandbox {
       executable,
       profile,
       cwd,
+      checked,
     });
     const wrapped = wrapWithNono({ ...secured, executable, cwd });
     // Kept on the session's record, where the diagnostics report it.
@@ -365,7 +376,7 @@ export class NonoSandbox {
    * session from replacing the folders it is granted (grant-roots.js). The last step
    * before nono: a check that fails leaves no window for the next one.
    */
-  async secureRoots({ id, launch, executable, profile, cwd }) {
+  async secureRoots({ id, launch, executable, profile, cwd, checked = false }) {
     if (!this.dataDir) return { launch, profile };
     const check = () => ({
       ...launch,
@@ -374,9 +385,9 @@ export class NonoSandbox {
         cwd,
       }),
     });
-    const checked = check();
-    if (this.platform !== "darwin" || !id) return { launch: checked, profile };
-    const pinned = pinnedPaths(checked.sandboxGrants, { cwd, env: launch.env });
+    const secured = check();
+    if (this.platform !== "darwin" || !id) return { launch: secured, profile };
+    const pinned = pinnedPaths(secured.sandboxGrants, { cwd, env: launch.env });
     let file = null;
     try {
       file = await this.support({
@@ -385,7 +396,7 @@ export class NonoSandbox {
         profile,
         pinned,
         env: launch.env,
-        checked: this.checked.delete(id),
+        checked,
       });
     } finally {
       if (!file) discardPinnedProfile(this.dataDir, id);

@@ -38,17 +38,29 @@ function runNono(executable, args, options) {
   });
 }
 /**
- * Resolves to the sandbox profiles nono reports. A missing binary or a failing
- * subprocess yields an empty list: the caller decides whether that is fatal.
+ * Resolves to the sandbox profiles nono reports, or to null when it did not answer in
+ * time. A missing binary or a failing subprocess yields an empty list: the caller
+ * decides whether that is fatal.
  */
-export async function readSandboxProfiles({ executable, run = runNono }) {
+export async function sandboxProfilesInTime({
+  executable,
+  timeouts = CHECK_TIMEOUTS,
+  run = runNono,
+}) {
   if (!executable) return [];
-  try {
-    return parseSandboxProfiles(await run(executable, ["profile", "list", "--silent"]));
-  } catch {
-    return [];
-  }
+  const args = ["profile", "list", "--silent"];
+  for (const timeout of timeouts)
+    try {
+      return parseSandboxProfiles(await run(executable, args, { timeout }));
+    } catch (error) {
+      if (!error?.killed) return [];
+    }
+  return null;
 }
+/** The same for a caller that shows the list: one short try, and no answer is no list. */
+export const readSandboxProfiles = async (options) =>
+  (await sandboxProfilesInTime({ timeouts: CHECK_TIMEOUTS.slice(0, 1), ...options })) ??
+  [];
 
 /**
  * Whether the sandbox profile itself lets a session read and write `path`, as nono

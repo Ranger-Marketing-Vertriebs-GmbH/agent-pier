@@ -5,6 +5,7 @@ import {
   profileProxy,
   readSandboxProfiles,
   refusedProfiles,
+  sandboxProfilesInTime,
 } from "../../server/features/nono/nono-profiles.js";
 
 // Captured verbatim from `nono profile list --silent` (nono 0.77.0). The
@@ -142,6 +143,27 @@ function stubNono(version, profiles, calls = []) {
     return JSON.stringify({ name: args[2], network: network(settings) });
   };
 }
+
+test("a list that comes too late is told from an empty one", async () => {
+  const late = Object.assign(Error("timed out"), { killed: true });
+  const asked = [];
+  const ask = (answers) =>
+    sandboxProfilesInTime({
+      executable: "n",
+      timeouts: [1, 2],
+      run: async (_executable, _args, { timeout }) => {
+        asked.push(timeout);
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    });
+  const row = "    strict  Strict profile\n";
+  assert.deepEqual(await ask([late, row]), ["strict"]);
+  assert.equal(await ask([late, late]), null);
+  assert.deepEqual(await ask([Error("spawn failed")]), []);
+  assert.deepEqual(asked, [1, 2, 1, 2, 1]);
+});
 
 test("a profile that needs nono's proxy is known from its settings and nono's version", async () => {
   const profiles = {

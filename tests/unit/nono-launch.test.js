@@ -410,6 +410,41 @@ test("a nono that does not answer in time does not cost a running CLI", async ()
   assert.equal(prepared.command, installed[0].path);
 });
 
+test("a late list of profiles stops neither a running CLI nor its new start", async () => {
+  let profiles = null;
+  const sandbox = new NonoSandbox({
+    detect: () => installed,
+    readProfiles: async () => profiles,
+    readProxy: async () => ({ answer: "starts", settings: [] }),
+  });
+  const env = { HOME: "/h" };
+  const launch = { command: "/bin/claude", args: [], env };
+  const input = { id: "s", launch, profile: "default" };
+  await assert.rejects(sandbox.check({ id: "s", profile: "default", env }), {
+    status: 409,
+    message: /läuft weiter.*nicht rechtzeitig/,
+  });
+  // A launch of a profile nobody confirmed is refused, but not as an unknown one.
+  await assert.rejects(sandbox.prepare(input), { status: 409, message: /bestätigt/ });
+  // In time before the CLI is stopped, late afterwards: the CLI must come back.
+  profiles = ["default", "other"];
+  await sandbox.check({ id: "s", profile: "default", env });
+  profiles = null;
+  await assert.rejects(sandbox.prepare({ ...input, profile: "other" }), /bestätigt/);
+  await sandbox.check({ id: "s", profile: "default", env }).catch(() => {});
+  await assert.rejects(sandbox.prepare(input), /bestätigt/);
+  profiles = ["default"];
+  await sandbox.check({ id: "s", profile: "default", env });
+  profiles = null;
+  assert.equal((await sandbox.prepare(input)).command, installed[0].path);
+  // That holds for one start only, and not against an answer that says otherwise.
+  await assert.rejects(sandbox.prepare(input), /bestätigt/);
+  profiles = ["default"];
+  await sandbox.check({ id: "s", profile: "default", env });
+  profiles = [];
+  await assert.rejects(sandbox.prepare(input), /nicht verfügbar/);
+});
+
 test("the adapter leaves an unsandboxed launch alone but strips the grants", async () => {
   const sandbox = new NonoSandbox({
     detect: () => {
