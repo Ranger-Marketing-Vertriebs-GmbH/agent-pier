@@ -215,6 +215,24 @@ export function wrapWithNono({
 const cliSandboxLaunch = async (tool, launch, context) =>
   (isCodingCli(tool) && (await cliDriver(tool).sandboxLaunch?.(launch, context))) ||
   launch;
+// How a profile that extends another turns off what nono needs its proxy for. The other
+// settings (`allow_domain`, `upstream_proxy`) it keeps whatever it says; they have to go
+// where they are set. Measured with nono 0.79.0 and 0.84.0.
+const turnedOff = {
+  network_profile: '"network_profile": null',
+  credentials: '"credentials": []',
+};
+/** Why nono refuses `profile`, with the remedy for the `settings` it is refused for. */
+function proxyMessage(profile, settings) {
+  const kept = settings.filter((name) => !turnedOff[name]);
+  const { sandboxProfileNeedsProxy, sandboxProfileSetsProxy } = serverMessages.sessions;
+  return kept.length
+    ? sandboxProfileSetsProxy(profile, kept.join(", "))
+    : sandboxProfileNeedsProxy(
+        profile,
+        settings.map((name) => turnedOff[name]).join(", "),
+      );
+}
 /**
  * The last adapter of the launch chain. It rejects a sandboxed launch it cannot
  * honour instead of starting the CLI unconfined: an operator who asked for a
@@ -264,17 +282,15 @@ export class NonoSandbox {
     if (!profiles.includes(profile))
       throw sandboxRefusal(serverMessages.sessions.sandboxProfileUnknown);
     const outer = env && separateEnvironment(env).outer;
-    const { answer } = await this.readProxy({
+    const { answer, settings } = await this.readProxy({
       executable,
       profile,
       env: outer,
       timeouts: this.timeouts,
     });
-    const { sessions } = serverMessages;
-    if (answer === "refused")
-      throw sandboxRefusal(sessions.sandboxProfileNeedsProxy(profile), 409);
+    if (answer === "refused") throw sandboxRefusal(proxyMessage(profile, settings), 409);
     if (answer === "silent" && stopsCli)
-      throw sandboxRefusal(sessions.sandboxProfileNoAnswer(profile), 409);
+      throw sandboxRefusal(serverMessages.sessions.sandboxProfileNoAnswer(profile), 409);
     return executable;
   }
   /**

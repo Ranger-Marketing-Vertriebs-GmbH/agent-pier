@@ -290,8 +290,18 @@ test("the hidden sign-in notes are available in English", async ({ page }) => {
 });
 
 for (const [language, label, name, note] of [
-  ["de", "Sandbox-Profil", "node-dev · nicht startbar", /begrenzen das Netzwerk/],
-  ["en", "Sandbox profile", "node-dev · cannot start", /limit the network/],
+  [
+    "de",
+    "Sandbox-Profil",
+    "node-dev · nicht startbar",
+    /allow_domain und upstream_proxy .* entfernen/,
+  ],
+  [
+    "en",
+    "Sandbox profile",
+    "node-dev · cannot start",
+    /Remove allow_domain and upstream_proxy/,
+  ],
 ])
   test(`a sandbox profile nono cannot start is shown, explained and not selectable (${language})`, async ({
     page,

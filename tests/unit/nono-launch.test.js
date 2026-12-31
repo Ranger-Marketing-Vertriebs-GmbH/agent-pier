@@ -12,6 +12,7 @@ import {
   releasesDirectory,
   wrapWithNono,
 } from "../../server/features/nono/nono-launch.js";
+import { messageIdentity } from "../../server/lib/i18n/message-identity.js";
 import { ENVIRONMENT_PROGRAM } from "../../server/features/nono/nono-environment.js";
 
 // nono rejects a file behind a directory flag, so the composer classifies every
@@ -353,6 +354,39 @@ test("a profile nono wrap cannot start is refused by name, before a launch and a
   await sandbox.check({ id: "s", profile: "default", env: launch.env });
   // nono finds a profile by its environment: the launch's.
   assert.deepEqual(asked, [{ HOME: "/h" }, { HOME: "/h" }, { HOME: "/h" }]);
+});
+
+test("the message for a refused profile names the remedy that works for its settings", async () => {
+  const message = async (...settings) => {
+    const sandbox = new NonoSandbox({
+      detect: () => installed,
+      readProfiles: async () => ["mine"],
+      readProxy: async () => ({ answer: "refused", settings }),
+    });
+    const launch = { command: "/bin/claude", args: [], env: {} };
+    const error = await sandbox.prepare({ launch, profile: "mine" }).catch((e) => e);
+    const { messageKey, messageArgs } = messageIdentity(error.message);
+    return [messageKey, ...messageArgs];
+  };
+  // A profile that extends this one can turn these off.
+  const extend = "sessions.sandboxProfileNeedsProxy";
+  assert.deepEqual(await message("network_profile"), [
+    extend,
+    "mine",
+    '"network_profile": null',
+  ]);
+  assert.deepEqual(await message("network_profile", "credentials"), [
+    extend,
+    "mine",
+    '"network_profile": null, "credentials": []',
+  ]);
+  // An extending profile keeps these: they have to go where they are set.
+  const remove = "sessions.sandboxProfileSetsProxy";
+  assert.deepEqual(await message("upstream_proxy"), [remove, "mine", "upstream_proxy"]);
+  assert.deepEqual(
+    await message("network_profile", "allow_domain", "credentials", "upstream_proxy"),
+    [remove, "mine", "allow_domain, upstream_proxy"],
+  );
 });
 
 test("a nono that does not answer in time does not cost a running CLI", async () => {
