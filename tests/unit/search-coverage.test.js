@@ -106,6 +106,7 @@ test("every settings group inside a page has a search entry (en and de)", () => 
     ["Your rebuilds", "Deine Nachbauten"],
     ["Defaults", "Voreinstellungen"],
     ["System status", "Systemstatus"],
+    ["Plan limits", "Plan-Limits"],
     ["ChatGPT for agents", "ChatGPT für Agenten"],
     // Devices (its page, its installation and its list)
     ["Devices", "Geräte"],

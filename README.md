@@ -19,6 +19,8 @@ and agents that work as a team.
   host problems first, sessions with their state, CPU and RAM, agents, the latest
   pipeline runs, a live system status and your tools, with filters and search for long
   lists ([start page](docs/system-status.md#start-page)).
+- **Plan limits:** how much of its plan each Claude Code and Codex account has used, when
+  it resets and whether it lasts until then ([plan limits](docs/system-status.md#plan-limits)).
 - **Native CLI sessions:** real tmux-backed terminals with each CLI's own login,
   models and prompts, plus a chat view that shows replies while they are written,
   completes the CLI's own slash commands, skills and plugin commands, recovers on the

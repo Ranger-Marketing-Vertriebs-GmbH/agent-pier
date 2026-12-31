@@ -264,6 +264,22 @@ test("the ticket sources are a connections page, also found by their Plane name"
   assert.equal(pathOf(first("Plane connections")), "/connections?section=tickets");
 });
 
+test("the plan limits are found in both languages and by usage words", () => {
+  const entry = index.find((item) => item.id === "page:overview-plan-limits");
+  assert.deepEqual(entry.path, {
+    de: "Übersicht › Plan-Limits",
+    en: "Overview › Plan limits",
+  });
+  assert.equal(entry.target.pending, "plan-limits");
+  for (const query of ["Plan-Limits", "Plan limits"])
+    assert.equal(first(query).id, entry.id, query);
+  for (const query of ["Usage", "Quota", "Verbrauch", "Kontingent"]) {
+    const hit = results(query).find((item) => item.id === entry.id);
+    assert.ok(hit, query);
+    assert.equal(pathOf(hit), "/", query);
+  }
+});
+
 test("Craft Anything is found in both languages and opens CLIs & extensions › Installation", () => {
   const entry = index.find((item) => item.id === "page:craft-anything");
   assert.ok(entry);

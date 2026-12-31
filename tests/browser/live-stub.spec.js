@@ -225,8 +225,8 @@ test("a sub whose have is not an object closes with 1008", async ({ page }) => {
 });
 
 // What the start page follows with agents off: the state, the inbox, the menu-hint
-// sources (web/app/useMenuHints.js), the system status and, wider than 1150 px, the
-// split views and the mods list (the loader of mod web parts).
+// sources (web/app/useMenuHints.js), the system status, the plan limits and, wider than
+// 1150 px, the split views and the mods list (the loader of mod web parts).
 const startTopics = [
   "state",
   "inbox",
@@ -238,6 +238,7 @@ const startTopics = [
   "connections.problems",
   "settings.summary",
   "system.status",
+  "accounts.limits",
   "views",
   "mods",
 ];

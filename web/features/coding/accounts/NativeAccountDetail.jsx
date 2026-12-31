@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import AnchoredSelect from "../../../components/AnchoredSelect.jsx";
 import GroupLabel from "../../../components/GroupLabel.jsx";
 import Icon from "../../../components/Icon.jsx";
@@ -9,6 +9,7 @@ import { cliDefinition } from "../../../../server/features/clis/catalog.js";
 import { sameValue } from "../../../lib/settings/draft-state.js";
 import { commonCopy } from "../../../lib/i18n/messages/common.js";
 import { connectionCopy } from "../../../lib/i18n/messages/connections.js";
+import { planLimitsCopy } from "../../../lib/i18n/messages/plan-limits.js";
 import { providerCopy } from "../../../lib/i18n/messages/providers.js";
 import {
   accountDialogCopy as dialogCopy,
@@ -17,6 +18,8 @@ import {
 } from "../../../lib/i18n/messages/accounts.js";
 import ProviderAccountSummary from "../../providers/ProviderAccountSummary.jsx";
 import AccountDetail, { AccountSaveBar } from "../../accounts/AccountDetail.jsx";
+import PlanLimitBars from "../../accounts/limits/PlanLimitBars.jsx";
+import usePlanLimits from "../../accounts/limits/usePlanLimits.js";
 import FieldRow from "../../accounts/FieldRow.jsx";
 import LegacyProviderEditor from "./LegacyProviderEditor.jsx";
 import { shouldSubmitOnEnter } from "../../chat/enter-submit.js";
@@ -46,6 +49,23 @@ function SignInGroup({ account, auth, state, act, refresh }) {
           refresh={refresh}
         />
       </div>
+    </section>
+  );
+}
+
+// The account's plan limits as on the start page; nothing for an account without any
+// (a key or a provider, another CLI).
+function PlanLimitsGroup({ accountId }) {
+  const id = useId();
+  const { accounts, now } = usePlanLimits();
+  const account = accounts?.find((entry) => entry.id === accountId);
+  if (!account) return null;
+  return (
+    <section className="accounts-detail-group" aria-labelledby={id}>
+      <GroupLabel id={id}>{planLimitsCopy.title}</GroupLabel>
+      <ListCard labelledBy={id}>
+        <PlanLimitBars account={account} now={now} showAge />
+      </ListCard>
     </section>
   );
 }
@@ -166,6 +186,7 @@ export default function NativeAccountDetail({
           refresh={refresh}
         />
       )}
+      {account && <PlanLimitsGroup accountId={account.id} />}
       {account?.provider && (
         <section className="accounts-detail-group">
           <p className="field-description">{connectionCopy.legacy}</p>

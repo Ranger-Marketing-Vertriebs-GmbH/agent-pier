@@ -1,0 +1,135 @@
+/* An account's plan limits (docs/system-status.md#plan-limits). Every line, a limit, a
+   notice or (stacked) an account's name, is equally high, so the start page's skeleton
+   takes the same room as the loaded card. Stacked: name above its bars, each bar below
+   its label. From 1151px on the start page's card shows one row per limit. */
+.plan-limit-rows,
+.plan-limits-accounts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-limits-card:focus-visible {
+  outline: var(--focus-ring);
+}
+/* The age beside the button, or below the title where that has no room. */
+.plan-limits-heading {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--space-3);
+}
+.plan-limits-card > .plan-limits-account,
+.plan-limits-accounts {
+  margin-top: 8px;
+}
+.plan-limits-account + .plan-limits-account {
+  box-shadow: 0 -1px 0 var(--divider-soft);
+}
+.plan-limits-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--touch-target);
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+.plan-limits-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+a.plan-limits-name:hover {
+  text-decoration: underline;
+}
+.plan-limit-row {
+  display: grid;
+  grid-template:
+    "label note note" auto
+    "bar bar percent" auto / minmax(0, 1fr) auto 3.2em;
+  align-content: center;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 44px;
+  font-size: var(--font-size-sm);
+}
+.plan-limit-label {
+  grid-area: label;
+  overflow-wrap: anywhere;
+  color: var(--text-row);
+}
+.plan-limit-note {
+  grid-area: note;
+  color: var(--text-meta);
+  text-align: right;
+}
+.plan-limit-row strong {
+  grid-area: percent;
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.plan-limit-bar {
+  grid-area: bar;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--divider);
+}
+.plan-limit-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--status-ok);
+}
+.plan-limit-row.is-warn .plan-limit-bar i {
+  background: var(--warning);
+}
+.plan-limit-row.is-warn strong {
+  color: var(--warning);
+}
+.plan-limit-row.is-error .plan-limit-bar i {
+  background: var(--status-error);
+}
+.plan-limit-row.is-error strong {
+  color: var(--error-text);
+}
+.plan-limit-notice {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-meta);
+  font-size: var(--font-size-sm);
+}
+.plan-limit-notice.is-warn {
+  color: var(--warning);
+}
+/* In an account's detail. */
+.list-card > .plan-limit-rows {
+  padding: 4px 14px;
+  background: var(--panel);
+}
+@media (min-width: 1151px) {
+  .plan-limits-card .plan-limits-account {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    column-gap: 20px;
+  }
+  .plan-limits-card .plan-limits-name {
+    height: 32px;
+  }
+  .plan-limits-card .plan-limit-row {
+    grid-template: "label bar percent note" auto / 128px minmax(0, 1fr) 3.2em 190px;
+    column-gap: 12px;
+    min-height: 32px;
+  }
+  .plan-limits-card .plan-limit-note {
+    text-align: left;
+  }
+  .plan-limits-card .plan-limit-notice {
+    min-height: 32px;
+  }
+}
