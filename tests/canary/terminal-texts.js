@@ -1,4 +1,4 @@
-// Fixed texts AgentPier waits for on a CLI's screen, each with the parser that needs
+// Fixed texts AgentPier waits for on a CLI's screen or in its answers, each with the parser that needs
 // it. The CLI canary searches every release's binary for them; a unit test fails once
 // a text leaves the matching code there. No text is listed that the CLI may lose without
 // harm, or that is so general that it stays in a binary whose screen changed. A text is listed only when the binaries of minVersion and
@@ -9,9 +9,11 @@ const claudeStartup = "server/features/requests/claude-startup-prompts.js";
 const claudeTrust = "server/features/requests/claude-folder-trust.js";
 const claudeComposer = "server/features/sessions/claude-composer.js";
 const claudeLimits = "server/features/clis/claude/limit-notices.js";
+const claudePlan = "server/features/clis/claude/plan-limits.js";
 const codexTui = "server/features/clis/codex/tui.js";
 const codexHooks = "server/features/requests/codex-hook-trust.js";
 const codexBrowser = "server/features/requests/codex-hook-browser.js";
+const codexPlan = "server/features/clis/codex/plan-limits.js";
 const openCodeTui = "server/features/clis/opencode/tui.js";
 
 const of = (parser, ...texts) => texts.map((text) => ({ text, parser }));
@@ -35,10 +37,14 @@ export const terminalTexts = {
     ...of("server/features/requests/claude-added-folder.js", "Adding a new directory:"),
     // Usage limit notices.
     ...of(claudeLimits, "used your included"),
+    // What `/usage` says to an account with a subscription. Its rows are assembled.
+    ...of(claudePlan, "You are currently using your subscription"),
     // The transcript row that ends an interrupted turn.
     ...of("server/features/sessions/claude-interrupt.js", "[Request interrupted by user"),
   ],
   codex: [
+    // `codex login status` of an account that has plan limits.
+    ...of(codexPlan, "Logged in using ChatGPT"),
     ...of(codexTui, "Reasoning Level for", "Advanced Reasoning"),
     ...of(
       codexTui,

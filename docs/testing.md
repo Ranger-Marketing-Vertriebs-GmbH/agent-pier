@@ -135,8 +135,9 @@ The Shell lifecycle test launches a local shell with the fixture's empty home. I
 ## Matrix interpretation and remaining gaps
 
 The opt-in tests below that start an installed Claude Code, Codex or OpenCode run by hand
-with the switches shown, and daily against the newest releases in the
-[CLI canary](#cli-canary).
+with the switches shown. The [CLI canary](#cli-canary) runs those listed in
+`scripts/cli-canary/targets.mjs` daily against the newest releases. A test that needs a
+signed-in account, such as the one for plan limits, is not among them.
 
 The installed Codex reload compatibility test is opt-in:
 
@@ -167,7 +168,8 @@ AGENTPIER_CLI_HOOK_CONTRACT=1 node --test tests/integration/claude-plan-approval
 ```
 
 Reading plan limits is checked against the installed CLIs with the signed-in account of
-the shell that runs the test, so only the owner of that account runs it. It takes no
+the shell that runs the test, so only the owner of that account runs it, never the CLI
+canary, which only looks for the fixed texts of these answers in the binaries. It takes no
 model turn:
 
 ```sh
