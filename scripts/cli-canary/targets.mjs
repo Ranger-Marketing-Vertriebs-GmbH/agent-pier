@@ -95,6 +95,18 @@ const allowedSkips = {
   ],
 };
 
+// What a runner must allow beyond tmux and nono, as a command that ends with 0 there.
+// Without it the tests fail for the runner's sake, so the check stops before them.
+const prerequisites = {
+  codex: [
+    {
+      system: "linux",
+      command: ["/usr/bin/unshare", "--user", "--map-root-user", "/bin/true"],
+      reason: "Codex runs commands in bubblewrap, which needs user namespaces",
+    },
+  ],
+};
+
 /** The check list of one CLI, a copy the caller may change. */
 export function target(cli) {
   const { name, npmPackage, minVersion } = cliDefinition(cli);
@@ -103,7 +115,11 @@ export function target(cli) {
     name,
     npmPackage,
     minVersion,
-    ...structuredClone({ files: files[cli], allowedSkips: allowedSkips[cli] }),
+    ...structuredClone({
+      files: files[cli],
+      allowedSkips: allowedSkips[cli],
+      prerequisites: prerequisites[cli] ?? [],
+    }),
   };
 }
 

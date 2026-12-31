@@ -155,6 +155,19 @@ for (const cli of CLIS) {
   });
 }
 
+test("what a runner must allow is named for one system, with a reason", () => {
+  for (const cli of CLIS)
+    for (const { system, command, reason } of target(cli).prerequisites) {
+      assert.ok(SYSTEMS.includes(system));
+      assert.match(command[0], /^\//);
+      assert.ok(reason.length > 20);
+    }
+  assert.deepEqual(
+    target("codex").prerequisites.map(({ system }) => system),
+    ["linux"],
+  );
+});
+
 test("a caller cannot change the lists", () => {
   target("codex").files.length = 0;
   target("codex").allowedSkips[0].systems.length = 0;
