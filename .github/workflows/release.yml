@@ -16,6 +16,9 @@ jobs:
     uses: ./.github/workflows/full.yml
     with:
       no-caches: true
+      # Not published with less tested because a download failed: such a contract is
+      # tried again and then fails the run.
+      require-contracts: true
   installer:
     needs: full
     runs-on: macos-15

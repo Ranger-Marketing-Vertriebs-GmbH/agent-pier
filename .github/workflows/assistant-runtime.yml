@@ -19,6 +19,10 @@ on:
         description: Restore and save no cache (release.yml sets it)
         type: boolean
         default: false
+      require-contracts:
+        description: Fail when a contract's files cannot be downloaded (release.yml sets it)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/assistant-runtime.yml"
@@ -30,6 +34,7 @@ on:
       - "server/lib/storage.js"
       - "scripts/*assistant*.mjs"
       - "scripts/*hermes*.mjs"
+      - "scripts/contract-asset-retry.mjs"
       - "scripts/affected/version-only.mjs"
       - "tests/**/*hermes*"
       - "scripts/assistant-contract-shards.json"
@@ -113,7 +118,9 @@ jobs:
     name: Native contracts (${{ matrix.runner }}) shard ${{ matrix.shard }}/6
     needs: plan
     if: needs.plan.outputs.relevant == 'true'
-    timeout-minutes: ${{ startsWith(matrix.runner, 'macos') && 45 || 30 }}
+    # In a release run the embedding assets may wait 9 minutes for their hosts, and
+    # the runtime comes from no cache.
+    timeout-minutes: ${{ startsWith(matrix.runner, 'macos') && 45 || inputs.require-contracts && 50 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -185,18 +192,20 @@ jobs:
           --env-file "$GITHUB_ENV"
       # With a cache hit this fetches nothing. Without one it downloads the server
       # from GitHub and the model from Hugging Face. When they cannot be fetched, a
-      # pull request that changes semantic memory search fails here; every other run
-      # (another pull request, nightly, release) gets a warning annotation and runs
-      # its contracts without this one (scripts/assistant-embedding-assets.mjs).
+      # pull request that changes semantic memory search fails here, and so does a
+      # release run after three more tries; every other run (another pull request,
+      # nightly) gets a warning annotation and runs its contracts without this one
+      # (scripts/assistant-embedding-assets.mjs).
       - name: Fetch the pinned embedding server and model
         id: assets
         if: steps.semantic.outputs.run == 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REQUIRED: ${{ inputs.require-contracts && '1' || '' }}
         run: >-
           node scripts/assistant-embedding-assets.mjs
           --root "$RUNNER_TEMP/agentpier-assistant-contracts/assistants"
-          --base "$BASE_SHA"
+          --base "$BASE_SHA" ${REQUIRED:+--required}
       # The compiled web tools contract drives the runner's preinstalled Google Chrome
       # headless, with its own profile in the test's temporary data directory. A
       # runner without Chrome fails here instead of skipping the browser checks.

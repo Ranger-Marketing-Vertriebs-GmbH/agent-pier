@@ -28,6 +28,7 @@ test("only a pull request that changes the feature fails on a fetch failure", ()
     "tests/integration/assistant-semantic-memory-contract.test.js",
     "web/features/assistants/hub/SemanticMemoryGroup.jsx",
     "scripts/assistant-embedding-assets.mjs",
+    "scripts/contract-asset-retry.mjs",
     "scripts/assistant-contract-shards.json",
     ".github/workflows/assistant-runtime.yml",
   ])
@@ -40,9 +41,48 @@ test("only a pull request that changes the feature fails on a fetch failure", ()
   assert.equal(fatal([]), false);
   // Changes that cannot be read count as a change of the feature.
   assert.equal(fatal(null), true);
-  // Nightly, release and on demand have no base: the contract is left out, visibly.
+  // Nightly and on demand have no base: the contract is left out, visibly.
   assert.equal(fatal(null, ""), false);
   assert.equal(fatal(["scripts/assistant-embedding-assets.mjs"], ""), false);
+  // A release run requires the contract.
+  assert.equal(fetchFailureIsFatal({ base: "", changed: null, required: true }), true);
+});
+
+test("a release run tries a failed download again and then fails", async () => {
+  const run = async (codes, required = true) => {
+    const lines = [];
+    const waits = [];
+    let calls = 0;
+    const result = await fetchEmbeddingAssets(
+      { root: "/r", required },
+      {
+        ensureServer: async () => {},
+        ensureModel: async () => {
+          const code = codes[calls++];
+          if (code) throw Object.assign(Error("/a/path"), { code });
+        },
+        wait: async (ms) => waits.push(ms / 60_000),
+        log: (line) => lines.push(line),
+      },
+    );
+    return { result, calls, waits, lines };
+  };
+  const down = "EMBEDDING_DOWNLOAD_FAILED";
+  const healed = await run([down, "EMBEDDING_DOWNLOAD_STALLED"]);
+  assert.deepEqual([healed.result, healed.waits], [{ available: true }, [1, 3]]);
+  const gone = await run([down, down, down, down]);
+  assert.deepEqual(gone.result, { available: false, fatal: true, code: down });
+  assert.deepEqual(gone.waits, [1, 3, 5]);
+  assert.match(
+    gone.lines.at(-1),
+    /^::error title=Embedding assets unavailable::.*release run/,
+  );
+  assert.doesNotMatch(gone.lines.join(), /pull request|\/a\/path/);
+  const wrong = await run(["EMBEDDING_CHECKSUM_MISMATCH"]);
+  assert.deepEqual([wrong.result.fatal, wrong.calls, wrong.waits], [true, 1, []]);
+  const nightly = await run([down], false);
+  assert.deepEqual([nightly.result.fatal, nightly.calls], [false, 1]);
+  assert.match(nightly.lines[0], /^::warning /);
 });
 
 test("the assets are fetched once; a failure is an annotation with its stable code", async () => {

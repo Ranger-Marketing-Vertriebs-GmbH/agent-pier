@@ -552,7 +552,10 @@ AgentPier runs devices at the same time. `.github/workflows/android-devices.yml`
 the contract on a Linux x64 runner for pull requests that touch
 `server/features/devices/`, nightly and before a release through `full.yml`, and on
 demand; there `AGENTPIER_ANDROID_CONTRACT_REQUIRED=1` turns a missing prerequisite into
-a failure, and the installed SDK is cached by its pins.
+a failure. The installed SDK is cached by its pins, except in a release run, which
+downloads it. When it cannot be downloaded, the contract is left out with a warning;
+a pull request that changes the feature fails instead, and so does a release run after
+three more tries.
 
 A second native contract checks a device bridge's iOS Simulators against the real Xcode
 and the pinned WebDriverAgent runner (downloaded from GitHub): it boots a simulator,
@@ -740,7 +743,7 @@ The assistant runtime workflow runs its Linux jobs on pull requests that touch i
 
 Each Chromium shard of `Verify` gets its own spec list from the `select tests` job, and every shard job runs its list in two parallel Playwright processes, each with its own test server port (4741, 4742), temporary data and `test-results/process-<n>` output directory; with two processes every log line starts with `[p1]` or `[p2]`, and the job fails when either process fails. WebKit shards and the nightly Chromium shards compute their lists the same way. `scripts/browser-shards.mjs` assigns specs longest-first to the lightest shard by the seconds recorded in `scripts/browser-shard-timings.json`; a spec without a measurement weighs the median, and without the file every process falls back to Playwright's `--shard`. A pull request plans one shard per about 600 recorded seconds, at most four.
 
-Every browser shard job (`.github/actions/browser-shard/action.yml`) restores the newest cached set of the browser's Ubuntu system packages and hands them to apt before `playwright install-deps`, so apt downloads only the packages that changed since. Right after the install, a changed set is saved under a key named after its file list, so a later failing or cancelled spec run does not lose it. The Ubuntu mirror has trickled the 117 MB of WebKit packages for longer than a shard's time limit. A release run uses neither this cache nor any other ([release channels](release-channels.md#publishing)), so there a slow mirror can cost a shard; start the failed job again.
+Every browser shard job (`.github/actions/browser-shard/action.yml`) restores the newest cached set of the browser's Ubuntu system packages and hands them to apt before `playwright install-deps`, so apt downloads only the packages that changed since. Right after the install, a changed set is saved under a key named after its file list, so a later failing or cancelled spec run does not lose it. The Ubuntu mirror has trickled the 117 MB of WebKit packages for longer than a shard's time limit. A release run uses neither this cache nor any other ([release channels](release-channels.md#publishing)), so there the shards get 20 minutes more for a slow mirror.
 
 Refresh the timings when shards drift apart, for example after many new specs. The command reads the logs of the latest successful merge-queue and nightly runs through the GitHub CLI and keeps each spec's median:
 
@@ -772,7 +775,7 @@ There is at most one open issue per CLI, written by `github-actions[bot]` with t
 - It is opened when at least one system has a finding, and names the version and per system the failed tests with how they fare with `minVersion`, the missing texts with the parser that needs each, or that the release does not start there.
 - Its text is updated with every daily run that checked at least one system. A comment is added only when a newer version fails too or when the findings change.
 - When only one system was checked, the other one keeps its last findings, marked with the version and run they come from. When none was checked, the issue stays as it is. When a checked system finds nothing and the other was not checked, the text says so.
-- It is closed with a comment once both systems pass in the same run. A closed issue is never reopened; the next finding opens a new one.
+- It is closed with a comment once both systems pass in the same run. A closed issue is never reopened; the next finding opens a new one. That includes an earlier failed run started again after the issue was closed: the next daily run closes the new issue.
 - A run that checked an older release than the one the issue names, such as an earlier run started again, leaves the issue alone. If a CLI's maker withdraws a release and npm's `latest` goes back to an older one, close the issue by hand.
 - A second open issue of a CLI is closed with a pointer to the older one, or together with it when both systems pass.
 

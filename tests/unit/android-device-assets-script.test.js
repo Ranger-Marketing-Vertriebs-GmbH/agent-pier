@@ -28,6 +28,7 @@ const featureFiles = [
   "server/features/tools/pinned-download.js",
   "server/features/tools/zip-unpack.js",
   "scripts/android-device-assets.mjs",
+  "scripts/contract-asset-retry.mjs",
   "tests/integration/android-devices-contract.test.js",
   ".github/workflows/android-devices.yml",
 ];
@@ -39,9 +40,59 @@ test("only a pull request that changes the feature fails on a fetch failure", ()
   assert.equal(fatal([]), false);
   // Changes that cannot be read count as a change of the feature.
   assert.equal(fatal(null), true);
-  // Nightly, release and on demand have no base: the contract is left out, visibly.
+  // Nightly and on demand have no base: the contract is left out, visibly.
   assert.equal(fatal(null, ""), false);
   assert.equal(fatal(["scripts/android-device-assets.mjs"], ""), false);
+  // A release run requires the contract.
+  assert.equal(fetchFailureIsFatal({ base: "", changed: null, required: true }), true);
+});
+
+test("a release run tries a failed download again and then fails", async () => {
+  const run = async (codes, required = true) => {
+    const lines = [];
+    const waits = [];
+    let calls = 0;
+    const result = await fetchDeviceAssets(
+      { root: "/r", required },
+      {
+        ensure: async () => {
+          const code = codes[calls++];
+          if (code) throw Object.assign(Error("/a/path"), { code });
+        },
+        wait: async (ms) => waits.push(ms / 60_000),
+        log: (line) => lines.push(line),
+        host: { platform: "linux", arch: "x64" },
+      },
+    );
+    return { result, calls, waits, lines };
+  };
+  const down = "DEVICES_DOWNLOAD_FAILED";
+  const stalled = "DEVICES_DOWNLOAD_STALLED";
+
+  const healed = await run([down, stalled]);
+  assert.deepEqual(healed.result, { available: true });
+  assert.deepEqual(healed.waits, [1, 3]);
+  assert.doesNotMatch(healed.lines.join(), /::error|\/a\/path/);
+
+  const gone = await run([down, down, stalled, down]);
+  assert.deepEqual(gone.result, { available: false, fatal: true, code: down });
+  assert.deepEqual([gone.calls, gone.waits], [4, [1, 3, 5]]);
+  assert.match(
+    gone.lines.at(-1),
+    /^::error title=Android SDK unavailable::.*release run/,
+  );
+  assert.doesNotMatch(gone.lines.at(-1), /pull request/);
+
+  // What a pause does not heal.
+  for (const code of ["DEVICES_CHECKSUM_MISMATCH", "DEVICES_DISK_SPACE"]) {
+    const { result, calls, waits } = await run([code]);
+    assert.deepEqual([result.fatal, result.code, calls, waits], [true, code, 1, []]);
+  }
+
+  // Nightly: a warning at once.
+  const nightly = await run([down], false);
+  assert.deepEqual([nightly.result.fatal, nightly.calls, nightly.waits], [false, 1, []]);
+  assert.match(nightly.lines[0], /^::warning /);
 });
 
 test("a failed installation is an annotation with its stable code", async () => {

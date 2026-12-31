@@ -7466,7 +7466,7 @@ The `Assistant runtime` workflow runs the opt-in native contracts in a
 on demand and before a release also macOS arm64 and Ubuntu arm64). Each runner
 splits the contracts into six balanced shards with
 `scripts/assistant-contract-shards.mjs`, whose JSON file lists every contract and
-its recorded duration; a shard may take 30 minutes on Linux and 45 on macOS. Each shard provisions the pinned runtime with
+its recorded duration; a shard may take 30 minutes on Linux (50 in a release run, which uses no cache) and 45 on macOS. Each shard provisions the pinned runtime with
 `scripts/provision-assistant-contracts.mjs`, uses simulated model endpoints, accounts
 and channels, needs no secrets, and fails if any contract skips. It also points the
 compiled web tools contract at the runner's preinstalled Google Chrome and fails
