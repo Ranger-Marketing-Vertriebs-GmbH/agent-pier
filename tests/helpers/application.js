@@ -95,6 +95,8 @@ export async function applicationFixture(t, overrides = {}) {
   }
   // Fixtures never ask a release channel on their own; a test may switch it on.
   configuration.updateCheck ??= false;
+  // Nor ask the developer's own CLIs for their plan limits.
+  configuration.planLimits ??= false;
   configuration.tailscaleRun ??= refuseTailscale;
   configuration.keychainRun ??= refuseKeychain;
   configuration.deviceBridges = {

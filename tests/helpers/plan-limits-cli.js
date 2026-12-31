@@ -1,0 +1,96 @@
+// A fake `claude` and `codex` for the plan limits: answers the sign-in status and the
+// limits of each account from a file, and logs every run.
+import fs from "node:fs/promises";
+import path from "node:path";
+
+/** What the fake knows about its owner; nothing of it may leave the driver. */
+export const PRIVATE = ["owner@example.invalid", "provider-account-7f3a", "raw-cli-text"];
+
+const source = (directory, dataDir) => `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const directory = ${JSON.stringify(directory)};
+const profiles = ${JSON.stringify(path.join(dataDir, "profiles") + path.sep)};
+const args = process.argv.slice(2);
+const codex = path.basename(process.argv[1]) === "codex";
+const home = (codex ? process.env.CODEX_HOME : process.env.CLAUDE_CONFIG_DIR) || "";
+const id = home.startsWith(profiles)
+  ? home.slice(profiles.length).split(path.sep)[0]
+  : codex ? "local-codex" : "local-claude";
+const kind = args.includes("status") ? "status" : args.includes("/usage") || args.includes("app-server") ? "limits" : "other";
+const log = (event) =>
+  fs.appendFileSync(path.join(directory, "log"), JSON.stringify({
+    event, id, kind, pid: process.pid, args, cwd: process.cwd(), files: fs.readdirSync("."),
+  }) + "\\n");
+let plan = { signedIn: false };
+try { plan = JSON.parse(fs.readFileSync(path.join(directory, id + ".json"), "utf8")); } catch {}
+if (kind === "status") {
+  if (codex) console.error(plan.signedIn ? "Logged in using ChatGPT" : "Not logged in");
+  else console.log(JSON.stringify({ loggedIn: plan.signedIn, email: ${JSON.stringify(PRIVATE[0])} }));
+  process.exitCode = plan.signedIn ? 0 : 1;
+} else if (kind === "limits") {
+  log("start");
+  const [email, account, raw] = ${JSON.stringify(PRIVATE)};
+  const finish = (answer) => setTimeout(() => {
+    if (plan.fail) { console.error(raw, email); process.exit(1); }
+    log("end");
+    answer();
+  }, plan.delay || 0);
+  if (plan.hang) setInterval(() => {}, 1000);
+  else if (!codex)
+    finish(() => console.log(JSON.stringify({
+      is_error: false, session_id: account, result: [raw, email, plan.usage].join("\\n"),
+    })));
+  else
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id: request, method } = JSON.parse(line);
+      const send = (result) => console.log(JSON.stringify({ id: request, result }));
+      if (method === "initialize") send({ userAgent: raw });
+      if (method === "account/rateLimits/read")
+        finish(() => send({
+          accountId: account, email,
+          rateLimitsByLimitId: { codex: { limitId: "codex", primary: plan.primary, credits: { balance: raw } } },
+        }));
+    });
+}
+`;
+
+/** Installs both fakes below `root`; `plan(id, value)` sets an account's answers. */
+export async function planLimitsCli(root, dataDir) {
+  const directory = path.join(root, "plan-cli");
+  await fs.mkdir(directory, { recursive: true });
+  for (const name of ["claude", "codex"])
+    await fs.writeFile(path.join(directory, name), source(directory, dataDir), {
+      mode: 0o700,
+    });
+  const runs = async () =>
+    (await fs.readFile(path.join(directory, "log"), "utf8").catch(() => ""))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  return {
+    tools: () =>
+      ["claude", "codex"].map((id) => ({
+        id,
+        installed: true,
+        path: path.join(directory, id),
+      })),
+    plan: (id, value) =>
+      fs.writeFile(
+        path.join(directory, `${id}.json`),
+        JSON.stringify({ signedIn: true, ...value }),
+      ),
+    runs,
+    /** Resolves with the start of the `count`th limits run of `id`. */
+    async started(id, count = 1) {
+      for (let attempt = 0; attempt < 1000; attempt++) {
+        const starts = (await runs()).filter(
+          (run) => run.event === "start" && run.id === id,
+        );
+        if (starts.length >= count) return starts[count - 1];
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`The fake CLI did not start for ${id}`);
+    },
+  };
+}

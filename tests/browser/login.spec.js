@@ -13,7 +13,12 @@ test("first user setup, reload, logout and login protect the complete workspace"
   browserName,
 }) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-login-browser-"));
-  const application = await createApplication({ dataDir: root, home: root, port: 0 });
+  const application = await createApplication({
+    dataDir: root,
+    home: root,
+    port: 0,
+    planLimits: false,
+  });
   await new Promise((resolve) => application.server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${application.server.address().port}`;
   try {
@@ -140,7 +145,12 @@ test.describe("English login failures", () => {
     browserName,
   }) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-login-errors-"));
-    const application = await createApplication({ dataDir: root, home: root, port: 0 });
+    const application = await createApplication({
+      dataDir: root,
+      home: root,
+      port: 0,
+      planLimits: false,
+    });
     await application.login.setup({ username: "owner", password: "disposable-password" });
     await new Promise((resolve) => application.server.listen(0, "127.0.0.1", resolve));
     const url = `http://127.0.0.1:${application.server.address().port}`;

@@ -61,6 +61,7 @@ test("npm run dev on a leased block serves on its second port and reaches the ba
       dataDir: path.join(dir, `data-${attempt}`),
       home,
       port: base,
+      planLimits: false,
       remoteUrl: null,
       ownerLogin: null,
       devOrigins: devOrigins(process.env),

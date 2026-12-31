@@ -11,7 +11,12 @@ import { createApplication } from "../../server/app.js";
 let application, dir, url, token;
 test.beforeAll(async () => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-browser-")));
-  application = await createApplication({ dataDir: dir, home: dir, port: 0 });
+  application = await createApplication({
+    dataDir: dir,
+    home: dir,
+    port: 0,
+    planLimits: false,
+  });
   await new Promise((r) => application.server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${application.server.address().port}`;
   token = await application.login.setup({
@@ -136,7 +141,12 @@ test("browser reconnects after HTTP service restart while CLI memory remains ali
   const closing = Date.now();
   await application.close();
   expect(Date.now() - closing).toBeLessThan(10000);
-  application = await createApplication({ dataDir: dir, home: dir, port });
+  application = await createApplication({
+    dataDir: dir,
+    home: dir,
+    port,
+    planLimits: false,
+  });
   await new Promise((r) => application.server.listen(port, "127.0.0.1", r));
   await expect(page.getByText("Verbunden", { exact: true })).toBeVisible({
     timeout: 15000,

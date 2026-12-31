@@ -75,6 +75,10 @@ import {
   accountAuthTopic,
   followAccountWrites,
 } from "../features/accounts/live-auth-topics.js";
+import {
+  accountLimitsTopic,
+  followLimitAccounts,
+} from "../features/accounts/plan-limits-topic.js";
 import { projectGroupsChangedTopic } from "../features/projects/live-topics.js";
 import {
   pipelineReviewTopic,
@@ -185,6 +189,9 @@ export function createLiveHub(services, options = {}) {
   hub.define(openCodeCopiesTopic(services));
   hub.define(heldExtensionsTopic(services));
   followAccountWrites(services, hub);
+  hub.define(accountLimitsTopic(services));
+  // After followAccountWrites, which drops the cached sign-in states first.
+  followLimitAccounts(services, hub);
   // A restricted user's own topics, each scoped to her (route-access.js userTopics).
   for (const topic of meTopics(services)) hub.define(topic);
   // Topics whose value depends on owner privacy start over on every privacy change,

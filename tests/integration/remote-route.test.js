@@ -51,6 +51,7 @@ async function fixture(t, network = { enabled: false, bind: "0.0.0.0", hosts: []
     dataDir,
     home,
     port: 0,
+    planLimits: false,
     remoteUrl: "https://host.example.ts.net:8443",
     ownerLogin: "owner@example.com",
     devOrigins: [],
