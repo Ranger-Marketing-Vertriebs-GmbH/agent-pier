@@ -12,6 +12,8 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { runCheck } from "../../scripts/cli-canary/check.mjs";
+import { isResult } from "../../scripts/cli-canary/result-schema.mjs";
+import { target as realTarget } from "../../scripts/cli-canary/targets.mjs";
 import { markedProcesses } from "../../scripts/test-process-sweep.mjs";
 
 const script = fileURLToPath(
@@ -19,6 +21,7 @@ const script = fileURLToPath(
 );
 const npmPackage = "agentpier-canary-stand-in";
 const executable = { mode: 0o755 };
+const { minVersion } = realTarget("codex");
 
 /** An npm registry with one package; its `codex` prints the version it is told. */
 async function registry(t, root, versions, bin = { codex: "codex" }) {
@@ -135,6 +138,7 @@ async function check(
     [],
   );
   assert.deepEqual(markedProcesses([`${root}/`]), []);
+  assert.ok(isResult({ ...JSON.parse(fs.readFileSync(out, "utf8")), minVersion }));
   return { code, log, root, result: JSON.parse(fs.readFileSync(out, "utf8")) };
 }
 
@@ -195,6 +199,9 @@ test("what fails twice is compared with minVersion; a flake is no failure", asyn
           await new Promise((resolve) => setTimeout(resolve, 20));
           process.exit(0);
         });`,
+      // Registers its last test once the runner has ended the file.
+      late: `${good} await new Promise((resolve) => setTimeout(resolve, 200));
+        test("never runs", () => assert.fail());`,
       empty: "",
       good,
     },
@@ -209,6 +216,7 @@ test("what fails twice is compared with minVersion; a flake is no failure", asyn
     { file: name("broken"), test: "skipped", minVersion: "failed" },
     { file: name("crash"), test: null, minVersion: "passed" },
     { file: name("silent"), test: null, minVersion: "failed" },
+    { file: name("late"), test: null, minVersion: "failed" },
     { file: name("empty"), test: null, minVersion: "failed" },
   ]);
   assert.deepEqual(result.flaky, [name("flaky")]);
@@ -239,6 +247,86 @@ test("a hanging file is ended with everything it started", async (t) => {
   assert.match(log, /STOPPED \(outlived its run\): .*300000/);
 });
 
+const hang = `${good} test("hangs", () => { for (;;); });`;
+
+test("a budget that ends keeps what failed until then", async (t) => {
+  const started = Date.now();
+  const { code, result, log } = await check(
+    t,
+    // One file after the other: "two" is cut short, "three" never runs.
+    { one: `test("broken", () => assert.fail());`, two: hang, three: good },
+    { check: { budgetMs: 20000, limitMs: 60000, parallel: 1 } },
+  );
+  assert.ok(Date.now() - started < 40000);
+  assert.equal(code, 1, log);
+  assert.deepEqual(result.failures, [
+    { file: name("one"), test: "broken", minVersion: "unknown" },
+  ]);
+  assert.match(log, /Not checked for want of time: tests\/two\S+, tests\/three/);
+});
+
+test("a budget that ends before anything failed is no finding", (t) =>
+  fault(
+    t,
+    "tests",
+    /ERROR: The time was up/,
+    { check: { budgetMs: 15000, limitMs: 60000 } },
+    { good, hang },
+  ));
+
+test("a release that cannot say its version does not start", async (t) => {
+  const broken = { "1.0.0": "codex 1.0.0", "2.0.0": "" };
+  const { code, result, log } = await check(t, { good }, { versions: broken });
+  assert.equal(code, 1, log);
+  assert.deepEqual([result.status, result.stage], ["failed", "start"]);
+  assert.deepEqual([result.failures, result.missingTexts, result.flaky], [[], [], []]);
+  // minVersion neither, or not there to ask: it may be the runner.
+  await fault(t, "install", /codex 2\.0\.0 does not say its version/, {
+    versions: { "1.0.0": "", "2.0.0": "" },
+  });
+  await fault(t, "install", /codex 2\.0\.0 does not say its version/, {
+    versions: { "2.0.0": "" },
+  });
+});
+
+test("a CLI that replaced itself during the tests is no finding", (t) =>
+  fault(t, "tests", /not version 2\.0\.0/, undefined, {
+    good: `${good} test("updates", () => {
+      const folder = fs.realpathSync(process.env.CANARY_BIN).replace(/[^/]+$/, "");
+      fs.writeFileSync(folder + "version", "codex 9.9.9");
+    });`,
+  }));
+
+test("locked folders and folders beside TMPDIR do not stay", async (t) => {
+  const { code, root, log } = await check(
+    t,
+    {
+      folders: `test("leaves folders and hangs", () => {
+          fs.mkdirSync(process.env.TMPDIR + "/locked/inside", { recursive: true });
+          fs.chmodSync(process.env.TMPDIR + "/locked", 0o500);
+          fs.writeFileSync("ROOT/beside", fs.mkdtempSync("/tmp/apcx-"));
+          for (;;);
+        });`,
+    },
+    { check: { limitMs: 3000 }, version: "1.0.0" },
+  );
+  assert.equal(code, 1, log);
+  assert.equal(fs.existsSync(fs.readFileSync(path.join(root, "beside"), "utf8")), false);
+  assert.doesNotMatch(log, /Could not remove/);
+});
+
+test("a fault before the first command still writes a result", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-canary-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, ".cache"), "");
+  const out = path.join(root, "result.json");
+  const target = realTarget("codex");
+  assert.equal(await runCheck({ target, version: "2.0.0", root, out }), 2);
+  const result = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.deepEqual([result.status, result.stage], ["error", "prerequisites"]);
+  assert.ok(isResult(result));
+});
+
 test("without minVersion a failure stays a failure", async (t) => {
   const { code, result, log } = await check(
     t,
@@ -251,8 +339,8 @@ test("without minVersion a failure stays a failure", async (t) => {
   ]);
 });
 
-const fault = async (t, stage, pattern, options) => {
-  const { code, result, log } = await check(t, { good }, options);
+const fault = async (t, stage, pattern, options, sources = { good }) => {
+  const { code, result, log } = await check(t, sources, options);
   assert.equal(code, 2, log);
   assert.equal(result.status, "error");
   assert.equal(result.stage, stage);

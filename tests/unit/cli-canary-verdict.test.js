@@ -7,12 +7,13 @@ const allowedSkips = [
   { file, test: "macOS only", systems: ["linux"], reason: "a reason that holds" },
 ];
 const end = { end: true };
+const loaded = { loaded: true };
 const passed = (...path) => ({ result: "passed", path });
 const failed = (...path) => ({ result: "failed", path });
 const skipped = (reason, ...path) => ({ result: "skipped", reason, path });
 const verdict = (events, extra = {}) =>
   fileVerdict({
-    events: [...events, end],
+    events: [...events, end, loaded],
     exitCode: 0,
     file,
     cli: "claude",

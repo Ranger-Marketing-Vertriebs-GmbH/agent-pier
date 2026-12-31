@@ -1,4 +1,5 @@
-// Whether one test file passed against a CLI, from the lines of reporter.mjs. A file
+// Whether one test file passed against a CLI, from the lines of reporter.mjs and
+// file-watch.mjs. A file
 // passes only when its tests ran: a skip nobody allowed, no passed test, an early end
 // or a non-zero exit is a failure, or a CLI that is no longer found would look healthy.
 
@@ -34,6 +35,7 @@ export function fileVerdict({ events, exitCode, file, cli, system, allowedSkips 
     failed.length === 0 &&
     exitCode === 0 &&
     events.some((event) => event.end) &&
+    events.some((event) => event.loaded) &&
     passedTests(events).length > 0;
   return { ok, failed: unique(failed.map(title)) };
 }
