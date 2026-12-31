@@ -254,3 +254,20 @@ for (const tool of ["codex", "claude"]) {
     await assert.rejects(fs.access(path.join(f.target, f.relative)));
   });
 }
+
+test("claude: a copied conversation that starts in a worktree moves on to the next account", async (t) => {
+  const f = await fixture(t, "claude");
+  const row = {
+    type: "user",
+    sessionId: f.id,
+    cwd: path.join(f.root, ".claude", "worktrees", "feature"),
+    message: { role: "user", content: "Keep context" },
+    forkedFrom: { sessionId: "original", messageUuid: "row" },
+  };
+  const text = JSON.stringify(row) + "\n";
+  await fs.writeFile(f.file, text);
+  await (await f.prepare()).commit();
+  assert.equal(await fs.readFile(path.join(f.target, f.relative), "utf8"), text);
+  await fs.writeFile(f.file, JSON.stringify({ ...row, cwd: "/elsewhere" }) + "\n");
+  await assert.rejects(f.prepare(), transferError("identityMismatch"));
+});

@@ -78,8 +78,8 @@ export class ProviderHistory {
   claudeFile(session, id) {
     return claudeHistory.file(this, session, id);
   }
-  claudeMatches(records, session, id) {
-    return claudeHistory.matches(records, session, id);
+  claudeMatches(records, session, id, file) {
+    return claudeHistory.matches(records, session, id, file);
   }
   codex(session) {
     const env = this.environment(session);

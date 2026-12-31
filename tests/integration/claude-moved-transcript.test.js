@@ -83,3 +83,104 @@ test("transcripts of other projects or sessions are never adopted", async (t) =>
   f.write(other, "different-session", rows(f.cwd, "different-session", "Other"));
   await assert.rejects(f.history.read(f.session, "missing-session"), { status: 404 });
 });
+
+/**
+ * Claude Code copies a conversation into a new session id when another account
+ * continues it, or with /branch. The copied rows name the new session but keep the
+ * folder each was written in, and after a compaction the first of them may come from
+ * a worktree.
+ */
+const copied = (id, cwd, text) => ({
+  type: "user",
+  cwd,
+  sessionId: id,
+  uuid: `${id}-copied`,
+  message: { content: text },
+  forkedFrom: { sessionId: "original", messageUuid: `${id}-copied` },
+});
+const own = (id, cwd, text) => ({
+  type: "assistant",
+  cwd,
+  sessionId: id,
+  uuid: `${id}-own`,
+  message: {
+    id: `${id}-own`,
+    model: "claude-opus-5-5",
+    usage: { input_tokens: 10 },
+    content: [{ type: "text", text }],
+  },
+});
+const texts = (page) => page.messages.map((message) => message.text).join("\n");
+test("a copied conversation that starts in a worktree of the project is read", async (t) => {
+  for (const place of ["inside", "beside"]) {
+    const f = fixture(t);
+    const id = f.session.id;
+    const worktree =
+      place === "inside"
+        ? path.join(f.cwd, ".claude", "worktrees", "feature")
+        : path.join(f.root, "project-feature");
+    f.write(f.cwd, id, [
+      { type: "session-owner", sessionId: id },
+      copied(id, worktree, "Earlier"),
+      own(id, f.cwd, "Continued"),
+    ]);
+    assert.match(texts(await f.history.read(f.session, id)), /Earlier[^]*Continued/);
+    assert.match(texts(await f.history.readPage(f.session, id)), /Earlier[^]*Continued/);
+    const reload = await f.history.readReloadContext(f.session, id);
+    assert.equal(reload.observability.context.modelId, "claude-opus-5-5");
+    const listed = await f.history.list(f.session);
+    assert.deepEqual(
+      listed.map((choice) => choice.id),
+      [id],
+    );
+  }
+});
+test("a copied conversation is found in the folder of a worktree it moved to", async (t) => {
+  const f = fixture(t);
+  const id = f.session.id;
+  const worktree = path.join(f.cwd, ".claude", "worktrees", "feature");
+  f.write(worktree, id, [
+    copied(id, worktree, "Earlier"),
+    own(id, worktree, "Continued"),
+  ]);
+  assert.match(texts(await f.history.readPage(f.session, id)), /Continued/);
+});
+test("a copied conversation of another project or session is never adopted", async (t) => {
+  const f = fixture(t);
+  const id = f.session.id;
+  // A sibling whose name starts like the project is not inside it.
+  for (const other of [path.join(f.root, "elsewhere"), `${f.cwd}-other`]) {
+    const file = f.write(other, id, [
+      copied(id, other, "Foreign"),
+      own(id, other, "Own"),
+    ]);
+    await assert.rejects(f.history.read(f.session, id), { status: 409 });
+    await assert.rejects(f.history.readPage(f.session, id), { status: 409 });
+    await assert.rejects(f.history.readReloadContext(f.session, id), { status: 409 });
+    fs.rmSync(file);
+  }
+  f.write(f.cwd, id, [copied("another-session", f.cwd, "Foreign")]);
+  await assert.rejects(f.history.readPage(f.session, id), { status: 409 });
+});
+test("a copy of a project whose folder name Claude Code writes the same way is refused", async (t) => {
+  const f = fixture(t);
+  const id = f.session.id;
+  const long = "x".repeat(210 - f.root.length);
+  for (const [mine, other] of [
+    [path.join(f.root, "app-web"), path.join(f.root, "app", "web")],
+    // Long names are cut, so only their beginning is compared.
+    [path.join(f.root, long, "one"), path.join(f.root, long, "two")],
+  ]) {
+    const session = { ...f.session, cwd: mine };
+    const file = f.write(mine, id, [copied(id, other, "Foreign"), own(id, other, "Own")]);
+    await assert.rejects(f.history.readPage(session, id), { status: 409 });
+    assert.deepEqual(await f.history.list(session), []);
+    fs.rmSync(file);
+  }
+});
+test("a conversation that is no copy still needs the project as its first folder", async (t) => {
+  const f = fixture(t);
+  const id = f.session.id;
+  f.write(f.cwd, id, rows(path.join(f.cwd, "packages", "app"), id, "Nested"));
+  await assert.rejects(f.history.readPage(f.session, id), { status: 409 });
+});

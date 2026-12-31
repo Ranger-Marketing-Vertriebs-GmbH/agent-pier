@@ -1,6 +1,7 @@
 // Account transfer of one Claude Code conversation (see docs/coding-clis.md,
 // `transfer`). `fail(key)` throws the session transfer problem named `key`.
 import path from "node:path";
+import { isIdentityRow, ownsTranscript } from "../../chat/claude-transcript-project.js";
 
 export async function locate({ history, session, id }) {
   return { file: await history.claudeFile(session, id), historyMode: undefined };
@@ -16,15 +17,14 @@ export const companions = (relative, id) => [
   path.join("file-history", id),
 ];
 
-export function validator({ session, id, fail }) {
+export function validator({ session, id, file, fail }) {
   let meta;
   return {
     record(record) {
-      if (!meta && record.sessionId && record.cwd && !record.isSidechain) meta = record;
+      if (!meta && isIdentityRow(record)) meta = record;
     },
     finish() {
-      if ((meta?.id || meta?.sessionId) !== id || meta.cwd !== session.cwd)
-        throw fail("identityMismatch");
+      if (!ownsTranscript(meta, { session, id, file })) throw fail("identityMismatch");
     },
   };
 }

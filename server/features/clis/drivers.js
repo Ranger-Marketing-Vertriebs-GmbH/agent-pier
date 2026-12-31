@@ -267,7 +267,7 @@ const modelArgument = (launch, modelId) => {
  *   session transfer problem named `key`. locate({ history, session, id, fail }):
  *   { file, historyMode }, safePath(relative, file, id), destination(entry),
  *   companions(relative, id): extra optional paths to copy, and
- *   validator({ session, id, historyMode, fail }): { record(record), finish() }.
+ *   validator({ session, id, historyMode, file, fail }): { record(record), finish() }.
  */
 export function cliDriver(id) {
   const definition = cliDefinition(id);

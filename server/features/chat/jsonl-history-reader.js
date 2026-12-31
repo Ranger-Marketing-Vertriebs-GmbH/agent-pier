@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
+import { isIdentityRow } from "./claude-transcript-project.js";
 import { problem } from "../../lib/storage.js";
 import { serverMessages } from "../../lib/i18n/de.js";
 
@@ -119,7 +120,7 @@ export class JsonlHistoryReader {
       while ((end = pending.indexOf(10)) >= 0) {
         const record = parse(pending.subarray(0, end));
         pending = pending.subarray(end + 1);
-        if (record?.cwd && record.sessionId && !record.isSidechain) return record;
+        if (isIdentityRow(record)) return record;
       }
       if (position >= MAX_PAGE_BYTES)
         throw problem(serverMessages.chat.historyTooLarge, 413);

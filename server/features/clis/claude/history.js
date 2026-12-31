@@ -5,6 +5,7 @@ import { problem } from "../../../lib/storage.js";
 import { inside, providerId, readJsonLines } from "../../chat/history-files.js";
 import { normalizeClaude } from "../../chat/history-parsers.js";
 import { observeClaude } from "../../chat/claude-observability.js";
+import { isIdentityRow, ownsTranscript } from "../../chat/claude-transcript-project.js";
 import { readClaudePage } from "../../chat/claude-history-page.js";
 import { readClaudeReloadContext } from "../../chat/claude-reload-context.js";
 import { discoverClaude } from "../../chat/slash-discovery-claude.js";
@@ -77,9 +78,8 @@ export async function file(history, session, id) {
   throw problem(serverMessages.chat.sessionHistoryPending, 404);
 }
 
-export function matches(records, session, id) {
-  const metadata = records.find((r) => r?.cwd && r.sessionId && !r.isSidechain);
-  return metadata?.cwd === session.cwd && metadata.sessionId === id;
+export function matches(records, session, id, file) {
+  return ownsTranscript(records.find(isIdentityRow), { session, id, file });
 }
 
 export async function list(history, session) {
@@ -107,7 +107,7 @@ export async function list(history, session) {
           return [];
         }
       });
-      if (!history.claudeMatches(records, session, id)) continue;
+      if (!history.claudeMatches(records, session, id, file)) continue;
       const first = records.find(
         (r) => r?.type === "user" && typeof r.message?.content === "string" && !r.isMeta,
       )?.message.content;
@@ -125,9 +125,9 @@ export async function list(history, session) {
 export async function read(history, session, id) {
   const file = await history.claudeFile(session, id);
   const records = await readJsonLines(file);
-  if (!records.some((r) => r?.cwd && r.sessionId && !r.isSidechain))
+  if (!records.some(isIdentityRow))
     throw problem(serverMessages.chat.sessionHistoryBeingWritten, 404);
-  if (!history.claudeMatches(records, session, id))
+  if (!history.claudeMatches(records, session, id, file))
     throw problem(serverMessages.chat.sessionHistoryMismatch, 409);
   const observability = observeClaude(records);
   return {
