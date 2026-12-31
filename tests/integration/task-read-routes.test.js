@@ -285,6 +285,31 @@ test("an output with a second name, and one that is no file, are gone at once", 
   assert.ok(Date.now() - before < 2500, "the read waited for a writer");
 });
 
+test("a hard link that is gone again once the file is open is not read", async (t) => {
+  const f = await app(t, { shells: [shell(SHELL)] });
+  const target = path.join(f.root, "target.txt");
+  write(target, SECRET);
+  const file = shellFile(f);
+  f.outputs.set(SHELL, file);
+  fs.rmSync(file);
+  fs.linkSync(target, file);
+  // The opened file then has one name again: its real one.
+  const open = fs.promises.open;
+  t.after(() => (fs.promises.open = open));
+  for (const afterwards of [() => {}, () => fs.writeFileSync(file, "own")]) {
+    fs.promises.open = async (...args) => {
+      fs.promises.open = open;
+      const handle = await open(...args);
+      fs.rmSync(file);
+      afterwards();
+      return handle;
+    };
+    assert.equal((await f.get(output(SHELL))).body.gone, true);
+    fs.rmSync(file, { force: true });
+    fs.linkSync(target, file);
+  }
+});
+
 test("a folder swapped for a link after it was looked at is not followed", async (t) => {
   const f = await app(t, { shells: [shell(SHELL)] });
   const tail = path.join("claude-4242", "slug", NATIVE, "tasks", `${SHELL}.output`);

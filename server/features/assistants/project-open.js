@@ -54,6 +54,21 @@ export async function openInside(file, flags, mode) {
   throw escaped();
 }
 
+/**
+ * Whether `file` still names what `handle` (from openInside) opened. A hard link removed
+ * after the open leaves the opened file with one name again, its real one, so the number
+ * of names alone does not tell whose file it is.
+ */
+export async function stillNames(file, handle) {
+  // "(deleted)" once the name is gone, also when another file has it by now.
+  if (!darwin) return openedPath(handle.fd) === file;
+  const [named, opened] = await Promise.all([
+    fs.promises.lstat(unlinkedPath(file), { bigint: true }).catch(() => null),
+    handle.stat({ bigint: true }),
+  ]);
+  return Boolean(named) && same(named, opened) && named.nlink === 1n;
+}
+
 /** fs.openSync below a project folder, never through a link. */
 export function openInsideSync(file, flags, mode) {
   const fd = fs.openSync(file, flagsFor(flags), mode);

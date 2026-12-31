@@ -5,7 +5,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { cliDriver } from "../clis/drivers.js";
 import { isCodingCli } from "../clis/catalog.js";
-import { openInside } from "../assistants/project-open.js";
+import { openInside, stillNames } from "../assistants/project-open.js";
 import { isTemporaryFolder, ownFolder } from "../sessions/session-own-folder.js";
 import { PAGE_MESSAGES } from "./history-page-split.js";
 import { truncateToolRow } from "./tool-text.js";
@@ -66,7 +66,8 @@ async function readTail(file) {
   try {
     handle = await openInside(file, READ_FLAGS);
     const info = await handle.stat();
-    if (!info.isFile() || info.nlink !== 1) return null;
+    if (!info.isFile() || info.nlink !== 1 || !(await stillNames(file, handle)))
+      return null;
     const start = Math.max(0, info.size - OUTPUT_TAIL);
     const buffer = Buffer.alloc(info.size - start);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
