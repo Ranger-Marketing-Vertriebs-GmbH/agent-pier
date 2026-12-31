@@ -5,7 +5,8 @@ configuration of Claude Code, Codex and OpenCode, and how to re-establish it aft
 CLI update. Contracts: `tests/integration/cli-mcp-contract.test.js`,
 `tests/integration/codex-mcp-login-contract.test.js` (any Codex from its
 minimum version on) and `tests/integration/cli-mcp-login-probe.test.js`; all run the installed
-CLIs only in a temporary HOME.
+CLIs only in a temporary HOME. The [CLI canary](testing.md#cli-canary) runs all three daily
+against the newest releases. To run them by hand:
 
 ```sh
 AGENTPIER_CLI_MCP_CONTRACT=1 AGENTPIER_CLI_CONTRACT_DATA_DIR=<AgentPier data dir> \

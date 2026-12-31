@@ -134,6 +134,10 @@ The Shell lifecycle test launches a local shell with the fixture's empty home. I
 
 ## Matrix interpretation and remaining gaps
 
+The opt-in tests below that start an installed Claude Code, Codex or OpenCode run by hand
+with the switches shown, and daily against the newest releases in the
+[CLI canary](#cli-canary).
+
 The installed Codex reload compatibility test is opt-in:
 
 ```sh
@@ -715,13 +719,14 @@ The HTTP API, image and preference integration suites share `applicationFixture`
 
 ## Automated CI matrix
 
-CI runs in three tiers.
+CI runs in three tiers. The CLI canary runs beside them and gates nothing.
 
-| Tier                         | Workflow     | Runs                                                                                                                                                                                                                                                                                                                                                                                                                                     | Required checks                                     |
-| ---------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Pull request                 | `verify.yml` | Lint, formatting, structure checks and the frontend build. It also runs the node tests and Chromium specs the change affects (Linux, Node 24). Documentation alone runs no test, and the required jobs still report. A macOS backend job (Node 24) runs only when changed platform code is under test; it builds and tests, and leaves lint, formatting and structure checks to Linux. A backend job may take 60 minutes.                | `backend (ubuntu-latest, 24)`, `browser (chromium)` |
-| Merge queue                  | `verify.yml` | The same required jobs run the full node suite and all four Chromium shards, with one visible retry per failed file. Advisory: `backend (macos-latest, 24)` and the Linux native filesystem matrix. WebKit does not run in the queue.                                                                                                                                                                                                    | `backend (ubuntu-latest, 24)`, `browser (chromium)` |
-| Nightly and before a release | `full.yml`   | Everything: Linux and macOS × Node 24 and 26, Chromium and WebKit (with the iPad-size `tablet` project), the native filesystem matrices, the repeats, the extra property seeds, the assistant runtime's fresh installs and native contracts, and the Android device contract. `release.yml` builds no package unless this suite passed on the release commit, and packages and publishes a tag only when the tagged commit is on `main`. | –                                                   |
+| Tier                         | Workflow         | Runs                                                                                                                                                                                                                                                                                                                                                                                                                                     | Required checks                                     |
+| ---------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Pull request                 | `verify.yml`     | Lint, formatting, structure checks and the frontend build. It also runs the node tests and Chromium specs the change affects (Linux, Node 24). Documentation alone runs no test, and the required jobs still report. A macOS backend job (Node 24) runs only when changed platform code is under test; it builds and tests, and leaves lint, formatting and structure checks to Linux. A backend job may take 60 minutes.                | `backend (ubuntu-latest, 24)`, `browser (chromium)` |
+| Merge queue                  | `verify.yml`     | The same required jobs run the full node suite and all four Chromium shards, with one visible retry per failed file. Advisory: `backend (macos-latest, 24)` and the Linux native filesystem matrix. WebKit does not run in the queue.                                                                                                                                                                                                    | `backend (ubuntu-latest, 24)`, `browser (chromium)` |
+| Nightly and before a release | `full.yml`       | Everything: Linux and macOS × Node 24 and 26, Chromium and WebKit (with the iPad-size `tablet` project), the native filesystem matrices, the repeats, the extra property seeds, the assistant runtime's fresh installs and native contracts, and the Android device contract. `release.yml` builds no package unless this suite passed on the release commit, and packages and publishes a tag only when the tagged commit is on `main`. | –                                                   |
+| Daily, beside the tiers      | `cli-canary.yml` | The newest release of each coding CLI against the real-CLI tests, on Linux and macOS ([CLI canary](#cli-canary)). It is not part of `full.yml`, so a CLI release never blocks a merge or an AgentPier release.                                                                                                                                                                                                                           | –                                                   |
 
 "Node 24" and "Node 26" in job names are majors; every `actions/setup-node` step installs at least the `package.json` `engines` floor of that major, for example `">=24.22.1 <25"`, never a bare `24`, because setup-node takes an older cached Node from the runner image when it matches a bare major. `npm run check:structure` (`scripts/ci-node-versions.mjs`) fails for a workflow or composite action, including its matrix values, whose Node version can resolve outside `engines`. `release.yml` pins the bundled runtime's exact version. Raise the ranges in the same change that raises `engines`; the verify plan derives its range from `engines` itself.
 
@@ -752,6 +757,42 @@ The `Advisory report` workflow (`.github/workflows/advisory-report.yml`, `script
 
 A red section stops counting once it is superseded. A pull request section whose commit is no longer the pull request's head is shown as an older revision; a workflow with a paths filter, such as `Assistant runtime`, may never run again for the new head. A pull request section is also cleared by a later green merge-queue section of the same workflow, which runs the same jobs. Merge-queue sections count until the next merge-queue run of that workflow. Each section lists at most 30 failed jobs and the number of the rest, and the comment stays below 60,000 characters (GitHub allows 65,536). Each report also writes a job summary. A comment that was deleted or rewritten by a concurrent report is merged or recreated; when the last of three attempts still does not stick, the report says “unverified” instead of failing the job. The reporter runs from the default branch, never checks out the pull request's code and is the only job with `pull-requests: write`; it creates no issue.
 
+### CLI canary
+
+The **CLI canary** workflow (`.github/workflows/cli-canary.yml`) finds coding CLI releases that break AgentPier. It runs daily at 05:17 UTC, after the nightly suite, and always checks npm's `latest` release of Claude Code, Codex and OpenCode, also when it is the one of the day before, because `main` changes too. What to do about an issue it opens is in [CLI updates](cli-updates.md#when-the-cli-canary-opens-an-issue).
+
+- **`canary versions`** reads the releases from npm. Prereleases are never checked.
+- **`canary <cli> (<system>)`**, one job per CLI and system, runs `scripts/cli-canary/check.mjs`. It installs exactly that release into a throwaway folder and runs the tests listed for the CLI in `scripts/cli-canary/targets.mjs`, each with a fresh home folder. It also searches the installed binary for the texts AgentPier waits for on the CLI's screens (`tests/canary/terminal-texts.js`). A file that fails runs once more; one that then passes is only noted as flaky. What failed twice also runs with the CLI's `minVersion`, as far as time allows, to tell a break in the release from a fault in AgentPier or the runner.
+- **`canary report`** runs `scripts/cli-canary/report.mjs`, which writes the run's summary and keeps the issues.
+
+A listed file in which nothing ran, or a test that was skipped without being named in `allowedSkips` of `targets.mjs`, is a failure: a CLI that is no longer found must not look healthy. A check that could not run at all (installation, tmux, nono, a missing kernel feature) leaves its job red and says nothing about the CLI. The result and the full log of each check are kept for 14 days as the artifact `canary-<cli>-<system>`.
+
+There is at most one open issue per CLI, written by `github-actions[bot]` with the label `cli-canary` and recognized by its author and a hidden marker:
+
+- It is opened when at least one system has a finding, and names the version, the failed tests and missing texts per system, and how they fare with `minVersion`.
+- Its text is updated with every daily run that checked at least one system. A comment is added only when a newer version fails too or when the findings change.
+- When only one system was checked, the other one keeps its last findings, marked with the version and run they come from. When none was checked, the issue stays as it is.
+- It is closed with a comment once both systems pass in the same run. A closed issue is never reopened; the next finding opens a new one.
+
+The repository is public and the check jobs run third-party code. They have a read-only token, no secret, no Git credentials and no cache. The report job alone has `issues: write`. It runs no CLI, installs no package and prints only names found in our own lists and test files: a test title it does not know appears as a number, and the CLI's output stays in the log.
+
+A pull request that changes the canary or one of its tests runs the checks without the report; add a test file to the workflow's `paths` when you add it to `targets.mjs` (`tests/unit/cli-canary-workflow.test.js` compares them). These checks are not required, and the `Advisory report` comment does not cover them. A run by hand, for all CLIs or one of them, writes its summary and touches no issue:
+
+```sh
+gh workflow run cli-canary.yml
+gh workflow run cli-canary.yml --ref <branch> -f cli=codex -f version=0.180.0
+```
+
+The check also runs locally, with nono and tmux installed. It keeps the CLI and its home in throwaway folders and never uses your own installation or accounts. It writes the result file and, beside it, `<file>.log`:
+
+```sh
+node scripts/cli-canary/check.mjs --cli codex --version 0.180.0 --out test-results/codex.json
+```
+
+Its exit code is 0 when the release passed, 1 for a finding and 2 when the check could not run.
+
+The canary has no login, so it does not see screens that need one, such as usage limit notices and the model list of a subscription. A text found in the binary is no proof that the CLI still draws it in the same place. GitHub may start a scheduled run late, and stops schedules after 60 days without activity in the repository.
+
 ### Affected-test selection
 
 `scripts/affected-tests.mjs` chooses the tests a change can affect, for fast pull-request feedback; the merge queue, nightly and release runs still run everything.
@@ -769,7 +810,7 @@ It prints `{ mode, node, browser, reasons }`. `mode` is `all`, `selected` or `no
 - **macOS** is requested (`macos: true`) when a changed file other than a unit test or documentation either has `darwin` or `macos` in its path, or contains (case-insensitively) `process.platform`, `process.arch`, `os.platform(`, `darwin`, `macos`, `hdiutil`, `launchctl`, `diskutil`, `libSystem`, `.dylib` or `uname -s`.
 - **Nothing runs** when only documentation that no test names has changed.
 
-CI must use disposable homes and independent data directories. Cache dependency downloads, never generated credential files or test profiles. Mocked platform selection is useful contract coverage but does not replace actual Linux/macOS subprocess runs. External provider checks, CLI installations and tests with real credentials remain separate opt-in jobs; a skipped prerequisite must be reported as skipped rather than passed.
+CI must use disposable homes and independent data directories. Cache dependency downloads, never generated credential files or test profiles. Mocked platform selection is useful contract coverage but does not replace actual Linux/macOS subprocess runs. External provider checks and tests with real credentials remain separate opt-in jobs, and CLIs are installed only by the [CLI canary](#cli-canary); a skipped prerequisite must be reported as skipped rather than passed.
 
 ## Nightly quality and mutation pilot
 
