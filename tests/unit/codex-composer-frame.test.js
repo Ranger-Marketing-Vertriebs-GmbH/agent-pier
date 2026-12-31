@@ -100,6 +100,25 @@ test("the bordered Codex composer reads like the plain one", () => {
   assert.equal(currentModel("codex", palette.raw), "Probe");
 });
 
+// tmux 3.3 (Debian 12) names the default colors again after every reset; 3.4 does not.
+test("the composer reads the same from a tmux that repeats the default colors", () => {
+  const { busy, queued, draft } = snapshots;
+  for (const [name, frame] of Object.entries({ busy, queued, draft, palette })) {
+    const raw = frame.raw.replaceAll("\x1b[0m", "\x1b[0m\x1b[39m\x1b[49m");
+    assert.notEqual(raw, frame.raw, name);
+    assert.deepEqual(inspectChatComposer("codex", raw, frame.pane), empty, name);
+    assert.equal(modelPromptReady("codex", raw), true, name);
+    assert.equal(currentModel("codex", raw), currentModel("codex", frame.raw), name);
+    assert.deepEqual(
+      nativeInputQueue("codex", raw, frame.pane),
+      nativeInputQueue("codex", frame.raw, frame.pane),
+      name,
+    );
+    const { state } = parseSessionActivity("codex", frame.raw);
+    assert.equal(parseSessionActivity("codex", raw).state, state, name);
+  }
+});
+
 test("activity and queued messages read above the composer's upper rule", () => {
   assert.equal(parseSessionActivity("codex", snapshots.idle.raw).state, "idle");
   assert.equal(parseSessionActivity("codex", snapshots.draft.raw).state, "idle");

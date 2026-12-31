@@ -52,13 +52,15 @@ const unfilled = (row) =>
         return kept.length ? `\x1b[${kept.join(";")}m` : "";
       })
     : row;
+// tmux 3.3 (Debian 12) names the default colors again after a reset, tmux 3.4 does not.
+const resets = /\x1b\[0m(?:\x1b\[[34]9m)+/g;
 const rule = /^(?:\x1b\[[\d;]*m)*─{4,}(?:\x1b\[[\d;]*m)*$/;
 const borderedPrompt =
   /^\x1b\[1m\x1b\[39m›\x1b\[0m |^\x1b\[1m\x1b\[38;[\d;]+m[›»]\x1b\[0m /;
 const carried = (row = "") => row.replace(/^((?:\x1b\[1m)?)\x1b\[39m/, "$1");
 /** The styled `rows` with the composer's fill and rules read as the plain composer. */
 function plainComposer(screen) {
-  const rows = screen.map(unfilled);
+  const rows = screen.map((row) => unfilled(row.replace(resets, "\x1b[0m")));
   const result = [...rows];
   for (let top = 0; top < rows.length - 2; top++) {
     if (!rule.test(rows[top]) || !borderedPrompt.test(rows[top + 1])) continue;
