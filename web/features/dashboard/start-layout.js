@@ -1,7 +1,7 @@
 // What the start page showed last time (tests/unit/start-layout.test.js), so its
 // skeletons take the shape of the last loaded page and nothing moves when the data
 // arrives: whether agents are on, how many items need you, how many sessions, agents,
-// runs and tools there were and how many lines the plan limits took. Counts only, kept
+// runs and tools there were, and how many accounts and lines the plan limits had. Counts only, kept
 // per browser; a first visit (or storage that refuses access) starts from the defaults.
 
 const KEY = "agentpier.start.layout";
@@ -16,7 +16,7 @@ export const startLayoutDefaults = Object.freeze({
   runs: 1,
   tools: 4,
   // No card until this browser has shown one.
-  limits: 0,
+  limits: Object.freeze({ accounts: 0, lines: 0 }),
 });
 
 const count = (value) =>
@@ -30,6 +30,15 @@ function list(value) {
     : { items, rows: Math.min(rows, items) };
 }
 
+// Lines are counted without the accounts' names, which the layout places.
+function limitCounts(value) {
+  const accounts = count(value?.accounts);
+  const lines = count(value?.lines);
+  return accounts === undefined || lines === undefined
+    ? undefined
+    : { accounts, lines: Math.max(lines, accounts) };
+}
+
 /** Only the known, well-formed parts of `value`; anything else is dropped. */
 export function cleanStartLayout(value) {
   if (!value || typeof value !== "object") return {};
@@ -40,7 +49,7 @@ export function cleanStartLayout(value) {
     agentList: list(value.agentList),
     runs: count(value.runs),
     tools: count(value.tools),
-    limits: count(value.limits),
+    limits: limitCounts(value.limits),
   };
   return Object.fromEntries(
     Object.entries(clean).filter(([, entry]) => entry !== undefined),

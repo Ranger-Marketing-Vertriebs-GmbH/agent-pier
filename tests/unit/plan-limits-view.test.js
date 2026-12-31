@@ -7,7 +7,7 @@ import {
   OLD_AFTER_MS,
   accountLimitRows,
   accountNotice,
-  lineCount,
+  limitShape,
   limitAccountName,
   limitRow,
   nextChangeIn,
@@ -15,6 +15,7 @@ import {
   readAgo,
   usablePlanLimits,
 } from "../../web/features/accounts/limits/plan-limits-view.js";
+import { normalizeCodexLimits } from "../../server/features/clis/codex/plan-limits.js";
 import { topicInfo } from "../../web/lib/live/live-topics.js";
 
 const MINUTE = 60_000;
@@ -101,12 +102,15 @@ test("the note is the forecast when the plan runs out, else the reset, else noth
 
 test("a time today says so and one a week or more ahead carries its date", () => {
   const note = (resetsAt) => limitRow(limit({ resetsAt }), now).note;
-  assert.equal(note(at(14, 16)), "resets today 4:00 PM");
+  assert.equal(note(at(14, 16)), "resets 4:00 PM today");
   assert.equal(note(at(20, 9)), "resets Tue 9:00 AM");
   assert.equal(note(at(21, 9)), "resets Wed, Oct 21 9:00 AM");
+  const today = limit({ forecast: { state: "runsOut", at: at(14, 16) } });
+  assert.equal(limitRow(today, now).note, "lasts until about 4:00 PM today");
   use("de");
+  assert.equal(limitRow(today, now).note, "reicht bis etwa heute 16:00");
   assert.equal(note(at(14, 16)), "Reset heute 16:00");
-  assert.equal(note(at(21, 9)), "Reset Mi., 21.10. 09:00");
+  assert.equal(note(at(21, 9)), "Reset Mi 21.10. 09:00");
 });
 
 test("labels name the window or the model; other windows go by their length", () => {
@@ -135,6 +139,53 @@ test("two rows of one model add their window; a single one does not", () => {
     ]),
     ["Week", "Codex · 5 hours", "Codex · Week", "Fable"],
   );
+});
+
+// What Codex answers, as the server passes it on.
+const codexLabels = (rateLimitsByLimitId) =>
+  labels(normalizeCodexLimits({ rateLimitsByLimitId }, now), { tool: "codex" });
+const codexWeek = {
+  usedPercent: 10,
+  windowDurationMins: 10_080,
+  resetsAt: at(16, 16) / 1000,
+};
+
+test("unnamed Codex limits of the same window go by their limit's id", () => {
+  assert.deepEqual(
+    codexLabels({
+      codex: { primary: { ...codexWeek, windowDurationMins: 300 }, secondary: codexWeek },
+      codex_other: { primary: codexWeek },
+    }),
+    ["5 hours", "codex · Week", "codex_other · Week"],
+  );
+});
+
+test("equally long windows of one Codex limit are numbered", () => {
+  const both = { primary: codexWeek, secondary: codexWeek };
+  assert.deepEqual(codexLabels({ codex: both }), ["Week", "Week (2)"]);
+  assert.deepEqual(codexLabels({ x: { limitName: "X", ...both } }), [
+    "X · Week",
+    "X · Week (2)",
+  ]);
+  assert.deepEqual(codexLabels({ codex: both, other: { primary: codexWeek } }), [
+    "codex · Week",
+    "codex · Week (2)",
+    "other · Week",
+  ]);
+});
+
+test("no two rows of an account read the same, whatever the CLI names them", () => {
+  const model = (id, name) => limit({ id, model: name });
+  const read = labels([
+    limit({ id: "a" }),
+    limit({ id: "b" }),
+    model("c", "Week"),
+    model("d", "Week (2)"),
+    model("e", "X"),
+    model("f", "X"),
+    model("g", "X · Week"),
+  ]);
+  assert.equal(new Set(read).size, read.length, read.join(" | "));
 });
 
 test("a limit ends with its reset, or with its window when that is unknown", () => {
@@ -180,7 +231,7 @@ test("values that may be old carry their age", () => {
 test("an account without values says why", () => {
   const notice = (state, extra) =>
     accountNotice(account({ state, checkedAt: null, limits: [], ...extra }), now);
-  assert.equal(notice("pending"), "Being read …");
+  assert.equal(notice("pending"), "Reading …");
   assert.equal(notice("stale"), "Could not be read");
   assert.equal(notice("signedOut"), "Not signed in");
   assert.equal(notice("unreadable"), "The CLI's answer could not be read");
@@ -207,15 +258,14 @@ test("the card's age is the oldest read among the accounts without one of their 
   assert.equal(readAgo(now - 50 * HOUR, now), "Read 2 days ago");
 });
 
-test("lines are counted per limit and notice; stacked, each name is one more", () => {
+test("accounts are counted apart from their lines, one per limit and notice", () => {
   const accounts = [
     account({ limits: [limit(), limit({ id: "m", model: "Fable" })] }),
     account({ state: "stale", limits: [limit()] }),
     account({ state: "signedOut", limits: [] }),
   ];
-  assert.equal(lineCount(accounts, now, false), 5);
-  assert.equal(lineCount(accounts, now, true), 8);
-  assert.equal(lineCount([], now, true), 0);
+  assert.deepEqual(limitShape(accounts, now), { accounts: 3, lines: 5 });
+  assert.deepEqual(limitShape([], now), { accounts: 0, lines: 0 });
 });
 
 test("an account is named after its CLI; a generated name follows the language", () => {

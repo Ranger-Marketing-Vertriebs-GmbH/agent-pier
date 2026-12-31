@@ -80,6 +80,7 @@ const definition = {
     hostRegistration: true,
     clearResetsBinding: false,
     typedCommandArguments: false,
+    planLimits: false,
   },
   // `mcp auth` works on a private server. `mcp list` and `mcp logout` there ask before
   // that server has read the configuration, so they stay on the background service.

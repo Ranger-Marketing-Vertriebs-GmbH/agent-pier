@@ -1,5 +1,6 @@
 // What the plan limits of GET /api/accounts/limits read like, on the start page and in
 // an account's detail (tests/unit/plan-limits-view.test.js). Times are epoch ms.
+import { cliDefinition, isCodingCli } from "../../../../server/features/clis/catalog.js";
 import { formatNumber, locale as currentLocale } from "../../../lib/i18n/index.js";
 import { planLimitsCopy as copy } from "../../../lib/i18n/messages/plan-limits.js";
 import { names } from "../../../lib/providers.js";
@@ -18,22 +19,29 @@ export const usablePlanLimits = (data) => (Array.isArray(data?.accounts) ? data 
 export const limitAccountName = (account) =>
   account.nameKey ? localName(account) : `${names[account.tool]} · ${account.name}`;
 
+/** Whether the server reads limits for `account`: a native sign-in of a CLI with any. */
+export const canHavePlanLimits = (account) =>
+  isCodingCli(account.tool) &&
+  cliDefinition(account.tool).capabilities.planLimits &&
+  !account.provider &&
+  !account.internal &&
+  !account.hasSecret;
+
 const midnight = (value) => new Date(value).setHours(0, 0, 0, 0);
 
-// "today 16:00", "Fri 16:00", and with its date from a week ahead on.
+// "4:00 PM today", "Fri 4:00 PM", and with its date from a week ahead on. The weekday
+// is formatted alone: German abbreviates it differently beside a date ("Fr", "Fr.,").
 function timeText(value, now, locale) {
   const date = new Date(value);
   const time = date.toLocaleTimeString(locale, { timeStyle: "short" });
   const days = Math.round((midnight(value) - midnight(now)) / DAY);
   if (days === 0) return copy.today(time);
-  const german = locale.startsWith("de");
-  const day = date.toLocaleDateString(locale, {
-    weekday: "short",
-    ...(days > 0 && days < 7
-      ? {}
-      : { day: german ? "2-digit" : "numeric", month: german ? "2-digit" : "short" }),
-  });
-  return `${day} ${time}`;
+  const weekday = date.toLocaleDateString(locale, { weekday: "short" });
+  if (days > 0 && days < 7) return `${weekday} ${time}`;
+  const [separator, format] = locale.startsWith("de")
+    ? [" ", { day: "2-digit", month: "2-digit" }]
+    : [", ", { day: "numeric", month: "short" }];
+  return `${weekday}${separator}${date.toLocaleDateString(locale, format)} ${time}`;
 }
 
 function windowLabel({ kind, windowMinutes }) {
@@ -75,19 +83,36 @@ const endOf = (limit, checkedAt) =>
 const currentLimits = ({ limits, checkedAt }, now) =>
   limits.filter((limit) => endOf(limit, checkedAt) > now);
 
+/** The CLI's own name in the id of a Codex limit, "codex" in "codex:10080:primary". */
+const nameInId = ({ id }) =>
+  /^(.+):(?:\d+|unknown)(?::(?:primary|secondary))?$/.exec(id)?.[1];
+
 /**
- * The account's rows with their limit's `id`, without the limits that have ended. A
- * model with several limits adds each one's window to its name.
+ * The account's rows with their limit's `id`, without the limits that have ended. No two
+ * read the same: a model with several limits adds each one's window to its name, unnamed
+ * limits of one window go by the CLI's name for them, and what is still equal is numbered.
  */
 export function accountLimitRows(account, now) {
   const limits = currentLimits(account, now);
   const rows = limits.map((limit) => ({ id: limit.id, ...limitRow(limit, now) }));
-  const uses = (label) => rows.filter((row) => row.label === label).length;
-  return rows.map((row, index) =>
-    limits[index].model && uses(row.label) > 1
-      ? { ...row, label: `${row.label} · ${windowLabel(limits[index])}` }
-      : row,
-  );
+  const alike = (label) => limits.filter((_, index) => rows[index].label === label);
+  const labels = rows.map(({ label }, index) => {
+    const limit = limits[index];
+    const same = alike(label);
+    if (same.length === 1) return label;
+    if (limit.model) return `${label} · ${windowLabel(limit)}`;
+    const name = nameInId(limit);
+    const names = new Set(same.filter(({ model }) => !model).map(nameInId));
+    return name && names.size > 1 ? `${name} · ${label}` : label;
+  });
+  const taken = new Set();
+  return rows.map((row, index) => {
+    let label = labels[index];
+    for (let number = 2; taken.has(label); number++)
+      label = `${labels[index]} (${number})`;
+    taken.add(label);
+    return { ...row, label };
+  });
 }
 
 function agoText(at, now) {
@@ -130,19 +155,15 @@ export function oldestCurrentRead(accounts, now) {
   return reads.length ? Math.min(...reads) : null;
 }
 
-/**
- * The lines the accounts take: one per limit and notice, and `stacked` (below the
- * desktop width) one more per account for its name.
- */
-export const lineCount = (accounts, now, stacked) =>
-  accounts.reduce(
+/** What the accounts take on the start page: `lines` has one per limit and notice. */
+export const limitShape = (accounts, now) => ({
+  accounts: accounts.length,
+  lines: accounts.reduce(
     (sum, account) =>
-      sum +
-      currentLimits(account, now).length +
-      (accountNotice(account, now) ? 1 : 0) +
-      (stacked ? 1 : 0),
+      sum + currentLimits(account, now).length + (accountNotice(account, now) ? 1 : 0),
     0,
-  );
+  ),
+});
 
 /** How long the view stays right: at most a minute, less when a limit ends sooner. */
 export function nextChangeIn(accounts, now) {

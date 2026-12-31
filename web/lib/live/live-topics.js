@@ -41,7 +41,6 @@ export const liveTopics = Object.freeze({
     sampled: true,
   }),
   inbox: Object.freeze({ mode: "state", path: () => "/inbox", interval: 5000 }),
-  // The open previews of sessions and agents (server/features/previews/live-topics.js).
   // The accounts' plan limits (server/features/accounts/plan-limits-topic.js), owner
   // only; the server asks the CLIs on its own timer and pushes what it read.
   "accounts.limits": Object.freeze({
@@ -49,6 +48,7 @@ export const liveTopics = Object.freeze({
     path: () => "/accounts/limits",
     interval: 30000,
   }),
+  // The open previews of sessions and agents (server/features/previews/live-topics.js).
   previews: Object.freeze({ mode: "state", path: () => "/previews", interval: 5000 }),
   // Android devices and the installation of their SDK
   // (server/features/devices/live-topics.js).

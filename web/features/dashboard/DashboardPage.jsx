@@ -1,8 +1,6 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Icon from "../../components/Icon.jsx";
 import useMobileLayout from "../../lib/useMobileLayout.js";
-import useMediaQuery from "../../lib/useMediaQuery.js";
-import { mediaQueries } from "../../lib/breakpoints.js";
 import { startPageCopy as copy } from "../../lib/i18n/messages/dashboard.js";
 import { useHintsOf, useStartSources } from "../../app/useMenuHints.js";
 import useAssistantFeature, {
@@ -10,7 +8,7 @@ import useAssistantFeature, {
 } from "../assistants/useAssistantFeature.js";
 import useAssistants, { idleAssistants } from "../assistants/useAssistants.js";
 import usePlanLimits from "../accounts/limits/usePlanLimits.js";
-import { lineCount } from "../accounts/limits/plan-limits-view.js";
+import { limitShape } from "../accounts/limits/plan-limits-view.js";
 import useStartInbox from "./useStartInbox.js";
 import useSystemStatus from "./useSystemStatus.js";
 import { attentionItems, systemAttention } from "./attention.js";
@@ -67,7 +65,6 @@ export default function DashboardPage({
   const hints = useHintsOf(sources, state, ready);
   const inbox = useStartInbox();
   const limits = usePlanLimits();
-  const stacked = useMediaQuery(mediaQueries.tablet);
   const feature = useAssistantFeature();
   const assistants = useAssistants();
   const agentsEnabled = feature.enabled;
@@ -119,7 +116,7 @@ export default function DashboardPage({
     agentList: agentItems && { items: agentItems.length, rows: agentItems.length },
     runs: runs ? runs.length : undefined,
     tools: ready ? availableTools.length : undefined,
-    limits: limits.accounts ? lineCount(limits.accounts, limits.now, stacked) : undefined,
+    limits: limits.accounts ? limitShape(limits.accounts, limits.now) : undefined,
   };
   const seenKey = JSON.stringify(seen);
   useEffect(() => {

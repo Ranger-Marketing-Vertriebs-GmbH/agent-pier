@@ -71,6 +71,7 @@ test("definitions carry every required field", () => {
       "hostRegistration",
       "clearResetsBinding",
       "typedCommandArguments",
+      "planLimits",
     ]);
     for (const value of Object.values(d.capabilities))
       assert.equal(typeof value, "boolean");
@@ -131,6 +132,7 @@ test("hook trust, keychain, transcript index, npm plugin and clear flags", () =>
   assert.deepEqual(flag("clearResetsBinding"), ["codex"]);
   assert.deepEqual(flag("typedCommandArguments"), ["claude"]);
   assert.deepEqual(flag("hostRegistration"), ["opencode"]);
+  assert.deepEqual(flag("planLimits"), ["codex", "claude"]);
 });
 
 test("resumeArgs reproduce the session reload launch", () => {

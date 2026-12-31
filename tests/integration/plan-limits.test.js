@@ -65,8 +65,13 @@ async function fixture(t) {
   const clock = { now: NOON };
   const held = heldTimers();
   const services = [];
-  const service = (options) => {
-    const authStatus = new AccountAuthStatus({ accounts, tools: cli.tools, home });
+  const service = ({ probeTimeout, ...options } = {}) => {
+    const authStatus = new AccountAuthStatus({
+      accounts,
+      tools: cli.tools,
+      home,
+      timeout: probeTimeout,
+    });
     const limits = new AccountPlanLimits({
       accounts,
       authStatus,
@@ -510,6 +515,27 @@ test("an account in exclusive use is not read, and is read afterwards", async (t
   assert.equal(await limits.exclusive(id, () => "done"), "done");
   assert.equal(limits.view().refreshing, false);
   assert.equal((await limitRuns(f.cli)).length, runs);
+});
+
+test("exclusive use waits only briefly for a sign-in probe that ignores SIGTERM", async (t) => {
+  const f = await fixture(t);
+  const { id } = f.account("Work");
+  await f.cli.plan(id, { statusHangs: true });
+  const limits = f.service({ probeTimeout: 500 });
+  const round = limits.refresh();
+  const { pid } = await f.cli.started(id, 1, "status");
+  t.after(() => {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  });
+  const operation = limits.exclusive(id, () => {
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    return "done";
+  });
+  const late = new Promise((resolve) => setTimeout(resolve, 5000, "late").unref());
+  assert.equal(await Promise.race([operation, late]), "done");
+  await round;
 });
 
 test("an account with an open sign-in session is not read", async (t) => {

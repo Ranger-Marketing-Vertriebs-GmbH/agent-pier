@@ -26,7 +26,12 @@ const read = () => {
   try { return JSON.parse(fs.readFileSync(path.join(directory, id + ".json"), "utf8")); } catch { return { signedIn: false }; }
 };
 const plan = read();
-if (kind === "status") {
+if (kind === "status" && plan.statusHangs) {
+  // Neither answers nor ends on SIGTERM.
+  process.on("SIGTERM", () => {});
+  setInterval(() => {}, 1000);
+  log("status");
+} else if (kind === "status") {
   if (codex) console.error(plan.signedIn ? "Logged in using ChatGPT" : "Not logged in");
   else console.log(JSON.stringify({ loggedIn: plan.signedIn, email: ${JSON.stringify(PRIVATE[0])} }));
   process.exitCode = plan.signedIn ? 0 : 1;
@@ -92,11 +97,11 @@ export async function planLimitsCli(root, dataDir) {
         JSON.stringify({ signedIn: true, ...value }),
       ),
     runs,
-    /** Resolves with the start of the `count`th limits run of `id`. */
-    async started(id, count = 1) {
+    /** Resolves with the start of the `count`th limits run of `id` (or another event). */
+    async started(id, count = 1, event = "start") {
       for (let attempt = 0; attempt < 1000; attempt++) {
         const starts = (await runs()).filter(
-          (run) => run.event === "start" && run.id === id,
+          (run) => run.event === event && run.id === id,
         );
         if (starts.length >= count) return starts[count - 1];
         await new Promise((resolve) => setTimeout(resolve, 10));

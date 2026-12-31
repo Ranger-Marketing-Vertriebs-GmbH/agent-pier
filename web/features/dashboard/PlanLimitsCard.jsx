@@ -5,10 +5,9 @@ import Skeleton, { SkeletonLabel } from "../../components/Skeleton.jsx";
 import { isPlainClick } from "../../components/link-click.js";
 import { usePageAction } from "../../app/page-action.js";
 import { routePath } from "../../app/routes.js";
-import { mediaQueries } from "../../lib/breakpoints.js";
 import { planLimitsCopy as copy } from "../../lib/i18n/messages/plan-limits.js";
-import useMediaQuery from "../../lib/useMediaQuery.js";
 import PlanLimitBars from "../accounts/limits/PlanLimitBars.jsx";
+import PlanLimitSkeleton from "../accounts/limits/PlanLimitSkeleton.jsx";
 import {
   limitAccountName,
   oldestCurrentRead,
@@ -35,47 +34,34 @@ function AccountName({ account, navigate }) {
   );
 }
 
-// One account with as many lines as the card had last time; stacked, its name is one.
-function SkeletonLines({ lines, stacked }) {
-  const rows = Math.max(1, stacked ? lines - 1 : lines);
+// The accounts of last time; their lines are spread evenly, which takes the same room.
+function SkeletonAccounts({ accounts, lines }) {
   return (
-    <div className="plan-limits-account">
-      <span className="plan-limits-name">
-        <span>
-          <Skeleton width="10em" />
-        </span>
-      </span>
-      <ul className="plan-limit-rows">
-        {Array.from({ length: rows }, (_, index) => (
-          <li key={index} className="plan-limit-row">
-            <span className="plan-limit-label">
-              <Skeleton width="5em" />
+    <ul className="plan-limits-accounts" aria-hidden="true">
+      {Array.from({ length: accounts }, (_, index) => (
+        <li key={index} className="plan-limits-account">
+          <span className="plan-limits-name">
+            <span>
+              <Skeleton width="10em" />
             </span>
-            <span className="plan-limit-bar" />
-            <strong>
-              <Skeleton width="2.4em" />
-            </strong>
-            <span className="plan-limit-note">
-              <Skeleton width="8em" />
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
+          </span>
+          <PlanLimitSkeleton lines={Math.floor((lines + index) / accounts)} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
 /**
  * The start page's plan limits of the signed-in Claude Code and Codex accounts:
- * `limits` from usePlanLimits, `shape` the number of lines the card had last time. It
+ * `limits` from usePlanLimits, `shape` how many accounts and lines the card had last time. It
  * shows only with an account to show; while loading, or when the limits cannot be read,
  * only where it was last time.
  */
 export default function PlanLimitsCard({ limits, shape, navigate }) {
   const { accounts, loading, refreshing, error, now, refresh } = limits;
-  const stacked = useMediaQuery(mediaQueries.tablet);
   const card = useRef(null);
-  const shown = accounts ? accounts.length > 0 : shape > 0;
+  const shown = accounts ? accounts.length > 0 : shape.accounts > 0;
   // ⌘K "Overview › Plan limits"
   usePageAction(
     "plan-limits",
@@ -121,7 +107,7 @@ export default function PlanLimitsCard({ limits, shape, navigate }) {
       ) : loading ? (
         <>
           <SkeletonLabel />
-          <SkeletonLines lines={shape} stacked={stacked} />
+          <SkeletonAccounts {...shape} />
         </>
       ) : (
         <p className="start-empty">{copy.unavailable}</p>
