@@ -4,7 +4,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -100,14 +99,18 @@ test(
   options,
   async (t) => {
     const { profile, cwd } = workspace(t);
-    // Short, like the /tmp the CLI uses: a socket address holds about 100 bytes.
-    // On Linux the profile leaves /tmp writable, so the folder lies in the home
-    // folder there: the control below needs a place nothing else grants.
-    const temporary = fs.realpathSync(
-      fs.mkdtempSync(
-        process.platform === "linux" ? path.join(os.homedir(), ".apcn-") : "/tmp/apcn-",
-      ),
-    );
+    // Without the group that makes /tmp writable, on Linux too: the control below needs
+    // a place nothing else grants.
+    const groups = {
+      ...restrictive.groups,
+      exclude: [
+        process.platform === "darwin" ? "system_write_macos" : "system_write_linux",
+      ],
+    };
+    fs.writeFileSync(profile, JSON.stringify({ ...restrictive, groups }));
+    // Short, like the /tmp the CLI uses: a socket address holds about 100 bytes, and
+    // the launch grants a second folder when this one is longer.
+    const temporary = fs.realpathSync(fs.mkdtempSync("/tmp/apcn-"));
     t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
     const directory = path.join(temporary, "cc-socks");
     const launch = {
@@ -126,7 +129,7 @@ test(
 );
 
 test(
-  "a sandboxed session runs the login stand-in from the folder AgentPier grants",
+  "a sandboxed Claude Code session runs the login stand-in from the folder AgentPier grants",
   options,
   (t) => {
     const { root, profile, cwd } = workspace(t);
@@ -451,8 +454,15 @@ test(
     const launch = {
       command: codexExecutable,
       args: ["app-server", "--stdio"],
-      env,
+      // npm's Codex is a script for the Node on PATH. A session puts AgentPier's own
+      // Node first there and is granted that one (clis/codex/requests.js), wherever it
+      // lies: here that is the Node of this test.
+      env: {
+        ...env,
+        PATH: [path.dirname(process.execPath), inherited.PATH].join(path.delimiter),
+      },
       sandboxGrants: [
+        { access: "read", path: process.execPath },
         ...installationGrant("codex", codexExecutable),
         { access: "allow", path: account },
       ],
