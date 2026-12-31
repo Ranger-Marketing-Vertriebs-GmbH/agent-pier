@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
+import { channel } from "node:diagnostics_channel";
 import net from "node:net";
 import tls from "node:tls";
 import https from "node:https";
@@ -103,6 +104,11 @@ const admissionRefusal = (error) =>
   error.details.agentId.length <= 200
     ? { admissionRefusal: { agentId: error.details.agentId, code: error.details.code } }
     : {};
+// Every refusal with the Gateway's own reason, for the native contracts' log only
+// (tests/helpers/gateway-refusals.js): the reason may carry host paths, so it is not
+// on the error, and nothing in the product may subscribe, log or show it.
+export const gatewayRefusals = "agentpier:gateway-refusal";
+const refusalChannel = channel(gatewayRefusals);
 // What GatewayClient.download may read: OpenClaw's managed outgoing media.
 const downloadPaths = ["/api/chat/media/outgoing/"];
 
@@ -176,6 +182,10 @@ export class GatewayClient extends EventEmitter {
           if (frame.payload?.status === "accepted" && pending.final) return;
           clearTimeout(pending.timer);
           this.pending.delete(frame.id);
+          if (!frame.ok && refusalChannel.hasSubscribers) {
+            const { code, message, retryable } = frame.error || {};
+            refusalChannel.publish({ method: pending.method, code, message, retryable });
+          }
           if (frame.ok) pending.resolve(frame.payload);
           else
             // `answered` separates a Gateway reply from a local transport failure.

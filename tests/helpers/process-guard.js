@@ -1,5 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { RuntimeSupervisor } from "../../server/features/assistants/runtimes/openclaw/runtime-supervisor.js";
+import { onGatewayRefusal } from "./gateway-refusals.js";
+
+// A native contract's log names why its Gateway refused a call.
+onGatewayRefusal((line) => console.error(line));
 
 // Long-lived or signal-ignoring processes a test starts. Each is stopped in the
 // test's t.after (SIGTERM, then SIGKILL after a grace period), and whatever is still

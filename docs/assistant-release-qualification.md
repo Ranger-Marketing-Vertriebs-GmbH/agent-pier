@@ -1626,6 +1626,22 @@ The runtime cross-version test checks schema 48.
   never a `sessions.send` sent while the completion run ended. A refusal the Gateway
   answers now carries its `method`, as a timeout does, so a test failure names the
   call.
+- **A refused `sessions.send` without a reason (open).** The v2.26.0-rc.1 release run
+  failed once in the admission contract (macOS arm64) with a `sessions.send` answered
+  `UNAVAILABLE` without `retryable`, in a turn after the second crash or the restart
+  that follows it. The cause is unproven: it did not recur locally. OpenClaw answers
+  this way for any plain error its handler throws, among them "Session preparation
+  changed; retry." when a configuration change reaches the send while it prepares
+  (reproduced by sending during `config.patch` of `tools`), and for a write lock on the
+  agent's database that outlasts its wait ("OpenClaw is busy saving your
+  conversation", reproduced after 11 s with a lock held from outside, which is longer
+  than the client's default 10 s). In the contract's own
+  sequence the configuration a send compares did not change, even with that window
+  widened to 3 s. The native contracts now print the Gateway's reason for such a
+  refusal of any method ("Gateway refused …", without paths, ids or tokens;
+  `tests/helpers/gateway-refusals.js`). `GatewayClient` publishes it on a diagnostics
+  channel nothing in the product subscribes to; its errors, the logs and the browser
+  never carry it.
 - **The Codex harness, never installed.** A ready Gateway converges its plugins in a
   child process (`openclaw update plugins`), which installs `@openclaw/codex` from
   npm under the plugin lifecycle lease while an agent names an `openai/…` model whose
