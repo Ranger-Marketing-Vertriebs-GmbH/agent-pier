@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { RequestBroker } from "../../server/features/requests/request-broker.js";
 import { folderScreen } from "../fixtures/requests/claude-folder-trust.js";
+import { selected } from "../fixtures/requests/claude-account-switch.js";
 import {
   apiKeyScreen,
   loginScreen,
@@ -15,7 +16,7 @@ import {
 } from "../fixtures/requests/claude-startup-prompts.js";
 
 /** A fake Claude onboarding: theme → API key → security notes → folder trust. */
-async function fixture(t, { screens } = {}) {
+async function fixture(t, { screens, keys = [] } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "claude-onboarding-"));
   const cwd = path.join(root, "project");
   await fs.mkdir(cwd);
@@ -30,7 +31,6 @@ async function fixture(t, { screens } = {}) {
     nativeRequests: { enabled: true },
     nativeBinding: { enabled: true },
   };
-  const keys = [];
   const state = { step: 0, theme: 2, apiKey: "no", trust: "exit" };
   const render = screens || [
     () => themeScreen(state.theme),
@@ -207,4 +207,40 @@ test("a poll queued behind an answer does not expire the answered request", asyn
     events.filter(([, id]) => id === theme.id).map(([action]) => action),
     ["request.answered"],
   );
+});
+
+test("the account questions of a running session are answered from chat", async (t) => {
+  // The selected row follows from the keys pressed since the last answer.
+  const keys = [];
+  const row = () =>
+    keys
+      .slice(keys.lastIndexOf("Enter") + 1)
+      .reduce((at, key) => at + (key === "Down" ? 1 : key === "Up" ? -1 : 0), 0);
+  const show = (frame, labels, first) => () => selected(frame, labels[first + row()]);
+  const f = await fixture(t, {
+    keys,
+    screens: [
+      show("owner100", ["Exit", "Change login", "Copy to"], 0),
+      show("copy100", ["Continue", "Go Back"], 1),
+      () => "Normal chat composer",
+    ],
+  });
+  // Claude Code has reported the conversation before it asks.
+  await fs.writeFile(
+    path.join(f.bindingDir, "onboarding.receipt.json"),
+    JSON.stringify({ token: f.binding.token }),
+  );
+  const owner = (await f.broker.list("onboarding")).requests[0];
+  assert.equal(owner.subject.dialog, "sessionOwner");
+  // A new sign-in can only be finished in the terminal.
+  assert.deepEqual(
+    owner.options.map((option) => option.id),
+    ["exit", "copy"],
+  );
+  const copy = (await answer(f, owner, "copy")).requests[0];
+  assert.deepEqual(f.keys, ["Down", "Down", "Enter"]);
+  assert.equal(copy.subject.dialog, "sessionCopy");
+  f.keys.length = 0;
+  assert.deepEqual((await answer(f, copy, "continue")).requests, []);
+  assert.deepEqual(f.keys, ["Up", "Enter"]);
 });

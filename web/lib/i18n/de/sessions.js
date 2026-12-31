@@ -130,9 +130,9 @@ export const sessionReloadCopy = {
   retryCurrent: "Mit aktuellem Account erneut versuchen",
   switchTitle: "Mit anderem Account fortsetzen",
   switchSummary:
-    "Setze dieselbe Unterhaltung mit einem anderen, bereits angemeldeten Account derselben CLI fort.",
+    "Setze dieselbe Unterhaltung mit einem anderen, bereits angemeldeten Account derselben CLI fort. Er erhält den gesamten Verlauf, auch die Dateien, die die CLI gelesen hat.",
   switchDetails:
-    "Der Verlauf wird kopiert; Zugangsdaten bleiben getrennt. Bei einem Fehler bleibt der ursprüngliche Verlauf erhalten.",
+    "Der Verlauf wird kopiert; Zugangsdaten bleiben getrennt und das Original bleibt bei seinem Account. Die Rückfragen von Claude Code zur Kopie und zum Vertrauen in den Ordner beantwortet AgentPier für dich.",
   switchNow: "Account wechseln und fortsetzen",
   targetAccount: "Zielaccount",
   chooseAccount: "Account auswählen …",

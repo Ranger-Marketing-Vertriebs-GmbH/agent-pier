@@ -9,6 +9,7 @@ import {
   addedFolderScreen,
   addedFolders,
 } from "./claude-added-folder.js";
+import { accountDialog } from "./claude-account-dialogs.js";
 import { requestCopy as copy } from "../../lib/i18n/de/requests.js";
 import { problem } from "../../lib/storage.js";
 import { startupPresentations } from "./request-endings.js";
@@ -106,7 +107,14 @@ function loginDialog(lines) {
 // Claude Code 2.1.304 asks these during a session too, after its native receipt:
 // the auto mode default nudge at startup, the billing notice at a classifier check.
 // The --add-dir folder trust is anchored on AgentPier's own folder, so it counts too.
-const SESSION_DIALOGS = new Set(["autoModeDefault", "autoModeBilling", "addedFolder"]);
+// The account questions come after the receipt of the conversation they are about.
+const SESSION_DIALOGS = new Set([
+  "autoModeDefault",
+  "autoModeBilling",
+  "addedFolder",
+  "sessionOwner",
+  "sessionCopy",
+]);
 const AUTO_DEFAULT_TITLE = "Make auto mode your default permission mode?";
 const AUTO_DEFAULT_ACCEPT = "Yes, set auto mode as my default permission mode";
 const BILLING_TITLE =
@@ -219,7 +227,8 @@ export function startupScreen(
   const session =
     autoModeDefaultDialog(lines) ||
     autoModeBillingDialog(lines) ||
-    addedFolderDialog(raw, folders);
+    addedFolderDialog(raw, folders) ||
+    accountDialog(raw);
   if (session || sessionOnly) return session;
   const trust = folderTrustScreen(raw, cwd);
   if (trust) return { dialog: "trust", selected: trust.selected, options: TRUST_OPTIONS };
@@ -322,7 +331,9 @@ export async function refreshStartupPrompts(broker, session) {
       subject: trust
         ? { path: control.session.cwd }
         : { dialog: menu.dialog, ...(menu.path ? { path: menu.path } : {}) },
-      options: menu.options.map((option) => ({ ...option })),
+      options: menu.options
+        .filter((option) => !option.terminalOnly)
+        .map((option) => ({ ...option })),
     };
     broker.entries.set(id, entry);
     broker.emit(entry, "request.created");

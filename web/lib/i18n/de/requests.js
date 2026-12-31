@@ -49,6 +49,16 @@ export const requestCopy = {
       description:
         "Claude fragt, ob es in diesem Ordner Dateien lesen, bearbeiten und ausführen darf. AgentPier hat ihn für diese Session angelegt, damit er die Bilder aufnimmt, die du im Chat anhängst. Beenden schließt die Session. Dein Chat-Entwurf bleibt bis zu deiner Entscheidung erhalten.",
     },
+    sessionOwner: {
+      title: "Diese Unterhaltung gehört einem anderen Account",
+      description:
+        "Ein anderer Account hat diese Unterhaltung begonnen. Zum Weiterarbeiten kopiert Claude sie in den Account, den diese Session jetzt nutzt; das Original bleibt beim anderen Account.",
+    },
+    sessionCopy: {
+      title: "Unterhaltung in diesen Account kopieren?",
+      description:
+        "Der Account, den diese Session jetzt nutzt, erhält den gesamten Verlauf, auch die Dateien, die Claude gelesen hat.",
+    },
     unknown: {
       title: "Claude wartet auf eine Eingabe",
       description:
@@ -64,6 +74,8 @@ export const requestCopy = {
     },
     autoModeBilling: { continue: "Im Auto-Modus fortfahren", cancel: "Aktion abbrechen" },
     addedFolder: { add: "Ordner hinzufügen und fortfahren", exit: "Session beenden" },
+    sessionOwner: { copy: "Kopieren und fortfahren", exit: "Session beenden" },
+    sessionCopy: { continue: "Kopieren und fortfahren", cancel: "Zurück" },
   },
   title: "Native Rückfragen",
   permission: "Freigabe erforderlich",

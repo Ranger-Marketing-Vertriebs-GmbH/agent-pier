@@ -379,11 +379,12 @@ export class SessionManager {
       }
     }, id);
   }
-  control(id, operation, { allowStopped = false } = {}) {
+  // `reloading`: also while a reload waits for its CLI (account-switch-startup.js).
+  control(id, operation, { allowStopped = false, reloading = false } = {}) {
     return this.serial(async () => {
       const session = await this.current(id);
       assertInteractiveSession(session);
-      if (session.reload?.state === "reloading")
+      if (!reloading && session.reload?.state === "reloading")
         throw failure(serverMessages.sessions.reloading, 409);
       if (session.tool === "shell")
         throw failure(serverMessages.sessions.shellModelPickerUnavailable, 409);

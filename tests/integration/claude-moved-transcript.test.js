@@ -5,6 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { ProviderHistory } from "../../server/features/chat/provider-history.js";
+import { cliDriver } from "../../server/features/clis/drivers.js";
 
 /**
  * Claude Code relocates a session transcript into the project directory of its
@@ -183,4 +184,16 @@ test("a conversation that is no copy still needs the project as its first folder
   const id = f.session.id;
   f.write(f.cwd, id, rows(path.join(f.cwd, "packages", "app"), id, "Nested"));
   await assert.rejects(f.history.readPage(f.session, id), { status: 409 });
+});
+test("a copy names the conversation it was made from", async (t) => {
+  const f = fixture(t);
+  const { copyOf } = cliDriver("claude").transfer;
+  const ask = (id, source) =>
+    copyOf({ history: f.history, session: f.session, id, source });
+  assert.equal(await ask("not-written", "original"), null);
+  f.write(f.cwd, "copy", [copied("copy", f.cwd, "Earlier")]);
+  assert.equal(await ask("copy", "original"), true);
+  assert.equal(await ask("copy", "another"), false);
+  f.write(f.cwd, "plain", rows(f.cwd, "plain", "Own"));
+  assert.equal(await ask("plain", "original"), false);
 });

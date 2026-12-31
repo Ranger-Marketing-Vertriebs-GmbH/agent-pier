@@ -268,6 +268,8 @@ const modelArgument = (launch, modelId) => {
  *   { file, historyMode }, safePath(relative, file, id), destination(entry),
  *   companions(relative, id): extra optional paths to copy, and
  *   validator({ session, id, historyMode, file, fail }): { record(record), finish() }.
+ *   copyOf?({ history, session, id, source }): whether the CLI goes on in `id` as its
+ *   copy of `source`, null while that is not known yet (Claude Code).
  */
 export function cliDriver(id) {
   const definition = cliDefinition(id);
@@ -334,6 +336,8 @@ export function cliDriver(id) {
         promptProof: tuis[id].promptProof,
         shownPrompt: tuis[id].shownPrompt,
         blockingScreen: tuis[id].blockingScreen,
+        switchStep: tuis[id].switchStep,
+        answeredBySwitch: tuis[id].answeredBySwitch,
         localCommands: tuis[id].localCommands,
         images: { ...tuis[id].images },
         modelPicker: { ...tuis[id].modelPicker },

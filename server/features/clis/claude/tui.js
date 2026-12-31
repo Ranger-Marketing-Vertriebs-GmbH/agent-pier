@@ -1,12 +1,17 @@
 // How AgentPier reads the Claude Code terminal: activity, composer, model picker
 // and limit warnings. Pure screen parsing; the shared callers dispatch here.
-import { claudePlaceholder, colorlessScreen } from "../../sessions/claude-composer.js";
+import {
+  claudePlaceholder,
+  colorlessScreen,
+  titledRule,
+} from "../../sessions/claude-composer.js";
 import {
   claudeChipsOnly,
   claudeImageDraft,
   waitForClaudeImages,
 } from "../../sessions/claude-image-paste.js";
 import { startupScreen } from "../../requests/claude-startup-prompts.js";
+export { answeredBySwitch, switchStep } from "../../requests/claude-switch-answers.js";
 import { addedFolders } from "../../requests/claude-added-folder.js";
 import {
   displayedLabel,
@@ -31,6 +36,8 @@ import {
 } from "../tui-screen.js";
 
 const border = (line) => /^\s*[─━]{8,}\s*$/.test(line);
+// A named session has its title in the rule above the prompt.
+const topBorder = (line) => border(line) || titledRule.test(line);
 const agentRow =
   /^\s*◯\s+\S[^\n]*(?:\s{2,}\d+[hms](?:\s+\d+[ms]){0,2}|\s+\d+[hms](?:\s+\d+[ms]){0,2}\s+·\s+↓\s+[\d.]+[kKmM]?\s+tokens)\s*$/;
 
@@ -62,7 +69,7 @@ export function activity({ lines, original }) {
       : lines.findIndex(
           (line, index) => index > prompt && index < prompt + 8 && border(line),
         );
-  if (prompt < 0 || !border(lines[prompt - 1] || "") || lowerBorder < 0)
+  if (prompt < 0 || !topBorder(lines[prompt - 1] || "") || lowerBorder < 0)
     return { state: questionDialog(lines) ? "waiting" : "unknown" };
   const nativeFooter = lines.slice(lowerBorder + 1).join("\n");
   // Narrow panes clip the footer hint, so the task panel header counts too.
@@ -122,7 +129,8 @@ export function composer({ raw, lines, row, line, plain: text, pane }) {
   const rule = "─".repeat(pane.width || 0);
   if (
     !rule ||
-    clean(lines[row - 1] || "") !== rule ||
+    (clean(lines[row - 1] || "") !== rule &&
+      !titledRule.test(clean(lines[row - 1] || ""))) ||
     clean(lines[row + 1] || "") !== rule ||
     !text.startsWith("❯ ")
   )
@@ -279,7 +287,7 @@ function promptReady(raw) {
   // inside may quote a dialog, so only the rows below can block. Without the rules the
   // whole screen counts; a numbered row is a dialog's option, not the composer.
   const bottom =
-    border(lines[index - 1]?.text || "") && !selectedOption.test(lines[index].text)
+    topBorder(lines[index - 1]?.text || "") && !selectedOption.test(lines[index].text)
       ? lines.findIndex((line, row) => row > index && border(line.text))
       : -1;
   const live = lines
