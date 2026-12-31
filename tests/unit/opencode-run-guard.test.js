@@ -105,7 +105,7 @@ const namesCli =
   /opencode|tool\.path|executable\(|cliDriver|ctx\.command|plan\.binary|launch\.command|CODING_CLI|isCodingCli/i;
 // A runner handed in by the caller, called with the CLI's path.
 const runsBinary =
-  /\b(executeFile|execute|runner|run)\((command|tool\.path|plan\.binary|ctx\.command|binary)\b/;
+  /\b(executeFile|execute|runner|run|runStatusCommand)\((command|tool\.path|plan\.binary|ctx\.command|binary)\b/;
 
 test("every module that could run OpenCode is reviewed for the data guard", () => {
   const found = [...sources]
