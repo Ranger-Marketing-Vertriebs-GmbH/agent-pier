@@ -182,6 +182,7 @@ test("a release whose tests pass", async (t) => {
     failures: [],
     missingTexts: [],
     flaky: [],
+    unchecked: [],
   });
   assert.match(log, /OUTPUT OF A TEST/);
 });
@@ -271,6 +272,7 @@ test("a budget that ends keeps what failed until then", async (t) => {
   assert.deepEqual(result.failures, [
     { file: name("one"), test: "broken", minVersion: "unknown" },
   ]);
+  assert.deepEqual(result.unchecked, [name("two"), name("three")]);
   assert.match(log, /Not checked for want of time: tests\/two\S+, tests\/three/);
 });
 

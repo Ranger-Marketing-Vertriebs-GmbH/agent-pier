@@ -63,7 +63,8 @@ export function readResult(text, { root } = {}) {
   });
   const missingTexts = keep(value.missingTexts, texts);
   const flaky = keep(value.flaky, files);
-  return { ...value, failures, missingTexts, flaky, dropped };
+  const unchecked = [...new Set(keep(value.unchecked, files))];
+  return { ...value, failures, missingTexts, flaky, unchecked, dropped };
 }
 
 /**

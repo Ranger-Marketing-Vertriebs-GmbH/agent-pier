@@ -43,7 +43,7 @@ const recordsOf = (systems, previous, run) =>
     SYSTEMS.map((system) => [
       system,
       wasChecked(systems[system])
-        ? recordOf(systems[system], run)
+        ? recordOf(systems[system], run, previous?.systems[system])
         : (previous?.systems[system] ?? null),
     ]),
   );

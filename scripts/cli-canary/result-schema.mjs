@@ -9,7 +9,7 @@ export const STAGES = ["install", "start", "prerequisites", "tests"];
 export const MINIMUM_STATES = ["passed", "failed", "unknown"];
 export const RESULT_BYTES = 256 * 1024;
 // Far above what the check can find; more is not its file.
-export const LIMITS = { failures: 200, missingTexts: 100, flaky: 100 };
+export const LIMITS = { failures: 200, missingTexts: 100, flaky: 100, unchecked: 100 };
 
 const release = /^\d+\.\d+\.\d+$/;
 export const isRelease = (value) =>
@@ -45,9 +45,11 @@ const isFailure = (value) =>
   MINIMUM_STATES.includes(value.minVersion);
 
 // `passed` only after the tests and without findings, `failed` after the tests with
-// findings or for a release that does not start, `error` without findings.
-function consistent({ status, stage, failures, missingTexts }) {
+// findings or for a release that does not start, `error` without findings. Files the
+// time did not suffice for are named beside findings only.
+function consistent({ status, stage, failures, missingTexts, unchecked }) {
   const found = failures.length || missingTexts.length;
+  if (unchecked.length && (status !== "failed" || stage !== "tests")) return false;
   if (status === "error") return !found;
   if (status === "passed") return stage === "tests" && !found;
   if (stage === "start") return failures.length === 0;
@@ -67,6 +69,7 @@ export function isResult(value) {
     isList(value.failures, LIMITS.failures, isFailure) &&
     isList(value.missingTexts, LIMITS.missingTexts, isString) &&
     isList(value.flaky, LIMITS.flaky, isString) &&
+    isList(value.unchecked, LIMITS.unchecked, isString) &&
     consistent(value)
   );
 }

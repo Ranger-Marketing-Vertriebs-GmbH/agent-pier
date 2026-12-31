@@ -48,9 +48,13 @@ export const clip = (record, limit) =>
     more: record.more + Math.max(0, record.rows.length - limit),
   };
 
-/** The record of one checked result, null when it found nothing. */
-export function recordOf(result, run) {
-  const { cli, version, status, stage, failures, missingTexts } = result;
+/**
+ * The record of one checked result, null when it found nothing. `previous` is the one
+ * before: which files the time suffices for differs from run to run, so what it had
+ * found with this version stays among the keys until a run reaches every file.
+ */
+export function recordOf(result, run, previous = null) {
+  const { cli, version, status, stage, failures, missingTexts, unchecked } = result;
   if (status !== "failed") return null;
   const start = stage === "start";
   const keys = [
@@ -58,15 +62,18 @@ export function recordOf(result, run) {
     ...missingTexts.map((text) => JSON.stringify(["text", text])),
     ...(start ? ["start"] : []),
   ];
+  const own = (keys.length ? keys : ["unnamed"]).map(hash);
+  const kept = unchecked.length && previous?.version === version ? previous.keys : [];
   const record = {
     version,
     minVersion: target(cli).minVersion,
     run,
     start,
-    keys: [...new Set((keys.length ? keys : ["unnamed"]).map(hash))].sort(),
+    keys: [...new Set([...own, ...kept])].slice(0, keyLimit).sort(),
     rows: rowsOf(failures),
     more: 0,
     texts: missingTexts.slice(0, SHOWN),
+    unchecked: unchecked.length,
   };
   return clip(record, SHOWN);
 }
@@ -78,7 +85,10 @@ const count = (value) => Number.isInteger(value) && value >= 0 && value <= 1000;
 
 /** Whether a record read back from an issue is one we wrote. */
 function isRecord(record, cli) {
-  const keys = ["version", "minVersion", "run", "start", "keys", "rows", "more", "texts"];
+  const keys = [
+    ...["version", "minVersion", "run", "start", "keys", "rows", "more", "texts"],
+    "unchecked",
+  ];
   if (!hasKeys(record, keys)) return false;
   const files = listedFiles(cli);
   const texts = listedTexts(cli);
@@ -106,6 +116,7 @@ function isRecord(record, cli) {
     isList(record.keys, keyLimit, (key) => /^[0-9a-f]{16}$/.test(key)) &&
     isList(record.rows, SHOWN, isRow) &&
     count(record.more) &&
+    count(record.unchecked) &&
     isList(record.texts, SHOWN, (text) => texts.has(text))
   );
 }

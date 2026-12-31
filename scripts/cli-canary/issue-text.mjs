@@ -22,7 +22,7 @@ const comparison = (state, minVersion, version) => {
 };
 
 function renderRecord(record, cli, system) {
-  const { start, rows, more, texts, minVersion, version } = record;
+  const { start, rows, more, texts, unchecked, minVersion, version } = record;
   const lines = [];
   if (start) {
     const { name } = target(cli);
@@ -55,6 +55,14 @@ function renderRecord(record, cli, system) {
     }
   }
   if (!lines.length) lines.push("Failed, naming nothing this checkout knows.");
+  if (unchecked) {
+    const listed = target(cli).files.length;
+    lines.push(
+      "",
+      `${unchecked} of ${listed} test files ${unchecked === 1 ? "was" : "were"} not reached ` +
+        "in the time of the check; what they would find is not known.",
+    );
+  }
   return lines.join("\n");
 }
 

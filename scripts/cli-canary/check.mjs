@@ -51,6 +51,8 @@ const newResult = ({ cli, minVersion }, version, system) => ({
   failures: [],
   missingTexts: [],
   flaky: [],
+  // Listed files the time did not suffice for.
+  unchecked: [],
 });
 const thisSystem = process.platform === "darwin" ? "macos" : "linux";
 
@@ -500,6 +502,7 @@ export async function checkCli({
     }
     const failed = result.failures.length || result.missingTexts.length;
     if (unchecked.length && !failed) throw new TimeUp();
+    result.unchecked = unchecked;
     result.status = failed ? "failed" : "passed";
   }
 
