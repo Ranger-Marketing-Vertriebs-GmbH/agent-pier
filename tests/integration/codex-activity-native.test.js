@@ -140,7 +140,13 @@ trust_level="trusted"
       [...seen].join(", "),
     );
     assert.equal(bindings.activity(session).state, "idle");
-    const read = await activity.read(await sessions.get(id));
+    // Codex reports the end before its screen is redrawn, and a screen that still shows
+    // work counts as work.
+    let read;
+    do {
+      read = await activity.read(await sessions.get(id));
+      if (read.state !== "idle") await delay(50);
+    } while (read.state !== "idle" && Date.now() < deadline);
     assert.deepEqual([read.state, read.source], ["idle", "hook"]);
   },
 );
