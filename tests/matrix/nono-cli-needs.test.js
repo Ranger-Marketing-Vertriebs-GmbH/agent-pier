@@ -9,6 +9,7 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import {
+  NonoSandbox,
   wrapWithNono,
   INSTALLATION_ROOT,
 } from "../../server/features/nono/nono-launch.js";
@@ -368,63 +369,73 @@ const installationGrant = (tool, command) => {
 };
 
 const claudeExecutable = onPath("claude");
-test(
-  "Claude Code itself starts in a sandbox with a managed account's folder",
-  reason || claudeExecutable ? options : { skip: "claude is not installed" },
-  async (t) => {
-    // Signed out, a headless run says so and ends, without asking the API.
-    const start = async (granted) => {
-      const { root, profile, cwd } = workspace(t);
-      const home = path.join(root, "home");
-      const account = path.join(root, "profiles/one");
-      for (const folder of [home, account]) fs.mkdirSync(folder, { recursive: true });
-      const temporary = fs.realpathSync(fs.mkdtempSync("/tmp/apcn-"));
-      t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
-      // Its temporary folder is the profile's to share, as every built-in one does.
-      const filesystem = { ...restrictive.filesystem, allow: [temporary] };
-      fs.writeFileSync(profile, JSON.stringify({ ...restrictive, filesystem }));
-      const launch = await cliDriver("claude").sandboxLaunch({
-        command: claudeExecutable,
-        args: ["-p", "ping"],
-        env: {
-          PATH: "/usr/bin:/bin",
-          HOME: home,
-          CLAUDE_CONFIG_DIR: account,
-          CLAUDE_CODE_TMPDIR: temporary,
-          TMPDIR: temporary,
-          DISABLE_AUTOUPDATER: "1",
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-        },
-        sandboxGrants: [
-          ...installationGrant("claude", claudeExecutable),
-          ...(granted ? [{ access: "allow", path: account }] : []),
-        ],
-      });
-      const wrapped = wrapWithNono({ launch, executable, profile });
-      const result = spawnSync(
-        wrapped.command,
-        ["wrap", "-s", ...wrapped.args.slice(1)],
-        {
+// The way a session starts: through the adapter, with a folder of the session's own and
+// no temporary folder named. Under the tight profile and, on Linux, under nono's own
+// `default` as well, Claude Code cannot read `/tmp/claude-<uid>` and ends at start.
+for (const kind of ["tight", "default"])
+  test(
+    `Claude Code itself starts in a sandbox with a managed account's folder (${kind} profile)`,
+    reason || claudeExecutable ? options : { skip: "claude is not installed" },
+    async (t) => {
+      // Signed out, a headless run says so and ends, without asking the API.
+      const start = async (granted) => {
+        const { root, profile: file, cwd } = workspace(t);
+        const profile = kind === "tight" ? file : kind;
+        const home = path.join(root, "home");
+        const account = path.join(root, "profiles/one");
+        const own = path.join(root, "native-sessions/s");
+        for (const folder of [home, account, own])
+          fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+        const sandbox = new NonoSandbox({
+          detect: () => [{ id: "nono", installed: true, path: executable }],
+          readProfiles: async () => [profile],
+        });
+        const wrapped = await sandbox.prepare({
+          tool: "claude",
+          profile,
           cwd,
-          input: "",
-          encoding: "utf8",
-          timeout: 60000,
-          env: { NONO_THEME: "minimal", ...wrapped.env },
-        },
-      );
-      return {
-        output: `STATUS:${result.status} ${result.stdout}${result.stderr}`,
-        kept: fs.readdirSync(account),
+          launch: {
+            command: claudeExecutable,
+            args: ["-p", "ping"],
+            env: {
+              PATH: "/usr/bin:/bin",
+              HOME: home,
+              CLAUDE_CONFIG_DIR: account,
+              AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "s.launch.json"),
+              DISABLE_AUTOUPDATER: "1",
+              CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+            },
+            sandboxGrants: [
+              ...installationGrant("claude", claudeExecutable),
+              { access: "allow", path: own },
+              ...(granted ? [{ access: "allow", path: account }] : []),
+            ],
+          },
+        });
+        const result = spawnSync(
+          wrapped.command,
+          ["wrap", "-s", ...wrapped.args.slice(1)],
+          {
+            cwd,
+            input: "",
+            encoding: "utf8",
+            timeout: 60000,
+            env: { NONO_THEME: "minimal", ...wrapped.env },
+          },
+        );
+        return {
+          output: `STATUS:${result.status} ${result.stdout}${result.stderr}`,
+          kept: fs.readdirSync(account),
+        };
       };
-    };
-    const { output, kept } = await start(true);
-    assert.match(output, /^STATUS:1 Not logged in/);
-    assert.doesNotMatch(output, /not permitted|denied|EPERM|EACCES/i);
-    assert.ok(kept.includes(".claude.json") && kept.includes("projects"), kept.join());
-    // The control: without the account's grant it can keep nothing there.
-    assert.deepEqual((await start(false)).kept, []);
-  },
-);
+      const { output, kept } = await start(true);
+      assert.match(output, /^STATUS:1 Not logged in/);
+      assert.doesNotMatch(output, /not permitted|denied|EPERM|EACCES/i);
+      assert.ok(kept.includes(".claude.json") && kept.includes("projects"), kept.join());
+      // The control: without the account's grant it can keep nothing there.
+      assert.deepEqual((await start(false)).kept, []);
+    },
+  );
 
 // Codex itself, signed out: its app server ends at start when it may not read the
 // folder its `agents` link points at ("Operation not permitted (os error 1)", on Linux

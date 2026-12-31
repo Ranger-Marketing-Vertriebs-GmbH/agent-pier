@@ -132,24 +132,41 @@ export function sharedFolderGrants({ args = [], env = {} } = {}) {
  *
  * Claude Code carries native libraries (voice, computer use) that Bun unpacks when a
  * feature first loads one; a session of its own folder keeps them from other sessions
- * (sessionTemporaryFolder). Its other temporary files stay where they were.
+ * (sessionTemporaryFolder).
+ *
+ * Its other temporary files stay in `/tmp/claude-<uid>` where the profile lets a program
+ * read and write there (`writes`). nono's own profiles on Linux let it write to /tmp but
+ * not read there, and Claude Code ends at start when it cannot read that folder; the
+ * session's own one takes its place then. A `CLAUDE_CODE_TMPDIR` of the launch stays.
  */
 export async function sandboxLaunch(
   launch,
-  { uid = process.getuid?.() ?? 0, ensure = ownedDirectory } = {},
+  {
+    uid = process.getuid?.() ?? 0,
+    ensure = ownedDirectory,
+    writes = async () => true,
+  } = {},
 ) {
+  const own = await sessionTemporaryFolder(launch.env, uid);
+  const moves =
+    own && !launch.env.CLAUDE_CODE_TMPDIR && !(await writes(`/tmp/claude-${uid}`));
+  const env = {
+    ...launch.env,
+    ...(own && { BUN_TMPDIR: own }),
+    ...(moves && { CLAUDE_CODE_TMPDIR: own }),
+  };
   const grants = [
-    ...socketDirectories(launch.env, uid)
+    // Where the CLI binds in the environment it gets, a moved folder included.
+    ...socketDirectories(env, uid)
       .map((directory) => ensure(directory, uid))
       .filter(Boolean)
       .map((directory) => ({ access: "socket-dir-bind", path: directory })),
     ...sharedFolderGrants(launch),
   ];
-  const unpack = await sessionTemporaryFolder(launch.env, uid);
-  if (!grants.length && !unpack) return launch;
+  if (!grants.length && !own) return launch;
   return {
     ...launch,
-    ...(unpack ? { env: { ...launch.env, BUN_TMPDIR: unpack } } : {}),
+    ...(own ? { env } : {}),
     ...(grants.length
       ? { sandboxGrants: [...(launch.sandboxGrants || []), ...grants] }
       : {}),

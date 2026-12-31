@@ -31,6 +31,7 @@ async function app(
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "task-reads-"));
   const temp = path.join(root, "tmp");
+  const sessionsRoot = path.join(root, "native-sessions");
   const project = path.join(root, "projects", "slug");
   fs.mkdirSync(temp, { recursive: true });
   const outputs = new Map();
@@ -61,6 +62,7 @@ async function app(
     chat,
     uid: 4242,
     tempRoots: [temp],
+    sessionsRoot,
     history: {
       claudeFile: async () => {
         opened.push(["claudeFile"]);
@@ -86,7 +88,7 @@ async function app(
     const response = await fetch(`${base}/api/sessions/${suffix}`);
     return { status: response.status, body: await response.json() };
   };
-  return { get, root, temp, project, outputs, opened };
+  return { get, root, temp, sessionsRoot, project, outputs, opened };
 }
 
 const subagent = (id, status = "completed") => ({ id, name: "x", task: "t", status });
@@ -338,6 +340,34 @@ test("an OpenCode child session needs the session as its parent", async (t) => {
   assert.equal(ok.body.messages[0].text, "child says hi");
   assert.equal(ok.body.partial, false);
   assert.equal((await f.get(transcript("ses_foreign"))).status, 404);
+});
+
+test("a sandboxed session's shell output is read from its own temporary folder only", async (t) => {
+  const f = await app(t, { shells: [shell(SHELL)] });
+  const tail = path.join("claude-4242", "slug", NATIVE, "tasks", `${SHELL}.output`);
+  const read = async (...folder) => {
+    const file = path.join(f.sessionsRoot, ...folder, tail);
+    if (!fs.existsSync(file)) write(file, SECRET);
+    f.outputs.set(SHELL, file);
+    return (await f.get(output(SHELL))).body;
+  };
+  assert.deepEqual(await read("s1", "t-a1b2c3"), {
+    text: SECRET,
+    truncated: false,
+    gone: false,
+  });
+  // Another session's, a folder AgentPier did not make, and one behind a link.
+  for (const folder of [["s2", "t-a1b2c3"], ["s1", "other"], ["s1"]])
+    assert.equal((await read(...folder)).gone, true, folder.join("/"));
+  fs.symlinkSync(
+    path.join(f.sessionsRoot, "s2", "t-a1b2c3"),
+    path.join(f.sessionsRoot, "s1", "t-linked"),
+  );
+  assert.equal((await read("s1", "t-linked")).gone, true);
+  // The session's folder itself replaced by a link to another's.
+  fs.renameSync(path.join(f.sessionsRoot, "s1"), path.join(f.root, "away"));
+  fs.symlinkSync(path.join(f.sessionsRoot, "s2"), path.join(f.sessionsRoot, "s1"));
+  assert.equal((await read("s1", "t-a1b2c3")).gone, true);
 });
 
 test("a temp root that is a link serves paths reported under either spelling", async (t) => {

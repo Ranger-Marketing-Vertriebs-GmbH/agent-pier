@@ -512,9 +512,24 @@ is more than sockets: a session can list, read, write and delete every entry of 
 folder (measured with nono 0.79.0), so it can remove another session's socket or leave a
 link there. On macOS it cannot replace the folder itself
 ([above](#folders-a-session-cannot-replace)); on Linux it can where the profile makes
-`/tmp` writable. The folder cannot move into the session's
-own one: the socket path would be longer than macOS allows, and Claude Code then falls
-back to `/tmp/cc-socks-<uid>`.
+`/tmp` writable. Where Claude Code's temporary folder is the session's own (next
+paragraph), the socket's path is nearly always too long for a socket address, and Claude
+Code uses `/tmp/cc-socks-<uid>` by itself; AgentPier grants that one as well.
+
+**Claude Code: the temporary folder.** Claude Code keeps the output of background shells and
+other temporary files in `<CLAUDE_CODE_TMPDIR or /tmp>/claude-<uid>` and does not start when
+it cannot read that folder ("Temp directory /tmp/claude-1000 is not readable"). nono's
+built-in profiles on Linux let a program write to `/tmp`, not read there, `linux-host-compat`
+excepted (0.79.0 and 0.84.0). AgentPier therefore asks nono (`nono why`) whether the chosen
+profile lets a program read and write `/tmp/claude-<uid>`. If it does not, the session gets the
+private folder in its own `native-sessions/<session id>` as `CLAUDE_CODE_TMPDIR`. nono's
+built-in profiles on macOS share the folder, so nothing changes there. A `CLAUDE_CODE_TMPDIR`
+the launch names itself stays, whatever the profile says. The chat shows the output of a
+background shell from this session's own folder too, never from another session's. The
+folder goes with the next launch of the session: after a reload the output of earlier
+background shells is no longer available. Programs the agent starts inherit
+`CLAUDE_CODE_TMPDIR`; their `TMPDIR` does not change, so under those Linux profiles a program
+that writes a file to `/tmp` still cannot read it back.
 
 **Claude Code: unpacked libraries.** Claude Code is a Bun program too and carries native
 libraries for audio, voice and computer use, which Bun unpacks when a feature loads one

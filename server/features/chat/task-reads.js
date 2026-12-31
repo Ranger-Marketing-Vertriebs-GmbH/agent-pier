@@ -5,6 +5,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { cliDriver } from "../clis/drivers.js";
 import { isCodingCli } from "../clis/catalog.js";
+import { isTemporaryFolder, ownFolder } from "../sessions/session-own-folder.js";
 import { PAGE_MESSAGES } from "./history-page-split.js";
 import { truncateToolRow } from "./tool-text.js";
 
@@ -90,14 +91,33 @@ export class TaskReads {
     sessions,
     chat,
     history,
+    // `native-sessions/`, where a sandboxed launch may keep its temporary files.
+    sessionsRoot = null,
     tempRoots = [os.tmpdir(), "/tmp"],
     uid = process.getuid?.(),
   }) {
     this.sessions = sessions;
     this.chat = chat;
     this.history = history;
+    this.sessionsRoot = sessionsRoot;
     this.tempRoots = tempRoots;
     this.uid = uid;
+  }
+  /**
+   * The temporary folder a sandboxed launch got in the session's own folder
+   * (clis/claude/sandbox.js): real folders of this session, never one behind a link.
+   */
+  async ownRoots(sessionId) {
+    if (!this.sessionsRoot) return [];
+    try {
+      const folder = ownFolder(await fs.realpath(this.sessionsRoot), sessionId);
+      if ((await fs.realpath(folder)) !== folder) return [];
+      return (await fs.readdir(folder, { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory() && isTemporaryFolder(entry.name))
+        .map(({ name }) => path.join(ownFolder(this.sessionsRoot, sessionId), name));
+    } catch {
+      return [];
+    }
   }
   async listed(sessionId, key, taskId) {
     const state = await this.chat.read(sessionId);
@@ -128,7 +148,10 @@ export class TaskReads {
     const file = this.chat.shellOutputFile(sessionId, taskId);
     const trusted = await trustedOutputPath(
       file,
-      await withRealRoots([this.tempRoots].flat()),
+      await withRealRoots([
+        ...[this.tempRoots].flat(),
+        ...(await this.ownRoots(sessionId)),
+      ]),
       this.uid,
       state.providerSessionId,
       taskId,

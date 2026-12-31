@@ -1,3 +1,4 @@
+import path from "node:path";
 import { TaskControl } from "../features/chat/task-control.js";
 import { TaskReads } from "../features/chat/task-reads.js";
 import { TaskStopStore } from "../features/chat/task-stop-store.js";
@@ -28,7 +29,12 @@ const CODEX_TOOL = "codex";
  * and background terminals, which `codexTasks` (the proxy's reports, live only) lists.
  */
 export function createTaskServices({ config, sessions, chat, history, chatEvents }) {
-  const taskReads = new TaskReads({ sessions, chat, history });
+  const taskReads = new TaskReads({
+    sessions,
+    chat,
+    history,
+    sessionsRoot: path.join(config.dataDir, "native-sessions"),
+  });
   const taskControl = new TaskControl({
     sessions,
     chat,
