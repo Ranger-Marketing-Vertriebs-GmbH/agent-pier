@@ -52,6 +52,19 @@ function trustStoreLaunch(launch, { platform, exists }) {
 }
 
 /**
+ * Codex sets up its databases at the first start, and SQLite needs a temporary file for
+ * it that it may write and read. nono's profiles on Linux let a program write to `/tmp`,
+ * not read there, so Codex ends at once ("unable to open database file"). The account's
+ * folder, which the launch is granted, holds the databases anyway; SQLite removes the
+ * file's name as soon as it has it open.
+ */
+function databaseLaunch(launch, { platform }) {
+  const { CODEX_HOME, SQLITE_TMPDIR } = launch.env;
+  if (platform !== "linux" || !CODEX_HOME || SQLITE_TMPDIR) return launch;
+  return { ...launch, env: { ...launch.env, SQLITE_TMPDIR: CODEX_HOME } };
+}
+
+/**
  * A managed account's `skills`, `agents`, `commands`, `plugins` and
  * `.tmp/marketplaces` are links into the CLI's own profile (`~/.codex`), which the
  * account folder's grant does not cover. Codex reads `agents` when it starts and
@@ -146,9 +159,12 @@ export function sandboxLaunch(
   launch,
   { platform = process.platform, exists = fs.existsSync } = {},
 ) {
-  const prepared = trustStoreLaunch(
-    { ...launch, env: { ...launch.env, [OUTER_SANDBOX_VARIABLE]: "nono" } },
-    { platform, exists },
+  const prepared = databaseLaunch(
+    trustStoreLaunch(
+      { ...launch, env: { ...launch.env, [OUTER_SANDBOX_VARIABLE]: "nono" } },
+      { platform, exists },
+    ),
+    { platform },
   );
   // A session's command is the wrapper's interpreter by now; its Codex executable
   // is declared in requests.js. A login or a headless run names Codex itself.

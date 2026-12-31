@@ -663,6 +663,14 @@ gets nothing beyond the executable.
   `ERR_INVALID_PACKAGE_CONFIG` (0.180.0 on macOS, with a profile that reads only what
   a binary needs to start). Grant the prefix in the sandbox profile.
 
+**Codex on Linux: SQLite's temporary files.** Codex sets up its databases at the first
+start, for which SQLite needs a temporary file it may write and read. nono's `default`
+profile on Linux lets a program write to `/tmp` but not read there (checked with nono
+0.79.0 and 0.84.0), and Codex 0.180.0 then ends with "unable to open database file". A
+sandboxed launch on Linux therefore sets `SQLITE_TMPDIR` to the account's `CODEX_HOME`,
+unless the variable is set already. Nothing more is granted. A local account's
+`~/.codex` is still the sandbox profile's to allow.
+
 **Codex: nono is the only sandbox.** Codex confines the commands it runs with a
 sandbox of its own (`sandbox_mode`, Seatbelt on macOS). macOS refuses a second
 Seatbelt profile inside nono's, so a sandboxed Codex with its own sandbox on ran no

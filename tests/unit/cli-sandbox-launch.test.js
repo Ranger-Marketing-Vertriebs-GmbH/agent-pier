@@ -39,6 +39,20 @@ test("a sandboxed Codex on macOS reads its CA roots from the system bundle file"
   assert.equal(launch.env.SSL_CERT_FILE, undefined);
 });
 
+test("on Linux Codex's SQLite keeps its temporary files in the account's folder", () => {
+  const env = { CODEX_HOME: "/data/profiles/one/codex", TMPDIR: "/tmp" };
+  const launch = { command: "/bin/codex", args: [], env };
+  const variable = (platform, own = {}) =>
+    codexSandboxLaunch({ ...launch, env: { ...env, ...own } }, { platform }).env
+      .SQLITE_TMPDIR;
+  assert.equal(variable("linux"), env.CODEX_HOME);
+  assert.equal(variable("darwin"), undefined);
+  // The user's own choice stays, and without an account folder there is none to name.
+  assert.equal(variable("linux", { SQLITE_TMPDIR: "/mine" }), "/mine");
+  assert.equal(variable("linux", { CODEX_HOME: undefined }), undefined);
+  assert.equal(launch.env.SQLITE_TMPDIR, undefined);
+});
+
 test("the operator's own CA settings stay as they are, and their file is readable", (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
