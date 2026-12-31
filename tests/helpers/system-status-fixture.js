@@ -116,8 +116,15 @@ export function cleanupSummary(state = "ready") {
   };
 }
 
-/** The answer for a system status API path, or undefined for any other path. */
+/** GET /accounts/limits without an account that has plan limits. */
+export const noPlanLimits = Object.freeze({ refreshing: false, accounts: [] });
+
+/**
+ * The answer for a system status API path or for the plan limits, which every start
+ * page reads as well; undefined for any other path.
+ */
 export function systemStatusAnswer(path) {
+  if (path === "/api/accounts/limits") return noPlanLimits;
   if (path === "/api/system-status") return summary();
   if (path === "/api/system-status/details") return details();
   if (path === "/api/system-status/cleanup/summary") return cleanupSummary();

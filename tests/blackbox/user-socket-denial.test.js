@@ -247,6 +247,7 @@ test("a user cannot tell an owner topic from an unknown one on the live channel"
     "agentbus.changed",
     `agentbus.changed:${"a".repeat(64)}`,
     "account.auth:local-codex",
+    "accounts.limits",
     "operations.release-sessions:1.0.0",
     "artifacts.usage",
     "artifacts.changed",

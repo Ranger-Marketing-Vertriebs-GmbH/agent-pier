@@ -1,12 +1,16 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Icon from "../../components/Icon.jsx";
 import useMobileLayout from "../../lib/useMobileLayout.js";
+import useMediaQuery from "../../lib/useMediaQuery.js";
+import { mediaQueries } from "../../lib/breakpoints.js";
 import { startPageCopy as copy } from "../../lib/i18n/messages/dashboard.js";
 import { useHintsOf, useStartSources } from "../../app/useMenuHints.js";
 import useAssistantFeature, {
   FEATURE_CHECK_FAILED,
 } from "../assistants/useAssistantFeature.js";
 import useAssistants, { idleAssistants } from "../assistants/useAssistants.js";
+import usePlanLimits from "../accounts/limits/usePlanLimits.js";
+import { lineCount } from "../accounts/limits/plan-limits-view.js";
 import useStartInbox from "./useStartInbox.js";
 import useSystemStatus from "./useSystemStatus.js";
 import { attentionItems, systemAttention } from "./attention.js";
@@ -18,6 +22,7 @@ import StartHeader from "./StartHeader.jsx";
 import NeedsYou from "./NeedsYou.jsx";
 import SessionsCard from "./SessionsCard.jsx";
 import SystemStatusTile from "./SystemStatusTile.jsx";
+import PlanLimitsCard from "./PlanLimitsCard.jsx";
 import AgentsCard from "./AgentsCard.jsx";
 import PipelinesCard from "./PipelinesCard.jsx";
 import ToolRows from "./ToolRows.jsx";
@@ -31,9 +36,10 @@ const SystemStatusDialog = lazy(() => import("./SystemStatusDialog.jsx"));
 
 /**
  * The start page: what runs and what needs you. Header, Needs you, sessions beside
- * the system status, agents beside the pipelines, the tools and a footer. Every tile
- * is in place from the first paint: until its data arrives it shows skeletons in the
- * shape the page had last time (start-layout.js), so nothing moves when it loads.
+ * the system status, the plan limits, agents beside the pipelines, the tools and a
+ * footer. Every tile is in place from the first paint: until its data arrives it shows
+ * skeletons in the shape the page had last time (start-layout.js), so nothing moves
+ * when it loads.
  */
 // "Runs locally · only you have access", or how else AgentPier is reached and by whom.
 function footerAccess(state) {
@@ -60,6 +66,8 @@ export default function DashboardPage({
   const { sources, runs: runSources } = useStartSources();
   const hints = useHintsOf(sources, state, ready);
   const inbox = useStartInbox();
+  const limits = usePlanLimits();
+  const stacked = useMediaQuery(mediaQueries.tablet);
   const feature = useAssistantFeature();
   const assistants = useAssistants();
   const agentsEnabled = feature.enabled;
@@ -111,6 +119,7 @@ export default function DashboardPage({
     agentList: agentItems && { items: agentItems.length, rows: agentItems.length },
     runs: runs ? runs.length : undefined,
     tools: ready ? availableTools.length : undefined,
+    limits: limits.accounts ? lineCount(limits.accounts, limits.now, stacked) : undefined,
   };
   const seenKey = JSON.stringify(seen);
   useEffect(() => {
@@ -130,6 +139,9 @@ export default function DashboardPage({
       onOpen={() => openStatus("load")}
       phone={phone}
     />
+  );
+  const limitsCard = (
+    <PlanLimitsCard limits={limits} shape={layout.limits} navigate={navigate} />
   );
   return (
     <div className="page dashboard start-page">
@@ -158,6 +170,7 @@ export default function DashboardPage({
       />
       {/* Phones show the system status right after Needs you (handoff mockup). */}
       {phone && systemTile}
+      {phone && limitsCard}
       <div className="start-row-grid start-row-sessions">
         <SessionsCard
           sessions={state.sessions}
@@ -170,6 +183,7 @@ export default function DashboardPage({
         />
         {!phone && systemTile}
       </div>
+      {!phone && limitsCard}
       {(agentsCard || !phone) && (
         <div className={`start-row-grid start-row-agents ${agentsCard ? "" : "single"}`}>
           {agentsCard && (

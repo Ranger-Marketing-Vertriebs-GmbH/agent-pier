@@ -34,6 +34,11 @@ Not in any backup either: [browsers for coding sessions](browsers.md). Neither t
 list of browsers with their assignments nor their profiles (`browsers/` in the data
 directory) is archived; after a restore, create the browsers again and sign in anew.
 
+Not in any backup either: the readings behind the [plan
+limits](system-status.md#plan-limits) (`plan-limits/history.json` in the data
+directory). A restored AgentPier reads the limits anew, and its forecasts start again
+once enough readings have come together.
+
 Always, as public (unencrypted) members:
 
 - Saved split views (`views.json`), restored as saved ([Views](views.md)).

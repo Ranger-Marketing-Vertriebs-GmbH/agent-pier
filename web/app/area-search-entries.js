@@ -1,8 +1,8 @@
 // ⌘K entries for the tabs and groups inside the areas (AGENTPIER-418): the project
 // tabs, Artifacts › Pinned, the groups of Agents › Runtime › Advanced, Settings ›
 // Remote access and App & notifications, Files › Trash, Pipelines, Craft Anything, the
-// start page's System status and the CLI accounts; and the actions that go with them
-// (among them Upload, Send test notification and Install app).
+// start page's System status and Plan limits and the CLI accounts; and the actions that
+// go with them (among them Upload, Send test notification and Install app).
 import { agentGroupsCopy } from "../lib/i18n/messages/agent-groups.js";
 import { agentSkillCatalogCopy } from "../lib/i18n/messages/agent-skill-catalog.js";
 import { agentsHubCopy } from "../lib/i18n/messages/agents-hub.js";
@@ -26,6 +26,7 @@ import { notificationCopy } from "../lib/i18n/messages/notifications.js";
 import { operationsCopy } from "../lib/i18n/messages/operations.js";
 import { pipelineCopy } from "../lib/i18n/messages/pipelines.js";
 import { pipelineQueueCopy } from "../lib/i18n/messages/pipeline-queue.js";
+import { planLimitsCopy } from "../lib/i18n/messages/plan-limits.js";
 import { previewCopy } from "../lib/i18n/messages/previews.js";
 import { projectAgentsCopy } from "../lib/i18n/messages/project-agents.js";
 import { projectApprovalsCopy, projectsHubCopy } from "../lib/i18n/messages/projects.js";
@@ -239,6 +240,21 @@ export function areaPageEntries() {
       {
         route: { view: "workspace", sessionId: "" },
         pending: "system-status",
+      },
+    ),
+    // The start page's card, scrolled into view (PlanLimitsCard takes the request).
+    pageEntry(
+      "overview-plan-limits",
+      () => planLimitsCopy.title,
+      [bilingual(text.overview)],
+      {
+        route: { view: "workspace", sessionId: "" },
+        pending: "plan-limits",
+      },
+      {
+        extra: ["de", "en"].flatMap((language) =>
+          withLanguage(language, () => Object.values({ ...planLimitsCopy.searchWords })),
+        ),
       },
     ),
     pageEntry(

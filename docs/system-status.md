@@ -25,6 +25,8 @@ you, in a column up to about 1180 px wide:
   open, so neither polls them.
 - **Sessions** with state, since when, CPU, RAM and an open button, beside the
   **System status** tile (below).
+- **Plan limits:** how much of its plan each signed-in Claude Code and Codex account has
+  used ([below](#plan-limits)). Without such an account there is no card.
 - **Agents** with their team note ("Lead, 2 members", "shared, 3 users"), current
   activity and state, and the agent service's state in the footer (absent while agents
   are off; when agents turn out to be off after the card already showed, it says
@@ -46,12 +48,12 @@ you, in a column up to about 1180 px wide:
 Every tile is in place from the first paint. Until its data arrives it shows grey
 skeleton bars with a slow shimmer (still with reduced motion) in the shape of its
 content: the header's summary line, the Needs you cards, the session, agent, run and
-tool rows and the system figures. Their number follows what the page showed last time
-in this browser (`web/features/dashboard/start-layout.js` keeps only counts: whether
+tool rows, the system figures and the plan limits. Their number follows what the page
+showed last time in this browser (`web/features/dashboard/start-layout.js` keeps only counts: whether
 agents were on, how many items needed you, how many sessions, agents, runs and tools
-there were); a first visit assumes agents on, no item waiting, three sessions and
-agents, one run and four tools. The content then replaces the skeletons in place, so
-the tiles neither appear one after another nor move. A loading tile carries
+there were, and how many lines the plan limits took); a first visit assumes agents on,
+no item waiting, three sessions and agents, one run, four tools and no plan limits. The
+content then replaces the skeletons in place, so the tiles neither appear one after another nor move. A loading tile carries
 `aria-busy="true"` and a single "Loading" label for screen readers. Loading the page
 makes no extra requests.
 
@@ -66,8 +68,8 @@ changing the filter or the search folds it again. Stopped sessions show only und
 **Stopped**.
 
 On a phone the page is one column: **Session** and **Agent** as two large buttons,
-Needs you as compact rows, the system status as three small bars, four sessions and
-four agents (each card with its search above the chips) with a row that shows all
+Needs you as compact rows, the system status as three small bars, the plan limits, four
+sessions and four agents (each card with its search above the chips) with a row that shows all
 (the sidebar for sessions, the agents page for agents), and Pipelines and Your tools
 as two tiles that lead to their pages.
 
@@ -109,6 +111,38 @@ use the arrow keys (Home and End jump, Escape hides it), for a crosshair with th
 and the values. Screen readers get a summary of the current values and a table of the
 last points. Until three points exist, a hint explains that the history fills over the
 first hour.
+
+## Plan limits
+
+![The Plan limits card with two Claude Code accounts and a Codex account, sample data](screenshots/plan-limits.png)
+
+The **Plan limits** card shows, for every signed-in Claude Code and Codex account, one
+bar per limit of its plan: the 5-hour window, the week, a model's own limit (named after
+the model) or another window by its length. The same bars are in the account's detail
+under **CLIs and extensions › Accounts**; an account name on the card leads there.
+Accounts with an API key or a provider and OpenCode have no plan limits and do not
+appear. ⌘K finds the card as **Overview › Plan limits**, also by "Usage" or "Quota".
+
+- **Next to each bar** stands the used share and when the limit resets. When the plan
+  runs out before that at the current pace, it says **lasts until about …** instead. The
+  forecast needs a few readings of the current window, so a new account has none at first.
+- **Colours:** a bar is green, turns amber from 80 % or when the plan will run out
+  before its reset, and red at 100 %. The share and the text beside it say the same.
+- **How current it is:** AgentPier asks the CLIs itself, one minute after its start and
+  then every 15 minutes, whether or not a browser is open; asking uses up nothing of the
+  plan. The card's head says how old the values are. **Refresh now** asks at once.
+- **An account whose values may be old** says how old they are: after a failed read
+  (**Last read failed**), after a restart until its first read, or when the last read is
+  more than 30 minutes ago. A limit disappears as soon as its reset has passed.
+- **An account without values** says why: **Being read …**, **Could not be read**, **Not
+  signed in**, **No current values** (every limit has reset since the last read) or
+  **The CLI's answer could not be read**, when the CLI answered in a way this AgentPier
+  does not know, for example after an update of the CLI.
+
+The readings of the last eight days stay on this computer, for the owner only, and are
+[not part of backups](backups.md#what-a-backup-holds). How they are read is in
+[architecture](architecture.md) (Plan limits topic) and
+[coding CLIs](coding-clis.md).
 
 ## What the figures mean
 
