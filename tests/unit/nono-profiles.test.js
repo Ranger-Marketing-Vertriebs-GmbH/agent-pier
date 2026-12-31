@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseSandboxProfiles,
+  profileNeedsProxy,
   readSandboxProfiles,
 } from "../../server/features/nono/nono-profiles.js";
 
@@ -114,4 +115,30 @@ test("readSandboxProfiles passes the profile list arguments", async () => {
   });
   assert.deepEqual(profiles, ["claude-default"]);
   assert.deepEqual(calls, [["/opt/homebrew/bin/nono", ["profile", "list", "--silent"]]]);
+});
+
+test("a profile `nono wrap` cannot start is told from other failures by nono's own answer", async () => {
+  const calls = [];
+  const ask = (output) =>
+    profileNeedsProxy({
+      executable: "/bin/nono",
+      profile: "node-dev",
+      env: { HOME: "/h" },
+      run: async (executable, args, options) => {
+        calls.push([executable, args, options.env]);
+        if (output) throw Object.assign(Error("exit 1"), { output });
+        return "";
+      },
+    });
+  const refusal =
+    "nono: Configuration parse error: nono wrap does not support proxy mode (activated by profile network settings). Use `nono run` instead.";
+  assert.equal(await ask(refusal), true);
+  assert.equal(await ask(null), false);
+  // Not this reason: the launch goes on and says itself what is wrong.
+  assert.equal(await ask("nono: Profile not found"), false);
+  assert.deepEqual(calls[0], [
+    "/bin/nono",
+    ["wrap", "-s", "--allow-cwd", "-p", "node-dev", "--", "/usr/bin/true"],
+    { HOME: "/h" },
+  ]);
 });

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import os from "node:os";
 import { stripVTControlCharacters } from "node:util";
 
 /**
@@ -63,6 +64,34 @@ export async function profileWrites({ executable, profile, path, env, run = runN
   } catch {
     return false;
   }
+}
+
+// How `nono wrap` refuses a profile that limits the network through nono's own proxy
+// (`network_profile`, `allow_domain`, `upstream_proxy`, …). Which settings count depends
+// on nono's version: 0.84.0 refuses seven of its built-in profiles, 0.79.0 none of them.
+const PROXY_MODE = /does not support proxy mode/;
+
+/**
+ * Whether `nono wrap`, the way AgentPier starts a session, refuses `profile` because it
+ * needs nono's proxy. Asked by starting `true` under it: `--dry-run` of nono 0.79.0
+ * accepts a profile that the start then refuses. Any other failure is left to the launch.
+ */
+export async function profileNeedsProxy({ executable, profile, env, run = runNono }) {
+  const args = ["wrap", "-s", "--allow-cwd", "-p", profile, "--", "/usr/bin/true"];
+  try {
+    await run(executable, args, { env, cwd: os.tmpdir() });
+    return false;
+  } catch (error) {
+    return PROXY_MODE.test(stripVTControlCharacters(error?.output ?? ""));
+  }
+}
+
+/** Those of `profiles` that `nono wrap` refuses, asked in the server's environment. */
+export async function refusedProfiles({ executable, profiles }) {
+  const refused = await Promise.all(
+    profiles.map((profile) => profileNeedsProxy({ executable, profile })),
+  );
+  return profiles.filter((_profile, index) => refused[index]);
 }
 
 // How a nono without the rules, or without the command that checks a profile, says so.

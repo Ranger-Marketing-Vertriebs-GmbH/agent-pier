@@ -78,6 +78,7 @@ export default function useLaunchAccess(
     ),
     [query, setQuery] = useState(""),
     [sandboxProfiles, setSandboxProfiles] = useState([]),
+    [refusedProfiles, setRefusedProfiles] = useState([]),
     [sandboxAvailable, setSandboxAvailable] = useState(false),
     [hiddenLogins, setHiddenLogins] = useState({}),
     [nonoProfile, setNonoProfile] = useState(null);
@@ -87,6 +88,7 @@ export default function useLaunchAccess(
       .then((result) => {
         setSandboxAvailable(Boolean(result.available));
         setSandboxProfiles(result.profiles || []);
+        setRefusedProfiles(result.refusedProfiles || []);
         setHiddenLogins(result.hiddenLogins || {});
       })
       .catch(() => {});
@@ -148,6 +150,7 @@ export default function useLaunchAccess(
     selectedModel,
     ready,
     sandboxProfiles,
+    refusedProfiles,
     sandboxAvailable,
     hiddenLogins,
     nonoProfile,

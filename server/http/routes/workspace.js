@@ -4,7 +4,10 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { messageIdentity } from "../../lib/i18n/message-identity.js";
 import { listDirectories, createDirectory } from "../../lib/directories.js";
 import { workspaceStateOf } from "../../features/sessions/workspace-state.js";
-import { readSandboxProfiles } from "../../features/nono/nono-profiles.js";
+import {
+  readSandboxProfiles,
+  refusedProfiles,
+} from "../../features/nono/nono-profiles.js";
 export const SANDBOX_PROFILES_PER_MINUTE = 120;
 export function workspaceRoutes(services) {
   const { config, preferences, directory, nonoSandbox, accounts } = services;
@@ -14,7 +17,7 @@ export function workspaceRoutes(services) {
   router.get("/state", async (_req, res) =>
     res.json(await workspaceStateOf(services).read({ fresh: true })),
   );
-  // The profile list runs `nono profile list` and looks at account folders. This
+  // The profile list runs `nono profile list`, starts `true` under each profile and looks at account folders. This
   // router is behind owner authentication, so one shared owner budget: the launch
   // dialog reads the list once each time it opens, far below this.
   const sandboxProfilesLimit = rateLimit({
@@ -38,9 +41,12 @@ export function workspaceRoutes(services) {
     if (!executable) return res.json({ available: false, profiles: [] });
     // Accounts whose login a sandboxed session cannot read (managed-logins.js).
     const hidden = accounts?.hiddenLogins() || {};
+    const profiles = await readSandboxProfiles({ executable });
+    const refused = await refusedProfiles({ executable, profiles });
     res.json({
       available: true,
-      profiles: await readSandboxProfiles({ executable }),
+      profiles,
+      ...(refused.length ? { refusedProfiles: refused } : {}),
       ...(Object.keys(hidden).length ? { hiddenLogins: hidden } : {}),
     });
   });

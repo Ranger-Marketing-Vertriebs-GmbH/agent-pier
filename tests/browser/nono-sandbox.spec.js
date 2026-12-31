@@ -288,3 +288,45 @@ test("the hidden sign-in notes are available in English", async ({ page }) => {
     dialog.getByText(/still in the macOS keychain, which the sandbox cannot read/),
   ).toBeVisible();
 });
+
+for (const [language, label, name, note] of [
+  ["de", "Sandbox-Profil", "node-dev · nicht startbar", /begrenzen das Netzwerk/],
+  ["en", "Sandbox profile", "node-dev · cannot start", /limit the network/],
+])
+  test(`a sandbox profile nono cannot start is shown, explained and not selectable (${language})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (value) => localStorage.setItem("agentpier-language", value),
+      language,
+    );
+    await page.route("**/api/state", (route) =>
+      route.fulfill({
+        json: {
+          tools: [{ id: "codex", installed: true, name: "Codex" }],
+          accounts: [{ id: "local-codex", tool: "codex", name: "Codex", kind: "local" }],
+          sessions: [],
+          home: "/home/test",
+          remoteUrl: null,
+        },
+      }),
+    );
+    await page.route("**/api/sandbox-profiles", (route) =>
+      route.fulfill({
+        json: {
+          available: true,
+          profiles: ["default", "node-dev"],
+          refusedProfiles: ["node-dev"],
+        },
+      }),
+    );
+    await page.goto(base);
+    await openNewSession(page);
+    const dialog = page.getByRole("dialog");
+    const select = dialog.getByLabel(label, { exact: true });
+    await expect(select.locator('option[value="default"]')).toBeEnabled();
+    const refused = select.locator('option[value="node-dev"]');
+    await expect(refused).toBeDisabled();
+    await expect(refused).toHaveText(name);
+    await expect(dialog.getByText(note)).toBeVisible();
+  });

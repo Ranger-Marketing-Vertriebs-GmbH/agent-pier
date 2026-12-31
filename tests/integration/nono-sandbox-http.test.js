@@ -87,6 +87,34 @@ test("sandbox profiles are listed by name when nono is detected", async (t) => {
   assert.deepEqual(body.profiles, ["dev", "ci"]);
 });
 
+test("the profile list names the profiles nono cannot start", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-nono-http-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fakeNono = path.join(root, "nono");
+  fs.writeFileSync(
+    fakeNono,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = profile ]; then',
+      '  echo "    default  default  extends base"',
+      '  echo "    node-dev  Node.js  extends default"',
+      "  exit 0",
+      "fi",
+      'case "$*" in *node-dev*)',
+      '  echo "nono: nono wrap does not support proxy mode" >&2; exit 1;;',
+      "esac",
+      "",
+    ].join("\n"),
+    { mode: 0o700 },
+  );
+  const application = workspaceApp({ executable: () => fakeNono });
+  assert.deepEqual((await get(application, "/api/sandbox-profiles")).body, {
+    available: true,
+    profiles: ["default", "node-dev"],
+    refusedProfiles: ["node-dev"],
+  });
+});
+
 test("the profile list names the accounts whose login a sandbox cannot read", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentpier-nono-http-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

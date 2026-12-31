@@ -39,13 +39,39 @@ other program you run under it.
 
 A sandboxed session shows a badge in the sidebar naming its sandbox profile. If nono is
 missing, or the requested sandbox profile is not one `nono profile list` reports at
-launch time, session creation is rejected outright. AgentPier never silently falls back
+launch time, session creation is rejected outright. The same goes for a profile nono cannot
+start this way ([below](#profiles-that-cannot-start)). AgentPier never silently falls back
 to an unsandboxed launch.
 
 **Reload and resume** rebuilds the launch description through a separate adapter chain
 and recovers the sandbox profile from the persisted `session.sandbox.profile`, never by
 re-parsing the previous command line, so a reloaded session stays confined under the
 same sandbox profile.
+
+<a id="profiles-that-cannot-start"></a>
+
+**Profiles that cannot start.** AgentPier starts a session with `nono wrap`, which has no
+network proxy. A profile that limits the network through nono's proxy (`network_profile`,
+`allow_domain`, `upstream_proxy`) is therefore refused by nono: "nono wrap does not support
+proxy mode". Measured on macOS and Linux:
+
+| nono   | Refused                                                                                                                                               | Started                                                  |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 0.84.0 | `bun-dev`, `go-dev`, `java-dev`, `mise-dev`, `node-dev`, `python-dev`, `rust-dev`; your own with one of the three settings, or extending one of these | `default`, `linux-host-compat`                           |
+| 0.79.0 | your own with `upstream_proxy`                                                                                                                        | all nine built-in ones, and your own with `allow_domain` |
+
+nono 0.79.0 starts such a profile **without applying its limit**: under `node-dev`, and
+under a profile whose `allow_domain` names one host only, a program reached another server.
+Do not rely on these settings for a session; `"network": { "block": true }` holds with both
+versions.
+
+AgentPier asks nono before every launch and reload, by starting `true` under the profile, and
+refuses with a message that names the profile (`409`, `SANDBOX_REFUSED`); a running CLI is not
+stopped for it. The launch dialog shows these profiles as **cannot start** and does not let you
+choose them (`refusedProfiles` in the answer of `GET /api/sandbox-profiles`). To use one,
+create a profile of your own that extends it and turns the filter off:
+`{ "extends": "node-dev", "network": { "network_profile": null } }` starts with both versions.
+Its network is then open.
 
 ## What can be sandboxed
 

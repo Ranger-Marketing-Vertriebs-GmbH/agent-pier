@@ -326,6 +326,33 @@ test("the adapter rejects a sandbox profile nono does not report", async () => {
   );
 });
 
+test("a profile nono wrap cannot start is refused by name, before a launch and a reload", async () => {
+  const asked = [];
+  const sandbox = new NonoSandbox({
+    detect: () => installed,
+    readProfiles: async () => ["node-dev", "default"],
+    needsProxy: async ({ profile, env }) => {
+      asked.push(env);
+      return profile === "node-dev";
+    },
+    prepareCli: () => assert.fail("the launch must stop before the CLI is prepared"),
+  });
+  const refused = (error) =>
+    error.status === 409 &&
+    error.code === "SANDBOX_REFUSED" &&
+    error.message.includes("node-dev") &&
+    error.message.includes("network_profile");
+  const launch = { command: "/bin/claude", args: [], env: { HOME: "/h" } };
+  await assert.rejects(sandbox.prepare({ launch, profile: "node-dev" }), refused);
+  await assert.rejects(
+    sandbox.check({ id: "s", profile: "node-dev", env: launch.env }),
+    refused,
+  );
+  await sandbox.check({ id: "s", profile: "default", env: launch.env });
+  // nono finds a profile by its environment: the launch's.
+  assert.deepEqual(asked, [{ HOME: "/h" }, { HOME: "/h" }, { HOME: "/h" }]);
+});
+
 test("the adapter leaves an unsandboxed launch alone but strips the grants", async () => {
   const sandbox = new NonoSandbox({
     detect: () => {
