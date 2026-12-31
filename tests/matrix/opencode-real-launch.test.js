@@ -715,15 +715,16 @@ test("a chat message under an unreadable theme goes to the open conversation at 
   await shows("+ New session");
   const third = await send("a new topic");
   assert.deepEqual(third.notices, ["CHAT_PROMPT_UNREADABLE"]);
-  const second = await until(
+  // Until OpenCode opens it, the session is still bound to the second conversation.
+  const created = await until(
     async () => {
       const { id } = await f.app.bindings.resolve(session);
-      return id !== s.id && id;
+      return ![s.id, other.id].includes(id) && id;
     },
     async () => `the new conversation; the pane shows:\n${await s.screen()}`,
   );
   assert.deepEqual(
-    (await users(second)).map((message) => message.text),
+    (await users(created)).map((message) => message.text),
     ["a new topic"],
   );
   assert.equal((await users()).length, 3);
