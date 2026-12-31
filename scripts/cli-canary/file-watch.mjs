@@ -24,10 +24,17 @@ registerHooks({
 });
 process.once(loaded, () => note({ loaded: true }));
 
-const make = fs.mkdtempSync;
-fs.mkdtempSync = (...args) => {
-  const folder = make(...args);
-  if (path.dirname(String(folder)) === "/tmp") note({ folder });
+const made = (folder) => {
+  if (path.dirname(String(folder)) === "/tmp") note({ folder: String(folder) });
   return folder;
 };
+const { mkdtemp, mkdtempSync } = fs;
+fs.mkdtempSync = (...args) => made(mkdtempSync(...args));
+fs.mkdtemp = (...args) => {
+  const done = args.pop();
+  mkdtemp(...args, (error, folder) => done(error, error ? folder : made(folder)));
+};
+// The same object as `node:fs/promises`.
+const { mkdtemp: promised } = fs.promises;
+fs.promises.mkdtemp = async (...args) => made(await promised(...args));
 syncBuiltinESMExports();

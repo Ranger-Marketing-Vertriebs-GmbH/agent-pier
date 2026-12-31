@@ -301,17 +301,25 @@ test("locked folders and folders beside TMPDIR do not stay", async (t) => {
   const { code, root, log } = await check(
     t,
     {
-      folders: `test("leaves folders and hangs", () => {
+      folders: `import * as promises from "node:fs/promises";
+        test("leaves folders and hangs", async () => {
           fs.mkdirSync(process.env.TMPDIR + "/locked/inside", { recursive: true });
           fs.chmodSync(process.env.TMPDIR + "/locked", 0o500);
-          fs.writeFileSync("ROOT/beside", fs.mkdtempSync("/tmp/apcx-"));
+          fs.writeFileSync("ROOT/beside", JSON.stringify([
+            fs.mkdtempSync("/tmp/apcx-"),
+            await promises.mkdtemp("/tmp/apcx-"),
+            await fs.promises.mkdtemp("/tmp/apcx-"),
+            await new Promise((resolve) => fs.mkdtemp("/tmp/apcx-", (_error, made) => resolve(made))),
+          ]));
           for (;;);
         });`,
     },
     { check: { limitMs: 3000 }, version: "1.0.0" },
   );
   assert.equal(code, 1, log);
-  assert.equal(fs.existsSync(fs.readFileSync(path.join(root, "beside"), "utf8")), false);
+  const beside = JSON.parse(fs.readFileSync(path.join(root, "beside"), "utf8"));
+  assert.equal(beside.length, 4);
+  assert.deepEqual(beside.filter(fs.existsSync), []);
   assert.doesNotMatch(log, /Could not remove/);
 });
 
