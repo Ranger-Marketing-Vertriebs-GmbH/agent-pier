@@ -2,6 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { inspectChatComposer } from "./session-chat-input.js";
 import { problem } from "../../lib/storage.js";
 import { isCodingCli } from "../clis/catalog.js";
+import { captureStyled, styledScreen } from "./styled-screen.js";
 
 // Track the input stream, not individual WebSocket frames. Only retain protocol
 // state (never user text); OSC replies and paste markers can cross frame boundaries.
@@ -75,20 +76,20 @@ export async function recordManualInput(manager, session, text, state = {}) {
       `${manager.target(session.id)}:0.0`,
       "#{cursor_x}|#{cursor_y}|#{pane_width}",
       ";",
-      "capture-pane",
-      "-e",
-      "-p",
-      "-t",
-      `${manager.target(session.id)}:0.0`,
+      ...captureStyled(manager, `${manager.target(session.id)}:0.0`),
     ]);
     const newline = captured.indexOf("\n");
     const [cursorX, cursorY, width] = captured.slice(0, newline).split("|").map(Number);
     if (
-      inspectChatComposer(session.tool, captured.slice(newline + 1), {
-        cursorX,
-        cursorY,
-        width,
-      }).state === "text"
+      inspectChatComposer(
+        session.tool,
+        styledScreen(manager, captured.slice(newline + 1)),
+        {
+          cursorX,
+          cursorY,
+          width,
+        },
+      ).state === "text"
     )
       pending.delete(session.id);
   }

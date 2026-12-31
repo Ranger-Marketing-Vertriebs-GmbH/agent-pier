@@ -27,6 +27,7 @@ import {
   sameTmuxServer,
   tmuxServerGone,
 } from "./tmux-server-identity.js";
+import { captureStyled, legacyTmux, styledScreen } from "./styled-screen.js";
 import { SESSION_PREFIX, tmuxFormatLiteral, tmuxSocketPath } from "./tmux-naming.js";
 import { PANE_STATE_FORMAT, paneStatus, snapshotConfirms } from "./tmux-pane-state.js";
 import { randomUUID } from "node:crypto";
@@ -70,6 +71,7 @@ export class SessionManager {
     this.ready = this.initialize();
   }
   async initialize() {
+    this.legacyTmux = legacyTmux(await execute(this.tmuxPath, ["-V"]).catch(() => ""));
     for (const directory of [this.directory, path.dirname(this.socketPath)])
       await privateDirectory(directory);
     await privateWrite(
@@ -120,6 +122,10 @@ export class SessionManager {
     const filename = `${validId(session.id)}.json`;
     await privateWrite(this.directory, filename, JSON.stringify(session, null, 2));
     this.records.forget(this.file(session.id));
+  }
+  /** The visible screen of a pane with its styles, as the CLIs' readers expect it. */
+  async styledScreen(target) {
+    return styledScreen(this, await this.tmux(captureStyled(this, target)));
   }
   async capture(id) {
     return this.tmux(["capture-pane", "-p", "-t", `${this.target(id)}:0.0`, "-S", "-"]);
@@ -387,7 +393,7 @@ export class SessionManager {
         session,
         prepareModelPicker: () => prepareModelViewport(this, target),
         screen: () =>
-          this.tmux(["capture-pane", "-e", "-p", "-t", target]).catch((error) => {
+          this.styledScreen(target).catch((error) => {
             if (session.status === "stopped") return "";
             throw error;
           }),
@@ -442,10 +448,7 @@ export class SessionManager {
         throw failure(serverMessages.sessions.stopped, 409);
       assertInteractiveSession(session);
       if (beforeInput)
-        await beforeInput(
-          session,
-          await this.tmux(["capture-pane", "-e", "-p", "-t", `${this.target(id)}:0.0`]),
-        );
+        await beforeInput(session, await this.styledScreen(`${this.target(id)}:0.0`));
       if (await sendSlashCommand(this, session, text, submit)) return;
       if (text) {
         const buffer = `${SESSION_PREFIX}${randomUUID()}`;

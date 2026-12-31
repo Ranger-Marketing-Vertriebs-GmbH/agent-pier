@@ -273,6 +273,8 @@ test("real session input keeps stopped and headless guards and persists uncertai
       });
     });
   const commands = [];
+  // The answers below are a current tmux's, whatever is installed here.
+  manager.legacyTmux = null;
   manager.tmux = async (args) => {
     commands.push(args[0]);
     if (args[0] !== "capture-pane") {

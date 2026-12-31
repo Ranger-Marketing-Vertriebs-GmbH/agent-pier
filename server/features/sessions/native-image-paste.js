@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { nativePromptState } from "./native-prompt.js";
+import { captureStyled, styledScreen } from "./styled-screen.js";
 
 const chip = /\[Image\s+#?\s*\d+\]/g;
 
@@ -39,11 +40,7 @@ export async function waitForNativeImages(
       target,
       "#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}",
       ";",
-      "capture-pane",
-      "-e",
-      "-p",
-      "-t",
-      target,
+      ...captureStyled(manager, target),
     ]);
     const newline = captured.indexOf("\n");
     const [cursorX, cursorY, width, height] = captured
@@ -51,7 +48,7 @@ export async function waitForNativeImages(
       .split("|")
       .map(Number);
     const fresh = {
-      raw: captured.slice(newline + 1),
+      raw: styledScreen(manager, captured.slice(newline + 1)),
       pane: { cursorX, cursorY, width, height },
     };
     const state = nativePromptState(session.tool, fresh);

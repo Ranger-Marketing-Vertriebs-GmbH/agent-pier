@@ -5,6 +5,7 @@ import { promisify, stripVTControlCharacters } from "node:util";
 import { parseModelPicker } from "../models/model-parser.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { captureStyled, styledScreen } from "./styled-screen.js";
 import { hookQuietMs, hookStaleMs, mergeActivity } from "./session-activity-merge.js";
 const execute = promisify(execFile);
 const labels = {
@@ -132,14 +133,12 @@ export class SessionActivity {
     return stdout;
   }
   /** The visible screen of one session, with its colours. */
-  captureOne(session) {
-    return this.tmux([
-      "capture-pane",
-      "-e",
-      "-p",
-      "-t",
-      `${this.sessions.target(session.id)}:0.0`,
-    ]);
+  async captureOne(session) {
+    const target = `${this.sessions.target(session.id)}:0.0`;
+    return styledScreen(
+      this.sessions,
+      await this.tmux(captureStyled(this.sessions, target)),
+    );
   }
   /** Queues a capture; all queued in this turn run together (flushCaptures). */
   capture(session) {
@@ -173,11 +172,7 @@ export class SessionActivity {
         "-p",
         `${marker}:${index}`,
         ";",
-        "capture-pane",
-        "-e",
-        "-p",
-        "-t",
-        `${this.sessions.target(session.id)}:0.0`,
+        ...captureStyled(this.sessions, `${this.sessions.target(session.id)}:0.0`),
       ),
     );
     args.push(";", "display-message", "-p", `${marker}:${batch.length}`);
@@ -195,7 +190,7 @@ export class SessionActivity {
       screens = null;
     }
     batch.forEach(({ session, resolve, reject }, index) => {
-      if (screens) resolve(screens[index]);
+      if (screens) resolve(styledScreen(this.sessions, screens[index]));
       // On its own, as many at once as the slots allow.
       else this.slot(() => this.captureOne(session)).then(resolve, reject);
     });
