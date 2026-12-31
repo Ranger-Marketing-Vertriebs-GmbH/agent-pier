@@ -199,7 +199,12 @@ export async function checkCli({
       // The kernel of some hosts (containers above all) has no sandbox for it.
       ["nono", "wrap", "-s", "--allow-cwd", "--", "/bin/sh", "-c", "exit 0"],
     ]) {
-      const probe = await run(path.join(tools, name), args, { env, limit: MINUTE });
+      // Not in the home folder, which nono shares with nobody: its state lies there.
+      const probe = await run(path.join(tools, name), args, {
+        env,
+        cwd: tools,
+        limit: MINUTE,
+      });
       log(`${name} ${args[0]}: ${probe.output}`);
       if (probe.exitCode !== 0) throw new CheckError(`${name} ${args[0]} failed here.`);
     }
