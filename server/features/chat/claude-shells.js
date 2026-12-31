@@ -10,7 +10,6 @@ import {
 // a compaction listing that settles or omits it.
 // Sidechain (subagent) records never reach this tracker's state.
 const MAX_PENDING = 100;
-const OUTPUT_LINE = /Output is being written to: (\S+?)\.?(?:\s|$)/;
 
 const resultText = (block) =>
   typeof block?.content === "string"
@@ -21,13 +20,19 @@ const resultText = (block) =>
 
 const reEscape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The CLI's own task file, only when it sits where this session's tasks live. */
-function trustedOutputFile(path, sessionId, id) {
-  if (!sessionId || typeof path !== "string") return null;
-  const expected = new RegExp(
-    `^/(?:[^/]+/)*claude-\\d+/[^/]+/${reEscape(sessionId)}/tasks/${reEscape(id)}\\.output$`,
+/**
+ * The task file the CLI's result names, only when it sits where this session's tasks
+ * live. The path may contain blanks (macOS's `Application Support`), so its known end
+ * tells where it stops, on the same line.
+ */
+function trustedOutputFile(result, sessionId, id) {
+  if (!sessionId) return null;
+  const folder = `claude-\\d+/[^/\\n]+/${reEscape(sessionId)}/tasks`;
+  const line = new RegExp(
+    `Output is being written to: (/(?:[^/\\n]+/)*${folder}/${reEscape(id)}\\.output)\\.?(?:\\s|$)`,
   );
-  return !path.includes("..") && expected.test(path) ? path : null;
+  const path = line.exec(result)?.[1];
+  return path && !path.includes("..") ? path : null;
 }
 
 const exitCode = (summary) => {
@@ -84,8 +89,7 @@ export function claudeShellTracker() {
           const id = result.backgroundTaskId;
           const call = pending.get(block.tool_use_id);
           pending.delete(block.tool_use_id);
-          const output = OUTPUT_LINE.exec(resultText(block))?.[1];
-          const outputFile = trustedOutputFile(output, source.sessionId, id);
+          const outputFile = trustedOutputFile(resultText(block), source.sessionId, id);
           putShell(shells, id, {
             ...call,
             status: "running",

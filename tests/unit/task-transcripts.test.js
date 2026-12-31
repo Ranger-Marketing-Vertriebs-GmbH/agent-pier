@@ -54,6 +54,36 @@ test("the shell tracker keeps at most 100 unanswered launches, dropping the olde
   );
 });
 
+test("an output path may contain blanks, as the default data folder on macOS does", () => {
+  const data =
+    "/Users/o/Library/Application Support/AgentPier/native-sessions/s1/t-a1b2c3";
+  const tail = "claude-501/-Users-o-My project/fixture-session/tasks";
+  const written = (text) => {
+    const tracker = claudeShellTracker();
+    tracker.record(call("a"));
+    const block = { type: "tool_result", tool_use_id: "toolu_a", content: text };
+    tracker.record({ ...result("a"), message: { role: "user", content: [block] } });
+    return tracker.snapshot()[0].outputFile;
+  };
+  const file = `${data}/${tail}/a.output`;
+  const line = `Output is being written to: ${file}`;
+  assert.equal(written(`${line}. You will be notified when it completes.`), file);
+  assert.equal(written(`${line}\nMore.`), file);
+  assert.equal(written(line), file);
+  // Only this task's own file: neither a longer name nor another task's.
+  assert.equal(written(`${line}.bak`), undefined);
+  assert.equal(written(line.replace("a.output", "b.output")), undefined);
+  assert.equal(
+    written(
+      `Output is being written to: ${data} and /x/${tail}/a.output\n`.replace(
+        "/x/",
+        "\n/x/",
+      ),
+    ),
+    undefined,
+  );
+});
+
 test("an output path must start at a claude-<uid> folder", () => {
   const tracker = claudeShellTracker();
   tracker.record(call("a"));
