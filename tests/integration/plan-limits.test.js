@@ -19,6 +19,8 @@ const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const NOON = Date.parse("2026-12-31T12:00:00Z");
 const RESET = Date.parse("2027-01-01T16:00:00Z");
+const SUBSCRIPTION =
+  "You are currently using your subscription to power your Claude Code usage";
 const usage = (percent) =>
   `Current week (all models): ${percent}% used · resets Jan 1, 2027 at 4pm (UTC)`;
 const week = (usedPercent) => ({
@@ -227,7 +229,7 @@ test("at most two reads run at once, and a refresh during a round joins it", asy
   assert.equal(pushed.length, 9);
 });
 
-test("a failed read keeps the limits as stale, an empty answer is unreadable", async (t) => {
+test("a failed read and an answer without limits keep the last ones", async (t) => {
   const f = await fixture(t);
   const { id } = f.account("Work");
   const never = f.account("Never").id;
@@ -251,15 +253,118 @@ test("a failed read keeps the limits as stale, an empty answer is unreadable", a
   assert.equal(stale.checkedAt, NOON);
   assert.equal(stale.limits[0].usedPercent, 40);
   // An unknown sign-in state is a failed read too.
-  limits.authStatus.get = async () => ({ state: "unknown" });
+  limits.authStatus.login = async () => ({ state: "unknown", plan: false });
   await limits.refresh();
   assert.equal(row(limits, id).state, "stale");
-  delete limits.authStatus.get;
-  // An answer without any limit.
-  await f.cli.plan(id, { usage: "Something new" });
+  delete limits.authStatus.login;
+  // An answer in other words, then the one Claude Code gives offline.
+  for (const [answer, expected] of [
+    ["Something new", "unreadable"],
+    [SUBSCRIPTION, "stale"],
+  ]) {
+    await f.cli.plan(id, { usage: answer });
+    await limits.refresh();
+    const kept = row(limits, id);
+    assert.deepEqual([kept.state, kept.checkedAt], [expected, NOON]);
+    assert.equal(kept.limits[0].usedPercent, 40);
+  }
+  f.clock.now = RESET;
+  assert.deepEqual(row(limits, id).limits, []);
+});
+
+test("a login without a plan is neither asked nor shown and drops its readings", async (t) => {
+  const f = await fixture(t);
+  const claude = f.account("Work").id;
+  const codex = f.account("Code", "codex").id;
+  const plans = {
+    [claude]: { usage: usage(40) },
+    [codex]: {
+      primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: RESET / 1000 },
+    },
+  };
+  const logins = { [claude]: "api_key", [codex]: "an API key - fixture-secret" };
+  const limits = f.service();
+  const round = async (change) => {
+    for (const id of [claude, codex])
+      await f.cli.plan(id, { ...plans[id], ...change(id) });
+    limits.authStatus.forget();
+    await limits.refresh();
+  };
+  await round(() => ({}));
+  assert.equal(Object.keys((await f.readHistory()).accounts).length, 2);
+  await round((id) => ({ login: logins[id] }));
+  const shown = () => limits.view().accounts.filter(({ id }) => plans[id]);
+  assert.deepEqual(shown(), []);
+  assert.deepEqual((await f.readHistory()).accounts, {});
+  assert.equal((await limitRuns(f.cli)).length, 2);
+  // The sign-in state says no more than before.
+  for (const id of [claude, codex]) {
+    const status = await limits.authStatus.get(id);
+    assert.deepEqual(Object.keys(status).sort(), ["checkedAt", "state"]);
+    assert.equal(status.state, "authenticated");
+  }
+  // A failed sign-in check does not bring the accounts back, a plan login does.
+  const { login } = limits.authStatus;
+  limits.authStatus.login = async () => ({ state: "unknown", plan: false });
   await limits.refresh();
-  const { state, checkedAt, limits: none } = row(limits, id);
-  assert.deepEqual([state, checkedAt, none], ["unreadable", NOON, []]);
+  assert.deepEqual(shown(), []);
+  limits.authStatus.login = login;
+  await round(() => ({}));
+  assert.deepEqual(
+    shown().map(({ state }) => state),
+    ["ok", "ok"],
+  );
+});
+
+test("an account whose question took a model turn is asked again only with another CLI", async (t) => {
+  const f = await fixture(t);
+  const { id } = f.account("Work");
+  const other = f.account("Other").id;
+  await f.cli.plan(id, { usage: usage(40) });
+  await f.cli.plan(other, { usage: usage(10) });
+  let version = "2.1.340";
+  const versions = { read: async () => version };
+  const limits = f.service({ versions });
+  const logged = [];
+  t.mock.method(console, "error", (...args) => logged.push(args.join(" ")));
+  await limits.refresh();
+  await f.cli.plan(id, { usage: usage(50), turns: 1 });
+  const asked = async () =>
+    (await limitRuns(f.cli)).filter((run) => run.id === id).length;
+  for (const round of [1, 2, 3]) {
+    // Neither a manual refresh nor a new sign-in asks again.
+    if (round === 3) limits.forget(id);
+    await limits.refresh();
+    assert.equal(await asked(), 2);
+    assert.equal(row(limits, id).state, "stale");
+    assert.equal(row(limits, id).limits[0]?.usedPercent, round === 3 ? undefined : 40);
+  }
+  // Unknown is not another version.
+  version = null;
+  await limits.refresh();
+  assert.equal(await asked(), 2);
+  assert.equal(row(limits, other).state, "ok");
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /plan limits/);
+  for (const secret of [...PRIVATE, id, "Work"]) assert.ok(!logged[0].includes(secret));
+  await f.cli.plan(id, { usage: usage(60) });
+  version = "2.1.358";
+  await limits.refresh();
+  assert.equal(row(limits, id).limits[0].usedPercent, 60);
+  // Another path counts as well, and so does a restart.
+  await f.cli.plan(id, { usage: usage(60), turns: 1 });
+  await limits.refresh();
+  assert.equal(await asked(), 4);
+  const moved = path.join(path.dirname(f.cli.tools()[0].path), "moved", "claude");
+  await fs.mkdir(path.dirname(moved));
+  await fs.symlink(f.cli.tools()[0].path, moved);
+  const { tools } = limits;
+  limits.tools = () =>
+    tools().map((tool) => (tool.id === "claude" ? { ...tool, path: moved } : tool));
+  await limits.refresh();
+  assert.equal(await asked(), 5);
+  await f.service({ versions }).refresh();
+  assert.equal(await asked(), 6);
 });
 
 test("a window past its reset leaves the view", async (t) => {
@@ -521,7 +626,7 @@ test("exclusive use waits only briefly for a sign-in probe that ignores SIGTERM"
   const f = await fixture(t);
   const { id } = f.account("Work");
   await f.cli.plan(id, { statusHangs: true });
-  const limits = f.service({ probeTimeout: 500 });
+  const limits = f.service({ probeTimeout: 2000 });
   const round = limits.refresh();
   const { pid } = await f.cli.started(id, 1, "status");
   t.after(() => {
@@ -533,7 +638,7 @@ test("exclusive use waits only briefly for a sign-in probe that ignores SIGTERM"
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
     return "done";
   });
-  const late = new Promise((resolve) => setTimeout(resolve, 5000, "late").unref());
+  const late = new Promise((resolve) => setTimeout(resolve, 8000, "late").unref());
   assert.equal(await Promise.race([operation, late]), "done");
   await round;
 });
@@ -877,10 +982,13 @@ test("a deletion, a key change and a sign-in wait for the running read", async (
   assert.equal(session.status, 201);
   ended(login.pid);
   const runs = async () => (await limitRuns(cli)).filter(({ id }) => id === login.id);
-  f.application.accountAuthStatus.get = async () => ({ state: "authenticated" });
+  f.application.accountAuthStatus.login = async () => ({
+    state: "authenticated",
+    plan: true,
+  });
   await planLimits.refresh();
   assert.equal((await runs()).length, 1);
-  delete f.application.accountAuthStatus.get;
+  delete f.application.accountAuthStatus.login;
   f.application.accountAuthStatus.forget();
   // The operations poll sees the session open, then ended.
   await f.application.operationsEvents.poll();

@@ -32,8 +32,9 @@ if (kind === "status" && plan.statusHangs) {
   setInterval(() => {}, 1000);
   log("status");
 } else if (kind === "status") {
-  if (codex) console.error(plan.signedIn ? "Logged in using ChatGPT" : "Not logged in");
-  else console.log(JSON.stringify({ loggedIn: plan.signedIn, email: ${JSON.stringify(PRIVATE[0])} }));
+  // plan.login: how the account is signed in, by default with its plan.
+  if (codex) console.error(plan.signedIn ? "Logged in using " + (plan.login || "ChatGPT") : "Not logged in");
+  else console.log(JSON.stringify({ loggedIn: plan.signedIn, authMethod: plan.login || "claude.ai", email: ${JSON.stringify(PRIVATE[0])} }));
   process.exitCode = plan.signedIn ? 0 : 1;
 } else if (kind === "login") {
   // A sign-in session: open until the account is signed in.
@@ -55,7 +56,7 @@ if (kind === "status" && plan.statusHangs) {
   if (plan.hang) setInterval(() => {}, 1000);
   else if (!codex)
     finish(() => console.log(JSON.stringify({
-      is_error: false, session_id: account, result: [raw, email, plan.usage].join("\\n"),
+      is_error: false, num_turns: plan.turns || 0, session_id: account, result: [raw, email, plan.usage].join("\\n"),
     })));
   else
     require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {

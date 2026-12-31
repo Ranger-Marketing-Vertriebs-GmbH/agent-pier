@@ -2,6 +2,7 @@
 // opt-in plan-limits-native.test.js.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -67,6 +68,8 @@ const withoutSecret = (error) => {
   assert.doesNotMatch(`${error.stack}${JSON.stringify(error)}`, /owner@example/);
   return true;
 };
+const SUBSCRIPTION =
+  "You are currently using your subscription to power your Claude Code usage";
 const HANG = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
 
 /** An app-server that answers `initialize` and handles the limits request with `body`. */
@@ -124,6 +127,11 @@ test("Claude Code: an answer without a limit is empty, a failure rejects without
   const print = (value) => `console.log(${JSON.stringify(JSON.stringify(value))});`;
   assert.deepEqual(await read(print({ is_error: false, result: "API usage" })), []);
   assert.deepEqual(await read(print({ is_error: false })), []);
+  // What Claude Code answers offline: a plan, but none of its limits.
+  const offline = `${SUBSCRIPTION}\n\nWhat's contributing to your usage?\n ${SECRET}`;
+  await assert.rejects(read(print({ is_error: false, result: offline })), withoutSecret);
+  const limit = `${SUBSCRIPTION}\n\nCurrent session: 5% used`;
+  assert.equal((await read(print({ is_error: false, result: limit }))).length, 1);
   await assert.rejects(read(print({ is_error: true, result: SECRET })), withoutSecret);
   await assert.rejects(read(`console.log("${SECRET}");`), withoutSecret);
   await assert.rejects(
@@ -137,6 +145,21 @@ test("Claude Code: an answer without a limit is empty, a failure rejects without
       command: path.join(options.cwd, "missing"),
     }),
   );
+});
+
+test("Claude Code: an answer that took a model turn rejects and says so", async (t) => {
+  const answer = { num_turns: 1, result: `Current session: 5% used ${SECRET}` };
+  for (const [is_error, exitCode] of [
+    [false, 0],
+    [true, 1],
+  ]) {
+    const body = `console.log(${JSON.stringify(JSON.stringify({ ...answer, is_error }))});
+process.exitCode = ${exitCode};`;
+    await assert.rejects(
+      cliDriver("claude").planLimits.read((await fakeCli(t, body)).options),
+      (error) => withoutSecret(error) && error.usedPlan === true,
+    );
+  }
 });
 
 test("Claude Code: the event list of a verbose profile is read by its last result", async (t) => {
@@ -261,6 +284,120 @@ test("Codex: an abort ends an app-server that ignores SIGTERM", async (t) => {
   controller.abort();
   await rejected;
   gone(pid);
+});
+
+/**
+ * A `codex` as npm installs it: a launcher that ends on SIGTERM, and below it, on the
+ * same pipes, a process running `body` that does not. `inner()` resolves with its pid.
+ */
+async function launcher(t, body, { detached = false, after = "" } = {}) {
+  const source = `process.on("SIGTERM", () => {});
+setInterval(() => {}, 1000);
+${body}
+require("node:fs").writeFileSync("inner.tmp", String(process.pid));
+require("node:fs").renameSync("inner.tmp", "inner.pid");`;
+  const cli = await fakeCli(
+    t,
+    `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(source)}],
+  { stdio: "inherit", detached: ${detached} });
+${after}`,
+  );
+  const inner = async () => {
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const text = await fs
+        .readFile(path.join(cli.dir, "inner.pid"), "utf8")
+        .catch(() => "");
+      if (text) {
+        const pid = Number(text);
+        t.after(() => {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {}
+        });
+        return pid;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error("The launched process did not start");
+  };
+  return { ...cli, inner };
+}
+const inTime = (promise, ms = 4000) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("still waiting")), ms).unref(),
+    ),
+  ]);
+
+test("Codex: an abort ends what a launcher started, though it ignores SIGTERM", async (t) => {
+  const { options, inner } = await launcher(t, "");
+  const controller = new AbortController();
+  const rejected = assert.rejects(
+    cliDriver("codex").planLimits.read({ ...options, signal: controller.signal }),
+    { name: "AbortError" },
+  );
+  const pid = await inner();
+  controller.abort();
+  await inTime(rejected);
+  await ended(pid);
+});
+
+test("Codex: an answer is not held up by what a launcher started", async (t) => {
+  const primary = { usedPercent: 3, windowDurationMins: 300, resetsAt: null };
+  const { options, inner } = await launcher(
+    t,
+    appServer(`send({ id, result: ${JSON.stringify({ rateLimits: { primary } })} });`),
+  );
+  const [limit] = await inTime(cliDriver("codex").planLimits.read(options), 8000);
+  assert.equal(limit.usedPercent, 3);
+  await ended(await inner());
+});
+
+test("Codex: a process that left the group does not hold a read up", async (t) => {
+  const { options, inner } = await launcher(t, "", { detached: true });
+  const controller = new AbortController();
+  const rejected = assert.rejects(
+    cliDriver("codex").planLimits.read({ ...options, signal: controller.signal }),
+    { name: "AbortError" },
+  );
+  await inner();
+  controller.abort();
+  await inTime(rejected);
+});
+
+test("Codex: a launcher that ends by itself leaves no process behind", async (t) => {
+  const { options, inner } = await launcher(t, "", {
+    after: `setInterval(() => fs.existsSync("inner.pid") && process.exit(1), 10);`,
+  });
+  await inTime(assert.rejects(cliDriver("codex").planLimits.read(options)), 8000);
+  await ended(await inner());
+});
+
+test("Codex: an app-server ends with the process that started it", async (t) => {
+  const { dir, options, inner } = await launcher(t, "");
+  const client = new URL(
+    "../../server/features/clis/codex/history-client.js",
+    import.meta.url,
+  );
+  const owner = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import fs from "node:fs";
+import { CodexHistoryClient } from ${JSON.stringify(client.href)};
+new CodexHistoryClient(${JSON.stringify(options.command)}, process.env, ${JSON.stringify(dir)});
+// Like the forced exit of a shutdown that takes too long (server/index.js).
+setInterval(() => fs.existsSync(${JSON.stringify(path.join(dir, "inner.pid"))}) && process.exit(1), 10);`,
+    ],
+    { stdio: "ignore" },
+  );
+  t.after(() => owner.kill("SIGKILL"));
+  const exited = new Promise((resolve) => owner.once("exit", resolve));
+  const pid = await inner();
+  assert.equal(await inTime(exited), 1);
+  await ended(pid);
 });
 
 test("an aborted signal starts no process", async (t) => {

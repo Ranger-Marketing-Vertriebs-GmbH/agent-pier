@@ -217,6 +217,10 @@ test("values that may be old carry their age", () => {
     notice({ state: "stale", checkedAt }),
     "Last read failed · values from 3 hr. ago",
   );
+  assert.equal(
+    notice({ state: "unreadable", checkedAt }),
+    "The CLI's answer could not be read · values from 3 hr. ago",
+  );
   assert.equal(notice({ state: "pending", checkedAt }), "Read 3 hr. ago");
   // Every read succeeded, but the last one is long ago (a computer that slept).
   assert.equal(notice({ checkedAt: now - OLD_AFTER_MS - 1 }), "Read 30 min. ago");
@@ -225,6 +229,10 @@ test("values that may be old carry their age", () => {
   assert.equal(
     notice({ state: "stale", checkedAt }),
     "Letzter Abruf fehlgeschlagen · Stand vor 3 Std.",
+  );
+  assert.equal(
+    notice({ state: "unreadable", checkedAt }),
+    "Die Antwort der CLI konnte nicht gelesen werden · Stand vor 3 Std.",
   );
 });
 
@@ -239,6 +247,7 @@ test("an account without values says why", () => {
   const ended = { checkedAt: now - MINUTE, limits: [limit({ resetsAt: now })] };
   assert.equal(notice("ok", ended), "No current values");
   assert.equal(notice("stale", ended), "Could not be read");
+  assert.equal(notice("unreadable", ended), "The CLI's answer could not be read");
 });
 
 test("the card's age is the oldest read among the accounts without one of their own", () => {

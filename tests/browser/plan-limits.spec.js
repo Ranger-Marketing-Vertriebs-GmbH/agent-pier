@@ -134,6 +134,10 @@ test("an account that is not current says why and how old its values are", async
   const server = await openStart(page, liveStub, [
     work({ state: "stale", checkedAt: NOW - 3 * HOUR }),
     account("u", "Umbau", [], { state: "unreadable", checkedAt: NOW - HOUR }),
+    account("w", "Wortlaut", [limit(33)], {
+      state: "unreadable",
+      checkedAt: NOW - HOUR,
+    }),
     account("o", "Offen", [], { state: "signedOut", ...none }),
     account("n", "Neu", [], { state: "pending", ...none }),
     account("f", "Fehler", [], { state: "stale", ...none }),
@@ -147,6 +151,11 @@ test("an account that is not current says why and how old its values are", async
   );
   await expect(entry(page, "Umbau")).toContainText(
     "Die Antwort der CLI konnte nicht gelesen werden",
+  );
+  await expect(entry(page, "Umbau").getByRole("meter")).toHaveCount(0);
+  await expect(entry(page, "Wortlaut").getByRole("meter")).toHaveCount(1);
+  await expect(entry(page, "Wortlaut")).toContainText(
+    "Die Antwort der CLI konnte nicht gelesen werden · Stand vor 1 Std.",
   );
   await expect(entry(page, "Offen")).toContainText("Nicht angemeldet");
   await expect(entry(page, "Neu").first()).toContainText("Wird gelesen …");
@@ -327,7 +336,7 @@ for (const [name, viewport] of [
   ["desktop", { width: 1280, height: 900 }],
   ["phone", { width: 360, height: 780 }],
 ])
-  test(`an account's detail shows the same bars, an API-key account none (${name})`, async ({
+  test(`an account's detail shows the same bars, an account without a plan none (${name})`, async ({
     page,
     liveStub,
   }) => {
@@ -335,6 +344,8 @@ for (const [name, viewport] of [
     await page.clock.setFixedTime(NOW);
     const controls = await fixture(page, { account: managed("work", "Arbeit") });
     controls.state.accounts.push(managed("key", "Mit Schlüssel", { hasSecret: true }));
+    // Signed in with a key of its own: AgentPier stores none, the server leaves it out.
+    controls.state.accounts.push(managed("console", "Konsole"));
     await serveLimits(page, liveStub, [work()]);
     await page.goto("/coding/clis?tab=accounts&item=work");
     const group = page.getByRole("region", { name: "Plan-Limits" });
@@ -349,6 +360,9 @@ for (const [name, viewport] of [
     await page.goto("/coding/clis?tab=accounts&item=key");
     await expect(page.locator(".accounts-detail")).toContainText("Mit Schlüssel");
     await liveStub.waitForSubscribe(TOPIC);
+    await expect(group).toHaveCount(0);
+    await page.goto("/coding/clis?tab=accounts&item=console");
+    await expect(page.locator(".accounts-detail")).toContainText("Konsole");
     await expect(group).toHaveCount(0);
   });
 

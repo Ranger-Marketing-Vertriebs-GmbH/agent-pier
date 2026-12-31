@@ -4,6 +4,8 @@ const TIMEOUT = 30_000;
 const KILL_DELAY = 1500;
 const EXIT_GRACE = 500;
 const OUTPUT_LIMIT = 1024 * 1024;
+// How the answer of an account with a plan begins, also when its limits are missing.
+const SUBSCRIPTION = /^You are currently using your subscription\b/m;
 const WINDOW_MINUTES = { session: 300, week: 10_080 };
 const MONTHS = [
   "jan",
@@ -121,14 +123,15 @@ export function parseClaudeUsage(text, now) {
 /**
  * The result object of `claude -p /usage`, which takes no model turn. The CLI runs in
  * its own process group; an abort or the timeout ends it, and the promise settles once
- * it is gone. Errors never carry its output.
+ * it is gone. Errors never carry its output. An answer that did take a turn is an error
+ * with `usedPlan: true`: whoever gets it must not ask again.
  */
 export async function requestClaudeUsage(
   { command, args = [], env, cwd, signal },
   timeout = TIMEOUT,
 ) {
   signal?.throwIfAborted();
-  const output = await new Promise((resolve, reject) => {
+  const { text: output, code } = await new Promise((resolve, reject) => {
     const child = spawn(
       command,
       [
@@ -194,9 +197,7 @@ export async function requestClaudeUsage(
       finish();
       kill("SIGKILL");
       if (failure) reject(failure);
-      else if (code !== 0)
-        reject(new Error("Claude Code failed to report its plan limits"));
-      else resolve(text);
+      else resolve({ text, code });
     });
   });
   let answer = null;
@@ -206,13 +207,28 @@ export async function requestClaudeUsage(
   // With `verbose: true` in its settings Claude Code prints every event, the result last.
   if (Array.isArray(answer))
     answer = answer.findLast((entry) => entry?.type === "result");
+  if (answer?.num_turns > 0)
+    throw Object.assign(new Error("Claude Code took a model turn to answer /usage"), {
+      usedPlan: true,
+    });
+  if (code !== 0) throw new Error("Claude Code failed to report its plan limits");
   if (!answer || typeof answer !== "object" || answer.is_error)
     throw new Error("Claude Code reported no plan limits answer");
   return answer;
 }
 
-/** The account's plan limits (`driver.planLimits.read`). */
+/** Whether `claude auth status` names a login with a plan (`planLimits.planLogin`). */
+export const planLogin = (stdout) => JSON.parse(stdout).authMethod === "claude.ai";
+
+/**
+ * The account's plan limits (`driver.planLimits.read`). Offline, Claude Code answers
+ * without an error that a subscription is in use, but names no limit: a failed read.
+ */
 export async function read({ now, ...options }) {
   const { result } = await requestClaudeUsage(options);
-  return typeof result === "string" ? parseClaudeUsage(result, now) : [];
+  if (typeof result !== "string") return [];
+  const limits = parseClaudeUsage(result, now);
+  if (!limits.length && SUBSCRIPTION.test(result))
+    throw new Error("Claude Code could not get its plan limits");
+  return limits;
 }

@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { object, text, tokens } from "../../chat/observability-values.js";
 import { MAX_BUCKETS, percent } from "../../chat/rate-limits.js";
 import { CodexHistoryClient } from "./history-client.js";
@@ -43,11 +44,17 @@ export function normalizeCodexLimits(result, now) {
   });
 }
 
+/** Whether `codex login status` names a ChatGPT login, not a key (`planLimits.planLogin`). */
+export const planLogin = (stdout, stderr) =>
+  /^Logged in using ChatGPT\s*$/m.test(
+    stripVTControlCharacters(`${stdout || ""}\n${stderr || ""}`),
+  );
+
 /**
  * The account's plan limits (`driver.planLimits.read`), from an app-server of its own.
  * The client allows 15 s for the start and 15 s for the answer. The promise settles once
- * the app-server is gone. The client's own errors speak of the chat history, so a failure
- * is named anew.
+ * the app-server is gone, at most 2 s after its end was asked for. The client's own
+ * errors speak of the chat history, so a failure is named anew.
  */
 export async function read({ command, args = [], env, cwd, signal, now }) {
   signal?.throwIfAborted();

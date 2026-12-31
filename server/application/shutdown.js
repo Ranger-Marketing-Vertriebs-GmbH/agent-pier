@@ -14,8 +14,10 @@ export function createShutdown({ services, wss, server }) {
       ws.once("close", () => clearTimeout(timeout));
     }
     services.live?.close();
-    // Running plan limit reads end (bounded, about 2 s), in parallel with what follows.
+    // Running plan limit reads and sign-in probes end (bounded, about 2 s), in parallel
+    // with what follows.
     const limitsClosed = services.planLimits?.close();
+    const probesClosed = services.accountAuthStatus?.close();
     services.autopilot?.close();
     // Craft Anything rebuilds stop their builds and children (bounded, about 3 s, in
     // parallel), before the inbox and notifications close, so their last changes land.
@@ -83,8 +85,8 @@ export function createShutdown({ services, wss, server }) {
     // registry closes what is left of the agents' sockets after the sessions'.
     await services.sshAgents?.close();
     await services.sshAgentRegistry?.close();
-    await services.accountAuthStatus?.close();
     await limitsClosed;
+    await probesClosed;
     services.codexMcpLogins?.close();
     services.agency?.close();
     // The door first: it forwards to the session, AgentBus and memory sockets.

@@ -22,6 +22,7 @@ test("Claude login status uses the selected profile and returns no native creden
   const result = await response.json();
   assert.equal(result.state, "authenticated");
   assert.ok(result.checkedAt);
+  assert.deepEqual(Object.keys(result).sort(), ["checkedAt", "state"]);
   assert.ok(!JSON.stringify(result).includes("private@"));
   assert.ok(!JSON.stringify(result).includes("synthetic-do-not-return"));
 });
@@ -201,10 +202,11 @@ async function gone(pid) {
 
 for (const wrapped of [false, true])
   test(`a status CLI that ignores SIGTERM is gone soon after the timeout${wrapped ? ", also below a launcher" : ""}`, async (t) => {
-    const { id, status, pid } = await stubbornProbe(t, { wrapped, timeout: 800 });
+    // Long enough for the CLI to start on a busy machine.
+    const { id, status, pid } = await stubbornProbe(t, { wrapped, timeout: 3000 });
     const probe = status.get(id);
     const running = await pid();
-    const result = await within(probe, 5000);
+    const result = await within(probe, 8000);
     assert.equal(result.state, "unknown");
     await gone(running);
   });

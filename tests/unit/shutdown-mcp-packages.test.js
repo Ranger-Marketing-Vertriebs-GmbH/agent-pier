@@ -42,6 +42,37 @@ test("shutdown starts stopping MCP package installs first and awaits it before t
   assert.ok(calls.indexOf("mcpPackages:done") < calls.indexOf("mcpServers"));
 });
 
+test("shutdown ends plan limit reads and sign-in probes early and awaits both later", async () => {
+  const calls = [];
+  const slow = (name) => ({
+    close: () => {
+      calls.push(`${name}:start`);
+      return new Promise((resolve) =>
+        setTimeout(() => resolve(calls.push(`${name}:done`)), 50),
+      );
+    },
+  });
+  const close = createShutdown({
+    services: services(calls, {
+      planLimits: slow("planLimits"),
+      accountAuthStatus: slow("accountAuthStatus"),
+      autopilot: { close: () => calls.push("autopilot") },
+      codexMcpLogins: { close: () => calls.push("codexMcpLogins") },
+    }),
+    wss: null,
+    server: { listening: false },
+  });
+  await close();
+  assert.deepEqual(calls.slice(0, 6), [
+    "planLimits:start",
+    "accountAuthStatus:start",
+    "autopilot",
+    "planLimits:done",
+    "accountAuthStatus:done",
+    "codexMcpLogins",
+  ]);
+});
+
 test("shutdown closes the session SSH agents, then the shared SSH agent registry", async () => {
   const calls = [];
   const close = createShutdown({

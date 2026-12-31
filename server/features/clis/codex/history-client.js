@@ -8,6 +8,32 @@ import { MAX_HISTORY } from "../../chat/history-files.js";
 // no provider, so it names the built-in one, whose sign-in the file cannot replace.
 const BUILT_IN_PROVIDER = ["-c", 'model_provider="openai"'];
 
+const KILL_DELAY = 1500;
+const CLOSE_GRACE = 500;
+
+// In groups of their own, the app-servers get no signal meant for AgentPier: those still
+// running when it exits are killed. Should it be killed itself, their stdin ends.
+const running = new Set();
+let exitHook = false;
+function track(client) {
+  running.add(client);
+  if (exitHook) return;
+  exitHook = true;
+  process.once("exit", () => {
+    for (const { child } of running) killGroup(child, "SIGKILL");
+  });
+}
+
+/** Signals a launcher and everything it started alike. */
+function killGroup(child, name) {
+  if (!child.pid) return;
+  try {
+    process.kill(-child.pid, name);
+  } catch {
+    // The group is gone.
+  }
+}
+
 /** Read-only JSON-RPC client. Never resumes a thread, submits a turn or answers approvals. */
 export class CodexHistoryClient {
   constructor(command, env, cwd, configArgs = []) {
@@ -19,7 +45,10 @@ export class CodexHistoryClient {
       env,
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
+      detached: true,
     });
+    track(this);
+    this.gone = new Promise((resolve) => this.child.once("close", resolve));
     this.child.stderr.resume();
     this.child.stdout.setEncoding("utf8");
     this.child.stdin.on("error", () => {});
@@ -55,6 +84,8 @@ export class CodexHistoryClient {
         entry.reject(problem(serverMessages.chat.codexHistoryUnavailable, 503));
       }
       this.pending.clear();
+      // A launcher may leave the process behind that it started.
+      this.close();
     };
     this.child.on("error", failed);
     this.child.on("exit", failed);
@@ -102,6 +133,10 @@ export class CodexHistoryClient {
     await this.ready;
     return this.rpc(method, params);
   }
+  /**
+   * Ends the process group with SIGTERM and 1.5 s later with SIGKILL. Settles once it is
+   * gone, after 2 s at most.
+   */
   close() {
     if (this.closing) return this.closing;
     this.closed = true;
@@ -110,16 +145,25 @@ export class CodexHistoryClient {
       entry.reject(problem(serverMessages.chat.codexDisconnected, 503));
     }
     this.pending.clear();
-    this.closing = new Promise((resolve) => {
-      if (this.child.exitCode !== null || this.child.signalCode !== null)
-        return resolve();
-      const timer = setTimeout(() => this.child.kill("SIGKILL"), 1500);
-      this.child.once("close", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      this.child.kill();
-    });
+    this.closing = this.end();
     return this.closing;
+  }
+  async end() {
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        killGroup(this.child, "SIGKILL");
+        // A process that left the group may still hold the pipes: they are not waited for.
+        for (const pipe of [this.child.stdin, this.child.stdout, this.child.stderr])
+          pipe.destroy();
+        timer = setTimeout(resolve, CLOSE_GRACE);
+      }, KILL_DELAY);
+    });
+    killGroup(this.child, "SIGTERM");
+    await Promise.race([this.gone, late]);
+    clearTimeout(timer);
+    // What closed its pipes but did not end.
+    killGroup(this.child, "SIGKILL");
+    running.delete(this);
   }
 }

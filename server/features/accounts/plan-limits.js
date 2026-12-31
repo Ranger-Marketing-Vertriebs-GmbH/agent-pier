@@ -6,7 +6,9 @@ import {
   readJSON,
   writePrivate,
 } from "../../lib/storage.js";
+import { cliName } from "../clis/catalog.js";
 import { cliDriver } from "../clis/drivers.js";
+import { cliVersions } from "../tools/cli-version.js";
 import { reportsAuthStatus } from "./auth-status.js";
 import { forecast } from "./plan-forecast.js";
 
@@ -99,7 +101,8 @@ async function unlessAborted(promise, signal) {
 
 /**
  * Samples the plan limits of the signed-in Claude Code and Codex accounts by asking
- * their CLIs, whether or not a browser is open: the forecast needs the readings. They
+ * their CLIs, whether or not a browser is open: the forecast needs the readings. Only a
+ * login with a plan is asked and shown, not one with a key of its own. The readings
  * stay in `plan-limits/history.json`, which backups leave out.
  */
 export class AccountPlanLimits {
@@ -111,10 +114,12 @@ export class AccountPlanLimits {
     // Whether a sign-in session of the account is open: it holds the account alone.
     signingIn = async () => false,
     enabled = true,
+    versions = cliVersions,
     now = Date.now,
     timers = { setTimeout, clearTimeout },
   }) {
-    Object.assign(this, { accounts, authStatus, tools, signingIn, enabled, now, timers });
+    Object.assign(this, { accounts, authStatus, tools, signingIn, enabled });
+    Object.assign(this, { versions, now, timers });
     this.folder = path.join(dataDir, "plan-limits");
     this.file = path.join(this.folder, "history.json");
     // Per account: { state, checkedAt, limits, readings: limit id -> readings }.
@@ -124,6 +129,8 @@ export class AccountPlanLimits {
     this.reads = new Map();
     // Accounts in exclusive use: { count, missed }.
     this.holds = new Map();
+    // Accounts not to be asked by this CLI again, which used up their plan: { path, version }.
+    this.blocked = new Map();
     this.listeners = new Set();
     this.round = null;
     this.timer = null;
@@ -265,19 +272,20 @@ export class AccountPlanLimits {
     const { signal } = read.controller;
     let state;
     let limits = [];
+    let tool;
     try {
       await previous;
       const account = this.eligible().find((entry) => entry.id === id);
-      const tool = this.tools().find(
-        (entry) => entry.id === account?.tool && entry.installed,
-      );
+      tool = this.tools().find((entry) => entry.id === account?.tool && entry.installed);
       // An open sign-in session: its end reads the account.
       if (!account || !tool || (await this.signingIn(id))) return;
       signal.throwIfAborted();
-      read.probe = this.authStatus.get(id);
+      read.probe = this.authStatus.login(id);
       const auth = await unlessAborted(read.probe, signal);
       if (auth.state === "unauthenticated") state = "signedOut";
       else if (auth.state !== "authenticated") state = "stale";
+      else if (!auth.plan) state = "noPlan";
+      else if (await this.isBlocked(id, tool)) state = "stale";
       else {
         await this.accounts.settleLogin(id);
         limits = await cliDriver(account.tool).planLimits.read({
@@ -290,10 +298,31 @@ export class AccountPlanLimits {
         });
         state = limits.length ? "ok" : "unreadable";
       }
-    } catch {
+    } catch (error) {
       state = "stale";
+      if (error?.usedPlan) await this.block(id, tool);
     }
     if (!signal.aborted) this.record(id, state, limits);
+  }
+  /** Asking must never use up a plan: not again until a restart or with another CLI. */
+  async block(id, { id: cli, path: command }) {
+    const blocked = { path: command, version: null };
+    this.blocked.set(id, blocked);
+    console.error(
+      `AgentPier no longer reads the plan limits of an account: ${cliName(cli)} took a model turn to answer.`,
+    );
+    blocked.version = await this.versions.read(command);
+  }
+  async isBlocked(id, { path: command }) {
+    const blocked = this.blocked.get(id);
+    if (!blocked) return false;
+    if (blocked.path === command) {
+      // An unknown version is not another one.
+      const version = await this.versions.read(command);
+      if (!version || !blocked.version || version === blocked.version) return true;
+    }
+    this.blocked.delete(id);
+    return false;
   }
   record(id, state, limits) {
     const entry = this.entries.get(id) || {
@@ -302,12 +331,15 @@ export class AccountPlanLimits {
       readings: new Map(),
     };
     this.entries.set(id, entry);
+    // A failed check says nothing new about a login without a plan.
+    if (state === "stale" && entry.state === "noPlan") return;
     entry.state = state;
-    if (state === "signedOut") {
+    if (state === "signedOut" || state === "noPlan") {
       // The next sign-in may be another plan.
       entry.limits = [];
       entry.readings = new Map();
     }
+    if (state === "noPlan") entry.checkedAt = null;
     if (state === "ok") {
       const at = this.now();
       entry.checkedAt = at;
@@ -360,11 +392,11 @@ export class AccountPlanLimits {
     const accounts = this.eligible().flatMap((account) => {
       const entry = this.entries.get(account.id);
       const state = entry?.state ?? "pending";
-      if (!installed.has(account.tool)) return [];
+      if (!installed.has(account.tool) || state === "noPlan") return [];
       if (account.kind === "local" && state === "signedOut") return [];
-      const limits = ["signedOut", "unreadable"].includes(state)
-        ? []
-        : (entry?.limits ?? []).filter((limit) => expiry(limit, entry.checkedAt) > now);
+      const limits = (entry?.limits ?? []).filter(
+        (limit) => expiry(limit, entry.checkedAt) > now,
+      );
       return [
         {
           id: account.id,
