@@ -5,6 +5,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { cliDriver } from "../clis/drivers.js";
 import { isCodingCli } from "../clis/catalog.js";
+import { openInside } from "../assistants/project-open.js";
 import { isTemporaryFolder, ownFolder } from "../sessions/session-own-folder.js";
 import { PAGE_MESSAGES } from "./history-page-split.js";
 import { truncateToolRow } from "./tool-text.js";
@@ -12,16 +13,17 @@ import { truncateToolRow } from "./tool-text.js";
 export const OUTPUT_TAIL = 256 * 1024;
 const subagentReader = (tool) =>
   isCodingCli(tool) ? cliDriver(tool).history.readSubagent : undefined;
-const READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW;
+const READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
 const unknownTask = () => problem(serverMessages.chat.taskUnknown, 404);
 const unavailable = () => problem(serverMessages.chat.taskTranscriptUnavailable, 409);
 
 /**
  * The CLI's task file only where Claude Code keeps it for this very session:
- * <temp>/claude-<uid>/<project>/<provider session id>/tasks/<task id>.output, with
- * no link on the way. The session id is the server's own, not the record's.
+ * <temp>/claude-<uid>/<project>/<provider session id>/tasks/<task id>.output. The session
+ * id is the server's own, not the record's. The answer is the path below the root's real
+ * one, for an open that refuses every link; null for any other file.
  */
-async function trustedOutputPath(file, roots, uid, sessionId, taskId) {
+function taskOutputPath(file, roots, uid, sessionId, taskId) {
   if (
     typeof file !== "string" ||
     uid === undefined ||
@@ -30,45 +32,41 @@ async function trustedOutputPath(file, roots, uid, sessionId, taskId) {
     path.normalize(file) !== file
   )
     return null;
-  for (const root of roots) {
+  for (const { root, real } of roots) {
     const relative = path.relative(root, file);
     if (relative.startsWith("..") || path.isAbsolute(relative)) continue;
     const parts = relative.split(path.sep);
     if (
-      parts.length !== 5 ||
-      parts[0] !== `claude-${uid}` ||
-      !parts[1] ||
-      parts[2] !== sessionId ||
-      parts[3] !== "tasks" ||
-      parts[4] !== `${taskId}.output`
+      parts.length === 5 &&
+      parts[0] === `claude-${uid}` &&
+      parts[1] &&
+      parts[2] === sessionId &&
+      parts[3] === "tasks" &&
+      parts[4] === `${taskId}.output`
     )
-      continue;
-    try {
-      const folder = await fs.realpath(path.dirname(file));
-      if (folder === path.join(await fs.realpath(root), ...parts.slice(0, 4)))
-        return file;
-    } catch {
-      /* A missing folder is as good as a missing file. */
-    }
+      return path.join(real, relative);
   }
   return null;
 }
 
-/** Each root plus its real path: the CLI may report either spelling (/tmp, /private/tmp). */
-async function withRealRoots(roots) {
-  const real = await Promise.all(
-    roots.map((root) => fs.realpath(root).catch(() => null)),
-  );
-  return [...new Set([...roots, ...real.filter(Boolean)])];
-}
+/** Each root under both spellings the CLI may report (/tmp, /private/tmp). */
+const bothSpellings = (root, real) => [
+  { root, real },
+  { root: real, real },
+];
 
-/** The last bytes of a file, from a character boundary; null when it cannot be read. */
+/**
+ * The last bytes of the file at the real path `file`, from a character boundary; null
+ * when it cannot be read. A session can change its folders at any time, so what counts is
+ * the opened file: reached through no link, a plain file (a pipe does not hold the open),
+ * and under this one name only, because a hard link may name any file of the user.
+ */
 async function readTail(file) {
   let handle;
   try {
-    handle = await fs.open(file, READ_FLAGS);
+    handle = await openInside(file, READ_FLAGS);
     const info = await handle.stat();
-    if (!info.isFile()) return null;
+    if (!info.isFile() || info.nlink !== 1) return null;
     const start = Math.max(0, info.size - OUTPUT_TAIL);
     const buffer = Buffer.alloc(info.size - start);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
@@ -103,18 +101,29 @@ export class TaskReads {
     this.tempRoots = tempRoots;
     this.uid = uid;
   }
+  /** The temporary folders every session may use; the system's may sit behind a link. */
+  async sharedRoots() {
+    const roots = [this.tempRoots].flat();
+    const real = await Promise.all(
+      roots.map((root) => fs.realpath(root).catch(() => null)),
+    );
+    return roots.flatMap((root, at) => (real[at] ? bothSpellings(root, real[at]) : []));
+  }
   /**
    * The temporary folder a sandboxed launch got in the session's own folder
-   * (clis/claude/sandbox.js): real folders of this session, never one behind a link.
+   * (clis/claude/sandbox.js). Only AgentPier's folder is resolved: the session can
+   * change what is below it, and a link there is refused by the open.
    */
   async ownRoots(sessionId) {
     if (!this.sessionsRoot) return [];
     try {
       const folder = ownFolder(await fs.realpath(this.sessionsRoot), sessionId);
-      if ((await fs.realpath(folder)) !== folder) return [];
+      const named = ownFolder(this.sessionsRoot, sessionId);
       return (await fs.readdir(folder, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory() && isTemporaryFolder(entry.name))
-        .map(({ name }) => path.join(ownFolder(this.sessionsRoot, sessionId), name));
+        .flatMap(({ name }) =>
+          bothSpellings(path.join(named, name), path.join(folder, name)),
+        );
     } catch {
       return [];
     }
@@ -146,17 +155,14 @@ export class TaskReads {
     const { state } = await this.listed(sessionId, "shells", taskId);
     const gone = { text: "", truncated: false, gone: true };
     const file = this.chat.shellOutputFile(sessionId, taskId);
-    const trusted = await trustedOutputPath(
+    const real = taskOutputPath(
       file,
-      await withRealRoots([
-        ...[this.tempRoots].flat(),
-        ...(await this.ownRoots(sessionId)),
-      ]),
+      [...(await this.sharedRoots()), ...(await this.ownRoots(sessionId))],
       this.uid,
       state.providerSessionId,
       taskId,
     );
-    const tail = trusted && (await readTail(trusted));
+    const tail = real && (await readTail(real));
     return tail ? { ...tail, gone: false } : gone;
   }
   /** What the browser may ask for per entry; no file is touched. */
