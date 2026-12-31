@@ -34,7 +34,7 @@ test("two accounts run their own OpenCode server; reload resumes; a kill leaves 
   app.accounts.command = async (id, _binaries, login, mode, options) => {
     const launch = await command(id, { opencode: bin }, login, mode, {
       ...options,
-      cliVersion: "2.7.0",
+      cliVersion: opencode.version,
     });
     // The browser and keychain stubs, and the scripted model instead of a real one.
     const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
@@ -160,7 +160,7 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   app.accounts.command = async (id, _binaries, login, mode, options) => {
     const launch = await command(id, { opencode: opencode.bin }, login, mode, {
       ...options,
-      cliVersion: "2.7.0",
+      cliVersion: opencode.version,
     });
     const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
     const { providers } = JSON.parse(OPENCODE_CONFIG_CONTENT);
@@ -364,7 +364,7 @@ async function relayApp(t, opencode, userConfig, { theme } = {}) {
   app.accounts.command = async (id, _binaries, login, mode, options) => {
     const launch = await command(id, { opencode: opencode.bin }, login, mode, {
       ...options,
-      cliVersion: "2.7.0",
+      cliVersion: opencode.version,
     });
     const { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT } = opencode.env;
     Object.assign(launch.env, { PATH, BROWSER, SPIKE_KEY, OPENCODE_CONFIG_CONTENT });
@@ -788,7 +788,7 @@ test("a connection's key reaches the model and not the agent's shell", async (t)
   app.accounts.command = async (id, _binaries, login, mode, options) => {
     launched = await command(id, { opencode: opencode.bin }, login, mode, {
       ...options,
-      cliVersion: "2.7.0",
+      cliVersion: opencode.version,
     });
     const { PATH, BROWSER } = opencode.env;
     Object.assign(launched.env, { PATH, BROWSER, OTHER_KEY: "other" });

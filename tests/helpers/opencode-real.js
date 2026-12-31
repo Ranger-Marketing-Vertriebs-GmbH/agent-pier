@@ -7,10 +7,11 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { openCodeClient } from "../../server/features/clis/opencode/server-client.js";
+import { parseCliVersion } from "../../server/features/tools/cli-version.js";
 import { isolatedHome } from "./cli-contract.js";
 import { guardProcess } from "./process-guard.js";
 import { freePort } from "./ssh-openssh-fixture.js";
@@ -136,7 +137,8 @@ async function end(child) {
  * Sets up one isolated OpenCode, or skips `t` and returns null without
  * AGENTPIER_TEST_OPENCODE. `env` is for one-shot commands (`env1` for those of an
  * OpenCode 1); `serve()` starts a private
- * server in `work` and resolves `{ url, password, client, stop() }`. `config` is
+ * server in `work` and resolves `{ url, password, client, stop() }`; `version` is what
+ * the binary says of itself. `config` is
  * merged over the inline configuration. Servers, provider and folders go with `t`.
  */
 export async function realOpenCode(t, { config = {} } = {}) {
@@ -243,5 +245,8 @@ export async function realOpenCode(t, { config = {} } = {}) {
     }
   }
 
-  return { bin, env, env1, home: isolated.home, work, serve, provider };
+  const answer = spawnSync(bin, ["--version"], { env, encoding: "utf8", timeout: 20000 });
+  const version = parseCliVersion(answer.stdout);
+  if (!version) throw new Error(`${bin} --version gave no version: ${answer.stderr}`);
+  return { bin, version, env, env1, home: isolated.home, work, serve, provider };
 }
