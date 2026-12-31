@@ -21,6 +21,7 @@ const application = await createApplication({
   cliOAuthRun: async () => ({ stdout: "[]" }),
   // Nor ask a release channel for updates on their own.
   updateCheck: false,
+  planLimits: false,
   // Nor fetch scrcpy's server for phones when a test pairs a device bridge.
   deviceBridges: {
     kit: {

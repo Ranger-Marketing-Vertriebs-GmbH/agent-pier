@@ -30,7 +30,12 @@ test.use(phone);
 
 test("login setup and sign-in forms", async ({ page, context }) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-touch-login-"));
-  const application = await createApplication({ dataDir: root, home: root, port: 0 });
+  const application = await createApplication({
+    dataDir: root,
+    home: root,
+    port: 0,
+    planLimits: false,
+  });
   await new Promise((resolve) => application.server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${application.server.address().port}`;
   try {

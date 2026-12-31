@@ -15,6 +15,15 @@ export function accountsRoutes(services) {
     res.set("Cache-Control", "no-store");
     res.json(await accountUsage(services));
   });
+  router.get("/accounts/limits", (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(services.planLimits.view());
+  });
+  // The round runs on; its progress arrives on the live topic `accounts.limits`.
+  router.post("/accounts/limits/refresh", (_req, res) => {
+    void services.planLimits.refresh();
+    res.status(202).json(services.planLimits.view());
+  });
   router.get("/accounts/:id/auth-status", async (req, res) =>
     res.json(await services.accountAuthStatus.get(req.params.id)),
   );

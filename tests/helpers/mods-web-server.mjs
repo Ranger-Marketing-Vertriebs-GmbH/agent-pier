@@ -28,6 +28,7 @@ const application = await createApplication({
   port,
   cliOAuthRun: async () => ({ stdout: "[]" }),
   updateCheck: false,
+  planLimits: false,
   deviceBridges: {
     kit: {
       fetchImpl: async () => {

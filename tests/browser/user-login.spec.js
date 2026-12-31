@@ -14,7 +14,12 @@ const anna = {
 // The spec's own server: the owner signs up, then creates a user through the owner API.
 async function server() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-user-browser-"));
-  const application = await createApplication({ dataDir: root, home: root, port: 0 });
+  const application = await createApplication({
+    dataDir: root,
+    home: root,
+    port: 0,
+    planLimits: false,
+  });
   await new Promise((resolve) => application.server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${application.server.address().port}`;
   const post = (endpoint, body, cookie = "") =>

@@ -9,6 +9,10 @@ export const statusArgs = Object.fromEntries(
   [...CODING_CLI_IDS].sort().map((id) => [id, cliDefinition(id).authStatusArgs]),
 );
 
+/** Whether the account's own CLI reports a sign-in: no provider and no stored key. */
+export const reportsAuthStatus = (account) =>
+  Object.hasOwn(statusArgs, account.tool) && !account.provider && !account.hasSecret;
+
 /** Read native authentication state without exposing the CLI's credential metadata. */
 export class AccountAuthStatus {
   constructor({ accounts, tools, home }) {
@@ -25,8 +29,7 @@ export class AccountAuthStatus {
   }
   async get(id) {
     const account = this.accounts.get(id);
-    if (!Object.hasOwn(statusArgs, account.tool) || account.provider || account.hasSecret)
-      return { state: "unsupported" };
+    if (!reportsAuthStatus(account)) return { state: "unsupported" };
     const cached = this.cache.get(id);
     if (cached && Date.now() - cached.checkedAt < 10000) return cached;
     if (this.pending.has(id)) return this.pending.get(id);

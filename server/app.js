@@ -41,7 +41,7 @@ import {
   fileTransferStreams,
   fileTransfersRoutes,
 } from "./http/routes/file-transfers.js";
-import { AccountAuthStatus } from "./features/accounts/auth-status.js";
+import { wireAccountProbes } from "./application/account-probes-wiring.js";
 import { createMcpServices } from "./application/mcp.js";
 import {
   isMcpMachinePath,
@@ -200,11 +200,7 @@ export async function createApplication(config) {
       true,
       toolBinDirectories(config.dataDir),
     );
-  services.accountAuthStatus = new AccountAuthStatus({
-    accounts: services.accounts,
-    tools: () => services.tools(),
-    home: config.home,
-  });
+  wireAccountProbes(services, config);
   services.directory = directoryResolver(config.home);
   // Refuses new work in folders being deleted (ProjectDeletion).
   services.deletionGuard = new DeletionGuard(() => services.memory?.deletions);
@@ -341,6 +337,7 @@ export async function createApplication(config) {
     // Polls the label rules 30 s after start-up, then every 10 min (config.ticketRules).
     services.ticketRuleMonitor.start();
     if (config.updateCheck !== false) services.updateChecker.start();
+    services.planLimits.start();
     services.systemStatus.start();
     services.storageCleanup.start(); // finishes interrupted node_modules deletions
     // Binds the preview slots once AgentPier's own port and host checks are known.

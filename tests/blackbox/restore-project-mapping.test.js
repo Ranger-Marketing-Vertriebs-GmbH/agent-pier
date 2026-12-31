@@ -64,6 +64,7 @@ test("restore rejects colliding mappings and opens Unicode project memory with u
     dataDir: targetDataDir,
     home: f.home,
     port: 0,
+    planLimits: false,
     keychainRun: refuseKeychain,
   });
   try {

@@ -128,6 +128,7 @@ test("a live native session and old release helper survive backup, activation an
     dataDir: target,
     home: root,
     port: 0,
+    planLimits: false,
     // Never the host's keychain (managed Claude Code logins).
     keychainRun: async () => {
       throw new Error("Tests do not read the keychain.");

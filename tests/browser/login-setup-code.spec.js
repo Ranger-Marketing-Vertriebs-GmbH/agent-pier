@@ -38,7 +38,12 @@ for (const [language, copy] of [
     context,
   }) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-setup-code-"));
-    const application = await createApplication({ dataDir: root, home: root, port: 0 });
+    const application = await createApplication({
+      dataDir: root,
+      home: root,
+      port: 0,
+      planLimits: false,
+    });
     await new Promise((resolve) => application.server.listen(0, "127.0.0.1", resolve));
     const url = `http://127.0.0.1:${application.server.address().port}`;
     try {

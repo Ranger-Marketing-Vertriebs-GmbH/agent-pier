@@ -18,6 +18,7 @@ async function start(t, network) {
     dataDir: path.join(root, "data"),
     home,
     port: 0,
+    planLimits: false,
     remoteUrl: null,
     ownerLogin: null,
     devOrigins: [],

@@ -115,6 +115,7 @@ const services = await createApplication({
   home,
   port,
   updateCheck: false,
+  planLimits: false,
   cliOAuthRun: async () => ({ stdout: "[]" }),
   ...(loopback ? {} : { network: { enabled: true, bind: host, hosts: [host] } }),
   ...(values["scrcpy-server"]
