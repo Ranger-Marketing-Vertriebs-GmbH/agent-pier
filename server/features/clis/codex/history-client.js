@@ -81,6 +81,7 @@ export class CodexHistoryClient {
         "thread/turns/list",
         "thread/items/list",
         "model/list",
+        "account/rateLimits/read",
       ].includes(method)
     )
       throw problem(serverMessages.chat.readOnlyHistoryRequired);

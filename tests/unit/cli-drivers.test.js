@@ -119,6 +119,12 @@ test("parseAuthStatus reads each CLI's status output", () => {
   assert.equal(parse("opencode", '[{"connections":[{"type":"new"}]}]', 0).signedIn, true);
 });
 
+test("Codex and Claude Code read plan limits, OpenCode has none", () => {
+  assert.equal(typeof cliDriver("codex").planLimits.read, "function");
+  assert.equal(typeof cliDriver("claude").planLimits.read, "function");
+  assert.equal(cliDriver("opencode").planLimits, null);
+});
+
 test("every driver provides prepareRequests, shellToolName and startupDialogs", () => {
   const shells = {
     codex: "item/commandExecution/requestApproval",

@@ -40,6 +40,8 @@ import * as codexSandbox from "./codex/sandbox.js";
 import * as claudeSandbox from "./claude/sandbox.js";
 import * as opencodeSandbox from "./opencode/sandbox.js";
 import * as claudeLoginStore from "./claude/login-store.js";
+import * as codexPlanLimits from "./codex/plan-limits.js";
+import * as claudePlanLimits from "./claude/plan-limits.js";
 
 const profiles = { codex, claude, opencode };
 const sessions = {
@@ -85,6 +87,7 @@ const sandboxes = {
 };
 // Where a managed account keeps its login when the CLI would use the system keychain.
 const loginStores = { claude: claudeLoginStore };
+const planLimits = { codex: codexPlanLimits, claude: claudePlanLimits };
 // Freezes copies of plain objects and arrays; regular expressions stay as they are. A
 // member is therefore not the module's own export: later changes to that export do not
 // reach the driver (no module changes its exports today).
@@ -124,6 +127,9 @@ const modelArgument = (launch, modelId) => {
  *   marked(root), environment(env, shimDirectory), settle(root, { busy, run, user }):
  *   "file" | "keychain", forget(root, { run, user }), localHidden(home, env),
  *   managedHidden(root) }.
+ * planLimits: null (OpenCode), or { read({ command, args, env, cwd, signal, now }) }: the
+ *   account's plan limits as [{ id, kind: "session" | "week" | "other", model,
+ *   windowMinutes, usedPercent, resetsAt }] (see `<id>/plan-limits.js`).
  * sandboxLaunch?(launch): the launch (or a promise of it) with what the CLI needs inside a nono sandbox
  *   (Codex's CA file on macOS, Claude Code's socket folder, and for every CLI the
  *   folders a managed account links to the CLI's own profile).
@@ -290,6 +296,7 @@ export function cliDriver(id) {
       // Folders outside the session's own that its CLI binds sockets in.
       socketDirectories: sandboxes[id]?.socketDirectories,
       loginStore: loginStores[id] ? { ...loginStores[id] } : null,
+      planLimits: planLimits[id] ? { read: planLimits[id].read } : null,
       prepareRequests: requests[id].prepareRequests,
       defaultAllowed: requests[id].defaultAllowed,
       shellToolName: requests[id].shellToolName,

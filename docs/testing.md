@@ -162,6 +162,14 @@ AGENTPIER_CLI_HOOK_CONTRACT=1 node --test tests/integration/claude-activity-hook
 AGENTPIER_CLI_HOOK_CONTRACT=1 node --test tests/integration/claude-plan-approval-contract.test.js
 ```
 
+Reading plan limits is checked against the installed CLIs with the signed-in account of
+the shell that runs the test, so only the owner of that account runs it. It takes no
+model turn:
+
+```sh
+AGENTPIER_TEST_CLAUDE_LIMITS=1 AGENTPIER_TEST_CODEX_LIMITS=1 node --test tests/integration/plan-limits-native.test.js
+```
+
 The GitHub MCP server contract for agents is opt-in as well. It starts the pinned
 `github-mcp-server` with each level's arguments against a fake GitHub Enterprise API
 on loopback (`GITHUB_HOST=http://127.0.0.1:<port>`), lists the tools of both levels,
