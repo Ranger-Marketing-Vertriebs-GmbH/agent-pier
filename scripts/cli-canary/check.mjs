@@ -209,9 +209,12 @@ export async function checkCli({
   const foundClis = (env) =>
     detectTools(env).filter((tool) => CLIS.includes(tool.id) && tool.installed);
 
-  /** Installs `wanted` into a prefix of its own and resolves the prefix. */
+  /**
+   * Installs `wanted` where AgentPier installs a CLI itself, below a data directory of
+   * its own, so a sandbox gets the grant such an installation gets. Resolves the prefix.
+   */
   async function install(wanted) {
-    const prefix = path.join(work, `cli-${wanted}`);
+    const prefix = path.join(work, `data-${wanted}`, "clis", cli);
     const env = {
       ...environment(prefix),
       npm_config_cache: path.join(work, "npm-cache"),
@@ -250,6 +253,7 @@ export async function checkCli({
     for (const [name, value] of Object.entries(switches))
       env[name] = value === "$CLI" ? command : value;
     Object.assign(env, {
+      AGENTPIER_CLI_CONTRACT_DATA_DIR: path.resolve(prefix, "../.."),
       AGENTPIER_SCRIPT_LANGUAGE: "en",
       // As in scripts/test-runner.mjs: files running beside each other load the host.
       AGENTPIER_GIT_DISCOVERY_TIMEOUT_MS: "20000",

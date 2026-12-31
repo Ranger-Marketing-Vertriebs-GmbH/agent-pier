@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import {
   wrapWithNono,
   INSTALLATION_ROOT,
@@ -14,6 +15,7 @@ import {
 import { cliDriver } from "../../server/features/clis/drivers.js";
 import { installShim } from "../../server/features/accounts/managed-logins.js";
 import { executablePackageGrants } from "../../server/features/clis/codex/sandbox.js";
+import { managedCliInstallation } from "../../server/features/tools/tool-paths.js";
 import { withoutSessionToolsCa } from "../../server/lib/clean-environment.js";
 
 // As the server drops it: this run may itself be a session behind an AgentPier's door,
@@ -346,17 +348,88 @@ for (const tool of ["codex", "opencode"])
     },
   );
 
-// Codex itself, signed out: its app server ends at start when it may not read the
-// folder its `agents` link points at ("Operation not permitted (os error 1)").
-const codexExecutable = (() => {
+function onPath(name) {
   for (const directory of (process.env.PATH || "").split(path.delimiter).filter(Boolean))
     try {
-      const candidate = path.join(directory, "codex");
+      const candidate = path.join(directory, name);
       fs.accessSync(candidate, fs.constants.X_OK);
       return candidate;
     } catch {}
   return null;
-})();
+}
+/**
+ * The grant the account store adds for a CLI AgentPier installed itself, here into the
+ * data directory AGENTPIER_CLI_CONTRACT_DATA_DIR names (tests/helpers/cli-contract.js).
+ */
+const installationGrant = (tool, command) => {
+  const dataDir = process.env.AGENTPIER_CLI_CONTRACT_DATA_DIR;
+  const folder = managedCliInstallation(dataDir, tool, command);
+  return folder ? [{ access: "read", path: folder }] : [];
+};
+
+const claudeExecutable = onPath("claude");
+test(
+  "Claude Code itself starts in a sandbox with a managed account's folder",
+  reason || claudeExecutable ? options : { skip: "claude is not installed" },
+  async (t) => {
+    // Signed out, a headless run says so and ends, without asking the API.
+    const start = async (granted) => {
+      const { root, profile, cwd } = workspace(t);
+      const home = path.join(root, "home");
+      const account = path.join(root, "profiles/one");
+      for (const folder of [home, account]) fs.mkdirSync(folder, { recursive: true });
+      const temporary = fs.realpathSync(fs.mkdtempSync("/tmp/apcn-"));
+      t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+      // Its temporary folder is the profile's to share, as every built-in one does.
+      const filesystem = { ...restrictive.filesystem, allow: [temporary] };
+      fs.writeFileSync(profile, JSON.stringify({ ...restrictive, filesystem }));
+      const launch = await cliDriver("claude").sandboxLaunch({
+        command: claudeExecutable,
+        args: ["-p", "ping"],
+        env: {
+          PATH: "/usr/bin:/bin",
+          HOME: home,
+          CLAUDE_CONFIG_DIR: account,
+          CLAUDE_CODE_TMPDIR: temporary,
+          TMPDIR: temporary,
+          DISABLE_AUTOUPDATER: "1",
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        },
+        sandboxGrants: [
+          ...installationGrant("claude", claudeExecutable),
+          ...(granted ? [{ access: "allow", path: account }] : []),
+        ],
+      });
+      const wrapped = wrapWithNono({ launch, executable, profile });
+      const result = spawnSync(
+        wrapped.command,
+        ["wrap", "-s", ...wrapped.args.slice(1)],
+        {
+          cwd,
+          input: "",
+          encoding: "utf8",
+          timeout: 60000,
+          env: { NONO_THEME: "minimal", ...wrapped.env },
+        },
+      );
+      return {
+        output: `STATUS:${result.status} ${result.stdout}${result.stderr}`,
+        kept: fs.readdirSync(account),
+      };
+    };
+    const { output, kept } = await start(true);
+    assert.match(output, /^STATUS:1 Not logged in/);
+    assert.doesNotMatch(output, /not permitted|denied|EPERM|EACCES/i);
+    assert.ok(kept.includes(".claude.json") && kept.includes("projects"), kept.join());
+    // The control: without the account's grant it can keep nothing there.
+    assert.deepEqual((await start(false)).kept, []);
+  },
+);
+
+// Codex itself, signed out: its app server ends at start when it may not read the
+// folder its `agents` link points at ("Operation not permitted (os error 1)", on Linux
+// "Permission denied (os error 13)").
+const codexExecutable = onPath("codex");
 
 test(
   "Codex's app server starts in a sandbox with a managed account's linked folders",
@@ -368,7 +441,10 @@ test(
       command: codexExecutable,
       args: ["app-server", "--stdio"],
       env,
-      sandboxGrants: [{ access: "allow", path: account }],
+      sandboxGrants: [
+        ...installationGrant("codex", codexExecutable),
+        { access: "allow", path: account },
+      ],
     };
     const start = (prepared) => {
       const wrapped = wrapWithNono({ launch: prepared, executable, profile });
@@ -388,9 +464,12 @@ test(
     };
     const granted = start(cliDriver("codex").sandboxLaunch(launch));
     assert.match(granted, /^STATUS:0 /);
-    assert.doesNotMatch(granted, /not permitted/i);
+    assert.doesNotMatch(granted, /not permitted|denied/i);
     // The control: without the grants the server ends before it serves anything.
-    assert.match(start(launch), /^STATUS:1 [^]*Operation not permitted/);
+    assert.match(
+      start(launch),
+      /^STATUS:1 [^]*(Operation not permitted|Permission denied)/,
+    );
   },
 );
 
@@ -454,16 +533,43 @@ test(
   },
 );
 
-// The installed Codex, when it is a standalone install (a package folder of its own).
-const [installedPackage] = codexExecutable
-  ? executablePackageGrants(codexExecutable, process.env)
-  : [];
+/**
+ * The Codex binary with a package folder of its own: a standalone install names it
+ * itself, npm's `codex.js` starts the one in the package for this platform beside it.
+ * Null for any other install (Homebrew).
+ */
+function packagedCodex() {
+  const real = codexExecutable && fs.realpathSync(codexExecutable);
+  if (!real) return null;
+  if (path.basename(real) === "codex.js") {
+    const name = `@openai/codex-${process.platform}-${process.arch}/package.json`;
+    const vendor = path.join(path.dirname(createRequire(real).resolve(name)), "vendor");
+    const found = fs
+      .readdirSync(vendor, { recursive: true })
+      .filter((file) => path.basename(file) === "codex")
+      .map((file) => path.join(vendor, file))
+      .filter((file) => fs.statSync(file).isFile());
+    assert.equal(found.length, 1, `one Codex binary in ${vendor}`);
+    return found[0];
+  }
+  return real.includes(`${path.sep}packages${path.sep}standalone${path.sep}`)
+    ? real
+    : null;
+}
+const withoutPackage = !codexExecutable
+  ? "codex is not installed"
+  : path.basename(fs.realpathSync(codexExecutable)) !== "codex.js" &&
+    !packagedCodex() &&
+    "codex is neither a standalone nor an npm install";
 
 test(
-  "the installed standalone Codex's package folder is readable in a sandbox",
-  reason || installedPackage ? options : { skip: "codex is not a standalone install" },
+  "the installed Codex's package folder is readable in a sandbox",
+  reason || !withoutPackage ? options : { skip: withoutPackage },
   (t) => {
     const { profile, cwd } = workspace(t);
+    const grants = executablePackageGrants(packagedCodex(), process.env);
+    assert.equal(grants.length, 1, "Codex has a codex-package.json naming its binary");
+    const [installedPackage] = grants;
     const file = path.join(installedPackage.path, "codex-package.json");
     const launch = {
       command: "/bin/sh",
@@ -474,8 +580,10 @@ test(
       run({ launch: { ...launch, sandboxGrants: [installedPackage] }, profile, cwd }),
       /PACKAGE:[^]*entrypoint/,
     );
-    // The control: nothing else of the profile makes the package readable.
-    assert.match(run({ launch, profile, cwd }), /PACKAGE:.*(not permitted|denied)/i);
+    // The control: nothing else makes the package readable, unless it lies where every
+    // profile reads (/opt/homebrew, /usr).
+    if (!/^\/(opt|usr)\//.test(file))
+      assert.match(run({ launch, profile, cwd }), /PACKAGE:.*(not permitted|denied)/i);
   },
 );
 

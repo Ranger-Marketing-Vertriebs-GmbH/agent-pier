@@ -1,10 +1,12 @@
 // Fixed texts AgentPier waits for on a CLI's screen, each with the parser that needs
 // it. The CLI canary searches every release's binary for them; a unit test fails once
-// a text leaves its parser. A text is listed only when the binaries of minVersion and
+// a text leaves the matching code there. No text is listed that the CLI may lose without
+// harm, or that is so general that it stays in a binary whose screen changed. A text is listed only when the binaries of minVersion and
 // of the release current at listing time both hold it, on Linux and macOS: many others
 // ("esc to interrupt", "Press enter to confirm") are assembled at run time.
 const claudeTui = "server/features/clis/claude/tui.js";
 const claudeStartup = "server/features/requests/claude-startup-prompts.js";
+const claudeTrust = "server/features/requests/claude-folder-trust.js";
 const claudeComposer = "server/features/sessions/claude-composer.js";
 const claudeLimits = "server/features/clis/claude/limit-notices.js";
 const codexTui = "server/features/clis/codex/tui.js";
@@ -19,12 +21,12 @@ export const terminalTexts = {
     // Model picker and the model a session names.
     ...of(claudeTui, "Select model", "More models", "Set model to"),
     // Queued prompts and the footer of the live prompt.
-    ...of(claudeTui, "to send now", "bypass permissions"),
+    ...of(claudeTui, "to send now"),
     ...of(claudeComposer, "Press up to edit queued messages", "? for shortcuts"),
     // Startup dialogs AgentPier answers.
+    ...of(claudeTrust, "Yes, I trust this folder"),
     ...of(
       claudeStartup,
-      "Yes, I trust this folder",
       "Choose the text style that looks best with your terminal",
       "Detected a custom API key in your environment",
       "Select login method:",
@@ -32,7 +34,7 @@ export const terminalTexts = {
     ),
     ...of("server/features/requests/claude-added-folder.js", "Adding a new directory:"),
     // Usage limit notices.
-    ...of(claudeLimits, "used your included", "limit reached"),
+    ...of(claudeLimits, "used your included"),
     // The transcript row that ends an interrupted turn.
     ...of("server/features/sessions/claude-interrupt.js", "[Request interrupted by user"),
   ],
@@ -59,13 +61,5 @@ export const terminalTexts = {
       "Turn hooks on or off. Your changes are saved automatically.",
     ),
   ],
-  opencode: of(
-    openCodeTui,
-    "Permission required",
-    "Allow once",
-    "Ask anything…",
-    "New session",
-    "dismiss",
-    "again to ",
-  ),
+  opencode: of(openCodeTui, "Permission required", "Allow once", "Ask anything…"),
 };

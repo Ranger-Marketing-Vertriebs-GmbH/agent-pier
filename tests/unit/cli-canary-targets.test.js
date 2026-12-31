@@ -14,7 +14,8 @@ import {
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
-// The titles of a test file, a template's placeholders matching anything.
+// The titles of a test file. A template's placeholders stand for a name of a CLI or a
+// string the file holds, so a misspelt title is none of them.
 function titles(source) {
   const found = source.matchAll(
     /(?<![\w.])(?:t\.)?test\(\s*(["'`])((?:\\.|(?!\1).)*)\1/g,
@@ -22,9 +23,22 @@ function titles(source) {
   return [...found].map(([, , title]) => {
     const parts = title.split(/\$\{[^}]*\}/);
     const escaped = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    return new RegExp(`^${escaped.join(".+")}$`);
+    const pattern = new RegExp(`^${escaped.join("(.+)")}$`);
+    return (wanted) => {
+      const values = pattern.exec(wanted)?.slice(1);
+      return Boolean(
+        values?.every((one) => CLIS.includes(one) || source.includes(`"${one}"`)),
+      );
+    };
   });
 }
+
+test("a misspelt title is not taken for a test", () => {
+  const source = read("tests/integration/model-vault-e2e.test.js");
+  const has = (title) => titles(source).some((matches) => matches(title));
+  assert.ok(has("opencode adapter-route answers through the door"));
+  assert.ok(!has("opencode adaptr-route answers through the door"));
+});
 
 const env = Object.fromEntries(
   [
@@ -35,6 +49,7 @@ const env = Object.fromEntries(
       "claude-activity-hooks-contract",
       "claude-plan-approval-contract",
     ],
+    ["AGENTPIER_CLI_MCP_LOGIN_PROBE", "1", "cli-mcp-login-probe"],
     ["AGENTPIER_CLI_MODEL_DOOR_CONTRACT", "1", "model-vault-e2e"],
     [
       "AGENTPIER_TEST_CODEX_BIN",
@@ -59,19 +74,22 @@ const env = Object.fromEntries(
 const files = {
   claude: [
     "cli-mcp-contract",
-    "claude-activity-hooks-contract",
-    "claude-plan-approval-contract",
+    "cli-mcp-login-probe",
     "model-vault-e2e",
     "adapter-cli-smoke",
+    "claude-activity-hooks-contract",
+    "claude-plan-approval-contract",
     "claude-real-reads",
     "nono-cli-needs",
   ],
   codex: [
     "cli-mcp-contract",
-    "codex-mcp-login-contract",
+    "cli-mcp-login-probe",
     "model-vault-e2e",
     "adapter-cli-smoke",
+    "codex-mcp-login-contract",
     "codex-endpoint-catalog-cli",
+    "provider-history",
     "codex-activity-native",
     "codex-remote-reload-native",
     "codex-account-transfer-native",
@@ -79,6 +97,7 @@ const files = {
   ],
   opencode: [
     "cli-mcp-contract",
+    "cli-mcp-login-probe",
     "model-vault-e2e",
     "adapter-cli-smoke",
     "opencode-real-contract",
@@ -127,7 +146,7 @@ for (const cli of CLIS) {
         `${file} is listed`,
       );
       assert.ok(
-        titles(read(file)).some((pattern) => pattern.test(title)),
+        titles(read(file)).some((matches) => matches(title)),
         `${file} has "${title}"`,
       );
       assert.ok(systems.length && systems.every((one) => SYSTEMS.includes(one)));

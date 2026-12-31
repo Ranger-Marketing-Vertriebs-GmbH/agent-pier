@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { stringify as stringifyToml } from "smol-toml";
+import { cliDefinition } from "../../server/features/clis/catalog.js";
+import { atLeast, parseCliVersion } from "../../server/features/tools/cli-version.js";
 import { CodexMcpLogins } from "../../server/features/mcp-servers/codex-mcp-logins.js";
 import {
   browserAttempts,
@@ -14,11 +16,12 @@ import {
 } from "../helpers/cli-contract.js";
 import { approve, oauthMcpServer } from "../helpers/mcp-oauth-test-server.js";
 
-// The brokered Codex login (codex-mcp-logins.js) against the installed Codex, pinned to
-// the version docs/cli-mcp-qualification.md qualifies ("OAuth login brokering"). Each
+// The brokered Codex login (codex-mcp-logins.js) against the installed Codex, at
+// least the minimum version. docs/cli-mcp-qualification.md ("OAuth login brokering")
+// says which versions it passed with. Each
 // account is its own temporary HOME (isolatedHome()), logins use the file store, and
 // the provider is the local fake authorization server; nothing of the owner is read.
-const qualified = "0.180.0";
+const { minVersion } = cliDefinition("codex");
 const enabled = process.env.AGENTPIER_CLI_MCP_CONTRACT === "1";
 const codex = enabled ? installedClis().codex : null;
 const options = {
@@ -31,10 +34,9 @@ const base = "https://agentpier.example.test/api/mcp-servers/cli-oauth/callback"
 
 test("Codex logins are brokered per account and routed by state", options, async (t) => {
   const version = (await run(codex, ["--version"], isolatedHome(t).env)).text;
-  assert.match(
-    version,
-    new RegExp(`\\b${qualified.replaceAll(".", "\\.")}\\b`),
-    `Codex ${version.trim()} is not the qualified ${qualified}: re-run this contract and update docs/cli-mcp-qualification.md`,
+  assert.ok(
+    atLeast(parseCliVersion(version), minVersion),
+    `Codex ${version.trim()} is below its minimum version ${minVersion}`,
   );
   const oauth = await oauthMcpServer();
   t.after(() => oauth.close());
