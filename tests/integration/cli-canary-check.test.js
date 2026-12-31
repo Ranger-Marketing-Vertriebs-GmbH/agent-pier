@@ -187,6 +187,21 @@ test("a release whose tests pass", async (t) => {
   assert.match(log, /OUTPUT OF A TEST/);
 });
 
+test("tests about another CLI alone are not run", async (t) => {
+  const fails = (title) => `test("${title}", () => assert.fail());`;
+  const { code, result, log } = await check(t, {
+    mixed: `${good} ${fails("a sandboxed Claude Code starts")} ${fails("opencode reads")}
+      test("Codex beside Claude", () => console.log("RAN BESIDE"));`,
+    foreign: fails("Claude Code only"),
+  });
+  assert.equal(code, 1, log);
+  assert.match(log, /RAN BESIDE/);
+  // A listed file in which no test is left is still a failure.
+  assert.deepEqual(result.failures, [
+    { file: name("foreign"), test: null, minVersion: "failed" },
+  ]);
+});
+
 test("what fails twice is compared with minVersion; a flake is no failure", async (t) => {
   const { code, result, log } = await check(
     t,

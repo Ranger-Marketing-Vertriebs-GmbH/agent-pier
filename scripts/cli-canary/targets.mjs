@@ -61,7 +61,7 @@ const nonoNeeds = "tests/matrix/nono-cli-needs.test.js";
 // Each with the reason it holds, and nothing a CLI release could change. That another CLI
 // is missing is not listed here: the check installs one CLI at a time and accepts the
 // skip reasons that say so (verdict.mjs has their forms).
-const nonoSkips = [
+const codexSkips = [
   skip(
     nonoNeeds,
     "a sandboxed Codex can read the CA bundle its launch names",
@@ -71,8 +71,8 @@ const nonoSkips = [
 ];
 
 const allowedSkips = {
-  claude: nonoSkips,
-  codex: nonoSkips,
+  claude: [],
+  codex: codexSkips,
   opencode: [
     skip(
       modelDoor,
@@ -113,6 +113,15 @@ const prerequisites = {
     },
   ],
 };
+
+/**
+ * Node's `--test-skip-pattern` for the check of `cli`: the tests whose titles name other
+ * CLIs and not this one. Several listed files cover all three, and what fails there would
+ * be reported under the wrong name. A test that names none runs in every check.
+ * The title of a subtest counts for itself, whatever its parent names.
+ */
+export const otherClisOnly = (cli) =>
+  `/^(?!.*${cli}).*(${CLIS.filter((other) => other !== cli).join("|")})/i`;
 
 /** The check list of one CLI, a copy the caller may change. */
 export function target(cli) {

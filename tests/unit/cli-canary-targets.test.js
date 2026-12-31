@@ -9,6 +9,7 @@ import { CODING_CLI_IDS, cliDefinition } from "../../server/features/clis/catalo
 import {
   CLIS,
   SYSTEMS,
+  otherClisOnly,
   resolveVersions,
   target,
 } from "../../scripts/cli-canary/targets.mjs";
@@ -137,6 +138,29 @@ for (const cli of CLIS) {
     }
   });
 }
+
+test("a check leaves out the tests that name only other CLIs", () => {
+  const left = (cli, title) => {
+    const [, pattern, flags] = /^\/(.*)\/(\w*)$/.exec(otherClisOnly(cli));
+    return !new RegExp(pattern, flags).test(title);
+  };
+  const runBy = (title) => CLIS.filter((cli) => left(cli, title));
+  assert.deepEqual(runBy("a sandboxed Claude Code may bind its socket"), ["claude"]);
+  assert.deepEqual(runBy("Codex's app server starts"), ["codex"]);
+  assert.deepEqual(runBy("a sandboxed managed opencode account"), ["opencode"]);
+  assert.deepEqual(runBy("Codex reads what Claude Code wrote"), ["claude", "codex"]);
+  assert.deepEqual(runBy("a sandboxed session reads its folder"), CLIS);
+  // Every test of the sandbox file that starts one CLI's launch says which.
+  const source = read("tests/matrix/nono-cli-needs.test.js");
+  const titles = [...source.matchAll(/\btest\(\s*(["`])(.+?)\1,/g)].map((m) => m[2]);
+  assert.deepEqual(
+    titles.filter((title) => runBy(title).length === CLIS.length),
+    [
+      "a sandboxed managed ${tool} account reaches the linked folders and no more of the profile",
+      "a sandboxed session runs the hook dispatcher of a release activated after it started",
+    ],
+  );
+});
 
 test("what a runner must allow is named for one system, with a reason", () => {
   for (const cli of CLIS)
