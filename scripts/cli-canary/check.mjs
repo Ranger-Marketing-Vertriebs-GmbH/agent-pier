@@ -14,9 +14,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { detectTools } from "../../server/features/accounts/account-store.js";
 import { parseCliVersion } from "../../server/features/tools/cli-version.js";
+import { removeTreeSync } from "../../server/lib/remove-tree.js";
 import { terminalTexts } from "../../tests/canary/terminal-texts.js";
 import { markedProcesses, sweepRun } from "../test-process-sweep.mjs";
 import { missingTexts } from "./scan-texts.mjs";
+import { SCHEMA, isRelease } from "./result-schema.mjs";
 import { CLIS, target as targetOf } from "./targets.mjs";
 import { fileVerdict, passedTests } from "./verdict.mjs";
 
@@ -27,6 +29,28 @@ const systemFolders = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 /** The check itself cannot go on; says nothing about the CLI. */
 class CheckError extends Error {}
+/** The time for the whole check is up. */
+class TimeUp extends CheckError {
+  constructor() {
+    super("The time was up.");
+  }
+}
+/** The CLI is installed and gives no version. */
+class NoVersion extends CheckError {}
+
+const newResult = ({ cli, minVersion }, version, system) => ({
+  schema: SCHEMA,
+  cli,
+  version,
+  system,
+  minVersion,
+  status: "error",
+  stage: "prerequisites",
+  failures: [],
+  missingTexts: [],
+  flaky: [],
+});
+const thisSystem = process.platform === "darwin" ? "macos" : "linux";
 
 function onPath(name, folders) {
   for (const folder of folders.filter(Boolean))
@@ -60,40 +84,26 @@ export async function checkCli({
   version,
   texts = terminalTexts[target.cli].map(({ text }) => text),
   root = checkout,
-  system = process.platform === "darwin" ? "macos" : "linux",
+  system = thisSystem,
   callerPath = process.env.PATH ?? "",
   registry,
   limitMs = 15 * MINUTE,
   testTimeoutMs = 5 * MINUTE,
-  // Ends in time for the workflow's limit of 60 minutes: the comparison with
-  // minVersion is what may be left out.
-  budgetMs = 50 * MINUTE,
+  // For everything the check does. At its end running files are ended and the result is
+  // written; the last look at the version and the cleanup may take five minutes more.
+  // The workflow ends the step after 80 minutes.
+  budgetMs = 65 * MINUTE,
   parallel = 3,
   log = () => {},
   signal,
 }) {
   const { cli, npmPackage, minVersion } = target;
-  const started = Date.now();
-  const result = {
-    schema: 1,
-    cli,
-    version,
-    system,
-    minVersion,
-    status: "error",
-    stage: "prerequisites",
-    failures: [],
-    missingTexts: [],
-    flaky: [],
-  };
-  // The home folder lies in the checkout, as in the nono tests: nono keeps its state
-  // there and refuses a place its profiles can read, such as the temporary folder.
+  const deadline = Date.now() + budgetMs;
+  const result = newResult(target, version, system);
   const scratch = path.join(root, ".cache");
-  fs.mkdirSync(scratch, { recursive: true });
-  const work = fs.mkdtempSync(path.join(scratch, "cli-canary-"));
-  // Short: a Unix socket path holds about 100 bytes.
-  const temporary = fs.mkdtempSync(path.join("/tmp", "apc-"));
-  const tools = path.join(work, "tools");
+  let work;
+  let temporary;
+  let tools;
   const running = new Set();
   let runs = 0;
 
@@ -141,10 +151,14 @@ export async function checkCli({
 
   /**
    * One command in a process group of its own, which ends with it or at `limit`.
-   * Its output goes to a file, so a process that keeps it open delays nothing.
+   * Its output goes to a file, so a process that keeps it open delays nothing. The end
+   * of the budget is a limit too (`cut`), except for the `last` command.
    */
-  async function run(command, args, { env, cwd = env.HOME, limit }) {
+  async function run(command, args, { env, cwd = env.HOME, limit, last = false }) {
     if (signal?.aborted) throw new CheckError("The check was stopped.");
+    const left = last ? Infinity : deadline - Date.now();
+    if (left <= 0) throw new TimeUp();
+    const cut = left < limit;
     const file = path.join(work, `output-${runs}-${randomUUID()}`);
     const fd = fs.openSync(file, "w");
     const child = spawn(command, args, {
@@ -158,11 +172,14 @@ export async function checkCli({
     const begun = Date.now();
     let timedOut = false;
     let force;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      kill(child, "SIGTERM");
-      force = setTimeout(() => kill(child, "SIGKILL"), 3000);
-    }, limit);
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        kill(child, "SIGTERM");
+        force = setTimeout(() => kill(child, "SIGKILL"), 3000);
+      },
+      Math.min(limit, left),
+    );
     let exitCode;
     try {
       [exitCode] = await once(child, "exit");
@@ -187,15 +204,18 @@ export async function checkCli({
       if (!markedProcesses(markers).length) break;
       await delay(250);
     }
-    const left = sweepRun(markers);
+    const outlived = sweepRun(markers);
     const output = [
       fs.readFileSync(file, "utf8"),
-      ...left.map((entry) => `STOPPED (outlived its run): ${entry.command}\n`),
-      ...(timedOut ? [`ENDED at the limit of ${limit / 1000} s\n`] : []),
+      ...outlived.map((entry) => `STOPPED (outlived its run): ${entry.command}\n`),
+      ...(timedOut
+        ? [cut ? "ENDED: the time was up\n" : `ENDED at the limit of ${limit / 1000} s\n`]
+        : []),
     ].join("");
     fs.rmSync(file, { force: true });
     return {
       exitCode: timedOut ? null : exitCode,
+      cut: timedOut && cut,
       output,
       seconds: ((Date.now() - begun) / 1000).toFixed(1),
     };
@@ -272,11 +292,32 @@ export async function checkCli({
       throw new CheckError(
         `The tests would run ${clis.map((c) => c.path).join(", ") || "no CLI"}.`,
       );
-    const answer = await run(command, ["--version"], { env, limit: MINUTE });
-    log(`${cli} --version: ${answer.output}`);
-    if (answer.exitCode !== 0 || parseCliVersion(answer.output) !== wanted)
-      throw new CheckError(`The installed ${cli} is not version ${wanted}.`);
+    await confirmVersion(prefix, wanted, env);
     return prefix;
+  }
+
+  async function confirmVersion(prefix, wanted, env, { last } = {}) {
+    const command = path.join(prefix, "bin", cli);
+    const answer = await run(command, ["--version"], { env, limit: MINUTE, last });
+    log(`${cli} --version: ${answer.output}`);
+    if (answer.cut) throw new TimeUp();
+    const found = answer.exitCode === 0 && parseCliVersion(answer.output);
+    if (!found) throw new NoVersion(`${cli} ${wanted} does not say its version.`);
+    if (found !== wanted)
+      throw new CheckError(`The installed ${cli} is not version ${wanted}.`);
+  }
+
+  /** Whether minVersion starts here, where the checked release did not. */
+  async function minimumStarts() {
+    if (minVersion === version) return false;
+    try {
+      await install(minVersion);
+      return true;
+    } catch (error) {
+      if (!(error instanceof CheckError) || signal?.aborted) throw error;
+      log(`${minVersion} does not start either: ${error.message}\n`);
+      return false;
+    }
   }
 
   /** Runs one listed file against the CLI in `prefix`. */
@@ -284,6 +325,7 @@ export async function checkCli({
     const command = path.join(prefix, "bin", cli);
     const env = environment(prefix);
     const lines = path.join(env.TMPDIR, "events.jsonl");
+    const notes = path.join(env.TMPDIR, "notes.jsonl");
     for (const [name, value] of Object.entries(switches))
       env[name] = value === "$CLI" ? command : value;
     Object.assign(env, {
@@ -294,12 +336,16 @@ export async function checkCli({
       AGENTPIER_TEST_SHARED_TMPDIR: temporary,
     });
     const helper = (name) => pathToFileURL(path.join(checkout, "tests/helpers", name));
+    const watch = new URL("file-watch.mjs", import.meta.url);
+    watch.searchParams.set("file", pathToFileURL(path.join(root, file)).href);
+    watch.searchParams.set("out", notes);
     log(`START ${file} (${label})\n`);
-    const { exitCode, output, seconds } = await run(
+    const { exitCode, output, seconds, cut } = await run(
       process.execPath,
       [
         ...["--import", helper("tmux-reaper.js").href],
         ...["--import", helper("forced-exit-collect.js").href],
+        ...["--import", watch.href],
         ...["--test", "--test-force-exit", `--test-timeout=${testTimeoutMs}`],
         ...["--test-reporter=spec", "--test-reporter-destination=stdout"],
         `--test-reporter=${new URL("reporter.mjs", import.meta.url).href}`,
@@ -308,7 +354,10 @@ export async function checkCli({
       ],
       { env, cwd: root, limit: limitMs },
     );
-    const events = readEvents(lines);
+    const events = [...readEvents(lines), ...readEvents(notes)];
+    // The file could be written by the CLI too: nothing but a folder in /tmp.
+    for (const { folder } of events)
+      if (/^\/tmp\/(?!\.)[^/]+$/.test(folder ?? "")) removeLeft(folder);
     const { allowedSkips } = target;
     const verdict = fileVerdict({ events, exitCode, file, cli, system, allowedSkips });
     log(
@@ -316,18 +365,37 @@ export async function checkCli({
         `===== ${verdict.ok ? "ok" : "FAILED"} ${file} (${label}), ${seconds} s, exit ${exitCode}` +
         `${verdict.failed.map((title) => `\n  ${title}`).join("")}\n`,
     );
-    return { ...verdict, passed: passedTests(events) };
+    return { ...verdict, cut, passed: passedTests(events) };
+  }
+
+  function removeLeft(folder) {
+    try {
+      removeTreeSync(path.dirname(folder), path.basename(folder));
+    } catch (error) {
+      log(`Could not remove ${folder}: ${error.message}\n`);
+    }
+  }
+
+  /** `runFile`, or null when the time was up before the file ended by itself. */
+  async function runInTime(...args) {
+    try {
+      const outcome = await runFile(...args);
+      return outcome.cut ? null : outcome;
+    } catch (error) {
+      if (error instanceof TimeUp) return null;
+      throw error;
+    }
   }
 
   /** How each failure of `entry` fares with minVersion. */
   async function withMinimum(entry, failed, prefix) {
     const unknown = failed.map(() => "unknown");
     if (!prefix) return unknown;
-    if (Date.now() - started + limitMs > budgetMs) {
+    const before = await runInTime(entry, prefix, minVersion);
+    if (!before) {
       log(`No time left to run ${entry.file} with ${minVersion}.\n`);
       return unknown;
     }
-    const before = await runFile(entry, prefix, minVersion);
     return failed.map((title) => {
       if (before.ok && title === null) return "passed";
       if (title === null) return before.failed.length ? "unknown" : "failed";
@@ -337,9 +405,24 @@ export async function checkCli({
   }
 
   async function check() {
+    // The home folder lies in the checkout, as in the nono tests: nono keeps its state
+    // there and refuses a place its profiles can read, such as the temporary folder.
+    fs.mkdirSync(scratch, { recursive: true });
+    work = fs.mkdtempSync(path.join(scratch, "cli-canary-"));
+    // Short: a Unix socket path holds about 100 bytes.
+    temporary = fs.mkdtempSync(path.join("/tmp", "apc-"));
+    tools = path.join(work, "tools");
     await prerequisites();
     result.stage = "install";
-    const prefix = await install(version);
+    let prefix;
+    try {
+      prefix = await install(version);
+    } catch (error) {
+      if (!(error instanceof NoVersion) || !(await minimumStarts())) throw error;
+      log(`${error.message} ${minVersion} does, here.\n`);
+      Object.assign(result, { status: "failed", stage: "start" });
+      return;
+    }
     result.stage = "tests";
     result.missingTexts = missingTexts(largeExecutables(prefix), texts);
     if (result.missingTexts.length)
@@ -349,16 +432,21 @@ export async function checkCli({
     const queue = [...target.files];
     const worker = async () => {
       for (let entry; (entry = queue.shift());)
-        outcomes.set(entry, await runFile(entry, prefix, version));
+        outcomes.set(entry, await runInTime(entry, prefix, version));
     };
     await settleAll(Array.from({ length: parallel }, worker));
 
     // Alone, so that the load of the others explains nothing.
     const twice = [];
+    const unchecked = [];
     for (const entry of target.files) {
       const first = outcomes.get(entry);
-      if (first.ok) continue;
-      const second = await runFile(entry, prefix, `${version}, again`);
+      if (!first) unchecked.push(entry.file);
+      if (!first || first.ok) continue;
+      // Without the time for it, what failed once is the finding.
+      const again = await runInTime(entry, prefix, `${version}, again`);
+      if (!again) log(`No time left to run ${entry.file} again.\n`);
+      const second = again ?? first;
       if (second.ok) {
         result.flaky.push(entry.file);
         continue;
@@ -368,6 +456,10 @@ export async function checkCli({
       const named = both.length ? both : second.failed;
       twice.push({ entry, failed: named.length ? named : [null] });
     }
+
+    // A CLI that replaced itself meanwhile: which release was tested is not known.
+    await confirmVersion(prefix, version, environment(prefix), { last: true });
+    if (unchecked.length) log(`Not checked for want of time: ${unchecked.join(", ")}\n`);
 
     let minimum = null;
     if (twice.length && minVersion !== version)
@@ -384,6 +476,7 @@ export async function checkCli({
       );
     }
     const failed = result.failures.length || result.missingTexts.length;
+    if (unchecked.length && !failed) throw new TimeUp();
     result.status = failed ? "failed" : "passed";
   }
 
@@ -400,13 +493,9 @@ export async function checkCli({
   } finally {
     signal?.removeEventListener("abort", stop);
     stop();
-    sweepRun([work, temporary]);
-    for (const folder of [work, temporary])
-      try {
-        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-      } catch (error) {
-        log(`Could not remove ${folder}: ${error.message}\n`);
-      }
+    const folders = [work, temporary].filter(Boolean);
+    if (folders.length) sweepRun(folders);
+    folders.forEach(removeLeft);
   }
   return result;
 }
@@ -425,7 +514,7 @@ function readEvents(file) {
     .split("\n")
     .flatMap((line) => {
       try {
-        return [JSON.parse(line)];
+        return [JSON.parse(line) ?? {}];
       } catch {
         return [];
       }
@@ -454,7 +543,7 @@ async function main() {
   const { cli, version, out } = parseArgs({
     options: { cli: option, version: option, out: option },
   }).values;
-  if (!CLIS.includes(cli) || !/^\d+\.\d+\.\d+$/.test(version ?? "") || !out)
+  if (!CLIS.includes(cli) || !isRelease(version) || !out)
     throw new Error("Usage: check.mjs --cli <id> --version <x.y.z> --out <result.json>");
   const stopped = new AbortController();
   for (const name of ["SIGINT", "SIGTERM", "SIGHUP"])
