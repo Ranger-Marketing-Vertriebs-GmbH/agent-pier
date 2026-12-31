@@ -120,6 +120,22 @@ export class CliMcpBindings {
     }
   }
   /**
+   * `reconcileOne` before `account`'s CLI runs. A section of the wrong type is
+   * "unreadable" (or "layout") and gets no entry: the shared-profile sync repairs it from
+   * the accounts first, so that this start has AgentPier's entries too.
+   */
+  restore(account) {
+    const result = this.reconcileOne(account.tool);
+    if (!["unreadable", "layout"].includes(result.error) || !this.profiles) return result;
+    try {
+      this.profiles.migrate(account.id);
+    } catch {
+      // Logged above; the launch's own shared-profile sync reports what is wrong.
+      return result;
+    }
+    return this.reconcileOne(account.tool);
+  }
+  /**
    * AgentPier's own entries in `cli`'s native files, `{ key, names }`, or null: the
    * shared-profile sync takes them only from the canonical profile (shared-profiles.js).
    */
@@ -354,7 +370,7 @@ export class CliMcpBindings {
    */
   async prepare({ account, launch, purpose }) {
     if (purpose === "login" || !clis.includes(account.tool)) return launch;
-    const result = this.reconcileOne(account.tool);
+    const result = this.restore(account);
     try {
       const definitions = this.servers
         .definitions()

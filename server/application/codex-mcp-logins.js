@@ -19,7 +19,7 @@ export function createCodexMcpLogins(services, effective) {
     servers: services.mcpServers,
     tools: () => services.tools?.() ?? [],
     prepare: async (account) => {
-      services.cliMcp?.reconcileOne("codex");
+      services.cliMcp?.restore(account);
       services.sharedProfiles?.prepare(account, null);
     },
     inEffect: () => services.cliMcp?.inEffect("codex") ?? null,

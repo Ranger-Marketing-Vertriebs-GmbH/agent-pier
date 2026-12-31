@@ -34,8 +34,9 @@ export function synchronize(current, incoming, baseline, conflicts) {
       continue;
     }
     if (name === undefined) {
-      if (next === undefined) delete result[field];
-      else result[field] = changed[key];
+      // Not a map that took the place of the value (`canonical` is undefined then).
+      if (next !== undefined) result[field] = changed[key];
+      else if (canonical !== undefined) delete result[field];
     } else {
       const definitions = new Map(Object.entries(result[field] || {}));
       if (next === undefined) definitions.delete(name);

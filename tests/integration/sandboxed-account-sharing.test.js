@@ -94,6 +94,46 @@ test("a malformed section in one file never deletes the servers of another", asy
   assert.deepEqual(read(theirs, "opencode.jsonc").mcp, rest);
 });
 
+test("a malformed shared section is not refilled with an account's copy of AgentPier's own servers", async (t) => {
+  const f = await applicationFixture(t);
+  const { accounts, sharedProfiles } = f.application;
+  sharedProfiles.ownedMcp = () => ({ key: "mcp", names: ["central"] });
+  const account = accounts.create({ name: "Managed", tool: "opencode" });
+  const other = accounts.create({ name: "Other", tool: "opencode" });
+  const launch = (from = account) => sharedProfiles.prepare(accounts.get(from.id), {});
+  const configOf = (from) =>
+    path.join(
+      accounts.environment(from.id).XDG_CONFIG_HOME,
+      "opencode",
+      "opencode.jsonc",
+    );
+  const shared = path.join(f.home, ".config/opencode/opencode.jsonc");
+  const write = (file, mcp) => fs.writeFileSync(file, JSON.stringify({ mcp }));
+  const read = (file) => JSON.parse(fs.readFileSync(file, "utf8")).mcp;
+  const server = (command) => ({ type: "local", command: [command] });
+  const mine = { old: server("old"), servers: { mine: server("mine") } };
+  const central = (command) => ({
+    ...mine,
+    servers: { ...mine.servers, central: server(command) },
+  });
+  fs.mkdirSync(path.dirname(shared), { recursive: true });
+  write(shared, central("current"));
+  launch(other);
+  launch();
+  for (const slip of [null, "x", ["x"]]) {
+    write(configOf(account), central("stale"));
+    write(shared, slip);
+    launch();
+    assert.deepEqual(read(shared), mine, JSON.stringify(slip));
+  }
+  // An account whose section is unusable too does not stand in for a valid one.
+  write(configOf(other), central("stale"));
+  write(configOf(account), null);
+  write(shared, null);
+  launch();
+  assert.deepEqual(read(shared), mine);
+});
+
 async function fixture(t, tool) {
   const f = await applicationFixture(t);
   const { accounts, sharedProfiles } = f.application;
