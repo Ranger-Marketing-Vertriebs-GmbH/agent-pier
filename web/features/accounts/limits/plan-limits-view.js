@@ -134,17 +134,17 @@ const isCurrent = ({ state, checkedAt }, now) =>
 export function accountNotice(account, now) {
   const { state, checkedAt } = account;
   if (state === "signedOut") return copy.signedOut;
-  if (state === "unreadable") return copy.unreadable;
   if (!currentLimits(account, now).length)
-    return state === "pending"
-      ? copy.pending
-      : state === "stale"
-        ? copy.notRead
-        : copy.noCurrent;
+    return (
+      { pending: copy.pending, stale: copy.notRead, unreadable: copy.unreadable }[
+        state
+      ] ?? copy.noCurrent
+    );
   if (isCurrent(account, now)) return "";
-  return state === "stale"
-    ? copy.lastReadFailed(agoText(checkedAt, now))
-    : readAgo(checkedAt, now);
+  const ago = agoText(checkedAt, now);
+  if (state === "stale") return copy.lastReadFailed(ago);
+  if (state === "unreadable") return copy.lastUnreadable(ago);
+  return copy.read(ago);
 }
 
 /** The oldest read behind the values shown without an age of their own, or null. */

@@ -28,9 +28,15 @@ export class AccountAuthStatus {
     this.running = 0;
     this.queued = [];
   }
+  /** The sign-in state as browsers get it, without `plan`. */
   async get(id) {
+    const { plan: _plan, ...status } = await this.login(id);
+    return status;
+  }
+  /** The sign-in state and whether the login belongs to a plan, for the server only. */
+  async login(id) {
     const account = this.accounts.get(id);
-    if (!reportsAuthStatus(account)) return { state: "unsupported" };
+    if (!reportsAuthStatus(account)) return { state: "unsupported", plan: false };
     const cached = this.cache.get(id);
     if (cached && Date.now() - cached.checkedAt < 10000) return cached;
     if (this.pending.has(id)) return this.pending.get(id);
@@ -66,7 +72,7 @@ export class AccountAuthStatus {
     else this.running -= 1;
   }
   async run(account, generation) {
-    const result = { state: "unknown", checkedAt: Date.now() };
+    const result = { state: "unknown", plan: false, checkedAt: Date.now() };
     if (this.controller.signal.aborted) return result;
     const tool = this.tools().find(
       (entry) => entry.id === account.tool && entry.installed,
@@ -91,7 +97,9 @@ export class AccountAuthStatus {
         this.commands.delete(command),
       );
       if (exitCode !== 0 && exitCode !== 1) return result;
-      result.state = driver.parseAuthStatus(stdout, exitCode, stderr).state;
+      const { signedIn, state } = driver.parseAuthStatus(stdout, exitCode, stderr);
+      result.plan = signedIn && !!driver.planLimits?.planLogin(stdout, stderr);
+      result.state = state;
       if (result.state === "unauthenticated" && driver.storedCredential?.(env, this.home))
         result.state = "authenticated";
     } catch {

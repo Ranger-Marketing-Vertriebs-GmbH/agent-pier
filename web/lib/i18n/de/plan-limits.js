@@ -19,6 +19,8 @@ export const planLimitsCopy = {
   notRead: "Konnte nicht gelesen werden",
   lastReadFailed: (ago) => `Letzter Abruf fehlgeschlagen · Stand ${ago}`,
   unreadable: "Die Antwort der CLI konnte nicht gelesen werden",
+  lastUnreadable: (ago) =>
+    `Die Antwort der CLI konnte nicht gelesen werden · Stand ${ago}`,
   signedOut: "Nicht angemeldet",
   noCurrent: "Keine aktuellen Werte",
   // Words people type into the search for this card, never shown.

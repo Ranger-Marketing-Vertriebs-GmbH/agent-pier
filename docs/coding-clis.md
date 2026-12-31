@@ -185,17 +185,25 @@ from `launchModes` (`server/features/accounts/account-store.js`).
   `forget(root, { run, user })`, `localHidden(home, env)` and `managedHidden(root, env)`. Callers go through
   `accounts/managed-logins.js`; [sandbox.md](sandbox.md#what-claude-code-and-codex-need-in-a-sandbox)
   describes the behaviour.
-- `planLimits`: `null` (OpenCode), or
-  `read({ command, args, env, cwd, signal, now })` for the account's plan limits. `args`
-  are its credential arguments, `now` is epoch milliseconds. It resolves to
-  `[{ id, kind, model, windowMinutes, usedPercent, resetsAt }]`: `kind` is `session`
-  (5 hours), `week` or `other`, `model` is `null` for a limit over all models, and
-  `resetsAt` is epoch milliseconds or `null` when unknown. A window whose reset has
-  passed is left out, and an answer without a recognised limit is `[]`. A failed process,
-  the 30 s timeout and an aborted `signal` reject, once the process has ended; errors
-  carry no CLI output. Claude Code runs `claude -p /usage`, which takes no model turn,
-  with hooks and configured MCP servers off; Codex asks its app-server for
-  `account/rateLimits/read`. Neither result holds an email, account id or credit balance.
+- `planLimits`: `null` (OpenCode), or `planLogin(stdout, stderr)` and `read({ command,
+args, env, cwd, signal, now })`. `planLogin` tells from the status output of a
+  signed-in account whether that login belongs to a plan (Claude Code: `authMethod` is
+  `claude.ai`; Codex: "using ChatGPT"); only then is `read` called. `args` are its
+  credential arguments, `now` is epoch milliseconds. It resolves to `[{ id, kind, model,
+windowMinutes, usedPercent, resetsAt }]`: `kind` is `session` (5 hours), `week` or
+  `other`, `model` is `null` for a limit over all models, and `resetsAt` is epoch
+  milliseconds or `null` when unknown. A window whose reset has passed is left out, and
+  an answer without a recognised limit is `[]`. A failed process, the 30 s timeout and
+  an aborted `signal` reject, once the process has ended; errors carry no CLI output.
+  Claude Code's answer that a subscription is in use but without a limit (offline)
+  rejects too, and so does one that took a model turn: that error has `usedPlan: true`,
+  and the account is not asked again with this CLI. Claude Code runs `claude -p /usage`,
+  which takes no model turn, with hooks and configured MCP servers off; Codex asks its
+  app-server for `account/rateLimits/read`. Neither result holds an email, account id or
+  credit balance. Codex's client (`codex/history-client.js`, also behind the chat
+  history) runs the app-server in its own process group: closing it ends the group with
+  SIGTERM, then SIGKILL, within 2 s, and an exiting AgentPier kills what is still
+  running.
 - `sandboxLaunch?(launch)`: the launch with what the CLI itself needs inside a nono
   sandbox, applied by `nono/nono-launch.js` to sandboxed launches only: Codex's
   `SSL_CERT_FILE` on macOS and the operator's own CA file (`clis/ca-files.js`, also

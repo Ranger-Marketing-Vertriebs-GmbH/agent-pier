@@ -127,9 +127,10 @@ const modelArgument = (launch, modelId) => {
  *   marked(root), environment(env, shimDirectory), settle(root, { busy, run, user }):
  *   "file" | "keychain", forget(root, { run, user }), localHidden(home, env),
  *   managedHidden(root) }.
- * planLimits: null (OpenCode), or { read({ command, args, env, cwd, signal, now }) }: the
- *   account's plan limits as [{ id, kind: "session" | "week" | "other", model,
- *   windowMinutes, usedPercent, resetsAt }] (see `<id>/plan-limits.js`).
+ * planLimits: null (OpenCode), or { planLogin(stdout, stderr), read({ command, args, env,
+ *   cwd, signal, now }) }: whether the status output of a signed-in account names a login
+ *   with a plan, and that plan's limits as [{ id, kind: "session" | "week" | "other",
+ *   model, windowMinutes, usedPercent, resetsAt }] (see `<id>/plan-limits.js`).
  * sandboxLaunch?(launch): the launch (or a promise of it) with what the CLI needs inside a nono sandbox
  *   (Codex's CA file on macOS, Claude Code's socket folder, and for every CLI the
  *   folders a managed account links to the CLI's own profile).
@@ -296,7 +297,9 @@ export function cliDriver(id) {
       // Folders outside the session's own that its CLI binds sockets in.
       socketDirectories: sandboxes[id]?.socketDirectories,
       loginStore: loginStores[id] ? { ...loginStores[id] } : null,
-      planLimits: planLimits[id] ? { read: planLimits[id].read } : null,
+      planLimits: planLimits[id]
+        ? { planLogin: planLimits[id].planLogin, read: planLimits[id].read }
+        : null,
       prepareRequests: requests[id].prepareRequests,
       defaultAllowed: requests[id].defaultAllowed,
       shellToolName: requests[id].shellToolName,

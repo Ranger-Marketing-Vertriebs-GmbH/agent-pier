@@ -195,6 +195,49 @@ test("installed Codex app-server supports isolated read-only history and shuts d
   await client.close();
   assert.ok(client.child.exitCode !== null || client.child.signalCode !== null);
 });
+test("Codex history reads through a launcher, whose app-server ends with the service", async (t) => {
+  const { dir, history, cwd } = await fixture(t);
+  const pidFile = path.join(dir, "app-server.pid");
+  const server = path.join(dir, "app-server.cjs");
+  await fs.writeFile(
+    server,
+    `process.on("SIGTERM", () => {});
+setInterval(() => {}, 1000);
+require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id } = JSON.parse(line);
+  if (id) console.log(JSON.stringify({ id, result: { data: [], nextCursor: null } }));
+});`,
+  );
+  const binary = path.join(dir, "codex-launcher");
+  await fs.writeFile(
+    binary,
+    `#!${process.execPath}\nrequire("node:child_process").spawn(process.execPath, [${JSON.stringify(server)}], { stdio: "inherit" });\n`,
+    { mode: 0o700 },
+  );
+  history.executable = () => binary;
+  const session = { tool: "codex", accountId: "local-codex", cwd };
+  assert.deepEqual(await history.list(session), []);
+  assert.deepEqual(await history.list(session), []);
+  const pid = Number(await fs.readFile(pidFile, "utf8"));
+  t.after(() => {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  });
+  const late = new Promise((resolve) => setTimeout(resolve, 4000, "late").unref());
+  assert.notEqual(await Promise.race([history.close(), late]), "late");
+  // Its launcher is gone, so init reaps it a moment later.
+  for (let attempt = 0; attempt < 200; attempt++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+});
 /** Ends the app-server: what it started by then has been started. */
 const settled = async (client) => {
   await new Promise((resolve) => setTimeout(resolve, 1000));

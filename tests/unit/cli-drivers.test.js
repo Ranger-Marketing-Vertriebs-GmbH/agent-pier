@@ -127,6 +127,21 @@ test("Codex and Claude Code read plan limits, OpenCode has none", () => {
     assert.equal(cliDefinition(id).capabilities.planLimits, !!cliDriver(id).planLimits);
 });
 
+test("only a login with the CLI's own subscription belongs to a plan", () => {
+  const claude = (status) =>
+    cliDriver("claude").planLimits.planLogin(JSON.stringify(status));
+  assert.equal(claude({ loggedIn: true, authMethod: "claude.ai" }), true);
+  assert.equal(claude({ loggedIn: true, authMethod: "api_key" }), false);
+  assert.equal(claude({ loggedIn: true }), false);
+  const codex = (...output) => cliDriver("codex").planLimits.planLogin(...output);
+  assert.equal(codex("Logged in using ChatGPT\n", ""), true);
+  assert.equal(
+    codex("", "a warning\n\u001b[32mLogged in using ChatGPT\u001b[0m\n"),
+    true,
+  );
+  assert.equal(codex("", "Logged in using an API key - using ChatGPT\n"), false);
+});
+
 test("every driver provides prepareRequests, shellToolName and startupDialogs", () => {
   const shells = {
     codex: "item/commandExecution/requestApproval",

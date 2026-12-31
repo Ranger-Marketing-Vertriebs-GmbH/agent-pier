@@ -121,8 +121,9 @@ bar per limit of its plan: the 5-hour window, the week, a model's own limit (nam
 the model) or another window by its length. Limits that would read the same also carry
 the CLI's name for them or a number. The same bars are in the account's detail
 under **CLIs and extensions › Accounts**; an account name on the card leads there.
-Accounts with an API key or a provider and OpenCode have no plan limits and do not
-appear. ⌘K finds the card as **Overview › Plan limits**, also by "Usage" or "Quota".
+Only accounts signed in with their plan appear: accounts with an API key, also one
+entered in the CLI itself, or a provider have no plan limits, and neither has OpenCode.
+⌘K finds the card as **Overview › Plan limits**, also by "Usage" or "Quota".
 
 - **Next to each bar** stands the used share and when the limit resets. When the plan
   runs out before that at the current pace, it says **lasts until about …** instead. The
@@ -133,12 +134,16 @@ appear. ⌘K finds the card as **Overview › Plan limits**, also by "Usage" or 
   then every 15 minutes, whether or not a browser is open; asking uses up nothing of the
   plan. The card's head says how old the values are. **Refresh now** asks at once.
 - **An account whose values may be old** says how old they are: after a failed read
-  (**Last read failed**), after a restart until its first read, or when the last read is
-  more than 30 minutes ago. A limit disappears as soon as its reset has passed.
+  (**Last read failed**), after an answer AgentPier could not read, after a restart
+  until its first read, or when the last read is more than 30 minutes ago. A limit disappears as soon as its reset has passed.
 - **An account without values** says why: **Reading …**, **Could not be read**, **Not
   signed in**, **No current values** (every limit has reset since the last read) or
   **The CLI's answer could not be read**, when the CLI answered in a way this AgentPier
-  does not know, for example after an update of the CLI.
+  does not know, for example after an update of the CLI. While earlier values still
+  count, they stay beside that message with their age.
+- **If asking ever used the plan**, because Claude Code took a model turn for its
+  answer, AgentPier would stop asking for that account until AgentPier restarts or Claude
+  Code is updated, and the server log would say so.
 
 The readings of the last eight days stay on this computer, for the owner only, and are
 [not part of backups](backups.md#what-a-backup-holds). How they are read is in
