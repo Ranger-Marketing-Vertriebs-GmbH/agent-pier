@@ -10,11 +10,14 @@ const posts = (state, suffix) =>
   state.calls.filter((call) => call.method === "POST" && call.path.endsWith(suffix));
 
 test.use({ timezoneId: "Europe/Berlin" });
+// A date of another year is shown with its year.
+const now = new Date("2026-10-30T10:00:00Z");
 
 test("the start page says a device was lost, opens the settings and hides for the session", async ({
   page,
 }) => {
   await english(page);
+  await page.clock.setFixedTime(now);
   const state = await notifications(page);
   state.operations.pushHealth = {
     devices: 0,
@@ -129,6 +132,7 @@ test("another person's subscription in this browser is never taken over", async 
 
 test("the device list shows when the last delivery failed and why", async ({ page }) => {
   await english(page);
+  await page.clock.setFixedTime(now);
   await notifications(page, {
     subscriptions: [
       {
