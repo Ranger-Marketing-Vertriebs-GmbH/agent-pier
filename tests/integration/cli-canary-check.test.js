@@ -279,6 +279,11 @@ test("a runner without a working tmux or nono is no finding", async (t) => {
   await fault(t, "prerequisites", /nono wrap failed/, {
     tools: { tmux: "exit 0", nono: '[ "$1" = --version ]' },
   });
+  const system = process.platform === "darwin" ? "macos" : "linux";
+  const command = ["/bin/sh", "-c", "exit 1"];
+  await fault(t, "prerequisites", /This runner lacks: a sandbox/, {
+    target: { prerequisites: [{ system, command, reason: "a sandbox" }] },
+  });
 });
 
 test("a stopped check is no finding and leaves nothing", async (t) => {

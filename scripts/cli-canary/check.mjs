@@ -230,6 +230,13 @@ export async function checkCli({
       log(`${name} ${args[0]}: ${probe.output}`);
       if (probe.exitCode !== 0) throw new CheckError(`${name} ${args[0]} failed here.`);
     }
+    for (const { system: only, command, reason } of target.prerequisites ?? []) {
+      if (only !== system) continue;
+      const [name, ...args] = command;
+      const probe = await run(name, args, { env, cwd: tools, limit: MINUTE });
+      log(`${command.join(" ")}: ${probe.output}`);
+      if (probe.exitCode !== 0) throw new CheckError(`This runner lacks: ${reason}.`);
+    }
   }
 
   /** The coding CLIs AgentPier finds with `env`, also outside PATH. */
