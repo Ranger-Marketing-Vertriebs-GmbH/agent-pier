@@ -14,6 +14,11 @@ name: Assistant runtime
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      no-caches:
+        description: Restore and save no cache (release.yml sets it)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/assistant-runtime.yml"
@@ -83,7 +88,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ">=24.22.1 <25"
-          cache: npm
+          cache: ${{ !inputs.no-caches && 'npm' || '' }}
+          package-manager-cache: false
       - name: Verify native runner architecture
         env:
           EXPECTED_TARGET: ${{ matrix.target }}
@@ -126,7 +132,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ">=24.22.1 <25"
-          cache: npm
+          cache: ${{ !inputs.no-caches && 'npm' || '' }}
+          package-manager-cache: false
       - run: npm ci
       - name: Report the native runner architecture
         run: node -p '`${process.platform}-${process.arch}`'
@@ -142,6 +149,7 @@ jobs:
           >> "$GITHUB_OUTPUT"
       # Only the immutable installation is cached; the data directory stays fresh.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.no-caches }}
         with:
           path: ${{ runner.temp }}/agentpier-assistant-contracts/assistants/runtimes
           key: assistant-runtime-${{ runner.os }}-${{ runner.arch }}-${{ steps.runtime.outputs.identity }}
@@ -161,7 +169,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.semantic.outputs.run == 'true'
+        if: ${{ !inputs.no-caches && steps.semantic.outputs.run == 'true' }}
         with:
           path: ${{ runner.temp }}/agentpier-assistant-contracts/assistants/embeddings
           key: embedding-assets-${{ runner.os }}-${{ runner.arch }}-${{ steps.runtime.outputs.embeddings }}
@@ -270,7 +278,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ">=24.22.1 <25"
-          cache: npm
+          cache: ${{ !inputs.no-caches && 'npm' || '' }}
+          package-manager-cache: false
       - run: npm ci
       # GitHub rate-limits anonymous downloads on shared runners (429). The archives
       # AgentPier downloads for the pinned and the previous Hermes (uv, the Hermes
@@ -282,6 +291,7 @@ jobs:
       - name: Restore the Hermes archives
         id: hermes-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.no-caches }}
         with:
           path: ${{ runner.temp }}/agentpier-hermes-downloads
           key: hermes-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/features/assistants/runtimes/hermes/hermes-manifest.json', 'tests/fixtures/hermes-previous-manifest.json', 'scripts/hermes-contract-downloads.mjs') }}
@@ -293,7 +303,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/hermes-contract-downloads.mjs --prefetch "$RUNNER_TEMP/agentpier-hermes-downloads"
-      - if: steps.hermes-downloads.outputs.cache-hit != 'true'
+      - if: ${{ !inputs.no-caches && steps.hermes-downloads.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/agentpier-hermes-downloads
@@ -302,6 +312,7 @@ jobs:
         run: echo "AGENTPIER_HERMES_DOWNLOAD_CACHE=$RUNNER_TEMP/agentpier-hermes-downloads" >> "$GITHUB_ENV"
       # Only the immutable installation is cached; the data directory stays fresh.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.no-caches }}
         with:
           path: ${{ runner.temp }}/agentpier-hermes-contracts/assistants/hermes/runtimes
           key: hermes-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/features/assistants/runtimes/hermes/hermes-manifest.json') }}
@@ -381,7 +392,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ">=24.22.1 <25"
-          cache: npm
+          cache: ${{ !inputs.no-caches && 'npm' || '' }}
+          package-manager-cache: false
       - run: npm ci
       - name: Read the pinned runtime identity
         id: runtime
@@ -394,10 +406,12 @@ jobs:
           >> "$GITHUB_OUTPUT"
       # Same path and key as native-contracts, so either job reuses the other's cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.no-caches }}
         with:
           path: ${{ runner.temp }}/agentpier-assistant-contracts/assistants/runtimes
           key: assistant-runtime-${{ runner.os }}-${{ runner.arch }}-${{ steps.runtime.outputs.identity }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.no-caches }}
         with:
           path: ${{ runner.temp }}/agentpier-predecessor/assistants/runtimes
           key: assistant-predecessor-${{ runner.os }}-${{ runner.arch }}-${{ matrix.from }}

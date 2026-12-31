@@ -26,13 +26,18 @@ inputs:
     description: Also repeat the known WebKit timing regressions without retries
     required: false
     default: "false"
+  no-caches:
+    description: Restore and save no cache (release runs)
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
       with:
         node-version: ">=24.22.1 <25"
-        cache: npm
+        cache: ${{ inputs.no-caches != 'true' && 'npm' || '' }}
+        package-manager-cache: false
     - shell: bash
       run: npm ci
     # The runner's Ubuntu mirror has trickled Playwright's system packages at a
@@ -43,6 +48,7 @@ runs:
     - name: Restore the browser system packages
       id: debs
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: ${{ inputs.no-caches != 'true' }}
       with:
         path: ~/.cache/browser-debs
         key: browser-debs-${{ inputs.browser }}-
@@ -70,7 +76,7 @@ runs:
       env:
         BROWSER: ${{ inputs.browser }}
     - name: Save the browser system packages
-      if: steps.install-debs.outputs.key != steps.debs.outputs.cache-matched-key
+      if: ${{ inputs.no-caches != 'true' && steps.install-debs.outputs.key != steps.debs.outputs.cache-matched-key }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/browser-debs
@@ -78,6 +84,7 @@ runs:
     - name: Restore the Playwright browser
       id: playwright-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: ${{ inputs.no-caches != 'true' }}
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ inputs.browser }}-${{ runner.os }}-${{ hashFiles('package-lock.json') }}

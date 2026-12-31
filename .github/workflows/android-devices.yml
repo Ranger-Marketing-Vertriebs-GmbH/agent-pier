@@ -8,6 +8,11 @@ name: Android devices
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      no-caches:
+        description: Restore and save no cache (release.yml sets it)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/android-devices.yml"
@@ -43,6 +48,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ">=24.22.1 <25"
+          package-manager-cache: false
       - name: Build the helper and compare
         run: >-
           JAVA_HOME="$JAVA_HOME_21_X64"
@@ -59,7 +65,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ">=24.22.1 <25"
-          cache: npm
+          cache: ${{ !inputs.no-caches && 'npm' || '' }}
+          package-manager-cache: false
       - run: npm ci
       # GitHub's Linux x64 runners expose /dev/kvm; this rule makes it usable for
       # the runner user (GitHub's documented way for hardware acceleration).
@@ -83,6 +90,7 @@ jobs:
           >> "$GITHUB_OUTPUT"
       # Only the immutable SDK is cached; devices and the processes' home stay fresh.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.no-caches }}
         with:
           path: ${{ runner.temp }}/agentpier-android-contract/devices/sdk
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.identity }}

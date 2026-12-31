@@ -4,6 +4,11 @@ name: MCP toolchains
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      no-caches:
+        description: Restore and save no cache (release.yml sets it)
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -63,7 +68,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ">=24.22.1 <25"
-          cache: npm
+          cache: ${{ !inputs.no-caches && 'npm' || '' }}
+          package-manager-cache: false
       - run: npm ci
       - run: node scripts/verify-mcp-toolchains.mjs "$TARGET"
         env:
