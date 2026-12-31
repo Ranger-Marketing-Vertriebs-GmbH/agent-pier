@@ -84,6 +84,23 @@ test("an output path may contain blanks, as the default data folder on macOS doe
   );
 });
 
+test("a long line in a command's result does not hold the server", () => {
+  const lead = "Output is being written to: /";
+  const almost = "/claude-501/p/fixture-session/tasks/a.outpu";
+  for (const piece of [lead, "/claude-1", "/a", `${lead}claude-1/x`, almost, " "]) {
+    const text = lead + piece.repeat(Math.ceil(1024 ** 2 / piece.length));
+    const tracker = claudeShellTracker();
+    tracker.record(call("a"));
+    const block = { type: "tool_result", tool_use_id: "toolu_a", content: text };
+    const row = { ...result("a"), message: { role: "user", content: [block] } };
+    const before = performance.now();
+    tracker.record(row);
+    const took = performance.now() - before;
+    assert.ok(took < 100, `${JSON.stringify(piece)}: ${took} ms`);
+    assert.equal(tracker.snapshot()[0].outputFile, undefined);
+  }
+});
+
 test("an output path must start at a claude-<uid> folder", () => {
   const tracker = claudeShellTracker();
   tracker.record(call("a"));

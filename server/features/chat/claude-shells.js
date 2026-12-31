@@ -20,18 +20,25 @@ const resultText = (block) =>
 
 const reEscape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const OUTPUT_LEAD = "Output is being written to: ";
+// Longer than a path can be (PATH_MAX is 4096 at most).
+const LONGEST_PATH = 5000;
 /**
  * The task file the CLI's result names, only when it sits where this session's tasks
  * live. The path may contain blanks (macOS's `Application Support`), so its known end
- * tells where it stops, on the same line.
+ * tells where it stops, on the same line. The session can write what is read here: only
+ * the first mention counts, and only as much of it as a path can have, because a search
+ * through a long line would hold the server.
  */
 function trustedOutputFile(result, sessionId, id) {
-  if (!sessionId) return null;
-  const folder = `claude-\\d+/[^/\\n]+/${reEscape(sessionId)}/tasks`;
-  const line = new RegExp(
-    `Output is being written to: (/(?:[^/\\n]+/)*${folder}/${reEscape(id)}\\.output)\\.?(?:\\s|$)`,
-  );
-  const path = line.exec(result)?.[1];
+  const at = result.indexOf(OUTPUT_LEAD);
+  if (!sessionId || at < 0) return null;
+  const from = at + OUTPUT_LEAD.length;
+  const [line] = result.slice(from, from + LONGEST_PATH).split("\n", 1);
+  const folder = `claude-\\d+/[^/]+/${reEscape(sessionId)}/tasks`;
+  const path = new RegExp(
+    `^(/(?:[^/]+/)*${folder}/${reEscape(id)}\\.output)\\.?(?:\\s|$)`,
+  ).exec(line)?.[1];
   return path && !path.includes("..") ? path : null;
 }
 
