@@ -112,7 +112,7 @@ for (const tool of ["codex", "opencode"]) {
 
 test("a sandboxed Codex launch keeps its CA file beside the linked folders", async (t) => {
   const { shared, launch } = sharedProfile(t, "codex");
-  const prepared = cliDriver("codex").sandboxLaunch(launch, {
+  const prepared = await cliDriver("codex").sandboxLaunch(launch, {
     platform: "darwin",
     exists: () => true,
   });

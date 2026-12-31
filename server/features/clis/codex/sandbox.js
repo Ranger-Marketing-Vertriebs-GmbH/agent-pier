@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { bundleGrants } from "../ca-files.js";
 import { SHARED_FOLDERS, linkedFolderGrants } from "../linked-folders.js";
+import { sessionTemporaryFolder } from "../session-temporary.js";
+import { configRoot } from "./profile.js";
 import { assetDirectories } from "./profile-files.js";
 import { OUTER_SANDBOX_VARIABLE } from "../../../lib/sandbox.js";
 import { SESSION_TOOLS_CA_VARIABLE } from "../../../lib/clean-environment.js";
@@ -54,14 +56,18 @@ function trustStoreLaunch(launch, { platform, exists }) {
 /**
  * Codex sets up its databases at the first start, and SQLite needs a temporary file for
  * it that it may write and read. nono's profiles on Linux let a program write to `/tmp`,
- * not read there, so Codex ends at once ("unable to open database file"). The account's
- * folder, which the launch is granted, holds the databases anyway; SQLite removes the
- * file's name as soon as it has it open.
+ * not read there, so Codex ends at once ("unable to open database file"). A session gets
+ * a new folder inside its own one, which it is granted already (sessionTemporaryFolder).
+ * A login or a headless run has no such folder and uses Codex's own, where the databases
+ * lie: without access to that Codex cannot start anyway.
  */
-function databaseLaunch(launch, { platform }) {
-  const { CODEX_HOME, SQLITE_TMPDIR } = launch.env;
-  if (platform !== "linux" || !CODEX_HOME || SQLITE_TMPDIR) return launch;
-  return { ...launch, env: { ...launch.env, SQLITE_TMPDIR: CODEX_HOME } };
+async function databaseLaunch(launch, { platform, uid }) {
+  const { env } = launch;
+  if (platform !== "linux" || env.SQLITE_TMPDIR) return launch;
+  const folder =
+    (await sessionTemporaryFolder(env, uid)) ??
+    (env.CODEX_HOME || env.HOME ? configRoot(env) : null);
+  return folder ? { ...launch, env: { ...env, SQLITE_TMPDIR: folder } } : launch;
 }
 
 /**
@@ -155,16 +161,16 @@ export function executablePackageGrants(command, env = {}) {
  * applied inside nono's, so the launch says that nono is the boundary:
  * codex-launch-args.js then starts Codex without one (server/lib/sandbox.js).
  */
-export function sandboxLaunch(
+export async function sandboxLaunch(
   launch,
-  { platform = process.platform, exists = fs.existsSync } = {},
+  { platform = process.platform, exists = fs.existsSync, uid } = {},
 ) {
-  const prepared = databaseLaunch(
+  const prepared = await databaseLaunch(
     trustStoreLaunch(
       { ...launch, env: { ...launch.env, [OUTER_SANDBOX_VARIABLE]: "nono" } },
       { platform, exists },
     ),
-    { platform },
+    { platform, uid },
   );
   // A session's command is the wrapper's interpreter by now; its Codex executable
   // is declared in requests.js. A login or a headless run names Codex itself.

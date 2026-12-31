@@ -29,9 +29,9 @@ const mac = { platform: "darwin", exists: () => true };
 const flagValues = (args, flag) =>
   args.flatMap((value, index) => (args[index - 1] === flag ? [value] : []));
 
-test("a sandboxed Codex on macOS reads its CA roots from the system bundle file", () => {
+test("a sandboxed Codex on macOS reads its CA roots from the system bundle file", async () => {
   const launch = { command: "/bin/codex", args: [], env: { PATH: "/bin" } };
-  const prepared = codexSandboxLaunch(launch, mac);
+  const prepared = await codexSandboxLaunch(launch, mac);
   assert.equal(prepared.env.SSL_CERT_FILE, SYSTEM_CA_BUNDLE);
   assert.equal(SYSTEM_CA_BUNDLE, "/etc/ssl/cert.pem");
   assert.deepEqual(prepared.sandboxGrants, [{ access: "read", path: SYSTEM_CA_BUNDLE }]);
@@ -39,21 +39,40 @@ test("a sandboxed Codex on macOS reads its CA roots from the system bundle file"
   assert.equal(launch.env.SSL_CERT_FILE, undefined);
 });
 
-test("on Linux Codex's SQLite keeps its temporary files in the account's folder", () => {
-  const env = { CODEX_HOME: "/data/profiles/one/codex", TMPDIR: "/tmp" };
+test("on Linux Codex's SQLite gets a temporary folder it may write and read", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const own = path.join(root, "native-sessions", "one");
+  fs.mkdirSync(own, { recursive: true });
+  const env = {
+    CODEX_HOME: "/data/profiles/one/codex",
+    HOME: "/home/user",
+    TMPDIR: "/tmp",
+    AGENTPIER_NATIVE_BINDING_FILE: path.join(own, "one.launch.json"),
+  };
   const launch = { command: "/bin/codex", args: [], env };
-  const variable = (platform, own = {}) =>
-    codexSandboxLaunch({ ...launch, env: { ...env, ...own } }, { platform }).env
-      .SQLITE_TMPDIR;
-  assert.equal(variable("linux"), env.CODEX_HOME);
-  assert.equal(variable("darwin"), undefined);
-  // The user's own choice stays, and without an account folder there is none to name.
-  assert.equal(variable("linux", { SQLITE_TMPDIR: "/mine" }), "/mine");
-  assert.equal(variable("linux", { CODEX_HOME: undefined }), undefined);
+  const variable = async (platform, changes = {}) => {
+    const changed = { ...launch, env: { ...env, ...changes } };
+    return (await codexSandboxLaunch(changed, { platform })).env.SQLITE_TMPDIR;
+  };
+  // A session's own folder, new and private, which its sandbox grants already.
+  const folder = await variable("linux");
+  assert.equal(path.dirname(folder), own);
+  assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+  // A login or a headless run has none: Codex's folder, which holds the databases. A
+  // local account names it nowhere.
+  const alone = { AGENTPIER_NATIVE_BINDING_FILE: undefined };
+  assert.equal(await variable("linux", alone), env.CODEX_HOME);
+  assert.equal(
+    await variable("linux", { ...alone, CODEX_HOME: undefined }),
+    "/home/user/.codex",
+  );
+  assert.equal(await variable("linux", { SQLITE_TMPDIR: "/named" }), "/named");
+  assert.equal(await variable("darwin"), undefined);
   assert.equal(launch.env.SQLITE_TMPDIR, undefined);
 });
 
-test("the operator's own CA settings stay as they are, and their file is readable", (t) => {
+test("the operator's own CA settings stay as they are, and their file is readable", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const bundle = path.join(root, "corp-ca.pem");
@@ -61,7 +80,7 @@ test("the operator's own CA settings stay as they are, and their file is readabl
   for (const platform of ["darwin", "linux"])
     for (const name of ["SSL_CERT_FILE", "CODEX_CA_CERTIFICATE"]) {
       const launch = { command: "/bin/codex", env: { [name]: bundle } };
-      const prepared = codexSandboxLaunch(launch, { platform });
+      const prepared = await codexSandboxLaunch(launch, { platform });
       // No CA setting of AgentPier's own is set beside the operator's choice.
       assert.deepEqual(
         prepared.env,
@@ -74,12 +93,14 @@ test("the operator's own CA settings stay as they are, and their file is readabl
   const other = path.join(root, "other.pem");
   fs.writeFileSync(other, "");
   assert.deepEqual(
-    codexSandboxLaunch(
-      {
-        command: "/bin/codex",
-        env: { SSL_CERT_FILE: other, CODEX_CA_CERTIFICATE: bundle },
-      },
-      mac,
+    (
+      await codexSandboxLaunch(
+        {
+          command: "/bin/codex",
+          env: { SSL_CERT_FILE: other, CODEX_CA_CERTIFICATE: bundle },
+        },
+        mac,
+      )
     ).sandboxGrants,
     [
       { access: "read", path: other },
@@ -89,20 +110,20 @@ test("the operator's own CA settings stay as they are, and their file is readabl
   // A value that names no file of its own is left to Codex: nothing is granted.
   for (const value of ["/corp/missing.pem", "relative.pem", root, "/dev/null"]) {
     const launch = { command: "/bin/codex", env: { CODEX_CA_CERTIFICATE: value } };
-    const prepared = codexSandboxLaunch(launch, mac);
+    const prepared = await codexSandboxLaunch(launch, mac);
     assert.equal(prepared.sandboxGrants, undefined, value);
     assert.equal(prepared.env.SSL_CERT_FILE, undefined, value);
   }
 });
 
-test("the session tools door's certificate keeps the system bundle beside it", (t) => {
+test("the session tools door's certificate keeps the system bundle beside it", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync("/tmp/apcs-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const door = path.join(root, "cert.pem");
   fs.writeFileSync(door, "-----BEGIN CERTIFICATE-----\n");
   // Admitted by the door: its certificate, named again in the marker.
   const env = { CODEX_CA_CERTIFICATE: door, [SESSION_TOOLS_CA_VARIABLE]: door };
-  const prepared = codexSandboxLaunch({ command: "/bin/codex", env }, mac);
+  const prepared = await codexSandboxLaunch({ command: "/bin/codex", env }, mac);
   assert.equal(prepared.env.CODEX_CA_CERTIFICATE, door);
   assert.equal(prepared.env.SSL_CERT_FILE, SYSTEM_CA_BUNDLE);
   assert.deepEqual(prepared.sandboxGrants, [
@@ -110,9 +131,12 @@ test("the session tools door's certificate keeps the system bundle beside it", (
     { access: "read", path: SYSTEM_CA_BUNDLE },
   ]);
   // Not on Linux, and not for an operator's own file beside a stale marker.
-  const linux = codexSandboxLaunch({ command: "/bin/codex", env }, { platform: "linux" });
+  const linux = await codexSandboxLaunch(
+    { command: "/bin/codex", env },
+    { platform: "linux" },
+  );
   assert.equal(linux.env.SSL_CERT_FILE, undefined);
-  const own = codexSandboxLaunch(
+  const own = await codexSandboxLaunch(
     { command: "/bin/codex", env: { ...env, [SESSION_TOOLS_CA_VARIABLE]: "/other.pem" } },
     mac,
   );
@@ -132,21 +156,21 @@ test("the server's CODEX_CA_CERTIFICATE reaches the sessions like its SSL_CERT_F
   assert.equal(env.CODEX_HOME, undefined);
 });
 
-test("Codex gets no CA file where the bundle is missing or the host is not macOS", () => {
+test("Codex gets no CA file where the bundle is missing or the host is not macOS", async () => {
   const launch = { command: "/bin/codex", env: {} };
   for (const options of [
     { ...mac, exists: () => false },
     { ...mac, platform: "linux" },
   ]) {
-    const prepared = codexSandboxLaunch(launch, options);
+    const prepared = await codexSandboxLaunch(launch, options);
     assert.equal(prepared.env.SSL_CERT_FILE, undefined);
     assert.equal(prepared.sandboxGrants, undefined);
   }
 });
 
-test("a sandboxed Codex learns that nono is its boundary", () => {
+test("a sandboxed Codex learns that nono is its boundary", async () => {
   const launch = { command: "/bin/codex", env: { PATH: "/bin" } };
-  const prepared = codexSandboxLaunch(launch, { ...mac, platform: "linux" });
+  const prepared = await codexSandboxLaunch(launch, { ...mac, platform: "linux" });
   assert.equal(prepared.env[OUTER_SANDBOX_VARIABLE], "nono");
   assert.equal(launch.env[OUTER_SANDBOX_VARIABLE], undefined);
 });
