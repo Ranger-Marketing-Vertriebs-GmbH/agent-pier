@@ -2,6 +2,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  isRecord,
   profileLocation,
   readShared,
   applyShared,
@@ -19,6 +20,14 @@ import { readJSON, writePrivate, problem } from "../../lib/storage.js";
 import { safePath } from "../extensions/mcp-config.js";
 import { nestedServers } from "../extensions/mcp-section.js";
 import { fingerprint, synchronize } from "./synchronization.js";
+import {
+  baselineOf,
+  baselineOutside,
+  sameField,
+  unusableSections,
+  withoutEntries,
+  withSections,
+} from "./unusable-sections.js";
 import { seedBundledSkills } from "./bundled-skills.js";
 import { isCodingCli } from "../clis/catalog.js";
 import { withoutForeignEntries } from "./foreign-entries.js";
@@ -38,6 +47,9 @@ export function keepOwned(incoming, current, owned) {
   if (!owned?.names?.length || !owned.key) return incoming;
   const section = current[owned.key] || {};
   const theirs = incoming[owned.key];
+  // A section of the wrong type holds no entry; made an empty one, it would count as
+  // the removal of every server.
+  if (theirs !== undefined && !isRecord(theirs)) return incoming;
   /** `entries` with the owned names as `canonical` holds them. */
   const ours = (entries, canonical) => {
     const kept = { ...entries };
@@ -128,7 +140,9 @@ export class SharedCliProfiles {
     const canonicalId = this.resolve(id),
       target = profileLocation(this.accounts, canonicalId);
     const state = readJSON(this.file, {});
-    const owned = this.ownedMcp(target.account.tool);
+    const { tool } = target.account;
+    const owned = this.ownedMcp(tool);
+    let empty = {};
     for (const account of this.accounts.accounts.filter(
       (account) =>
         account.tool === target.account.tool &&
@@ -145,16 +159,30 @@ export class SharedCliProfiles {
           this.accounts.dataDir,
           shared,
         );
-      // What one side has in the wrong type neither deletes nor hides the other's.
-      const current = repaired(shared, own, account.tool),
-        incoming = keepOwned(repaired(own, current, account.tool), current, owned);
+      // What one side has in the wrong type neither deletes nor hides the other's. The
+      // account's copies of AgentPier's own entries (`keepOwned`) never stand in.
+      const malformed = unusableSections(own, tool);
+      const usable = keepOwned(withSections(own, malformed), shared, owned);
+      const without = withoutEntries(unusableSections(shared, tool), usable, malformed);
+      empty = { ...withSections({}, without.empty, usable), ...empty };
+      const mended = withSections(repaired(shared, usable, tool), without.none, shared);
+      const theirs = keepOwned(repaired(own, mended, tool), mended, owned);
+      // The sections neither side can use stay out of this account's round.
+      const skipped = [...without.none, ...unusableSections(theirs, tool)];
+      const current = withSections(mended, skipped),
+        incoming = withSections(theirs, skipped);
+      const write = (values) =>
+        applyShared(target, withSections(values, skipped, shared));
       const saved = (state[account.id] ||= { profiles: {}, conflicts: [] });
       const previous = saved.profiles[source.root];
       if (previous) {
         const baseline = previous.baseline;
         if (baseline) {
-          applyShared(target, synchronize(current, incoming, baseline, conflicts));
-          previous.baseline = fingerprint(incoming);
+          const last = baselineOutside(baseline, skipped);
+          write(synchronize(current, incoming, last, conflicts));
+          // Without a section the account says nothing about the entries it once had.
+          const kept = skipped.filter((path) => sameField(malformed, path));
+          previous.baseline = { ...baselineOf(baseline, kept), ...fingerprint(incoming) };
           saved.conflicts = [...new Set([...saved.conflicts, ...conflicts])];
           writePrivate(this.file, state);
         }
@@ -170,7 +198,7 @@ export class SharedCliProfiles {
               conflicts.push(`${key}.${name}`);
       }
       const copiedSkills = importAssets(source, target, conflicts);
-      applyShared(target, mergeShared(current, incoming));
+      write(mergeShared(current, incoming));
       migrateSkillRecords(this.accounts.dataDir, source, target, copiedSkills);
       // `sharedAt: null`: not yet written by `share` (an entry from before
       // AGENTPIER-542 has no `sharedAt` at all).
@@ -182,6 +210,12 @@ export class SharedCliProfiles {
       };
       saved.conflicts = [...new Set([...saved.conflicts, ...conflicts])];
       writePrivate(this.file, state);
+    }
+    if (Object.keys(empty).length) {
+      const shared = readShared(target);
+      const broken = unusableSections(shared, tool);
+      const { empty: last } = withoutEntries(broken, empty);
+      if (last.length) applyShared(target, withSections(shared, last, empty));
     }
     this.held.changed();
     return this.summary(id);
@@ -266,13 +300,25 @@ export class SharedCliProfiles {
       ? this.held.compare(account, source)
       : { held: [], conflicts: [] };
     const kept = held.filter((entry) => entry.key !== discard);
-    applyShared(target, kept.reduce(withEntry, canonical));
+    const values = sandboxed(account)
+      ? kept.reduce(withEntry, canonical)
+      : withSections(
+          canonical,
+          unusableSections(canonical, account.tool),
+          readShared(target),
+        );
+    applyShared(target, values);
     linkAssets(source, target);
     const state = readJSON(this.file, {});
     const saved = (state[account.id] ||= { profiles: {}, conflicts: [] });
     const profile = (saved.profiles[target.root] ||= { conflicts: [] });
     saved.conflicts = [...new Set([...saved.conflicts, ...conflicts])];
-    profile.baseline = fingerprint(readShared(target));
+    const result = readShared(target);
+    const skipped = unusableSections(result, account.tool);
+    profile.baseline = {
+      ...baselineOf(before?.baseline, skipped),
+      ...fingerprint(withSections(result, skipped)),
+    };
     profile.written = entryHashes(canonical);
     profile.sharedAt ??= new Date().toISOString();
     writePrivate(this.file, state);

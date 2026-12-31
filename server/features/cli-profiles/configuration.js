@@ -43,7 +43,7 @@ export function readShared(location) {
   }
   return output;
 }
-const isRecord = (value) =>
+export const isRecord = (value) =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 /**
  * The shared `values` with everything of a wrong type (`null`, a text where a map
@@ -144,7 +144,13 @@ export function writeFields(file, boundary, tool, additions) {
     const fields = Object.fromEntries(
       Object.entries(additions).filter(([, value]) => value !== undefined),
     );
-    next = `${next.trimEnd()}\n\n${toml(fields)}`;
+    // A plain value (a section of the wrong type) after a table would belong to it.
+    const isTable = ([key, value]) => toml({ [key]: value }).startsWith("[");
+    const split = Object.entries(fields);
+    const plain = split.filter((item) => !isTable(item));
+    const tables = Object.fromEntries(split.filter(isTable));
+    next = `${next.trimEnd()}\n\n${toml(tables)}`;
+    if (plain.length) next = toml(Object.fromEntries(plain)) + next;
   } else
     for (const [key, value] of Object.entries(additions))
       next = applyEdits(
@@ -170,7 +176,9 @@ export function applyShared(location, values) {
       const ownRemote = scopedCodexPlugins(current, true);
       const shared = scopedCodexPlugins(additions.plugins, false);
       additions.plugins =
-        ownRemote && Object.keys(ownRemote).length ? { ...shared, ...ownRemote } : shared;
+        ownRemote && Object.keys(ownRemote).length
+          ? { ...(isRecord(shared) && shared), ...ownRemote }
+          : shared;
     }
     if (
       !fs.existsSync(doc.file) &&
