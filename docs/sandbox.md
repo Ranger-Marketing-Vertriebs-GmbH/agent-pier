@@ -25,7 +25,7 @@ whichever copy is on the path. A new installation gets the latest nono; an exist
 one keeps the version it has until you update it under **CLIs and extensions › Installation**. Keep it
 current: nono 0.80 and 0.81 carry security fixes, and what this guide says about
 Claude Code and Codex was checked with nono 0.79.0 and 0.81.0, about OpenCode 2 with
-nono 0.79.0 on macOS only. The launch
+nono 0.79.0 on macOS and with 0.79.0 and 0.84.0 on Linux. The launch
 dialog shows a sandbox-profile picker backed by `GET /api/sandbox-profiles`, which
 returns `{ available: false }` when nono is not installed and otherwise the list of
 sandbox profile names nono itself reports. The route answers at most 120 requests a
@@ -852,6 +852,15 @@ the variable, so an `npm install` the agent runs uses that cache too.
   MCP servers all run inside the sandbox; a session never uses OpenCode's per-user
   background service.
 
+**On Linux an OpenCode session may read all of `/proc`.** OpenCode 2.7.0 carries Bun 1.4,
+which aborts at start when it cannot read `/proc/self/maps`. nono opens that folder only
+for the process it turns into, not for OpenCode's server and terminal UI below it, so
+AgentPier adds `--read /proc`, read-only, to sandboxed launches of OpenCode on Linux, and
+to no other. The price is in [limitation 5](#known-limitations): **the session sees the
+command lines of all your processes, also passwords given to a program as an argument.**
+Bun 1.5 no longer reads the file; the grant goes once OpenCode's oldest supported version
+has it.
+
 What a sandboxed OpenCode session is denied and does not need: listing the folders
 above its project, its account folder and the installation (also reported in OpenCode's
 log as "failed to watch directory"), the keychain service, the setuid `ps` (the server
@@ -869,7 +878,9 @@ and not writable, and stopping the session leaves no process and no listening po
 tools; it fails under a profile that blocks the network (pipeline stages are never
 sandboxed; their commands run through the same shell wrapper).
 `tests/matrix/nono-opencode-needs.test.js` runs the grants and whole sessions through a
-real nono, with a profile that shares the temporary folder and one that does not. Not checked: nono 0.81.0 or later, Linux (Landlock), a
+real nono, with a profile that shares the temporary folder and one that does not. The same file passed on Linux with OpenCode 2.7.0 and nono
+0.79.0 and 0.84.0 (Debian container, arm64, 7.0 kernel). Not checked: nono 0.81.0 or later
+on macOS, OpenCode's build for musl, a
 signed-in provider login and its token refresh, and an OAuth login of an MCP server.
 nono's own OpenCode profile names `opencode --standalone`; AgentPier does not use
 nono's profile for it.
@@ -1073,14 +1084,23 @@ personal workspace, not an isolation boundary for mutually untrusted users.
      restrictive profile and under `default`, `ps` was refused, but a program the agent
      compiled read the password of the real `opencode serve` with the
      `KERN_PROCARGS2` system call, and the server accepted it. The same call returned
-     the environment of a process outside the sandbox. Linux (Landlock) was not
-     checked.
+     the environment of a process outside the sandbox. On Linux the session reads the
+     password from `/proc/<pid>/environ` of its own server, which the grant below opens.
+   - **On Linux an OpenCode session can read what `/proc` tells about the user's other
+     processes**, because it is granted that folder, read-only: their command lines,
+     status, statistics, control group and mounts, and how many files they have open. So
+     it reads every password or token that you or a program of yours passes as an
+     argument. Their environment, memory, memory map, working folder and the names of
+     their open files stay denied. Of the session's own processes it can read the
+     environment as well. Measured with nono 0.79.0 and 0.84.0 on a 7.0 kernel. Sessions
+     of Claude Code and Codex, and every session on macOS, have no such grant.
    - **On Linux every program in a session can read the environment its top process was
      started with**, from `/proc/<pid>/environ`: nono opens the `/proc` folder of the
      process it turns into, and that is the CLI AgentPier starts. The environment holds the
      session's `AGENTPIER_REQUEST_TOKEN` and whatever else the launch passes in variables,
      also where the CLI hides a variable from the commands it runs. The environment of the
-     session's other processes, and of processes outside the sandbox, stays denied
+     session's other processes (except in an OpenCode session, above), and of processes
+     outside the sandbox, stays denied
      (measured with nono 0.79.0 and 0.84.0 on a 7.0 kernel). The token is the session's
      own, and the session can read it in its launch file as well.
    - **On macOS a sandboxed session can reach OpenCode servers that run outside a

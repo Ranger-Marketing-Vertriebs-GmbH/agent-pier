@@ -11,7 +11,7 @@ import {
   sandboxLaunch as claudeSandboxLaunch,
   socketDirectories,
 } from "../../server/features/clis/claude/sandbox.js";
-import { sandboxLaunch as opencodeSandboxLaunch } from "../../server/features/clis/opencode/sandbox.js";
+import { sandboxLaunch as opencodeLaunch } from "../../server/features/clis/opencode/sandbox.js";
 import { ownedDirectory } from "../../server/features/clis/owned-directory.js";
 import { NonoSandbox } from "../../server/features/nono/nono-launch.js";
 import { createCliVersionProbe } from "../../server/features/tools/cli-version.js";
@@ -26,6 +26,9 @@ import {
 import { fixtureCliVersion } from "../helpers/cli-version-fixture.js";
 
 const mac = { platform: "darwin", exists: () => true };
+// Without the grant only Linux needs, which has tests of its own.
+const opencodeSandboxLaunch = (launch, options) =>
+  opencodeLaunch(launch, { platform: "darwin", ...options });
 const flagValues = (args, flag) =>
   args.flatMap((value, index) => (args[index - 1] === flag ? [value] : []));
 
@@ -368,6 +371,40 @@ test("only a link to the CLI's own profile is granted, not wherever a link point
     own(await claudeSandboxLaunch({ command: "/bin/claude", env: local })),
     [],
   );
+});
+
+test("only OpenCode on Linux may read the process folder, and only read it", async () => {
+  const env = { HOME: "/home/me" };
+  const grants = async (launch, tool, platform) => {
+    const prepared = await launch(
+      { command: `/bin/${tool}`, args: [], env },
+      { platform, exists: () => true },
+    );
+    return (prepared.sandboxGrants ?? []).filter(({ path: granted }) =>
+      /^\/proc(\/|$)/.test(granted),
+    );
+  };
+  assert.deepEqual(await grants(opencodeLaunch, "opencode", "linux"), [
+    { access: "read", path: "/proc" },
+  ]);
+  assert.deepEqual(await grants(opencodeLaunch, "opencode", "darwin"), []);
+  for (const platform of ["linux", "darwin"]) {
+    assert.deepEqual(await grants(claudeSandboxLaunch, "claude", platform), []);
+    assert.deepEqual(await grants(codexSandboxLaunch, "codex", platform), []);
+  }
+  // As nono gets it: read, not write, and nothing beside it.
+  const sandbox = new NonoSandbox({
+    detect: () => [{ id: "nono", installed: true, path: "/bin/nono" }],
+    readProfiles: async () => ["dev"],
+    readProxy: async () => ({ answer: "starts", settings: [] }),
+    prepareCli: (tool, launch) => opencodeLaunch(launch, { platform: "linux" }),
+  });
+  const launch = { command: "/bin/opencode", args: [], env };
+  const { args } = await sandbox.prepare({ launch, profile: "dev", tool: "opencode" });
+  const at = args.indexOf("/proc");
+  // The file's flag where the system has no such folder.
+  assert.equal(args[at - 1], fs.existsSync("/proc") ? "--read" : "--read-file");
+  assert.equal(args.lastIndexOf("/proc"), at);
 });
 
 test("a sandboxed managed OpenCode account keeps its npm cache in its own cache folder", async () => {

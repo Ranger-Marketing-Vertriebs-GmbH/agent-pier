@@ -236,6 +236,43 @@ test(
   },
 );
 
+// Registered on Linux only, so that no other system counts it as skipped.
+if (process.platform === "linux")
+  test(
+    "OpenCode still needs the grant to read the process folder",
+    options,
+    async (t) => {
+      const opencode = await realOpenCode(t);
+      if (!opencode) return;
+      const { home, cwd, profile, launch } = managedAccount(t);
+      const bin = fs.realpathSync(opencode.bin);
+      const { filesystem } = restrictive;
+      const readable = { ...filesystem, read: [path.dirname(bin)] };
+      fs.writeFileSync(profile, JSON.stringify({ ...restrictive, filesystem: readable }));
+      // As a child of what nono starts, which is how a session runs its server and UI.
+      const composed = await launch(
+        "/bin/sh",
+        ["-c", '"$0" --version; echo "CHILD:$?"', bin],
+        { PATH: opencode.env.PATH, HOME: home, TMPDIR: cwd },
+      );
+      const child = (prepareCli) => run({ launch: composed, profile, cwd, prepareCli });
+      assert.match(await child(), /CHILD:0\b/);
+      const denied = await child(async (tool, value, context) => {
+        const prepared = await cliDriver(tool).sandboxLaunch(value, context);
+        const others = prepared.sandboxGrants.filter((grant) => grant.path !== "/proc");
+        assert.equal(others.length, prepared.sandboxGrants.length - 1);
+        return { ...prepared, sandboxGrants: others };
+      });
+      // 128 + SIGABRT.
+      assert.match(
+        denied,
+        /CHILD:134\b/,
+        "This OpenCode starts without reading /proc (Bun 1.5): remove the grant in " +
+          `clis/opencode/sandbox.js once minVersion does too. It said:\n${denied}`,
+      );
+    },
+  );
+
 async function until(check, what, timeout = 60000) {
   for (const deadline = Date.now() + timeout; Date.now() < deadline;) {
     const value = await check();
