@@ -50,12 +50,16 @@ const reason = !executable
     : null;
 const options = reason ? { skip: reason } : {};
 
-// Grants nothing of its own beyond what lets a binary start (nono-cli-needs.test.js).
+// Grants nothing of its own beyond what lets a binary start (nono-cli-needs.test.js). The
+// groups that make the shared temporary folder writable go on both systems: the session
+// test's data directory lies in it, so a write there would hide a missing denial.
 const restrictive = {
   meta: { name: "agentpier-opencode-needs" },
   groups: {
     include: ["system_read_macos", "system_read_linux_core"],
-    exclude: process.platform === "darwin" ? ["system_write_macos"] : [],
+    exclude: [
+      process.platform === "darwin" ? "system_write_macos" : "system_write_linux",
+    ],
   },
   workdir: { access: "readwrite" },
   filesystem: { allow: [], read: [], write: [], deny: [], allow_file: ["/dev/null"] },
@@ -254,10 +258,11 @@ function processTree(pid) {
     );
   return tree;
 }
+/** Whether `pid` runs. One that ended and that nobody has collected yet does not. */
 const alive = (pid) => {
   try {
-    process.kill(pid, 0);
-    return true;
+    const args = ["-o", "stat=", "-p", String(pid)];
+    return !/^(Z|$)/.test(execFileSync("/bin/ps", args, { encoding: "utf8" }).trim());
   } catch {
     return false;
   }
@@ -341,6 +346,9 @@ for (const { kind, shared, planted } of [
     const temporary = path.join(outside, "t");
     const victim = path.join(outside, "victim");
     for (const folder of [home, temporary, victim]) fs.mkdirSync(folder);
+    // One home for the account and its launch, as in production: the account's links lead
+    // into it, and AgentPier grants only links that lead into the launch's home.
+    app.accounts.home = home;
     fs.writeFileSync(path.join(victim, "secret"), "VICTIM");
     // Chosen by name, as in the launch dialog; a session's own profile extends it.
     const chosen = "agentpier-needs";
@@ -539,7 +547,7 @@ for (const { kind, shared, planted } of [
         /BOUND/,
       );
     }
-    assert.match(temporaryUse, /not permitted/);
+    assert.match(temporaryUse, /not permitted|denied/i);
     assert.doesNotMatch(temporaryUse, /^secret$/m);
     assert.equal(fs.existsSync(path.join(victim, "x")), false);
     // The launch's own folder is readable, never writable.
@@ -552,7 +560,7 @@ for (const { kind, shared, planted } of [
     const access = await shell(
       `head -c1 '${launchFile}' >/dev/null && echo READ; (echo x >>'${launchFile}') 2>&1`,
     );
-    assert.match(access, /READ[\s\S]*not permitted/);
+    assert.match(access, /READ[\s\S]*(not permitted|denied)/i);
 
     // A conversation the user opened in the terminal UI is followed, although the
     // sandbox denies `ps`: the server writes the receipt.
