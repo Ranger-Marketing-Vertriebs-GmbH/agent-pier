@@ -1,0 +1,302 @@
+// test-runner-timeout-ms: 300000
+// The CLI canary's check with a stand-in CLI from a local npm registry and test files
+// made for it: which result each kind of run gives, and that nothing is left behind.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import { runCheck } from "../../scripts/cli-canary/check.mjs";
+import { markedProcesses } from "../../scripts/test-process-sweep.mjs";
+
+const script = fileURLToPath(
+  new URL("../../scripts/cli-canary/check.mjs", import.meta.url),
+);
+const npmPackage = "agentpier-canary-stand-in";
+const executable = { mode: 0o755 };
+
+/** An npm registry with one package; its `codex` prints the version it is told. */
+async function registry(t, root, versions, bin = { codex: "codex" }) {
+  const tarballs = {};
+  const listed = {};
+  let url;
+  for (const [version, printed] of Object.entries(versions)) {
+    const folder = path.join(root, `package-${version}`, "package");
+    fs.mkdirSync(folder, { recursive: true });
+    const manifest = {
+      name: npmPackage,
+      version,
+      bin,
+      // Without its script the CLI does not run, as Claude Code and OpenCode.
+      scripts: { postinstall: `echo ${printed} > version` },
+    };
+    fs.writeFileSync(path.join(folder, "package.json"), JSON.stringify(manifest));
+    fs.writeFileSync(
+      path.join(folder, "codex"),
+      // The texts are looked for in executables of at least a megabyte.
+      `#!/bin/sh\ncat "$(dirname "$(readlink -f "$0")")/version"\nexit $?\n# Select model ${"x".repeat(1100000)}\n`,
+      executable,
+    );
+    const file = path.join(root, `${version}.tgz`);
+    execFileSync("tar", ["-czf", file, "-C", path.dirname(folder), "package"]);
+    tarballs[`/${version}.tgz`] = fs.readFileSync(file);
+    listed[version] = manifest;
+  }
+  const server = http.createServer((req, res) => {
+    if (tarballs[req.url]) return res.end(tarballs[req.url]);
+    if (req.url !== `/${npmPackage}`) return res.writeHead(404).end("{}");
+    const packages = Object.entries(listed).map(([version, manifest]) => {
+      const body = tarballs[`/${version}.tgz`];
+      const integrity = `sha512-${createHash("sha512").update(body).digest("base64")}`;
+      const dist = { tarball: `${url}/${version}.tgz`, integrity };
+      return [version, { ...manifest, hasInstallScript: true, dist }];
+    });
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ name: npmPackage, versions: Object.fromEntries(packages) }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  url = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return url;
+}
+
+const codex = `
+import { execFileSync } from "node:child_process";
+const version = execFileSync("codex", ["--version"], { encoding: "utf8" }).trim();
+`;
+const head = `
+import test from "node:test";
+import fs from "node:fs";
+import assert from "node:assert/strict";
+`;
+
+/**
+ * Checks version 2.0.0 (minVersion 1.0.0) of the stand-in with `sources` as test files.
+ * `tools` are the shell scripts standing in for tmux and nono.
+ */
+async function check(
+  t,
+  sources,
+  { versions, bins, tools, version = "2.0.0", ...options } = {},
+) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ap-canary-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  for (const [name, text] of Object.entries(tools ?? { tmux: "exit 0", nono: "exit 0" }))
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${text}\n`, executable);
+  fs.mkdirSync(path.join(root, "tests"));
+  const files = Object.entries(sources).map(([name, source]) => {
+    const file = `tests/${name}.test.mjs`;
+    fs.writeFileSync(path.join(root, file), head + source.replaceAll("ROOT", root));
+    return { file, env: { CANARY_BIN: "$CLI" } };
+  });
+  const url = await registry(
+    t,
+    root,
+    versions ?? { "1.0.0": "codex 1.0.0", "2.0.0": "codex 2.0.0" },
+    bins,
+  );
+  const out = path.join(root, "out", "result.json");
+  const temporary = () =>
+    fs.readdirSync("/tmp").filter((name) => name.startsWith("apc-"));
+  const before = temporary();
+  const code = await runCheck({
+    target: {
+      cli: "codex",
+      npmPackage,
+      minVersion: "1.0.0",
+      files,
+      allowedSkips: [],
+      ...options.target,
+    },
+    version,
+    texts: ["Select model"],
+    root,
+    out,
+    registry: url,
+    callerPath: `${bin}${path.delimiter}${process.env.PATH}`,
+    ...options.check,
+  });
+  assert.deepEqual(fs.readdirSync(path.join(root, ".cache")), []);
+  const mine = temporary().filter((name) => !before.includes(name));
+  const log = fs.readFileSync(`${out}.log`, "utf8");
+  assert.deepEqual(
+    mine.filter((name) => log.includes(name)),
+    [],
+  );
+  assert.deepEqual(markedProcesses([`${root}/`]), []);
+  return { code, log, root, result: JSON.parse(fs.readFileSync(out, "utf8")) };
+}
+
+const good = `test("works", () => assert.ok(process.env.CANARY_BIN));`;
+const name = (file) => `tests/${file}.test.mjs`;
+
+test("a release whose tests pass", async (t) => {
+  const { code, result, log } = await check(t, {
+    good: `${codex}
+      test("runs the installed CLI", () => {
+        assert.equal(version, "codex 2.0.0");
+        assert.equal(process.env.CANARY_BIN.endsWith("/bin/codex"), true);
+      });
+      test("sees nothing of the caller", () => {
+        assert.ok(process.env.HOME.startsWith("ROOT/.cache/"));
+        assert.equal(process.env.NODE_TEST_CONTEXT !== undefined, true);
+        assert.equal(process.env.CANARY_SECRET, undefined);
+        assert.equal(process.env.PATH.includes("ROOT/bin"), false);
+      });
+      console.log("OUTPUT OF A TEST");`,
+    other: `test("other CLI", { skip: "Claude Code is not installed" }, () => {}); ${good}`,
+  });
+  assert.equal(code, 0, log);
+  assert.deepEqual(result, {
+    schema: 1,
+    cli: "codex",
+    version: "2.0.0",
+    system: process.platform === "darwin" ? "macos" : "linux",
+    minVersion: "1.0.0",
+    status: "passed",
+    stage: "tests",
+    failures: [],
+    missingTexts: [],
+    flaky: [],
+  });
+  assert.match(log, /OUTPUT OF A TEST/);
+});
+
+test("what fails twice is compared with minVersion; a flake is no failure", async (t) => {
+  const { code, result, log } = await check(
+    t,
+    {
+      broken: `${codex}
+        test("group", async (t) => {
+          await t.test("new", () => assert.notEqual(version, "codex 2.0.0"));
+          await t.test("always", () => assert.fail());
+          await t.test("fine", () => {});
+        });
+        test("skipped", { skip: "codex is not installed" }, () => {});`,
+      flaky: `test("second time", () => {
+          const seen = fs.existsSync("ROOT/seen");
+          fs.writeFileSync("ROOT/seen", "");
+          assert.ok(seen);
+        });`,
+      crash: `${codex} if (version === "codex 2.0.0") process.exit(7); ${good}`,
+      // Exit code 0, and a test that never ran.
+      silent: `${good} test("ends the file", async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          process.exit(0);
+        });`,
+      empty: "",
+      good,
+    },
+    { check: { texts: ["Select model", "Gone"] } },
+  );
+  assert.equal(code, 1, log);
+  assert.equal(result.status, "failed");
+  assert.equal(result.stage, "tests");
+  assert.deepEqual(result.failures, [
+    { file: name("broken"), test: "group > new", minVersion: "passed" },
+    { file: name("broken"), test: "group > always", minVersion: "failed" },
+    { file: name("broken"), test: "skipped", minVersion: "failed" },
+    { file: name("crash"), test: null, minVersion: "passed" },
+    { file: name("silent"), test: null, minVersion: "failed" },
+    { file: name("empty"), test: null, minVersion: "failed" },
+  ]);
+  assert.deepEqual(result.flaky, [name("flaky")]);
+  assert.deepEqual(result.missingTexts, ["Gone"]);
+});
+
+test("a hanging file is ended with everything it started", async (t) => {
+  const { code, result, log } = await check(
+    t,
+    {
+      // Blocks its event loop, so no timeout of node:test ends it.
+      hang: `import { spawn } from "node:child_process";
+        ${good}
+        test("hangs", () => {
+          // Not a program of macOS, whose environment ps does not show.
+          spawn(process.execPath, ["-e", "setTimeout(() => {}, 300000)"], { detached: true, stdio: "ignore" }).unref();
+          for (;;);
+        });`,
+    },
+    { check: { limitMs: 3000 }, version: "1.0.0" },
+  );
+  assert.equal(code, 1, log);
+  // The checked version is minVersion: there is nothing to compare with.
+  assert.deepEqual(result.failures, [
+    { file: name("hang"), test: null, minVersion: "unknown" },
+  ]);
+  assert.match(log, /ENDED at the limit/);
+  assert.match(log, /STOPPED \(outlived its run\): .*300000/);
+});
+
+test("without minVersion a failure stays a failure", async (t) => {
+  const { code, result, log } = await check(
+    t,
+    { broken: `test("broken", () => assert.fail());` },
+    { versions: { "2.0.0": "codex 2.0.0" } },
+  );
+  assert.equal(code, 1, log);
+  assert.deepEqual(result.failures, [
+    { file: name("broken"), test: "broken", minVersion: "unknown" },
+  ]);
+});
+
+const fault = async (t, stage, pattern, options) => {
+  const { code, result, log } = await check(t, { good }, options);
+  assert.equal(code, 2, log);
+  assert.equal(result.status, "error");
+  assert.equal(result.stage, stage);
+  assert.deepEqual([result.failures, result.missingTexts, result.flaky], [[], [], []]);
+  assert.match(log, pattern);
+};
+
+test("a failed installation is no finding", (t) =>
+  fault(t, "install", /installation failed/, { version: "3.0.0" }));
+
+test("an installed CLI of another version is no finding", (t) =>
+  fault(t, "install", /not version 2\.0\.0/, { versions: { "2.0.0": "codex 1.9.0" } }));
+
+test("a second coding CLI in reach is no finding", (t) =>
+  fault(t, "install", /The tests would run .*bin\/claude/, {
+    bins: { codex: "codex", claude: "codex" },
+  }));
+
+test("a runner without a working tmux or nono is no finding", async (t) => {
+  await fault(t, "prerequisites", /tmux is not installed/, {
+    tools: {},
+    check: { callerPath: "" },
+  });
+  await fault(t, "prerequisites", /nono wrap failed/, {
+    tools: { tmux: "exit 0", nono: '[ "$1" = --version ]' },
+  });
+});
+
+test("a stopped check is no finding and leaves nothing", async (t) => {
+  const stopped = new AbortController();
+  setTimeout(() => stopped.abort(), 300);
+  await fault(t, "prerequisites", /was stopped/, {
+    tools: { tmux: "sleep 60", nono: "exit 0" },
+    check: { signal: stopped.signal },
+  });
+});
+
+test("the command refuses anything but a known CLI and a release version", async () => {
+  for (const args of [
+    ["--cli", "vim", "--version", "1.0.0", "--out", "x"],
+    ["--cli", "codex", "--version", "latest", "--out", "x"],
+    ["--cli", "codex", "--version", "1.0.0"],
+  ]) {
+    const child = spawn(process.execPath, [script, ...args], { stdio: "ignore" });
+    assert.equal((await once(child, "exit"))[0], 2, args.join(" "));
+  }
+});
