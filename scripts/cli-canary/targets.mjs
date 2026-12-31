@@ -118,7 +118,8 @@ const prerequisites = {
  * Node's `--test-skip-pattern` for the check of `cli`: the tests whose titles name other
  * CLIs and not this one. Several listed files cover all three, and what fails there would
  * be reported under the wrong name. A test that names none runs in every check.
- * The title of a subtest counts for itself, whatever its parent names.
+ * A test left out takes its subtests with it, and one left out leaves no trace in the
+ * log: the titles are watched by tests/unit/cli-canary-targets.test.js.
  */
 export const otherClisOnly = (cli) =>
   `/^(?!.*${cli}).*(${CLIS.filter((other) => other !== cli).join("|")})/i`;
