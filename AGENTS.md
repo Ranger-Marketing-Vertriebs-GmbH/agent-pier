@@ -7,7 +7,7 @@ AgentPier is a local workspace for coding CLIs, built with React, Vite, Express,
 - `web/features/` contains feature UI; `web/components/` holds reusable components, and `web/app/` wires navigation and application state.
 - `server/features/` contains backend features; `server/application/` coordinates services, and `server/http/` defines HTTP boundaries.
 - `web/lib/i18n/de/` and `web/lib/i18n/en/` contain matching UI catalogs; import reactive messages from `web/lib/i18n/messages/`. `server/lib/i18n/de/` contains backend messages.
-- `tests/` separates unit, integration, blackbox, property, matrix, and browser suites. Shared fixtures live in `tests/helpers/` and `tests/fixtures/`.
+- `tests/` separates unit, integration, blackbox, property, matrix, and browser suites, and `tests/canary/` the texts the CLI canary looks for. Shared fixtures live in `tests/helpers/` and `tests/fixtures/`.
 - `android-helper/` holds the Java source of the on-device overview helper for Android devices; its built file is committed under `server/features/devices/helper/`. After changing the source, rebuild with `node scripts/build-android-helper.mjs` (needs a JDK 21) and commit the result.
 - AgentPier mods live in `server/features/mods/` (the API guide sessions read is `server/features/mods/guide/mod-guide.md`); the documented example mods (`reminders`, and `quick-notes` with a web part) are under `docs/mods/examples/`; `node scripts/build-mod-client.mjs` refreshes their client library copies.
 - `public/` holds static assets, `docs/` holds architecture and operating guides, and `scripts/` contains development and release tooling. `dist/` is generated.
@@ -44,6 +44,8 @@ Live updates: server state the browser shows reaches it as a push over the live 
 Every UI text change must maintain German and English translations in the same change, with matching keys and interpolation arguments. Use reactive exports from `web/lib/i18n/messages/`; do not hardcode product copy. Run the catalog parity tests and exercise changed UI in English. Every change confirms the keys it adds, changes or removes: review each German and English pair, run `npm run i18n:confirm` (optionally limited to keys or catalogs, e.g. `-- telegram-senders`) and commit the updated `translation-lock.json` files; the translation-lock test fails otherwise. Whitespace-only edits need no confirmation. Translate new browser-visible application messages through stable identifiers; native CLI output and diagnostic evidence keep their original language.
 
 CLI versions: a change that adapts to a new CLI version raises that CLI's `minVersion` (`server/features/clis/<id>/definition.js`, table in `docs/cli-updates.md`) to the version it was verified with and removes handling for older layouts in the same change. AgentPier supports each CLI from its `minVersion` to the current release, covered by the real-CLI contract tests; review the minimums at every release.
+
+CLI canary: a daily workflow runs these tests against the newest CLI releases and searches their binaries for the fixed texts AgentPier waits for (`docs/testing.md`, CLI canary). A change to such a text in a parser changes `tests/canary/terminal-texts.js` in the same change, and a new real-CLI test that runs signed out joins `scripts/cli-canary/targets.mjs`.
 
 ## Testing Guidelines
 
