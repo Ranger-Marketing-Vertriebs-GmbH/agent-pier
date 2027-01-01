@@ -187,5 +187,5 @@ trust_level="trusted"
     shown,
     60000,
   );
-  return { ...f, app, session, api, version, screen, shown };
+  return { ...f, fixture: f, app, session, api, version, screen, shown, keys };
 }

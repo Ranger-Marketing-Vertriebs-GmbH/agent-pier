@@ -135,3 +135,17 @@ test("stopping closes an open question of OpenCode unanswered", options, async (
   await chat.idle();
   assertAskedOnce(asked(provider), ["correction alpha"]);
 });
+
+test("a message sent while OpenCode writes cuts nothing short", options, async (t) => {
+  const real = await session(t);
+  if (!real) return;
+  const { chat } = real;
+  await chat.send("STREAM one");
+  await chat.shows("part2");
+  await chat.accepted(await chat.send("second"));
+  await chat.idle();
+  const rows = await chat.rows((all) => all.at(-1) === "assistant: SPIKE-OK");
+  assert.equal(rows.length, 4);
+  assert.match(rows[1], /^assistant: part1 part2.* part12/);
+  assert.equal(rows[2], "user: second");
+});

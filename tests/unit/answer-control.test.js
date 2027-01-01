@@ -49,8 +49,10 @@ function setup(t, { tool = "claude", timeoutMs, losesText } = {}) {
       },
     },
     chat: {
-      read: async () => ({ providerSessionId: "c1", messages: world.messages }),
-      invalidate() {},
+      // Like the chat store, which answers from its cache until told otherwise.
+      read: async () =>
+        (world.cached ??= { providerSessionId: "c1", messages: world.messages }),
+      invalidate: () => (world.cached = null),
     },
     drivers: new Map([["claude", { answer: driver }]]),
     stops: new TaskStopStore({ dataDir }),
@@ -81,6 +83,22 @@ test("a stop ends the turn the chat showed and the button waits for it", async (
   assert.deepEqual(world.calls, ["c1/t1"]);
   // Open chats, on every device, heard of the start and the end.
   assert.equal(world.changes, 2);
+});
+
+test("the first read after a stop has the text the CLI recorded with it", async (t) => {
+  const { control, world } = setup(t);
+  const recorded = [
+    ...world.messages,
+    { id: "a1", role: "assistant", text: "First" },
+    stoppedRow("s", { turn: "t1" }),
+  ];
+  world.stopping = async () => (world.messages = recorded);
+  await control.stop("s1", "t1");
+  const { messages } = control.overlay(world.session, await control.chat.read("s1"));
+  assert.deepEqual(
+    messages.map((row) => row.notice ?? row.text),
+    ["go", "First", "stopped"],
+  );
 });
 
 test("two clicks, or two devices, are one stop", async (t) => {

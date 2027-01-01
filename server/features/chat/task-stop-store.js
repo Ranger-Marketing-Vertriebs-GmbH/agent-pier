@@ -3,8 +3,11 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { privateDirectory } from "../../lib/storage.js";
 
-// Each for the tasks and the answers of a session.
+// Per session: for the tasks and for the answers each, and for the replies a CLI cut short.
 const MAX_STOPS = 100;
+const MAX_CUTS = 300;
+// The reply text kept per session, newest first; the file is written whole each time.
+const MAX_TEXT = 1024 * 1024;
 const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 const valid = (id) => typeof id === "string" && SESSION_ID.test(id);
 
@@ -22,18 +25,30 @@ function mark(value) {
     ...(value.ended === true ? { ended: true } : {}),
     ...(Number.isFinite(value.since) ? { since: value.since } : {}),
     ...(typeof value.after === "string" ? { after: value.after } : {}),
+    ...(typeof value.before === "string" ? { before: value.before } : {}),
     ...(replies.length ? { replies } : {}),
   };
 }
 
 const isAnswer = (stop) => stop.kind === "answer";
-/** The newest marks, of tasks and of answers alike. */
+const isCut = (stop) => stop.kind === "cut";
+const isTask = (stop) => !isAnswer(stop) && !isCut(stop);
+/** The newest marks of each kind, and the newest text: without it a cut says nothing. */
 function newest(stops) {
   const kept = new Set([
     ...stops.filter(isAnswer).slice(-MAX_STOPS),
-    ...stops.filter((stop) => !isAnswer(stop)).slice(-MAX_STOPS),
+    ...stops.filter(isTask).slice(-MAX_STOPS),
+    ...stops.filter(isCut).slice(-MAX_CUTS),
   ]);
-  return stops.filter((stop) => kept.has(stop));
+  let room = MAX_TEXT;
+  const result = [];
+  for (const stop of stops.filter((entry) => kept.has(entry)).reverse()) {
+    const { replies, ...rest } = stop;
+    room -= (replies ?? []).reduce((sum, { text }) => sum + text.length, 0);
+    if (room >= 0 || !replies) result.push(stop);
+    else if (!isCut(stop)) result.push(rest);
+  }
+  return result.reverse();
 }
 
 /**
@@ -43,7 +58,9 @@ function newest(stops) {
  * for a task a stop found already ended although the chat still listed it running.
  * An answer the owner stopped (`kind: "answer"`, answer-control.js) is `{ id, kind, at,
  * run, since, after?, replies? }`: its turn, when the stop began, the newest chat row
- * then, and the reply text where the CLI's own history drops it.
+ * then, and the reply text where the CLI's own history drops it. A reply the CLI gave up
+ * without a stop (`kind: "cut"`, cut-replies.js) is `{ id, kind, at, run?, before?,
+ * replies }`: its turn and the user message it stood before.
  * Not in the session's native-sessions folder: a sandboxed CLI may write there and
  * could otherwise forge or erase stops of its own tasks.
  */
@@ -80,6 +97,10 @@ export class TaskStopStore {
   /** The answers of a session the owner stopped, oldest first. */
   answers(session) {
     return this.load(session.id).filter(isAnswer);
+  }
+  /** The replies a session's CLI cut short, oldest first. */
+  cuts(session) {
+    return this.load(session.id).filter(isCut);
   }
   record(session, value) {
     if (!valid(session.id)) throw new Error("Invalid session id");

@@ -87,6 +87,7 @@ export function createTaskServices({ config, sessions, chat, history, chatEvents
   const nativeCommands = new NativeCommands({
     onChange: (id) => taskControl.channelChanged(id),
     // What a Codex launch's proxy reports it can stop; its channel's end forgets it.
+    onCut: (id, push) => answerControl.cut(id, push),
     onTasks: (id, push) => (push ? codexTasks.report(id, push) : codexTasks.forget(id)),
   });
   taskControl.register(

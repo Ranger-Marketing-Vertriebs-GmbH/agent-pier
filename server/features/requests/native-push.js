@@ -88,6 +88,19 @@ export function nativePushValue(message) {
       ...(label(message.turn) ? { turn: message.turn } : {}),
     };
   }
+  // Text of a reply the CLI gave up and does not record (chat/cut-replies.js).
+  if (message.type === "stream-cut") {
+    const place = message.before ?? message.turn;
+    if (!RUN.test(message.runId || "") || !text(message.text) || !label(place)) invalid();
+    return {
+      type: "stream-cut",
+      runId: message.runId,
+      text: message.text,
+      ...(label(message.thread) ? { thread: message.thread } : {}),
+      ...(label(message.turn) ? { turn: message.turn } : {}),
+      ...(label(message.before) ? { before: message.before } : {}),
+    };
+  }
   if (message.type === "claude-display") {
     if (
       !label(message.turnId) ||

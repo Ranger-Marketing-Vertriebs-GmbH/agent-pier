@@ -6,6 +6,8 @@ import { maxReplyText } from "./native-push.js";
 
 // Replies a channel holds at once; the oldest is forgotten first.
 const maxRuns = 16;
+// Cut replies a channel repeats after a reconnect; the server keeps each once.
+const maxCuts = 16;
 // Results of the latest commands, so a command id seen again does not run again.
 const maxCommandResults = 32;
 
@@ -48,6 +50,7 @@ export class NativeRequestChannel {
     this.pending = new Map();
     // Reply text streaming now, whole: a reconnect sends it again from the start.
     this.runs = new Map();
+    this.cuts = [];
     this.closed = false;
     this.ready = new Promise((resolve) => {
       this.resolveReady = resolve;
@@ -80,6 +83,7 @@ export class NativeRequestChannel {
           run.sent = 0;
           this.flush(runId, run);
         }
+        for (const cut of this.cuts) send(socket, cut);
         if (this.promptReady) send(socket, { type: "prompt-ready" });
         if (this.taskState) send(socket, { type: "tasks", ...this.taskState });
         if (this.serverState) send(socket, { type: "server", ...this.serverState });
@@ -219,6 +223,23 @@ export class NativeRequestChannel {
       ...run.meta,
     });
     run.sent = run.text.length;
+  }
+  /**
+   * The CLI gave up run `runId` and keeps none of its text: the server does. It stood
+   * before the user message `before`, else at the end of its turn.
+   */
+  streamCut(runId, { before } = {}) {
+    const run = this.runs.get(runId);
+    if (!run?.text.trim()) return;
+    const cut = {
+      type: "stream-cut",
+      runId,
+      text: run.text,
+      ...run.meta,
+      ...(before ? { before } : {}),
+    };
+    this.cuts = [...this.cuts, cut].slice(-maxCuts);
+    if (this.connected) send(this.socket, cut);
   }
   /** Run `runId` ended; without one, every run (of `turn`, when given) ended. */
   streamEnd(runId, { turn } = {}) {
