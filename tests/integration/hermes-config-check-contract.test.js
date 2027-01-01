@@ -158,6 +158,7 @@ for (const name of Object.keys(hermesGoldenScenarios))
     assert.equal(seen.toolsets.includes("terminal"), level !== "off");
     assert.equal(seen.toolsets.includes("delegation"), true);
     assert.equal(seen.toolsets.includes("browser"), false);
+    assert.equal(seen.toolsets.includes("cronjob"), false);
     // The team plugin (team-plugin.js) loads with the team bridge and registers the
     // agent's team tools, offered beside Hermes's own toolsets.
     const team = !!scenario.connection;
@@ -198,10 +199,11 @@ for (const name of Object.keys(hermesGoldenScenarios))
     // What Hermes would do on its own (docs/hermes-runtime.md, practical defaults), as
     // its own readers take the home: nothing the owner did not choose.
     assert.deepEqual(seen.unasked, {
-      promptSuggestions: false,
-      cronSuggestions: "off",
+      promptSuggestions: true,
+      // Without effect: the agent has no `cronjob` tools (toolsets above).
+      cronSuggestions: "on",
       routineOffer: null,
-      pluginUpdates: [false, 0],
+      pluginUpdates: [true, 24],
       languageServers: false,
       toolRules: {},
       goalTurns: 250,
@@ -224,3 +226,57 @@ for (const name of Object.keys(hermesGoldenScenarios))
     } else assert.equal(seen.reasoning, null);
     assert.deepEqual(seen.leaked, []);
   });
+
+// Hermes's own plugin check as its gateway runs it (hermes_cli/plugins_cadence.py
+// maybe_run_gateway_check), with every connection and child process recorded and
+// refused. `HERMES_HOME`'s plugins folder holds what AgentPier compiled.
+const updateProbe = `
+import json, os, socket, subprocess
+contacts = []
+def refuse(*args, **_):
+  contacts.append(str(args[0]))
+  raise OSError("offline")
+socket.getaddrinfo = refuse
+subprocess.Popen = type("Refused", (subprocess.Popen,), {"__init__": lambda self, args, *a, **k: refuse(args)})
+from hermes_cli.plugins_cadence import maybe_run_gateway_check
+results = maybe_run_gateway_check()
+home = os.environ["HERMES_HOME"]
+checks = os.path.join(home, "plugin-update-checks")
+print(json.dumps({
+  "results": [[r.name, r.klass, r.update_available] for r in results],
+  "contacts": contacts,
+  "again": maybe_run_gateway_check(),
+  "told": os.path.exists(os.path.join(checks, "auto-apply.json")),
+}))
+`;
+
+test(
+  "Hermes's plugin updates leave AgentPier's own plugins alone and contact nobody for them",
+  options,
+  async (t) => {
+    const homes = { "team-lead": ["agentpier-team"], "telegram-bot": null };
+    for (const [name, expected] of Object.entries(homes)) {
+      const { exec, dirs } = await hermesHome(t, name);
+      const folder = path.join(dirs.hermes, "plugins");
+      const plugins = fs.readdirSync(folder).sort();
+      if (expected) assert.deepEqual(plugins, expected);
+      assert.ok(plugins.every((plugin) => plugin.startsWith("agentpier-")));
+      const files = () =>
+        plugins.map((plugin) =>
+          fs.readFileSync(path.join(folder, plugin, "__init__.py"), "utf8"),
+        );
+      const before = files();
+      const { stdout } = await exec(bin("python"), ["-c", updateProbe]);
+      const seen = JSON.parse(stdout.trim().split("\n").at(-1));
+      // Unknown to the updater ("manual"): listed, never compared, never changed.
+      assert.deepEqual(
+        seen.results,
+        plugins.map((plugin) => [plugin, "manual", null]),
+      );
+      assert.deepEqual(seen.contacts, []);
+      assert.equal(seen.again, null, "checked once a day");
+      assert.equal(seen.told, false, "no note to the person");
+      assert.deepEqual(files(), before);
+    }
+  },
+);
