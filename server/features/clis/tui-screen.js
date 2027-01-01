@@ -110,16 +110,28 @@ export function pickerTitle(lines, matches) {
 /**
  * The numbered options of a Claude or Codex picker. `wrapped`: descriptions
  * continue on indented rows (Claude wraps them at mobile terminal widths).
- * `numbers` holds the number each option's row shows.
+ * `numbers` holds the number each option's row shows, or stands for: `numbersEnd` is for
+ * a CLI (Codex) that numbers the rows with a digit key alone, so that those from the
+ * tenth on have blanks there. They count only right below the ninth row or each other.
  */
-export function numberedOptions(lines, start, kind, { wrapped = false } = {}) {
+export function numberedOptions(
+  lines,
+  start,
+  kind,
+  { wrapped = false, numbersEnd = false } = {},
+) {
   const options = [],
     numbers = [];
   let selected = null,
     current = null;
   let descriptionColumn = Infinity;
+  let last = -1;
   for (let i = start + 1; i < lines.length; i++) {
-    const row = lines[i].text.match(/^\s*([❯›>]?)\s*(\d+)\.\s+(.+)$/);
+    let row = lines[i].text.match(/^\s*([❯›>]?)\s*(\d+)\.\s+(.+)$/);
+    if (!row && numbersEnd && last === i - 1 && numbers.at(-1) >= 9) {
+      const blank = lines[i].text.match(/^([› ]) {5}(\S.*)$/);
+      if (blank) row = [blank[0], blank[1].trim(), numbers.at(-1) + 1, blank[2]];
+    }
     if (!row) {
       const continuation = lines[i].text.match(/^(\s+)\S/);
       if (wrapped && continuation?.[1].length >= descriptionColumn)
@@ -127,6 +139,7 @@ export function numberedOptions(lines, start, kind, { wrapped = false } = {}) {
       else descriptionColumn = Infinity;
       continue;
     }
+    last = i;
     const [head, ...description] = row[3].split(/\s{2,}/);
     const separator = /\s{2,}\S/.exec(row[3]);
     descriptionColumn = separator

@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import {
+  currentModel,
+  modelPromptReady,
+} from "../../server/features/models/model-parser.js";
 import { resolveReloadModel } from "../../server/application/session-reload-model.js";
 import { launchModel } from "../../server/features/clis/opencode/history.js";
 
@@ -270,4 +275,26 @@ test("every model and reasoning level of Codex 0.180.0's catalog resolves on a r
         );
     }
   }
+});
+
+test("a reload keeps a Codex model shown in the fast service tier", async () => {
+  const file = new URL(
+    "../fixtures/models/codex-0180-composer-fast.ansi",
+    import.meta.url,
+  );
+  const raw = await readFile(file, "utf8");
+  assert.match(raw.replace(/\x1b\[[0-9;]*m/g, ""), /^ {2}GPT-6 Luna medium fast · /m);
+  assert.equal(modelPromptReady("codex", raw), true);
+  const shown = currentModel("codex", raw);
+  assert.equal(shown, "GPT-6 Luna medium");
+  // Another model answered last; the tier stays in Codex's own conversation.
+  assert.deepEqual(
+    resolve("codex", shown, "gpt-6.3-astra", {
+      models: [
+        { modelId: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
+        { modelId: "gpt-6-luna", label: "GPT-6-Luna" },
+      ],
+    }),
+    { modelId: "gpt-6-luna", reasoningEffort: "medium" },
+  );
 });
