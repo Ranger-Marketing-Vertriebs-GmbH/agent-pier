@@ -31,7 +31,7 @@ in the distribution. Its MPL-covered files retain that license. `node-pty` retai
 its MIT and bundled component notices. Other dependencies retain their own MIT,
 Apache, ISC, BSD or other notices as supplied by their authors.
 
-Koffi 3.3.5 and its `@koromix/koffi-*` platform packages are licensed under MIT.
+Koffi 3.5.1 and its `@koromix/koffi-*` platform packages are licensed under MIT.
 Copyright (C) 2026 Niels Martignène. Their complete licenses and bundled component
 notices are preserved in `node_modules/koffi/` and `node_modules/@koromix/`.
 Versioned installation and update archives include the platform's optional native
@@ -58,9 +58,9 @@ a failed build does not stop the installation.
 
 ## Email (IMAP and SMTP)
 
-Agent email access uses `imapflow` 2.4.0 (MIT, Copyright (c) 2020-2024 Postal Systems
+Agent email access uses `imapflow` 2.15.2 (MIT, Copyright (c) 2020-2024 Postal Systems
 OÜ, <https://github.com/postalsys/imapflow>) for IMAP and `nodemailer`
-10.1.0 (MIT-0, Copyright (c) 2011-2023 Andris Reinman,
+10.6.1 (MIT-0, Copyright (c) 2011-2023 Andris Reinman,
 <https://github.com/nodemailer/nodemailer>) for SMTP and message
 composition. Both are pinned to exact versions and have no install scripts.
 AgentPier always runs `imapflow` with logging turned off (`logger: false`), so
@@ -69,17 +69,17 @@ credentials and message content never reach its logger.
 `imapflow` brings these runtime dependencies, each with its license preserved in
 `node_modules`:
 
-- `@zone-eu/mailsplit` 5.4.20 (MIT OR EUPL-1.1+, Copyright (c) 2011-2019, 2024 Andris
+- `@zone-eu/mailsplit` 5.4.33 (MIT OR EUPL-1.1+, Copyright (c) 2011-2019, 2024 Andris
   Reinman and Zone Media OÜ), <https://github.com/zone-eu/mailsplit>; AgentPier uses
   it under the MIT license.
-- `libmime` 5.4.7, `libqp` 2.1.2 and `libbase64` 1.3.2 (MIT, Copyright Andris
+- `libmime` 5.6.5, `libqp` 3.0.2 and `libbase64` 1.4.1 (MIT, Copyright Andris
   Reinman), <https://github.com/nodemailer/libmime>,
   <https://github.com/nodemailer/libqp>, <https://github.com/nodemailer/libbase64>.
 - `iconv-lite` 0.7.3 (MIT, Copyright (c) 2011 Alexander Shtuchkin) with `safer-buffer`
   2.1.2 (MIT), <https://github.com/pillarjs/iconv-lite>.
-- `encoding-japanese` 2.4.0 (MIT, Copyright (c) 2012-present polygonplanet),
+- `encoding-japanese` 2.5.0 (MIT, Copyright (c) 2012-present polygonplanet),
   <https://github.com/polygonplanet/encoding.js>.
-- `socks` 2.8.10 (MIT, Copyright (c) 2013 Josh Glazebrook) with `ip-address` 10.7.4
+- `socks` 2.8.11 (MIT, Copyright (c) 2013 Josh Glazebrook) with `ip-address` 10.7.4
   (MIT, Copyright (C) 2011 by Beau Gunderson) and `smart-buffer` 4.2.0 (MIT, Copyright
   (c) 2013-2017 Josh Glazebrook), <https://github.com/JoshGlazebrook/socks>.
 - `pino` 10.3.1 (MIT, Copyright (c) 2016-2025 Matteo Collina, David Mark Clements and
@@ -90,7 +90,7 @@ credentials and message content never reach its logger.
   `safe-stable-stringify` 2.5.0, `sonic-boom` 4.2.1 and `thread-stream` 4.2.0 (MIT) and
   `split2` 4.2.0 (ISC).
 
-Text extraction from PDF attachments uses `unpdf` 2.2.1 (MIT, Copyright (c)
+Text extraction from PDF attachments uses `unpdf` 2.2.3 (MIT, Copyright (c)
 2023-PRESENT Johann Schopplich, <https://github.com/unjs/unpdf>). It bundles a
 serverless build of Mozilla's PDF.js 6.5.438 (Apache-2.0, Copyright Mozilla
 Foundation, <https://github.com/mozilla/pdf.js/tree/v6.5.438>) in
@@ -106,7 +106,7 @@ module) are neither shipped nor used. Extraction runs in a separate process with
 and memory limits. DOCX, XLSX and PPTX
 text is read with `yauzl` (see below).
 
-Tests use `smtp-server` 3.19.21 (MIT-0, Copyright (c) 2015-2025 Andris Reinman,
+Tests use `smtp-server` 3.23.1 (MIT-0, Copyright (c) 2015-2025 Andris Reinman,
 <https://github.com/nodemailer/smtp-server>) as a development
 dependency with `punycode.js` 2.3.1 and `ipv6-normalize` 1.0.1 (MIT). It is not part
 of installation or update packages.
@@ -139,7 +139,7 @@ modules, QCMS and QuickJS are not shipped.
 ## Fonts
 
 The web interface bundles the DM Sans and Manrope fonts through
-`@fontsource/dm-sans` 5.3.0 and `@fontsource/manrope` 5.3.0. The fonts are licensed
+`@fontsource/dm-sans` 5.3.1 and `@fontsource/manrope` 5.3.2. The fonts are licensed
 under the SIL Open Font License 1.1: DM Sans, Copyright 2014 The DM Sans Project
 Authors; Manrope, Copyright 2019 The Manrope Project Authors. The complete license
 texts are preserved in `node_modules/@fontsource/` and included in
