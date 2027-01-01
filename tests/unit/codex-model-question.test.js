@@ -68,6 +68,8 @@ test("the open question holds typed input; other screens and CLIs do not", () =>
   });
   requireUnblockedScreen(session, composer);
   requireUnblockedScreen({ tool: "shell" }, questionTerra);
+  // Signing in means answering the CLI's own screens.
+  requireUnblockedScreen({ ...session, purpose: "login" }, questionTerra);
 });
 
 /** A Codex session whose terminal follows the real question: arrows, then Enter. */
