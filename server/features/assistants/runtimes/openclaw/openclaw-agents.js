@@ -110,6 +110,7 @@ function agentsOver(current) {
 export const openClawAgentFiles = (supervisor, clientOf) =>
   boundPort(agentFilesOver, supervisor, clientOf);
 
+const changedFile = /^agent file "[^"]*" changed since it was read$/;
 function agentFilesOver(current) {
   const call = async (...args) => current().call(...args);
   return {
@@ -122,6 +123,12 @@ function agentFilesOver(current) {
         content,
         ...(expectedHash !== undefined && { expectedHash }),
         ...(expectedMissing !== undefined && { expectedMissing }),
+      }).catch((error) => {
+        // OpenClaw answers a file that changed meanwhile as INVALID_REQUEST; the port's
+        // code for it is CONFLICT (agent-runtime.js).
+        throw error?.answered && changedFile.test(error.remoteMessage ?? "")
+          ? Object.assign(error, { code: "CONFLICT", status: 409 })
+          : error;
       }),
     // OpenClaw's memory_search tool in the agent's main session. tools.invoke builds
     // only the Gateway's own tools (2026.10.9 tools-invoke-shared: no file tools, and

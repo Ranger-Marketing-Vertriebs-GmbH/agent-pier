@@ -177,6 +177,36 @@ test("the agentFiles sub-port sends the Gateway requests callers sent before the
   ]);
 });
 
+test("a memory file that changed meanwhile is a conflict, any other refusal is not", async () => {
+  const refuse = (remoteMessage) =>
+    Object.assign(Error("refused"), {
+      code: "INVALID_REQUEST",
+      status: 503,
+      answered: true,
+      remoteMessage,
+    });
+  const write = (error) => {
+    const client = recorder(() => {
+      throw error;
+    });
+    return createOpenClawRuntime({ client }).agentFiles.set({
+      agentId: "ap-1",
+      name: "MEMORY.md",
+      content: "x",
+      expectedHash: "a".repeat(64),
+    });
+  };
+  // OpenClaw 2026.12.18 and 2026.12.26: agents.files.set over another hash.
+  await assert.rejects(
+    write(refuse('agent file "MEMORY.md" changed since it was read')),
+    {
+      code: "CONFLICT",
+      status: 409,
+    },
+  );
+  await assert.rejects(write(refuse("unknown agent id")), { code: "INVALID_REQUEST" });
+});
+
 test("the config sub-port sends the Gateway requests callers sent before the port", async () => {
   const client = recorder((method) =>
     method === "config.get" ? { hash: "h1", config: { cron: {} } } : undefined,
