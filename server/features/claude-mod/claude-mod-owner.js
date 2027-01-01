@@ -14,9 +14,17 @@ const equal = (a, b) =>
  * reports about ten times a second. `file(id)` is the launch file of session `id`,
  * `sessions` the session store. `owner(id, token)` resolves the launch, null (not
  * this launch: 401) or `{ status: 410 }` (the session no longer runs there).
+ *
+ * `sessions.get` waits for the session's input lock. What holds it may itself wait for
+ * the mod's next report (a stop of the answer, a delivery), so a launch that was
+ * verified before is checked against its stored record (`sessions.metadata`) instead.
  */
 export function createModOwner({ file, sessions }) {
   const cache = new Map();
+  const runs = (session, launch) =>
+    session?.status === "running" &&
+    session.accountId === launch.accountId &&
+    session.tool === launch.tool;
   return {
     async owner(id, token) {
       if (!validSession(id)) return null;
@@ -30,12 +38,10 @@ export function createModOwner({ file, sessions }) {
         return null;
       }
       if (launch.tool !== "claude" || !equal(token, launch.token)) return null;
-      const session = await sessions.get(id).catch(() => null);
-      if (
-        session?.status !== "running" ||
-        session.accountId !== launch.accountId ||
-        session.tool !== launch.tool
-      )
+      const known =
+        equal(token, cached?.owner.token) &&
+        runs(await sessions.metadata?.(id).catch(() => null), launch);
+      if (!known && !runs(await sessions.get(id).catch(() => null), launch))
         return { status: 410 };
       if (cache.size > 256) cache.clear();
       cache.set(id, { owner: launch, at: Date.now() });
