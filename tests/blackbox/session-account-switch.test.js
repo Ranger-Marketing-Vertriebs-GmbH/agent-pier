@@ -95,6 +95,36 @@ console.log(${JSON.stringify(screen)}); process.stdin.resume(); setInterval(()=>
       async () => (await f.request(endpoint)).json(),
       (value) => value.eligible,
     );
+    // An SSH and an SFTP host the owner assigned to this session only.
+    const ssh = app.sshManagement;
+    const key = await ssh.ui("createKey", { name: "lab key" });
+    const lab = {
+      name: "lab",
+      host: "lab.invalid",
+      port: 22,
+      username: "deploy",
+      keyId: key.id,
+      hostKey: key.publicKey,
+    };
+    const hosts = [
+      (await ssh.ui("createHost", lab)).id,
+      (
+        await ssh.ui("createHost", {
+          ...lab,
+          name: "files",
+          username: "files",
+          type: "sftp",
+          auth: "key",
+        })
+      ).id,
+    ];
+    const accesses = async () =>
+      (await f.request(`/api/sessions/${session.id}/ssh-accesses`)).json();
+    const put = await f.request(`/api/sessions/${session.id}/ssh-accesses`, {
+      method: "PUT",
+      body: { accessIds: hosts },
+    });
+    assert.equal(put.status, 200, await put.clone().text());
     assert.ok(status.accountTargets.some((a) => a.id === target.id));
     assert.equal(
       status.accountTargets.some((a) => a.id === wrong.id),
@@ -206,6 +236,8 @@ console.log(${JSON.stringify(screen)}); process.stdin.resume(); setInterval(()=>
     assert.equal(delivery.status, 200);
     assert.equal((await delivery.json()).status, "absent");
     assert.equal(current.createdAt, session.createdAt);
+    assert.deepEqual((await accesses()).assignedIds, hosts);
+    assert.deepEqual(await app.sshSessions.effective(current), hosts);
     assert.deepEqual(current.attachments, session.attachments);
     assert.equal((await app.bindings.resolve(current)).id, session.id);
     const launches = (await fs.readFile(capture, "utf8"))
@@ -253,5 +285,27 @@ console.log(${JSON.stringify(screen)}); process.stdin.resume(); setInterval(()=>
       async () => (await f.request(endpoint)).json(),
       (value) => value.state === "completed",
     );
+    assert.deepEqual((await accesses()).assignedIds, hosts);
+
+    // The hosts also survive a stop, reach nothing meanwhile and go on deletion.
+    await f.request(`/api/sessions/${session.id}/stop`, { method: "POST" });
+    const idle = await accesses();
+    assert.deepEqual([idle.assignedIds, idle.commands], [hosts, []]);
+    await f.request(endpoint, {
+      method: "POST",
+      body: { mode: "now", interrupt: true, requestId: randomUUID() },
+    });
+    await until(
+      async () => (await f.request(endpoint)).json(),
+      (value) => value.state === "completed",
+    );
+    assert.deepEqual(
+      await app.sshSessions.effective(await app.sessions.get(session.id)),
+      hosts,
+    );
+    await f.request(`/api/sessions/${session.id}/stop`, { method: "POST" });
+    const removed = await f.request(`/api/sessions/${session.id}`, { method: "DELETE" });
+    assert.equal(removed.status, 204, await removed.text());
+    await assert.rejects(fs.access(app.sshSessions.file(session.id)), { code: "ENOENT" });
   });
 }

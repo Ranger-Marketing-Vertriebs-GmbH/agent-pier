@@ -66,6 +66,39 @@ test("grants are identity bound and reject stopped, login, headless and malforme
   assert.throws(() => grants.validate(["missing"]));
 });
 
+test("an account switch keeps the assigned hosts, also one made before this rule", async (t) => {
+  const { grants, session, dataDir } = fixture(t);
+  await grants.set(session, ["server-one"]);
+  const switched = { ...session, accountId: "another", deliveryAccountId: "local-codex" };
+  assert.deepEqual(grants.assigned(switched), ["server-one"]);
+  assert.deepEqual(await grants.effective(switched), ["server-one"]);
+  // The stored form stays the one earlier releases read.
+  const file = path.join(dataDir, "ssh", "grants", `${session.id}.json`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).identity, [
+    session.id,
+    "local-codex",
+    "codex",
+    session.createdAt,
+  ]);
+  for (const other of [{ tool: "claude" }, { createdAt: "reused" }])
+    assert.deepEqual(grants.assigned({ ...switched, ...other }), []);
+  for (const identity of [undefined, null, "text", [], [session.id]]) {
+    writePrivate(file, { identity, accessIds: ["server-one"] });
+    assert.deepEqual(grants.assigned(session), []);
+  }
+});
+
+test("a stopped session keeps its assignment but reaches nothing with it", async (t) => {
+  const { grants, session } = fixture(t);
+  await grants.set(session, ["server-one"]);
+  const stopped = { ...session, status: "stopped" };
+  const shown = await grants.get(stopped);
+  assert.deepEqual(shown.assignedIds, ["server-one"]);
+  assert.deepEqual(shown.commands, []);
+  await assert.rejects(grants.effective(stopped), /laufenden/);
+  assert.deepEqual(await grants.effective(session), ["server-one"]);
+});
+
 test("restart retains grants, removal drops access from every session, owner-only files", async (t) => {
   const { grants, session, dataDir, store } = fixture(t);
   await grants.set(session, ["server-one"]);

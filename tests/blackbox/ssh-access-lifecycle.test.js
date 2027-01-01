@@ -96,7 +96,10 @@ test("real app manages private keys and assigns new/existing sessions across res
     200,
   );
   await assert.rejects(run());
-  assert.deepEqual((await (await f.request(endpoint)).json()).assignedIds, []);
+  // The assignment waits for a reload; the stopped session gets no command for it.
+  const idle = await (await f.request(endpoint)).json();
+  assert.deepEqual(idle.assignedIds, [access.id]);
+  assert.deepEqual(idle.commands, []);
 });
 
 test("the SSH helper answers invalid arguments in English", async () => {

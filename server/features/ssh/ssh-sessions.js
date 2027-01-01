@@ -38,6 +38,19 @@ function identifier(value) {
 function identity(session) {
   return [session.id, session.accountId, session.tool, session.createdAt];
 }
+/**
+ * Whether a stored identity names this session. Its account does not count: switching
+ * the account keeps the session, and with it the hosts the owner assigned.
+ */
+function sameSession(saved, session) {
+  return (
+    Array.isArray(saved) &&
+    saved.length === 4 &&
+    saved[0] === session.id &&
+    saved[2] === session.tool &&
+    saved[3] === (session.createdAt ?? null)
+  );
+}
 function isEligible(session) {
   return Boolean(
     session &&
@@ -92,8 +105,7 @@ export class SshSessions {
   }
   assigned(session) {
     const saved = readJSON(this.file(session.id), null);
-    if (!saved || JSON.stringify(saved.identity) !== JSON.stringify(identity(session)))
-      return [];
+    if (!sameSession(saved?.identity, session)) return [];
     const available = new Set(this.store.list().map((item) => item.id));
     return this.validateShape(saved.accessIds).filter((id) => available.has(id));
   }
@@ -125,7 +137,8 @@ export class SshSessions {
     return [...new Set([...this.assigned(session), ...inherited])];
   }
   async get(session) {
-    const inheritedIds = isEligible(session) ? await this.inherited(session) : [];
+    const running = isEligible(session);
+    const inheritedIds = running ? await this.inherited(session) : [];
     const assignedIds = this.assigned(session);
     const accesses = this.store.list();
     const ssh = new Set(accesses.filter((a) => typeOf(a) === "ssh").map((a) => a.id));
@@ -136,7 +149,8 @@ export class SshSessions {
       assignedIds,
       inheritedIds: inheritedIds.filter(usable),
       // The helper command runs SSH; SFTP hosts are reached through the sftp tools.
-      commands: [...new Set([...assignedIds, ...inheritedIds])]
+      // A stopped session keeps its assignment for a reload, but runs nothing.
+      commands: (running ? [...new Set([...assignedIds, ...inheritedIds])] : [])
         .filter((id) => ssh.has(id))
         .map((id) => ({ id, command: helperCommand(this.dataDir, session.id, id) })),
     };
