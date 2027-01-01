@@ -41,8 +41,17 @@ export const terminalTexts = {
       "This session belongs to another account",
       "Copy this session to",
     ),
-    // Usage limit notices.
-    ...of(claudeLimits, "used your included"),
+    // Usage limit notices, and the hook and the error of a turn that ended on one. What
+    // the provider's server words itself is in no binary.
+    ...of(
+      claudeLimits,
+      "used your included",
+      "re close to your",
+      "ve hit your",
+      "ve reached your",
+    ),
+    ...of("server/features/sessions/native-session-activity.js", "StopFailure"),
+    ...of("server/features/chat/limit-notice.js", "billing_error"),
     // What `/usage` says to an account with a subscription. Its rows are assembled.
     ...of(claudePlan, "You are currently using your subscription"),
     // The transcript row that ends an interrupted turn.
@@ -50,7 +59,13 @@ export const terminalTexts = {
   ],
   codex: [
     // `codex login status` of an account that has plan limits.
-    ...of(codexPlan, "Logged in using ChatGPT"),
+    ...of(codexPlan, "Logged in using ChatGPT", "account/rateLimits/read"),
+    // The error of a turn that ended on a usage limit, live and in the rollout.
+    ...of(
+      "server/features/requests/codex-activity.js",
+      "usageLimitExceeded",
+      "usage_limit_exceeded",
+    ),
     ...of(codexTui, "Reasoning Level for", "Advanced Reasoning"),
     ...of(
       codexTui,
