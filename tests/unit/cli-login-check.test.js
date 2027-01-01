@@ -10,6 +10,7 @@ import {
   checkoutCommit,
   readArguments,
   runLoginCheck,
+  signInArgs,
 } from "../../scripts/cli-canary/login-check.mjs";
 import {
   alreadyPassed,
@@ -70,6 +71,11 @@ test("the arguments name one CLI and one thing to do", () => {
     ["--token", "x"],
   ])
     assert.throws(() => readArguments(wrong), /Usage: login-check/, wrong.join(" "));
+});
+
+test("Codex signs in with a code, which needs no browser on this computer", () => {
+  assert.deepEqual(signInArgs("codex"), ["login", "--device-auth"]);
+  assert.deepEqual(signInArgs("claude"), ["auth", "login", "--claudeai"]);
 });
 
 test("the folder is private and never one that belongs to something else", (t) => {

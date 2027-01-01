@@ -809,7 +809,7 @@ The canary has no login, so it does not see screens that need one, such as usage
 
 What a release does with a real subscription is checked on a person's own computer, macOS or Linux, by `scripts/cli-canary/login-check.mjs`, for Claude Code and Codex. No workflow runs it: tokens of a subscription never go to CI. It uses a login made for it alone.
 
-Sign in once per CLI, in your own terminal. The CLI's own sign-in opens the browser; pick the account the check may use:
+Sign in once per CLI, in your own terminal. The CLI's own sign-in shows a link, and Codex a code to enter there, so the browser may run on another computer; pick the account the check may use:
 
 ```sh
 node scripts/cli-canary/login-check.mjs --login claude
