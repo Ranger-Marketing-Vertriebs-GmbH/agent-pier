@@ -380,7 +380,7 @@ test("close terminates the full native process group including a child that igno
   const { root, store } = setup(t, {
     run: undefined,
     resolveTool: () => path.join(root, "fake-cli"),
-    listTimeout: 5000,
+    listTimeout: 20000,
   });
   const ready = path.join(root, "ready");
   const childPid = path.join(root, "child-pid");
@@ -391,7 +391,8 @@ test("close terminates the full native process group including a child that igno
   );
   const operation = store.list("local-codex");
   const failed = assert.rejects(operation, /Beenden/);
-  for (let index = 0; index < 100 && !fs.existsSync(ready); index++)
+  // Two Node processes start one after the other: seconds on a busy computer.
+  for (let index = 0; index < 1000 && !fs.existsSync(ready); index++)
     await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(fs.existsSync(ready), true);
   const pid = Number(fs.readFileSync(childPid, "utf8"));
