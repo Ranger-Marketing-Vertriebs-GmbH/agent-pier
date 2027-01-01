@@ -22,6 +22,8 @@ import definition from "../clis/opencode/definition.js";
 
 const KEEPER = fileURLToPath(new URL("./opencode-owned-backend.js", import.meta.url));
 const SERVER_WAIT_MS = 20000;
+// A plugin that never finishes loading must not keep the terminal UI from the user.
+const PLUGIN_WAIT_MS = 10000;
 const TERMINAL_GRACE_MS = 1000;
 const ATTEMPTS = 3;
 const PORT_TAKEN = /EADDRINUSE|address already in use|is port \d+ in use/i;
@@ -52,6 +54,27 @@ async function serverInfo(client, { signal, waitMs }) {
     }
   }
   return null;
+}
+
+/**
+ * Waits until the server has loaded the folder's plugins, for `waitMs` at most; it lists
+ * none before. OpenCode's own models come first then, and the user's plugins load before
+ * the configured providers: whoever asks for models in between sees OpenCode's only. The
+ * terminal UI would show the first of them, and keep it after a switch of the agent.
+ */
+async function pluginsLoaded(client, { signal, waitMs }) {
+  const deadline = Date.now() + waitMs;
+  while (!signal.aborted && Date.now() < deadline) {
+    try {
+      const timeoutMs = Math.max(1, Math.min(2000, deadline - Date.now()));
+      const { data } = await client.get("/api/plugin", { signal, timeoutMs });
+      if (!Array.isArray(data) || data.length) return;
+    } catch ({ status }) {
+      // An answer that is an error will not become a list.
+      if (status) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }
 
 /**
@@ -200,12 +223,12 @@ function outputTail(output, password) {
 /**
  * Runs the launch in the request file `file` and resolves its exit code: the terminal
  * UI's own, non-zero when the server stopped first, 127 when it did not start within
- * `waitMs`. While the terminal UI runs, AgentPier knows the server
- * (clis/opencode/server-state.js).
+ * `waitMs`. Its plugins get `pluginMs` more. While the terminal UI runs, AgentPier knows
+ * the server (clis/opencode/server-state.js).
  */
 export async function runOpenCodeLaunch(
   file,
-  { env = process.env, waitMs = SERVER_WAIT_MS } = {},
+  { env = process.env, waitMs = SERVER_WAIT_MS, pluginMs = PLUGIN_WAIT_MS } = {},
 ) {
   const launch = JSON.parse(fs.readFileSync(file, "utf8"));
   if (
@@ -272,6 +295,7 @@ export async function runOpenCodeLaunch(
       waitMs: deadline - Date.now(),
     });
     if (info) await createSession(client, sessionId, signals.signal);
+    if (info) await pluginsLoaded(client, { signal: signals.signal, waitMs: pluginMs });
     if (info && !serverStopped) {
       result.info = info;
       server.forget();
