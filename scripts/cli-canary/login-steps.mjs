@@ -18,6 +18,8 @@ const STARTUP_ANSWERS = {
   autoModeDefault: "decline",
   autoModeBilling: "continue",
   addedFolder: "add",
+  // Codex asks it for a model that has a successor.
+  modelChoice: "existing",
 };
 const LIMITS = { limits: 90_000, start: 90_000, picker: 20_000, reload: 90_000 };
 const hosts = { claude: "https://api.anthropic.com/", codex: "https://chatgpt.com/" };
