@@ -31,6 +31,7 @@ export const addPickerCopy = {
   fieldLabel: (type) => `${type} hinzufügen`,
   listLabel: (type) => `${type}: Auswahl`,
   matches: (count) => `${count} Treffer`,
+  addTyped: (name) => `„${name}“ hinzufügen`,
   noMatches: "Keine Treffer",
   searching: "Suche …",
   searchFailed:

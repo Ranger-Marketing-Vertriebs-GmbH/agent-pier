@@ -185,6 +185,8 @@ export const galleryCopy = {
     sshType: "SSH access",
     mcpCard: "MCP servers of the sample agent",
     mcpType: "MCP server",
+    customCard: "GitHub accounts of the sample rule",
+    customType: "GitHub account",
     global: "Global",
     approval: "With approval",
     trusted: "Trusted",

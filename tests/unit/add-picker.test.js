@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { cpuMs } from "../helpers/cpu-time.js";
 import {
   defaultRowLimit,
+  enterRow,
   filterCandidates,
   initialPickerState,
   isSelectable,
@@ -12,6 +13,7 @@ import {
   moveActive,
   pickerReducer,
   visibleRows,
+  withTyped,
 } from "../../web/components/add-picker.js";
 import { addPickerCopy as de } from "../../web/lib/i18n/de/components.js";
 import { addPickerCopy as en } from "../../web/lib/i18n/en/components.js";
@@ -226,4 +228,21 @@ test("an item added at once clears what was typed and keeps the list open", () =
   // rows can be added one after another with the keyboard.
   const browsing = run([{ type: "open" }, { type: "move", intent: "next", rows: hosts }]);
   assert.equal(pickerReducer(browsing, { type: "added" }), browsing);
+});
+
+test("a typed entry is offered last unless the list holds it", () => {
+  const typed = { id: "new", name: "New" };
+  assert.deepEqual(withTyped(hosts, hosts, null), hosts);
+  const rows = withTyped(hosts, hosts, typed);
+  assert.deepEqual(rows.at(-1), { ...typed, typed: true });
+  // Also when the match is beyond the rendered rows.
+  assert.deepEqual(withTyped(hosts.slice(0, 1), hosts, { id: "nas", name: "NAS" }), [
+    hosts[0],
+  ]);
+  const none = initialPickerState();
+  assert.equal(enterRow(none, rows, typed), rows.at(-1));
+  assert.equal(enterRow(none, hosts, { id: "nas" }), hosts[3]);
+  assert.equal(enterRow({ ...none, active: 1 }, rows, typed), hosts[1]);
+  // Without an exact entry Enter means nothing until a row is active.
+  assert.ok(!enterRow(none, hosts, null));
 });
