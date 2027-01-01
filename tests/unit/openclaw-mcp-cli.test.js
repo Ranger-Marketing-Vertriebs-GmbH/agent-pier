@@ -87,6 +87,15 @@ test("a login without an authorization URL or state fails with url-missing", asy
     parseLoginOutput('Open this URL to authorize "docs":\nfile:///x?state=a', "docs"),
     null,
   );
+  // The words of OpenClaw 2026.12.26 and those of the rollback target 2026.12.18.
+  for (const words of ["connect the Gateway's shared account for", "authorize"])
+    assert.deepEqual(
+      parseLoginOutput(
+        `Open this URL to ${words} "docs":\nhttp://127.0.0.1:1/a?state=s\n`,
+        "docs",
+      ),
+      { authorizationUrl: "http://127.0.0.1:1/a?state=s", state: "s" },
+    );
 });
 
 test("an authorization URL OpenClaw's redaction masked is never handed out", async (t) => {
@@ -305,7 +314,7 @@ test("completeLogin passes the callback's issuer and refuses a malformed one", a
 
 test("completeLogin passes the issuer on every supported OpenClaw", async (t) => {
   // OpenClaw checks `iss` (RFC 9207) with `mcp login --code --issuer`.
-  for (const version of ["2026.11.13", "2026.12.18"]) {
+  for (const version of ["2026.12.18", "2026.12.26"]) {
     const ok = setup(t, "ok", { runtime: { ...runtime, version } });
     await ok.cli.completeLogin("docs", "abc", "https://accounts.example.test/realm");
     assert.ok(
