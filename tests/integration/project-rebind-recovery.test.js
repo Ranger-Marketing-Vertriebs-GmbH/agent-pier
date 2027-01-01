@@ -11,6 +11,7 @@ import {
   projectHost,
   projectSession,
 } from "../helpers/project-rebind.js";
+import { storedSchedule } from "../helpers/schedule-fixture.js";
 
 async function publishedBeforeInit(t, f) {
   const s = await projectSession(t, f);
@@ -172,6 +173,24 @@ test("verification steps merge into an existing Git project so the move converge
   };
   assert.equal((await ensure()).id, toId);
   assert.equal(adopted, 0, "A completed move takes the fast path");
+});
+
+test("schedules follow a folder that became a Git work tree", async (t) => {
+  const f = await applicationFixture(t);
+  const s = await projectSession(t, f);
+  const { store } = f.application.pipelineSchedules;
+  const { id } = store.insert(storedSchedule(s.fromId));
+  gitInit(s.cwd);
+  const toId = (await projectScope(s.cwd)).id;
+  const rebind = f.application.projectRebind;
+  assert.equal(rebind.remnants(s.fromId), true);
+  await rebind.ensure({ cwd: s.cwd, previousIds: [s.fromId] });
+  assert.deepEqual(
+    store.of(toId).map((entry) => entry.id),
+    [id],
+  );
+  assert.equal(store.ownsProject(s.fromId), false);
+  assert.equal(rebind.remnants(s.fromId), false);
 });
 
 test("queue items and queue settings follow a folder that became a Git work tree", async (t) => {

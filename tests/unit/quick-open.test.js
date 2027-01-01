@@ -390,6 +390,7 @@ test("order and ticket actions appear only in the owner's search", () => {
     ["action:autopilot-new", "New order", "Neuer Auftrag"],
     ["action:start-tickets", "Start tickets", "Tickets starten"],
     ["action:add-label-rule", "Add label rule", "Label-Regel hinzufügen"],
+    ["action:add-schedule", "Add schedule", "Zeitplan hinzufügen"],
   ]) {
     for (const label of [en, de]) assert.equal(find(label, owners)[0].id, id);
     assert.ok(!users.some((item) => item.id === id));

@@ -136,7 +136,11 @@ test("restricted users cannot subscribe to runs or queues", async (t) => {
   const { cookie } = await signedInUser(f);
   const live = openLive(f, cookie);
   await live.next((frame) => frame.type === "hello");
-  for (const topic of ["pipeline.run:run-waiting", "pipeline.queue:any-project"]) {
+  for (const topic of [
+    "pipeline.run:run-waiting",
+    "pipeline.queue:any-project",
+    "pipeline.schedules:any-project",
+  ]) {
     live.send({ op: "sub", topic });
     assert.deepEqual(await live.next((frame) => frame.topic === topic), {
       type: "error",

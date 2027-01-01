@@ -34,6 +34,7 @@ const neverFiltered = [
   "update-failed",
   "ticket-needs-owner",
   "ticket-rule-failed",
+  "schedule-failed",
   "craft-question",
   "mod",
   "test",

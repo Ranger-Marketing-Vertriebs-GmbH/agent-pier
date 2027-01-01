@@ -74,6 +74,7 @@ const events = {
   "update-failed": [{}],
   "ticket-needs-owner": [{ projectId: "p1" }],
   "ticket-rule-failed": [{ projectId: "p1" }, { projectId: "p1", ticketSource: "plane" }],
+  "schedule-failed": [{ projectId: "p1", scheduleId: "s1", label: "Release check" }],
   "craft-question": [
     {
       eventId: "0b8c1f7e-3d2a-4c5b-9e6f-7a8b9c0d1e2f:q1",
@@ -223,6 +224,30 @@ test("update notices open the updates and replace each other; session notices th
     buildPayload(limited, { ...defaultPreferences(), level: "preview" }).preview,
     "You've hit your limit · resets 4pm",
   );
+});
+
+test("schedule-failed requires its schedule, opens Schedules and groups per schedule", () => {
+  const kind = "schedule-failed";
+  for (const fields of [
+    {},
+    { projectId: "p1" },
+    { scheduleId: "s1" },
+    { projectId: "p1", scheduleId: "../x" },
+  ])
+    assert.throws(() => pushEvent({ kind, eventId: "r1", ...fields }));
+  const event = pushEvent({
+    kind,
+    eventId: "r1",
+    projectId: "p1",
+    scheduleId: "s1",
+    label: "Release check",
+    sessionId: "x1",
+  });
+  assert.equal(event.sessionId, undefined);
+  const payload = buildPayload(event, defaultPreferences());
+  assert.equal(payload.link, "/pipelines/schedules/p1");
+  assert.equal(payload.tag, "schedule:s1");
+  assert.equal(worker.options(payload).tag, "schedule:s1");
 });
 
 test("ticket-rule-failed groups per project and ticket source on a device", () => {
