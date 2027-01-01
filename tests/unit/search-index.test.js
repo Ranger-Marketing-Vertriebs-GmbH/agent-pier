@@ -403,6 +403,25 @@ test("Add label rule is an action that opens the rule dialog", () => {
   }
 });
 
+test("everyday words for a recurring run find the Schedules tab", () => {
+  for (const query of ["Schedules", "Zeitpläne", "cron", "recurring", "wiederkehrend"])
+    assert.equal(pathOf(first(query)), "/pipelines/schedules", query);
+  for (const query of ["schedule", "Zeitplan"])
+    assert.ok(
+      results(query).some((hit) => pathOf(hit) === "/pipelines/schedules"),
+      query,
+    );
+});
+
+test("Add schedule is an action that opens the schedule dialog", () => {
+  for (const query of ["Add schedule", "Zeitplan hinzufügen"]) {
+    const top = first(query);
+    assert.equal(top.id, "action:add-schedule", query);
+    assert.equal(top.target.pending, "schedule-add");
+    assert.equal(top.target.route.pipelineTab, "schedules");
+  }
+});
+
 test("Delete project is an action that opens the delete dialog", () => {
   const target = { action: "delete-project", pending: "project-delete" };
   for (const query of [

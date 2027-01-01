@@ -41,9 +41,10 @@ const fallbackReasons = [
   ...[...sources.matchAll(/\bfresh\("([a-z-]+)"\)/g)].map((m) => m[1]),
   ...[...sources.matchAll(/\bfallback: "([a-z-]+)"/g)].map((m) => m[1]),
 ];
-const turnKinds = [...sources.matchAll(/kind: "([a-z]+(?:-[a-z]+)+|kickoff)"/g)].map(
-  (m) => m[1],
-);
+// A failed schedule's notification kind (run-schedules.js) is no turn.
+const turnKinds = [...sources.matchAll(/kind: "([a-z]+(?:-[a-z]+)+|kickoff)"/g)]
+  .map((m) => m[1])
+  .filter((kind) => kind !== "schedule-failed");
 
 test("every run code the engine writes is known to the pipeline UI", () => {
   const cases = {

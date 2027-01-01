@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
 import { auditRows, projectHost, projectSession } from "../helpers/project-rebind.js";
+import { storedSchedule } from "../helpers/schedule-fixture.js";
 
 const steps = [{ name: "Test", command: "npm test", timeoutMs: 60000, blocking: true }];
 
@@ -119,6 +120,7 @@ test("an older project of a replaced folder is described, previewed and merged o
     state: "failed",
     task: "Older item",
   });
+  const schedule = services.pipelineSchedules.store.insert(storedSchedule(older));
   const fresh = await fingerprint(f, current.id, older);
   const merged = await merge(f, current.id, { olderId: older, fingerprint: fresh });
   assert.equal(merged.status, 200);
@@ -137,6 +139,7 @@ test("an older project of a replaced folder is described, previewed and merged o
   assert.equal(services.pipelineDefinitions.hasVerification(older), false);
   assert.equal(services.pipelineQueue.ownsProject(older), false);
   assert.equal(services.pipelineQueue.find("queued-older").projectId, current.id);
+  assert.equal(services.pipelineSchedules.store.find(schedule.id).projectId, current.id);
   assert.equal((await s.record()).sshTools.project.projectId, current.id);
   const audited = auditRows(f, "project.updated");
   assert.deepEqual(

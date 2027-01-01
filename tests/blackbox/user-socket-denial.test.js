@@ -213,6 +213,7 @@ test("a user cannot tell an owner topic from an unknown one on the live channel"
     "inbox",
     "pipeline.run:x",
     "pipeline.queue:x",
+    "pipeline.schedules:x",
     "pipeline.counts",
     "pipeline.counts:x",
     "pipeline.runs:*:*",

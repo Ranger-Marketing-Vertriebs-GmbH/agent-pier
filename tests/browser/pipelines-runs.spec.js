@@ -167,6 +167,7 @@ for (const width of [1440, 390]) {
       /^Aufgabenprofile\s*1$/,
       "Prüfung",
       "Warteschlange",
+      "Zeitpläne",
     ]);
     const rows = runRows(page);
     await expect(rows).toHaveCount(3);

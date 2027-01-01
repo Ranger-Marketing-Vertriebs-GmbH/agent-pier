@@ -54,10 +54,9 @@ const addresses = [
   "/m/echo-mod",
   "/m/echo-mod/a/b/c",
   "/pipelines",
-  ...["runs", "definitions", "profiles", "verification", "queue"].flatMap((tab) => [
-    `/pipelines/${tab}`,
-    `/pipelines/${tab}/item-1`,
-  ]),
+  ...["runs", "definitions", "profiles", "verification", "queue", "schedules"].flatMap(
+    (tab) => [`/pipelines/${tab}`, `/pipelines/${tab}/item-1`],
+  ),
   "/craft",
   `/craft/${uuid}`,
   "/artifacts",

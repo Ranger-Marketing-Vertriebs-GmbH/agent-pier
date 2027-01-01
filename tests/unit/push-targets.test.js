@@ -252,6 +252,12 @@ const rows = [
     { view: "projects", projectId: "p1", projectTab: "tickets" },
   ],
   [
+    "schedule-failed",
+    { projectId: "p1", scheduleId: "s1" },
+    "/pipelines/schedules/p1",
+    { view: "pipelines", pipelineTab: "schedules", pipelineItem: "p1", projectId: "" },
+  ],
+  [
     "craft-question",
     questionNotice(rebuild, rebuild.questions[0]),
     `/craft/${rebuild.id}`,

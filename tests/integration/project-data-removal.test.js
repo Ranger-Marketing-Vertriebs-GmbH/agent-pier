@@ -5,6 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { applicationFixture, enabledAssistants } from "../helpers/application.js";
 import { auditRows, projectHost } from "../helpers/project-rebind.js";
+import { storedSchedule } from "../helpers/schedule-fixture.js";
 import { ruleInput, SESSION } from "../helpers/rule-monitor-fixture.js";
 import {
   projectDataLeft,
@@ -52,6 +53,7 @@ async function seed(f, name, agent) {
     state: "failed",
     task: "Item",
   });
+  a.pipelineSchedules.store.insert(storedSchedule(id));
   const runId = `run-${name}`;
   a.pipelines.store.create({
     id: runId,
@@ -185,6 +187,7 @@ const everything = [
   "runs",
   "workspaces",
   "queue",
+  "schedules",
   "pipelineSettings",
   "tickets",
   "ssh",

@@ -67,6 +67,7 @@ test("by default only what needs the owner and what went wrong notifies", () => 
     "update-failed": true,
     "ticket-needs-owner": true,
     "ticket-rule-failed": true,
+    "schedule-failed": true,
     "craft-question": true,
     "session-message": true,
     mod: true,

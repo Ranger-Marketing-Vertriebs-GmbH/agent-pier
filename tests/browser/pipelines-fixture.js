@@ -72,6 +72,7 @@ export async function pipelinesFixture(page) {
     steps: [],
     risk: null,
     queue: { settings: { limit: 1, countParked: false }, items: [] },
+    schedules: [],
     calls: [],
     fail: "",
     hold: null,
@@ -157,6 +158,8 @@ export async function pipelinesFixture(page) {
       };
     } else if (path.startsWith("/pipeline-queue/")) {
       result = queueRoute(state, path, method, body);
+    } else if (path.startsWith("/pipeline-schedules/")) {
+      result = schedulesRoute(state, path, method, body);
     } else if (path.startsWith("/pipeline-profiles")) {
       const id = path.split("/")[2];
       if (path.endsWith("/stats")) result = { stageRunsLast7Days: 3 };
@@ -313,6 +316,42 @@ function queueRoute(state, path, method, body) {
   [queue.items[index], queue.items[other]] = [queue.items[other], queue.items[index]];
   return view();
 }
+// The schedule routes of one project, whose host is in Berlin (run-schedules.js `view`).
+function schedulesRoute(state, path, method, body) {
+  const [, , projectId, id, operation] = path.split("/");
+  const { schedules } = state;
+  const nextRunAt = Date.UTC(2027, 0, 5, 6);
+  if (!id) {
+    if (method === "GET") return { projectId, timeZone: "Europe/Berlin", schedules };
+    const schedule = sampleSchedule({
+      ...body,
+      id: `schedule-${schedules.length + 1}`,
+      nextRunAt,
+    });
+    schedules.push(schedule);
+    return { schedule };
+  }
+  const schedule = schedules.find((entry) => entry.id === id);
+  if (method === "DELETE") return schedules.splice(schedules.indexOf(schedule), 1) && {};
+  if (operation === "start")
+    schedule.lastRun = { id: "run-now", at: Date.UTC(2027, 0, 4, 11), state: "queued" };
+  else Object.assign(schedule, body, { nextRunAt: body.paused ? null : nextRunAt });
+  return { schedule };
+}
+export const sampleSchedule = (extra = {}) => ({
+  id: "schedule-one",
+  projectId: "project-one",
+  pipelineId: "pipeline-one",
+  pipelineName: "Entwicklungsablauf",
+  task: "Check for new CLI releases",
+  when: { repeat: "daily", time: "07:00" },
+  paused: false,
+  nextRunAt: Date.UTC(2027, 0, 5, 6),
+  lastRun: null,
+  skippedAt: null,
+  error: null,
+  ...extra,
+});
 export async function openPipelines(page, path = "profiles") {
   await page.goto(baseURL + "/pipelines/" + path);
   await expect(
