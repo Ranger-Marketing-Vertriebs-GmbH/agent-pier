@@ -93,9 +93,9 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.1",
-    "@stryker-mutator/core": "10.2.0",
-    "@stryker-mutator/tap-runner": "10.2.0",
-    "@typescript-eslint/parser": "^8.77.0",
+    "@stryker-mutator/core": "10.3.0",
+    "@stryker-mutator/tap-runner": "10.3.0",
+    "@typescript-eslint/parser": "^8.79.0",
     "@vitejs/plugin-react": "^6.4.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -104,7 +104,7 @@
     "globals": "^17.15.1",
     "pdfjs-dist-browser": "npm:pdfjs-dist@6.5.438",
     "prettier": "^3.10.3",
-    "smtp-server": "3.23.1",
+    "smtp-server": "3.23.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.6"
   },
