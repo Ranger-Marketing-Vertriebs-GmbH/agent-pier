@@ -7,12 +7,14 @@ import path from "node:path";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import {
+  routineOffer,
   teamPluginFiles,
   teamTools,
 } from "../../server/features/assistants/runtimes/hermes/hermes-config/team-plugin.js";
 import { desiredAgent } from "../../server/features/assistants/agent-desired-state.js";
 import { compileHome } from "../../server/features/assistants/runtimes/hermes/hermes-config/home.js";
 import { readHermesConfig } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
+import { definitions } from "../../server/features/assistants/team-plugin/index.js";
 
 const python = spawnSync("python3", ["--version"]).status === 0 ? "python3" : null;
 
@@ -47,6 +49,31 @@ test("a Hermes agent holds AgentPier's own tools as an OpenClaw agent does", () 
   for (const name of ["agentpier_goal", "agentpier_mail", "agentpier_team_propose"])
     assert.equal(locked.includes(name), false, name);
   assert.deepEqual(teamTools(desiredAgent({ ...own, archivedAt: "x" })), []);
+});
+
+test("only a Hermes agent's routine tool tells it to offer routines", () => {
+  const connection = { url: "http://127.0.0.1:1", token: "k" };
+  const toolsOf = (profile) => {
+    const agent = desiredAgent({
+      id: "a1",
+      runtimeAgentId: "ap-a1",
+      revision: 1,
+      capabilities: { reminders: true },
+      ...profile,
+    });
+    const files = teamPluginFiles(agent, { connection });
+    return JSON.parse(files["plugins/agentpier-team/tools.json"]).tools;
+  };
+  const offering = (tools) =>
+    tools.filter((tool) => tool.description.includes(routineOffer)).map((t) => t.name);
+  assert.deepEqual(offering(toolsOf({})), ["agentpier_routine"]);
+  // The shared definition, which OpenClaw's agents read, stays as it is.
+  assert.ok(!JSON.stringify(definitions).includes("Offer routines yourself"));
+  // Without the tool there is nothing to offer: reminders off.
+  assert.deepEqual(offering(toolsOf({ capabilities: { reminders: false } })), []);
+  assert.match(routineOffer, /only after the person says yes in this chat/);
+  assert.match(routineOffer, /never offer again what the person declined/);
+  assert.match(routineOffer, /Never offer in a routine, hook, reminder/);
 });
 
 // Loads the compiled plugin in Python against a local bridge and calls one tool.
