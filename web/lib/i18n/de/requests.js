@@ -89,6 +89,9 @@ export const requestCopy = {
   title: "Native Rückfragen",
   permission: "Freigabe erforderlich",
   question: "Antwort erforderlich",
+  codexQuestion: "Frage von Codex",
+  codexQuestionHint:
+    "Codex wartet nicht auf die Antwort. Du kannst die Frage auch ignorieren und eine Nachricht schreiben.",
   progress: (current, total) => `Frage ${current} von ${total}`,
   next: "Nächste Frage",
   previous: "Vorherige Frage",

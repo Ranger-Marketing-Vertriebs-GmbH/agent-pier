@@ -98,8 +98,9 @@ export default function useChatDelivery({ session, request, active }) {
     return () => reader.stop();
   }, [active, id, check, session.id]);
 
-  // `own`: a text to send instead of the draft, which then stays as it is.
-  const send = async (messages = [], context = {}, own = null) => {
+  // `own`: a text to send instead of the draft, which then stays as it is. `ownId`: the
+  // delivery's id where every browser must use the same one (codex-question-row.js).
+  const send = async (messages = [], context = {}, own = null, ownId = null) => {
     if (operation.current) return;
     const old = draft.getSnapshot().outbox;
     if (old && old.status !== "absent") return;
@@ -110,11 +111,11 @@ export default function useChatDelivery({ session, request, active }) {
     checkVersion.current++;
     setSending(true);
     setSendError("");
-    let item, timeout;
+    let item, timeout, ended;
     try {
       item = old
         ? await draft.retryAbsent(messages, context)
-        : await draft.enqueue(browserUuid(), messages, context, own);
+        : await draft.enqueue(ownId ?? browserUuid(), messages, context, own);
       if (!item || !["waiting", "absent"].includes(item.status)) return;
       timeout = setTimeout(() => controller.abort(), 15000);
       const result = await request(
@@ -130,7 +131,10 @@ export default function useChatDelivery({ session, request, active }) {
         controller.signal,
       );
       checkVersion.current++;
-      if (draft.getSnapshot().outbox?.id === item.id) {
+      // The owner gave up on an earlier delivery under this fixed id.
+      ended = Boolean(ownId && result.dismissed && result.deliveryId === item.id);
+      if (ended) await draft.dismiss(item.id);
+      else if (draft.getSnapshot().outbox?.id === item.id) {
         if (
           result.deliveryId === item.id &&
           ["handed-off", "accepted", "pending", "uncertain", "rejected"].includes(
@@ -159,6 +163,7 @@ export default function useChatDelivery({ session, request, active }) {
       setSending(false);
       await check();
     }
+    if (ended) await send(messages, context, own);
   };
 
   const recover = async (id, mode = "retry") => {

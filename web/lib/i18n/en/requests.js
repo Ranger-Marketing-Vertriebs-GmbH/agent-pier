@@ -86,6 +86,9 @@ export const requestCopy = {
   title: "Native requests",
   permission: "Approval required",
   question: "Answer required",
+  codexQuestion: "Question from Codex",
+  codexQuestionHint:
+    "Codex does not wait for the answer. You can also ignore the question and write a message.",
   progress: (current, total) => `Question ${current} of ${total}`,
   next: "Next question",
   previous: "Previous question",

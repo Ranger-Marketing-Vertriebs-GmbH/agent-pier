@@ -43,6 +43,7 @@ const files = {
     integration("codex-activity-native", codexBin),
     integration("codex-remote-reload-native", codexBin),
     integration("codex-account-transfer-native", codexBin),
+    integration("codex-question-native", codexBin),
     matrix("nono-cli-needs"),
   ],
   opencode: [

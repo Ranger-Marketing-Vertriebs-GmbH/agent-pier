@@ -44,6 +44,7 @@ const env = Object.fromEntries(
       "codex-activity-native",
       "codex-remote-reload-native",
       "codex-account-transfer-native",
+      "codex-question-native",
     ],
     [
       "AGENTPIER_TEST_OPENCODE",
@@ -80,6 +81,7 @@ const files = {
     "codex-activity-native",
     "codex-remote-reload-native",
     "codex-account-transfer-native",
+    "codex-question-native",
     "nono-cli-needs",
   ],
   opencode: [

@@ -8820,6 +8820,8 @@
   "requests:requestCopy.claudeOptions.allow": "de:90153ce2e469 en:168511d24d9e",
   "requests:requestCopy.claudeOptions.always": "de:179369f81584 en:977618bd8bc7",
   "requests:requestCopy.claudeOptions.deny": "de:7be75ced7162 en:05a2d7332eb9",
+  "requests:requestCopy.codexQuestion": "de:023059f274d0 en:8f2192d45c4d",
+  "requests:requestCopy.codexQuestionHint": "de:91681a7f2188 en:e0b41fca8add",
   "requests:requestCopy.cwd": "de:639c0c88a22b en:865e85c6fbf9",
   "requests:requestCopy.decline": "de:7be75ced7162 en:a2d285b35287",
   "requests:requestCopy.declineConfirm": "de:2f73fc226163 en:73220c091fc0",

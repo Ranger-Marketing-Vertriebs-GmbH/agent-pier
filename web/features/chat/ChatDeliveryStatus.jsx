@@ -4,6 +4,7 @@ import React from "react";
 import Message from "./ChatMessage.jsx";
 import { deliveryNotices, visibleDeliveries } from "./chat-draft.js";
 import { deliveryView, retiredCommand } from "./delivery-confirmation.js";
+import { answeredInHistory, isQuestionAnswer } from "./codex-questions.js";
 import useDeliveryClock from "./useDeliveryClock.js";
 import { chatDeliveryCopy as copy } from "../../lib/i18n/messages/chat.js";
 import { serverText } from "../../lib/server-messages.js";
@@ -23,10 +24,14 @@ export default function ChatDeliveryStatus({
   const listed = deliveryNotices(delivery, messages, position, earlier);
   const now = useDeliveryClock(listed);
   // A handed-over command leaves once its notice ended (retiredCommand).
-  const notices = listed.filter((item) => !retiredCommand(item, now));
+  const notices = listed.filter(
+    (item) => !retiredCommand(item, now) && !answeredInHistory(item, messages),
+  );
   const content = notices.map((item) => {
     // Server confirmation (events or screen); null keeps the text-based presentation.
     const view = deliveryView(item, now);
+    // An answer to a question card is given again there, never in the composer.
+    const answer = isQuestionAnswer(item);
     const hook = view === "hookBlocked" || view === "hookBlockedDraft";
     // Accepted: no actions; a command shows only its brief notice.
     const quiet = view === "accepted" || view === "commandHandedOff";
@@ -37,14 +42,16 @@ export default function ChatDeliveryStatus({
     const editable =
       item.id !== delivery.outbox?.id &&
       (item.status === "rejected" || view === "askCheck") &&
-      item.released;
+      item.released &&
+      !answer;
     const native = delivery.nativeStates?.get(item.id);
     const pending = item.id === delivery.outbox?.id;
     const recovering = item.id === delivery.recovering;
     // Held by the server behind a question, request, menu or earlier message.
     const held = item.status === "pending" && Boolean(item.waiting);
     // An uncertain message left the composer free; its text returns on request.
-    const restorable = !pending && item.status === "uncertain" && item.released;
+    const restorable =
+      !pending && item.status === "uncertain" && item.released && !answer;
     // Stable server reason codes are translated here; free text is a fallback.
     // An uncertain outcome before Enter means the text sits in Claude's prompt.
     // With only the image chips in the prompt ("images"), the wording says so.

@@ -6,6 +6,8 @@ import useChatDelivery from "./useChatDelivery.js";
 import useChatAttachments from "./useChatAttachments.js";
 import { withReadyUploads } from "./chat-upload-send.js";
 import { deliveryScope } from "./chat-draft.js";
+import { questionCards } from "./codex-questions.js";
+import { writeReplies } from "../../../server/features/clis/codex/question-reply.js";
 import { restoreScrollAnchor, scrollAnchor } from "./chat-scroll-anchor.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chatAttachmentCopy as attachmentCopy } from "../../lib/i18n/messages/chat.js";
@@ -145,7 +147,7 @@ export default function useChatController({ active, session, request, onConnecti
     followBottom,
     restoreScroll,
   ]);
-  const send = (messages, own = null) =>
+  const send = (messages, own = null, ownId = null) =>
     delivery.send(
       messages,
       {
@@ -158,10 +160,11 @@ export default function useChatController({ active, session, request, onConnecti
         stopNotes: data?.observability?.stopNotes,
       },
       own,
+      ownId,
     );
   // The composer's send and a text of its own (sendText) share these guards and the
   // delivery; only the composer's message comes from, and leaves, the draft.
-  async function deliver(message, own = null) {
+  async function deliver(message, own = null, ownId = null) {
     if (
       submitting.current ||
       session.pipeline?.headless ||
@@ -184,7 +187,7 @@ export default function useChatController({ active, session, request, onConnecti
     stick.current = true;
     try {
       await withReadyUploads(deliveryScope(session), () =>
-        send(data?.messages || [], own),
+        send(data?.messages || [], own, ownId),
       );
     } catch (err) {
       setError(err.message);
@@ -197,6 +200,23 @@ export default function useChatController({ active, session, request, onConnecti
     return deliver([text, ...attachments.map((file) => file.path)].join("\n"));
   }
   const sendText = (value) => deliver(value, value);
+  // The cards of Codex's open questions. Rows of the device cache may be answered by now.
+  const questions =
+    restored || session.status !== "running" || session.pipeline?.headless
+      ? []
+      : questionCards(data?.messages || [], delivery);
+  function answerQuestion({ deliveryId, questions: asked }, answers) {
+    const text = writeReplies(
+      asked.map(({ id, title }, index) => ({
+        id,
+        question: title,
+        answer: answers[index],
+      })),
+    );
+    // A rejected answer keeps its id on the server; the next one is a new delivery.
+    const used = delivery.recent.some(({ id }) => id === deliveryId);
+    return deliver(text, text, used ? null : deliveryId);
+  }
 
   const choose = async (result) => {
     assertChatSnapshot(result);
@@ -242,6 +262,17 @@ export default function useChatController({ active, session, request, onConnecti
     setModelPending,
     submit,
     sendText,
+    questions: {
+      cards: questions,
+      answer: answerQuestion,
+      disabled:
+        busy ||
+        modelPending ||
+        uploading ||
+        attachmentState.blocked ||
+        delivery.locked ||
+        delivery.sendHeld,
+    },
     text,
     setText,
     setSent,

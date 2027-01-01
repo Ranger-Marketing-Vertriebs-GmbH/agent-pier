@@ -4,6 +4,8 @@ import { resetPresentation, resetHistory } from "./chat-reset.js";
 import useFileDrop from "../../components/useFileDrop.js";
 import ChatDeliveryStatus from "./ChatDeliveryStatus.jsx";
 import RequestPanel from "../requests/RequestPanel.jsx";
+import CodexQuestion from "../requests/CodexQuestion.jsx";
+import { requestCopy } from "../../lib/i18n/messages/requests.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import { devicesCopy } from "../../lib/i18n/messages/devices.js";
@@ -69,6 +71,7 @@ export default function ChatView({
     setModelPending,
     submit,
     sendText,
+    questions,
     text,
     setText,
     setSent,
@@ -114,9 +117,11 @@ export default function ChatView({
   );
   const liveReplies =
     restored || session.status !== "running" ? [] : visibleReplies(replies, data);
+  // An open question shows as a card instead of its text.
+  const carded = new Set(questions.cards.map(({ messageId }) => messageId));
   const history = resetHistory(
     delivery.reset,
-    transcriptRows(data?.messages || [], liveReplies),
+    transcriptRows(data?.messages || [], liveReplies).filter(({ id }) => !carded.has(id)),
     resetStatus,
   );
   const historyLoader = data?.history?.cursor && (
@@ -395,6 +400,19 @@ export default function ChatView({
               active={active}
               openTerminal={openTerminal}
             />
+          )}
+          {questions.cards.length > 0 && (
+            <section className="native-requests" aria-label={requestCopy.codexQuestion}>
+              {questions.cards.map((card) => (
+                <CodexQuestion
+                  // One answered in the terminal leaves the others to start anew.
+                  key={card.questions.map(({ id }) => id).join()}
+                  questions={card.questions}
+                  disabled={questions.disabled}
+                  answer={(answers) => void questions.answer(card, answers)}
+                />
+              ))}
+            </section>
           )}
           <div className="chat-composer-shell">
             <ModelControl
