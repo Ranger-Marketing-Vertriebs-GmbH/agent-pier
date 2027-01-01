@@ -203,3 +203,32 @@ test("a reconnected channel sends its streaming runs whole again", async (t) => 
   channel.streamEnd(undefined, { turn: "t" });
   await until(() => f.pushes.at(-1).type === "stream-end", 2000);
 });
+
+test("a cut reply is reported again after a reconnect, the newest 16 of them", async (t) => {
+  const f = await fixture(t, { tool: "codex" });
+  const channel = new NativeRequestChannel({ env: f.launches.s1.env });
+  t.after(() => channel.close());
+  await channel.ready;
+  const seen = [];
+  f.broker.commands.onCut = (_id, push) => seen.push(push);
+  for (let i = 0; i < 18; i += 1) {
+    channel.streamDelta(`m${i}`, `text ${i}`, { turn: "t", thread: "c" });
+    channel.streamCut(`m${i}`, { before: `u${i}` });
+    channel.streamEnd(`m${i}`);
+  }
+  // Without a word there is nothing to keep.
+  channel.streamCut("never-seen", { before: "u" });
+  await until(() => seen.length === 18, 2000);
+  const { runId, text, turn, thread, before } = seen[17];
+  assert.deepEqual(
+    [runId, text, turn, thread, before],
+    ["m17", "text 17", "t", "c", "u17"],
+  );
+  // The server restarts: it may have missed what was reported while it was away.
+  channel.socket.destroy();
+  await until(() => seen.length === 34, 4000);
+  assert.deepEqual(
+    seen.slice(18).map((push) => push.runId),
+    Array.from({ length: 16 }, (_, i) => `m${i + 2}`),
+  );
+});

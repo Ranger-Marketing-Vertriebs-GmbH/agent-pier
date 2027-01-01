@@ -83,6 +83,25 @@ test(
   },
 );
 
+test("a message sent while Claude Code writes cuts nothing short", options, async (t) => {
+  const real = await realClaude(t);
+  const chat = chatOf(real);
+  await chat.send("HOLD one");
+  await chat.shows("Hello from");
+  const second = await chat.send("correction alpha");
+  // Claude Code holds the message until the answer is complete.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  real.api.release();
+  await chat.accepted(second);
+  await chat.idle();
+  assert.deepEqual(await chat.rows((rows) => rows.length >= 4), [
+    "user: HOLD one",
+    "assistant: Hello from\n\nthe mock.",
+    "user: correction alpha",
+    "assistant: Hello from the mock.",
+  ]);
+});
+
 test("an answer without a word yet is stopped and says so", options, async (t) => {
   const real = await realClaude(t);
   const chat = chatOf(real);

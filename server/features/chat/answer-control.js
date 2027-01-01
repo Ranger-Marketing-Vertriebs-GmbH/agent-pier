@@ -1,6 +1,7 @@
 import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { withAnswerStops } from "./answer-stops.js";
+import { withCutReplies } from "./cut-replies.js";
 import { isStoppedRow } from "./stopped-row.js";
 
 const MAX_TURN = 200;
@@ -63,15 +64,33 @@ export class AnswerControl {
     }
   }
 
-  /** Chat rows with what is known of the answers stopped in the chat. */
+  /** Chat rows with what is known of answers stopped in the chat or cut short. */
   rows(session, messages) {
     let marks = [];
+    let cuts = [];
     try {
       marks = this.stops.answers(session);
+      cuts = this.stops.cuts(session);
     } catch {
       /* A chat without its notes is better than none. */
     }
-    return withAnswerStops(messages, marks);
+    return withAnswerStops(withCutReplies(messages, cuts), marks);
+  }
+
+  /** Keeps the text of a reply the CLI gave up; a repeated report changes nothing. */
+  cut(sessionId, { runId, text, turn, before }) {
+    const session = { id: sessionId };
+    const id = `cut:${runId}`;
+    if (!text.trim() || this.stops.has(session, id)) return;
+    this.remember(session, {
+      id,
+      kind: "cut",
+      at: Date.now(),
+      ...(turn ? { run: turn } : {}),
+      ...(before ? { before } : {}),
+      replies: [{ id: runId, text }],
+    });
+    this.onChange?.(sessionId);
   }
 
   /** The snapshot with the stopped rows and `answer`, the turn Stop would end. */
@@ -126,9 +145,11 @@ export class AnswerControl {
     const heard = driver.losesText ? this.hear(session.id, conversation) : null;
     const mark = async (result) => {
       let last = snapshot;
+      // Rows read before the CLI's record of the stop lack the text it kept: the mark
+      // would put its note there without it.
+      this.chat.invalidate?.(session.id);
       if (result.unrecorded) {
         // Its prompt may have reached the history only now.
-        this.chat.invalidate?.(session.id);
         last = await this.chat.read(session.id).catch(() => snapshot);
       }
       const after = last.messages?.at(-1)?.id;
@@ -197,7 +218,7 @@ export class AnswerControl {
     try {
       this.stops.record(session, mark);
     } catch {
-      console.error("AgentPier could not save a stopped answer.");
+      console.error("AgentPier could not save an answer's end.");
     }
   }
 }

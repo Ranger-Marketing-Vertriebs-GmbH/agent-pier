@@ -31,9 +31,16 @@ export class NativeCommands {
    * down. `onTasks(sessionId, push)` hears the tasks the commands socket reports it
    * can stop (a `tasks` push, codex-tasks.js), and `onTasks(sessionId, null)` once that
    * socket closed. `onServer(sessionId)` hears that the session's OpenCode server
-   * answers and takes commands.
+   * answers and takes commands. `onCut(sessionId, push)` keeps the text of a reply the
+   * CLI gave up and does not record (a `stream-cut` push).
    */
-  constructor({ onChange = () => {}, onTasks = () => {}, onServer = () => {} } = {}) {
+  constructor({
+    onChange = () => {},
+    onTasks = () => {},
+    onServer = () => {},
+    onCut = () => {},
+  } = {}) {
+    this.onCut = onCut;
     this.onChange = onChange;
     this.onTasks = onTasks;
     this.onServer = onServer;

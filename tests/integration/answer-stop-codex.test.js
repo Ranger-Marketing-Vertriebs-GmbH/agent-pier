@@ -95,3 +95,61 @@ test("stopping closes an approval card of Codex unanswered", options, async (t) 
   assertAskedOnce(asked(real.api), ["correction alpha"]);
   assert.equal(fs.existsSync(path.join(real.project, "ran-anyway")), false);
 });
+
+test("text Codex gave up for a new message stays in its place", options, async (t) => {
+  const real = await realCodex(t, { bin });
+  const chat = chatOf(real);
+  const { app, session, api, fixture, keys } = real;
+  const writing = (text) =>
+    until(
+      async () => api.requests.at(-1)?.last === text && Boolean(await chat.turn()),
+      real.shown,
+    ).then(() =>
+      until(
+        () =>
+          Object.values(app.chatStreams.replies.runs(session.id)).some((run) => run.text),
+        real.shown,
+      ),
+    );
+  await chat.send("HOLD one");
+  await writing("HOLD one");
+  await chat.accepted(await chat.send("HOLD two"));
+  await writing("HOLD two");
+  // The same from the terminal.
+  await chat.type("HOLD three");
+  await chat.shows("HOLD three");
+  // Right after the text Codex takes the key for a line break of a paste.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await keys("Enter");
+  await writing("HOLD three");
+  const words = "assistant: First words of the answer.";
+  const rows = ["user: HOLD one", words, "user: HOLD two", words, "user: HOLD three"];
+  assert.deepEqual(await chat.rows((all) => all.length >= 5), rows);
+  // An Esc there loses the text too; its note names nobody.
+  await keys("Escape");
+  await chat.idle();
+  rows.push(words, "stopped by ?");
+  assert.deepEqual(await chat.rows((all) => all.length >= 7), rows);
+  await chat.accepted(await chat.send("last"));
+  rows.push("user: last", "assistant: Answer to: last");
+  assert.deepEqual(await chat.rows((all) => all.length >= 9), rows);
+
+  const before = (await app.sessions.get(session.id)).startedAt;
+  await app.reload.request(session.id, {
+    requestId: crypto.randomUUID(),
+    mode: "now",
+    interrupt: true,
+  });
+  await until(
+    async () => (await app.reload.status(session.id)).state === "completed",
+    async () =>
+      `the reload since ${before}; ${JSON.stringify(await app.reload.status(session.id))}`,
+    60000,
+  );
+  assert.deepEqual(await chat.rows((all) => all.length >= 9), rows);
+  await fixture.restart();
+  const restarted = fixture.application;
+  restarted.bindings.processOptions.executable = bin;
+  const again = chatOf({ ...real, app: restarted });
+  assert.deepEqual(await again.rows((all) => all.length >= 9), rows);
+});
