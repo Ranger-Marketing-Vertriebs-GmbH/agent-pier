@@ -8,7 +8,7 @@ import { isCodingCli } from "../clis/catalog.js";
 import { sessionScope } from "../chat/chat-delivery.js";
 import { confirmedDelivery } from "../chat/chat-delivery-blocked.js";
 import { keyToken } from "./pr-status.js";
-import { ticketRef } from "./ticket.js";
+import { authorAllowed, ticketRef } from "./ticket.js";
 import { sequenceSessionTask, ticketTask } from "./ticket-task.js";
 import { ticketsProjectChanged } from "./live-topics.js";
 import { isTimedOut, isTransient } from "./sequence-reasons.js";
@@ -51,6 +51,26 @@ function sessionName(ticket) {
 
 function validateAccount(account) {
   if (!isCodingCli(account.tool)) throw problem(copy.codingCliRequired);
+}
+
+/**
+ * The ticket as the tracker has it now, or `stop`, the step's result. Every task text
+ * (start, resumed start, repair) comes from here, so an item of a rule limited to some
+ * creators never passes on the text of another account's issue, whatever happened to the
+ * issue or the repository since the pickup.
+ */
+export async function readTicket(engine, ctx, item) {
+  let ticket;
+  try {
+    ticket = await ctx.source.get(ctx.access, item.key, engine.signal());
+  } catch (error) {
+    if (error?.code === "notFound")
+      return { stop: engine.park(ctx, item, "ticketUnavailable") };
+    return { stop: engine.skip(error, "ticket") };
+  }
+  if (!authorAllowed(item.origin.authors, ticket))
+    return { stop: engine.park(ctx, item, "authorNotAllowed") };
+  return { ticket };
 }
 
 // ── waiting ──────────────────────────────────────────────────────────────────

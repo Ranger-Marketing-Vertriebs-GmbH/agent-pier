@@ -583,3 +583,72 @@ test("request during a pass runs one more pass after it", async (t) => {
   assert.equal(reads.length, 2);
   assert.equal(monitor.pending, null);
 });
+
+const issueBy = (number, login, ...labels) => ({
+  ...labelledIssue(number, ...(labels.length ? labels : ["agent"])),
+  user: login === null ? null : { login },
+});
+
+test("a creator limit takes only matching issues and records no other pickup", async (t) => {
+  const f = await ruleMonitorFixture(t, {
+    issues: [
+      issueBy(1, "outsider"),
+      issueBy(2, "GitHub-Actions[bot]"),
+      issueBy(3, null),
+      issueBy(4, "ghost"),
+      labelledIssue(5, "agent"),
+      issueBy(6, "github-actions"),
+    ],
+  });
+  const authors = ["github-actions[bot]"];
+  const rule = f.rules.create("p1", ruleInput({ authors }));
+  const monitor = f.monitor();
+  await monitor.run();
+  assert.deepEqual(f.keys(), ["acme/app#2"]);
+  assert.deepEqual(f.items()[0].origin, { kind: "rule", ruleId: rule.id, authors });
+  assert.equal(f.rules.pickupCount("p1", rule.id), 1);
+  for (const n of [1, 3, 4, 5, 6])
+    assert.equal(f.rules.picked("p1", "github", `acme/app#${n}`), null);
+  // Without the limit the rule takes the ones it left out.
+  f.rules.update("p1", rule.id, ruleInput());
+  await monitor.run();
+  assert.equal(f.keys().length, 6);
+});
+
+test("a limit that leaves out every issue is no missing label", async (t) => {
+  // The label is unknown to the fake on purpose: the labelled issue proves it exists.
+  const f = await ruleMonitorFixture(t, {
+    issues: [issueBy(1, "outsider")],
+    githubLabels: [],
+  });
+  const rule = f.rules.create("p1", ruleInput({ authors: ["octocat"] }));
+  await f.monitor().run();
+  assert.equal(f.status(rule.id).error, null);
+  assert.ok(f.status(rule.id).checkedAt > 0);
+  assert.deepEqual(f.items(), []);
+  assert.deepEqual(f.notified, []);
+});
+
+test("an issue left out that is queued or started by hand leaves no pickup", async (t) => {
+  const f = await ruleMonitorFixture(t, { issues: [issueBy(1, "outsider")] });
+  addStart(f, "acme/app#1");
+  f.rules.create("p1", ruleInput({ authors: ["octocat"] }));
+  await f.monitor().run();
+  assert.equal(f.rules.picked("p1", "github", "acme/app#1"), null);
+});
+
+test("a limit set while the source is read applies to that read", async (t) => {
+  const f = await ruleMonitorFixture(t, {
+    issues: [issueBy(1, "outsider"), issueBy(2, "octocat")],
+  });
+  const rule = f.rules.create("p1", ruleInput());
+  const github = f.tickets.sources.github;
+  const list = github.list;
+  t.mock.method(github, "list", async (...args) => {
+    const read = await list.apply(github, args);
+    f.rules.update("p1", rule.id, ruleInput({ authors: ["octocat"] }));
+    return read;
+  });
+  await f.monitor().run();
+  assert.deepEqual(f.keys(), ["acme/app#2"]);
+});

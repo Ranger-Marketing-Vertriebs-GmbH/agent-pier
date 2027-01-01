@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { ruleInput } from "../../server/features/tickets/rule-input.js";
+import { authorAllowed } from "../../server/features/tickets/ticket.js";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 
 const base = (extra = {}) => ({
@@ -87,7 +88,7 @@ test("ruleInput never returns unknown top-level keys", () => {
         const out = ruleInput({ ...extra, ...base() });
         assert.ok(
           Object.keys(out).every((k) =>
-            ["source", "label", "kind", "paused", "options"].includes(k),
+            ["source", "label", "authors", "kind", "paused", "options"].includes(k),
           ),
         );
       } catch (error) {
@@ -95,4 +96,62 @@ test("ruleInput never returns unknown top-level keys", () => {
       }
     }),
   );
+});
+
+test("ruleInput takes GitHub logins and drops an empty limit", () => {
+  const authors = ["github-actions[bot]", "octocat", "dev_acme", "Copilot"];
+  assert.deepEqual(ruleInput(base({ authors })).authors, authors);
+  for (const none of [undefined, []])
+    assert.ok(!("authors" in ruleInput(base({ authors: none }))));
+  assert.ok(!("authors" in ruleInput(base({ source: "plane", authors: [] }))));
+});
+
+test("ruleInput refuses names that are no login, duplicates and too many", () => {
+  const refuses = (authors, extra) =>
+    assert.throws(() => ruleInput(base({ authors, ...extra })), {
+      message: serverMessages.tickets.invalidRuleAuthors,
+      status: 400,
+    });
+  for (const name of [
+    "",
+    " octocat",
+    "@octocat",
+    "-octocat",
+    "a b",
+    "a/b",
+    "octocat\n",
+    "[bot]",
+    "app[bot]x",
+    "app[BOT] ",
+    "x".repeat(40),
+    "ghost",
+    7,
+    null,
+  ])
+    refuses([name]);
+  for (const list of ["octocat", null, {}, 1]) refuses(list);
+  refuses(["octocat", "OctoCat"]);
+  const many = Array.from({ length: 21 }, (_, n) => `user${n}`);
+  refuses(many);
+  assert.equal(ruleInput(base({ authors: many.slice(0, 20) })).authors.length, 20);
+  assert.equal(ruleInput(base({ authors: ["x".repeat(39)] })).authors.length, 1);
+});
+
+test("ruleInput refuses a creator limit on a Plane rule", () => {
+  assert.throws(() => ruleInput(base({ source: "plane", authors: ["octocat"] })), {
+    message: serverMessages.tickets.ruleAuthorsGithubOnly,
+    status: 400,
+  });
+});
+
+test("authorAllowed ignores case and never passes an unknown creator", () => {
+  const bot = ["github-actions[bot]"];
+  assert.equal(authorAllowed(undefined, {}), true);
+  assert.equal(authorAllowed(bot, { author: "GitHub-Actions[bot]" }), true);
+  // Someone may register the name without the suffix.
+  assert.equal(authorAllowed(bot, { author: "github-actions" }), false);
+  for (const author of [undefined, null, "", "ghost", {}])
+    assert.equal(authorAllowed(bot, { author }), false);
+  assert.equal(authorAllowed(["ghost"], { author: "ghost" }), false);
+  assert.equal(authorAllowed(bot, undefined), false);
 });

@@ -16,6 +16,7 @@ import useResource from "../../lib/useResource.js";
 import { RowMenu, useRowMenu } from "../extensions/RowMenu.jsx";
 import LabelRuleDialog from "./LabelRuleDialog.jsx";
 import {
+  ruleAuthorsText,
   ruleBody,
   lockedText,
   ruleCappedText,
@@ -36,6 +37,7 @@ function RuleRow({ rule, pipelines, busy, locked, onEdit, onToggle, onDelete }) 
       sequenceCopy.pipeline);
   const error = rule.status?.error;
   const sub = [
+    ruleAuthorsText(rule),
     rule.kind === "pipeline" ? pipeline : sequenceCopy.session,
     rule.options?.allowMerge ? sequenceCopy.allowMerge : "",
     copy.picked(rule.picked || 0),
@@ -88,7 +90,8 @@ function RuleRow({ rule, pipelines, busy, locked, onEdit, onToggle, onDelete }) 
  * with its source, what it starts, its pickups and its error, and Add, Edit, Pause or
  * Resume and Delete. A rule queues every open ticket with its label once, the ones
  * labelled before it existed too. `written` is the topic's, so a change stays busy
- * until the pushed list shows it. A failed read (`loadError`) shows its error with
+ * until the pushed list shows it. `tickets` are the open ones the tab read; the dialog
+ * offers their creators. A failed read (`loadError`) shows its error with
  * `retry` in place of the list. A rule file the server cannot use (`view.locked`) shows
  * one error and the rules without Add, Edit, Pause or Delete.
  */
@@ -101,6 +104,7 @@ export default function TicketRules({
   sources,
   state,
   defaults,
+  tickets,
 }) {
   const rules = view?.rules || [];
   // The rule file is off and read-only on the server (rule-store.js): no changes.
@@ -172,6 +176,7 @@ export default function TicketRules({
           state={state}
           defaults={defaults}
           sources={sources}
+          tickets={tickets}
           close={() => setEditing(null)}
           onSaved={written}
         />

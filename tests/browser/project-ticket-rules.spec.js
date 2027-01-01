@@ -1,6 +1,6 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL as base } from "../helpers/browser.js";
-import { ticketsFixture } from "./tickets-fixture.js";
+import { ticket, ticketList, ticketsFixture } from "./tickets-fixture.js";
 
 // The "Label rules" section of the Tickets tab, in English.
 test.beforeEach(async ({ page }) => {
@@ -168,6 +168,7 @@ test("edit prefills label and session", async ({ page }) => {
       body: {
         source: "github",
         label: "agent-go",
+        authors: [],
         paused: false,
         kind: "session",
         allowMerge: true,
@@ -209,6 +210,7 @@ test("pause sends paused true and shows Paused", async ({ page, liveStub }) => {
     body: {
       source: "github",
       label: "agent",
+      authors: [],
       kind: "session",
       paused: true,
       allowMerge: false,
@@ -401,4 +403,93 @@ test("a rule file of a newer version shows one error and no changes", async ({
   await expect(rulesCard(page).getByText("agent · GitHub")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add label rule" })).toHaveCount(0);
   await expect(ruleMenu(page, "agent")).toHaveCount(0);
+});
+
+const withCreators = {
+  ...ticketList,
+  tickets: [
+    { ...ticket("github", "acme/app#7", "Fix the login", ["ui"]), author: "outsider" },
+    { ...ticket("github", "acme/app#8", "Add a test", ["ui"]), author: "Monalisa" },
+  ],
+};
+
+test("a rule can be limited to listed and typed accounts", async ({ page }) => {
+  const { ruleCalls } = await ticketsFixture(page, {
+    list: withCreators,
+    ruleAuthors: { authors: ["monalisa", "hubot"] },
+  });
+  await page.goto(base + "/projects/m1?tab=tickets");
+  await expect(page.getByText("acme/app#7 Fix the login")).toBeVisible();
+  await page.getByRole("button", { name: "Add label rule" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add label rule" });
+  const open = dialog.getByText(/^With nobody chosen, every issue with this label/);
+  await expect(open).toBeVisible();
+  const card = dialog.getByRole("group", { name: "Only issues by" });
+  const field = card.getByRole("combobox", { name: "Add GitHub account" });
+  await field.click();
+  await expect(card.getByRole("option")).toHaveText([
+    "github-actions[bot]",
+    "hubotIn the repository",
+    "monalisaIn the repository",
+    "outsiderHas an open issue",
+  ]);
+  await card.getByRole("option", { name: "github-actions[bot]" }).click();
+  await expect(open).toHaveCount(0);
+  // A name the list does not hold, with Enter; the form is not submitted.
+  await field.fill("@OctoCat");
+  await expect(card.getByRole("option", { name: "Add “OctoCat”" })).toBeVisible();
+  await field.press("Enter");
+  await expect(card.getByRole("button", { name: "Remove OctoCat" })).toBeVisible();
+  await field.fill("hubot");
+  await field.press("Enter");
+  await card.getByRole("button", { name: "Remove hubot" }).click();
+  await expect(card.getByRole("button", { name: "Remove hubot" })).toHaveCount(0);
+  await dialog.getByRole("textbox", { name: "Label" }).fill("agent");
+
+  // Text that was typed but not added is never dropped silently.
+  await field.fill("someone");
+  await dialog.getByRole("button", { name: "Save rule" }).click();
+  await expect(dialog.getByText(/^“someone” has not been added yet\./)).toBeVisible();
+  expect(ruleCalls).toHaveLength(0);
+  await field.fill("");
+  await dialog.getByRole("button", { name: "Save rule" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(ruleCalls[0].body.authors).toEqual(["github-actions[bot]", "OctoCat"]);
+});
+
+test("without GitHub's list the account field works by typing", async ({ page }) => {
+  await ticketsFixture(page, { ruleAuthors: { authors: [], code: "forbidden" } });
+  await page.goto(base + "/projects/m1?tab=tickets");
+  await page.getByRole("button", { name: "Add label rule" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add label rule" });
+  await expect(
+    dialog.getByText(/^The list of accounts could not be loaded from GitHub\./),
+  ).toBeVisible();
+  const field = dialog.getByRole("combobox", { name: "Add GitHub account" });
+  await field.fill("octocat");
+  await field.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Remove octocat" })).toBeVisible();
+});
+
+test("a limited rule shows and edits its accounts; Plane has no such field", async ({
+  page,
+}) => {
+  const limited = rule("r1", "agent", { authors: ["github-actions[bot]", "octocat"] });
+  const { ruleCalls } = await ticketsFixture(page, { rules: { rules: [limited] } });
+  await page.goto(base + "/projects/m1?tab=tickets");
+  await expect(
+    rulesCard(page).getByText(
+      "Only issues by github-actions[bot], octocat · Session · 0 tickets picked up",
+    ),
+  ).toBeVisible();
+  await ruleMenu(page, "agent").click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit label rule" });
+  await dialog.getByRole("button", { name: "Remove octocat" }).click();
+  await dialog.getByRole("radio", { name: "Plane" }).check();
+  await expect(dialog.getByText("Only issues by", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("radio", { name: "GitHub" }).check();
+  await dialog.getByRole("button", { name: "Save rule" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(ruleCalls[0].body.authors).toEqual(["github-actions[bot]"]);
 });

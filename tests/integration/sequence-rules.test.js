@@ -441,3 +441,62 @@ test("sequence add of a ticket the tracker does not know is a 404", async (t) =>
   });
   assert.equal(f.items().length, 0);
 });
+
+const byAuthor = (n, author) => ({ ...labelled(n), author });
+
+test("a limit set while the append waits for the lock applies", async (t) => {
+  const { f, rules, append } = await setup(t);
+  f.append(["acme/app#1"]);
+  parkHead(f);
+  const rule = rules.create("p1", ruleInput());
+  const release = holdLock(f);
+  const pending = append(rule.id, [byAuthor(5, "outsider"), byAuthor(6, "octocat")]);
+  rules.update("p1", rule.id, ruleInput({ authors: ["octocat"] }));
+  release();
+  assert.deepEqual(await pending, { added: ["acme/app#6"], full: false });
+  assert.equal(rules.picked("p1", "github", "acme/app#5"), null);
+  await settled(f);
+});
+
+test("a ticket whose creator no longer passes at the start is parked, not launched", async (t) => {
+  for (const author of ["outsider", undefined]) {
+    const { f, rules, service, append } = await setup(t);
+    const rule = rules.create("p1", ruleInput({ authors: ["octocat"] }));
+    // The tracker names another creator by the time the ticket starts.
+    f.tickets.sources.github.get = async () => byAuthor(5, author);
+    await append(rule.id, [byAuthor(5, "octocat")]);
+    await settled(f);
+    const [item] = f.items();
+    assert.equal(item.state, "needs-owner");
+    assert.equal(item.needsOwner.reason, "authorNotAllowed");
+    assert.equal(f.launched.length, 0);
+    // Retry reads and checks the ticket again.
+    f.tickets.sources.github.get = async () => byAuthor(5, "OctoCat");
+    await service.retry("p1", item.id);
+    await settled(f);
+    assert.equal(f.launched.length, 1);
+  }
+});
+
+test("a start resumed after a restart checks the creator before it queues the run", async (t) => {
+  const { f, rules, append } = await setup(t);
+  f.append(["acme/app#1"]);
+  parkHead(f);
+  const rule = rules.create(
+    "p1",
+    ruleInput({
+      authors: ["octocat"],
+      kind: "pipeline",
+      options: { allowMerge: false, pipeline: { pipelineId: "pl1" } },
+    }),
+  );
+  await append(rule.id, [byAuthor(5, "octocat")]);
+  await settled(f);
+  const [head, item] = f.items();
+  f.store.remove("p1", head.id);
+  // The restart came after the run id was reserved and before the run was queued.
+  f.store.patch("p1", item.id, { state: "running", starting: true, runId: "r1" });
+  f.tickets.sources.github.get = async () => byAuthor(5, "outsider");
+  await f.engine.advance("p1");
+  assert.equal(f.items()[0].needsOwner.reason, "authorNotAllowed");
+});

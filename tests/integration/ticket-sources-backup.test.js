@@ -116,6 +116,7 @@ test("a project mapping moves ticket links and starts to the new project id", as
 const RULE = {
   source: "github",
   label: "agent",
+  authors: ["github-actions[bot]"],
   kind: "session",
   allowMerge: false,
   session: { tool: "claude" },
@@ -172,6 +173,7 @@ for (const encrypted of [false, true])
     const [back] = restored.rules("p1");
     assert.equal(back.id, rule.id);
     assert.equal(back.label, "agent");
+    assert.deepEqual(back.authors, ["github-actions[bot]"]);
     assert.deepEqual(back.options, rule.options);
     assert.deepEqual(back.status, RESET);
     assert.equal(restored.picked("p1", "github", "acme/app#7").ruleId, rule.id);
@@ -213,6 +215,7 @@ test("a restore with a project mapping moves rules and pickups to the new projec
   const [moved] = restored.rules(newId);
   assert.equal(moved.id, rule.id);
   assert.equal(moved.projectId, newId);
+  assert.deepEqual(moved.authors, ["github-actions[bot]"]);
   assert.deepEqual(moved.status, RESET);
   assert.equal(restored.picked(newId, "github", "acme/app#7").ruleId, rule.id);
   assert.equal(restored.picked(scope.id, "github", "acme/app#7"), null);
@@ -229,7 +232,7 @@ test("a restored rule file of a newer version stays untouched and loads read-onl
   seedRule(dataDir, "p1");
   const file = path.join(dataDir, "ticket-rules.json");
   const saved = JSON.parse(await fs.readFile(file, "utf8"));
-  const content = JSON.stringify({ ...saved, version: 2 });
+  const content = JSON.stringify({ ...saved, version: 3 });
   await fs.writeFile(file, content);
   const backup = await new Backup({ dataDir }).create();
   await new Restore({ dataDir }).apply({ archive: backup.file, targetDataDir: target });
@@ -239,6 +242,6 @@ test("a restored rule file of a newer version stays untouched and loads read-onl
     JSON.parse(content),
   );
   const restored = new TicketRuleStore({ dataDir: target, log: () => {} });
-  assert.deepEqual(restored.locked, { code: "unsupportedVersion", version: 2 });
+  assert.deepEqual(restored.locked, { code: "unsupportedVersion", version: 3 });
   assert.deepEqual(restored.allRules(), []);
 });

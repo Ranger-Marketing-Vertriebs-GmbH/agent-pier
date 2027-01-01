@@ -420,6 +420,7 @@ A ticket waits for you (**Needs you**) with one of these reasons:
 | GitHub access is missing or was refused. (`githubRequired`)                                        | The project's GitHub host has no token profile, or GitHub answered 401 or 403 (not a rate limit). A running or waiting-for-merge ticket parks only after 30 minutes of this, like `forgeUnreachable`.                                                                    |
 | The ticket source is no longer connected. (`sourceUnavailable`)                                    | The ticket's GitHub or Plane source was disconnected.                                                                                                                                                                                                                    |
 | The ticket could not be found. (`ticketUnavailable`)                                               | The tracker no longer has the ticket.                                                                                                                                                                                                                                    |
+| The issue is not by an account the label rule was limited to. (`authorNotAllowed`)                 | The ticket came from a rule with **Only issues by**, and its issue now has another or no known creator. See [How a rule picks tickets](#how-a-rule-picks-tickets).                                                                                                       |
 | The ticket could not be started. (`startFailed`)                                                   | The worktree, the session or the run could not be created (for example no remote default branch, or a folder that exists).                                                                                                                                               |
 | AgentPier restarted while starting this ticket. (`startInterrupted`)                               | A restart cut a start off before AgentPier knew its session or run, and no session of the ticket runs in its worktree. AgentPier never launches a second one on its own.                                                                                                 |
 | The task did not reach the session. (`taskNotDelivered`)                                           | The session started but did not take its task; AgentPier stops it.                                                                                                                                                                                                       |
@@ -526,6 +527,10 @@ sequence where it stopped:
 ### GitHub permissions
 
 Sequences use the token profile of the project's GitHub host, as the Tickets tab does.
+The accounts **Only issues by** offers come from `GET /repos/{owner}/{repo}/assignees`.
+GitHub lists it under **Issues: read** and **Pull requests: read**, so a token that
+lists tickets can read it too.
+
 Besides **Issues: read and write** for the ticket and its write-back, a fine-grained
 token needs:
 
@@ -579,7 +584,11 @@ Anyone who can set a rule's label can start work on your host: a session or pipe
 run on their ticket text. That includes outside users, for example through a GitHub
 issue template or form that applies labels (`labels:`) or a bot that labels new
 tickets, so use a label that only trusted people can set. AgentPier treats the ticket
-text as untrusted and a rule adds no privilege, but combining such a label with
+text as untrusted and a rule adds no privilege. On GitHub, limit the rule with **Only
+issues by**: then a label set by mistake on someone else's issue starts nothing. The
+limit is about who created the issue, not who wrote every word of it: people with write
+access to the repository can edit an issue's text until it starts, and a workflow that
+copies outside text into an issue makes `github-actions[bot]` its creator. Combining such a label with
 **Allow merge** means outside input can end up merged. The rule dialog warns while
 **Allow merge** is on.
 
@@ -593,12 +602,19 @@ project is open), opens a dialog with:
 - **Source**: **GitHub** or **Plane**, a choice only while both are connected.
 - **Label**: the label's name, up to 50 characters, without commas or control
   characters. The match ignores case and surrounding spaces.
+- **Only issues by** (GitHub only): the accounts whose issues the rule takes, up to 20.
+  With nobody chosen it takes everyone's, and the dialog says so. The list offers
+  `github-actions[bot]`, the people who can be assigned issues in the repository (the
+  first 300 GitHub names) and the creators of the open issues the Tickets tab read; the
+  row says which of the two a person is. Any other name can be typed, also when GitHub
+  does not hand out its list. Plane rules have no such field, and the server refuses
+  one for them.
 - **Run as**, **Repair session** and **Allow merge** (off by default), as in the
   [sequence dialog](#starting-a-sequence): every ticket the rule picks up runs with
   these settings.
 - **Paused**: a paused rule picks up nothing until you resume it.
 
-Each row shows the label and source, what the tickets run as, **Allow merge** when it
+Each row shows the label and source, the accounts the rule is limited to, what the tickets run as, **Allow merge** when it
 is on, how many tickets the rule picked up, and its state: **Active**, **Paused** or
 **Error**. A paused rule shows **Paused** even when its last pass failed; the error
 text stays in the row until the next successful pass. The row's ⋯ menu offers **Edit**,
@@ -639,6 +655,24 @@ not an error and sends no notification.
 The queue holds at most 200 tickets that are not done. When a rule finds more new
 tickets than there is room for, it appends what fits and shows **The queue is full**;
 the next pass after room is free picks up the rest.
+
+A rule with **Only issues by** takes an issue only when its creator is one of these
+accounts; case does not matter. An issue whose creator GitHub does not name, or names as
+`ghost` (a deleted account), never passes. An issue that is left out is not recorded as
+picked up, so the rule takes it once you add its creator or remove the limit. It is no
+error either: the label exists, and the rule stays **Active**. The limit that counts is
+the one saved when the tickets are queued, also when you edit the rule during a pass.
+Each rule has its own limit, so an issue that carries the label of another, open rule is
+still picked up by that one. Tickets you start yourself are not affected.
+
+The queued ticket keeps the limit it was picked up with. AgentPier checks the creator
+again each time it reads the ticket for a task (at the start, at a start resumed after a
+restart and for a repair session) and otherwise parks it (`authorNotAllowed`). An issue
+transferred to another repository is not followed there, but the project's remote or the
+repository behind it can change while a ticket waits. Editing or deleting the rule does
+not change tickets already in the queue; remove them there. The comparison goes by name:
+when an account is renamed or deleted, take its old name out of the rule, since someone
+else may register it.
 
 ### Dedupe
 
@@ -713,12 +747,18 @@ host's queue; the first pass on the restored host queues them again if they are 
 open and carry the label. A ticket that already ran stays skipped through its start
 record, and a finished one is closed in the tracker, which a rule never picks up.
 
+A file with at least one rule limited by **Only issues by** is saved as version 2. An
+AgentPier that does not know the limit then turns the label rules off, as described
+next, instead of starting everyone's issues; it does not check the creator of tickets
+that were already queued again. Without such a rule the file stays version 1 and works
+with older versions.
+
 A `ticket-rules.json` written by a newer AgentPier version (after a downgrade, or a
 restore of a newer backup), or one that cannot be read, never stops the server. The
 rules are then off and read-only: no pass runs, every change is refused
 (`TICKET_RULES_LOCKED`, 409), the file stays as it is, and the **Label rules** section
 shows the reason without **Add**, **Edit**, **Pause** or **Delete**. The server logs
-one line, such as `AgentPier ticket-rules: unsupported version=2, rules disabled`.
+one line, such as `AgentPier ticket-rules: unsupported version=3, rules disabled`.
 Running the newer version again, or making the file readable and restarting, turns the
 rules back on with their pickups.
 
@@ -729,6 +769,9 @@ carries `GET /api/tickets/projects/:projectId/rules` and is signalled on every s
 change of a rule, its status or its pickups. The browser never polls the rules; the
 server polls the trackers. The routes are `GET` and `POST
 /api/tickets/projects/:projectId/rules`, `PUT …/rules/:ruleId` (a full replace,
-`paused` included) and `DELETE …/rules/:ruleId`; all are owner-only. A rule needs its
+`paused` included; only a left-out `authors` keeps the saved limit, an empty list
+removes it) and `DELETE …/rules/:ruleId`. `GET
+/api/tickets/projects/:projectId/rule-authors` reads GitHub for the accounts the dialog
+offers when it opens, or answers the failure's `code`. All are owner-only. A rule needs its
 source connected and a GitHub token profile for the project's host
 (`ruleGithubRequired` otherwise); a change of `paused` alone needs neither. See [Architecture](architecture.md#live-channel).

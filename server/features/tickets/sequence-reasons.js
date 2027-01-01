@@ -4,6 +4,8 @@ export const PARK_REASONS = Object.freeze([
   "githubRequired",
   "sourceUnavailable",
   "ticketUnavailable",
+  // The issue's creator is not one the label rule was limited to.
+  "authorNotAllowed",
   "startFailed",
   "startInterrupted",
   "taskNotDelivered",

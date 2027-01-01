@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  authorCandidate,
+  authorCandidates,
   lockedText,
+  ruleAuthorsText,
   ruleBody,
   ruleCappedText,
   ruleErrorText,
@@ -62,6 +65,7 @@ test("ruleBody flips paused only", () => {
   assert.deepEqual(body, {
     source: "github",
     label: "agent",
+    authors: [],
     kind: "session",
     paused: true,
     allowMerge: false,
@@ -109,4 +113,58 @@ test("a locked rule file reads as a newer version or an unreadable file", () => 
   assert.equal(lockedText({ code: "unreadable" }), de.ticketRulesCopy.locked.unreadable);
   assert.ok(en.ticketRulesCopy.locked.newerVersion);
   assert.ok(en.ticketRulesCopy.locked.unreadable);
+});
+
+test("ruleBody keeps the accounts of a GitHub rule and sends none for Plane", () => {
+  const limited = { ...rule, authors: ["octocat"] };
+  assert.deepEqual(ruleBody(limited, { paused: true }).authors, ["octocat"]);
+  assert.deepEqual(ruleInput(ruleBody(limited)).authors, ["octocat"]);
+  assert.equal("authors" in ruleBody({ ...rule, source: "plane" }), false);
+});
+
+test("ruleAuthorsText names up to three accounts", () => {
+  assert.equal(ruleAuthorsText(rule), "");
+  assert.equal(
+    ruleAuthorsText({ ...rule, authors: ["a", "b", "c"] }),
+    "Nur Issues von a, b, c",
+  );
+  assert.equal(
+    ruleAuthorsText({ ...rule, authors: ["a", "b", "c", "d", "e"] }),
+    "Nur Issues von a, b, c und 2 weiteren",
+  );
+  assert.equal(
+    de.ticketRulesCopy.onlyBy("a, b, c", 1),
+    "Nur Issues von a, b, c und 1 weiterem",
+  );
+  assert.equal(en.ticketRulesCopy.onlyBy("a", 0), "Only issues by a");
+});
+
+test("authorCandidates lists the bot, the people and the issue creators once each", () => {
+  const groups = { repository: "repo", issue: "issue" };
+  const github = (author) => ({ source: "github", author });
+  assert.deepEqual(
+    authorCandidates(
+      ["zoe", "Adam", "not a login"],
+      [
+        github("ADAM"),
+        github("outsider"),
+        github("outsider"),
+        github("github-actions[bot]"),
+        github(undefined),
+        { source: "plane", author: "planer" },
+      ],
+      groups,
+    ),
+    [
+      { id: "github-actions[bot]", name: "github-actions[bot]" },
+      { id: "adam", name: "Adam", group: "repo" },
+      { id: "zoe", name: "zoe", group: "repo" },
+      { id: "outsider", name: "outsider", group: "issue" },
+    ],
+  );
+  // The bot is offered even when neither list could be read.
+  assert.equal(authorCandidates(undefined, undefined, groups).length, 1);
+  assert.deepEqual(authorCandidate("@OctoCat"), { id: "octocat", name: "OctoCat" });
+  assert.equal(authorCandidate("two words"), null);
+  assert.equal(authorCandidate(""), null);
 });

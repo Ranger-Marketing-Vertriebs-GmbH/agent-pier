@@ -1,4 +1,4 @@
-import { cleanTicket, httpUrl, labelKey } from "../ticket.js";
+import { cleanTicket, githubLogin, httpUrl, labelKey } from "../ticket.js";
 import { requestJson, TicketSourceError } from "../http-json.js";
 
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -60,6 +60,7 @@ function toTicket(access, issue) {
     ),
     state: issue.state === "closed" ? "closed" : "open",
     updatedAt: issue.updated_at,
+    author: issue.user?.login,
   });
 }
 
@@ -134,6 +135,23 @@ export const githubSource = {
       if (error?.code === "notFound") return false;
       throw error;
     }
+  },
+  /** The logins GitHub offers as assignees of the repository, the first 300. */
+  async assignees(access, { signal } = {}) {
+    const logins = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const query = `per_page=${PAGE_SIZE}&page=${page}`;
+      const { data } = await call(access, `${repoPath(access)}/assignees?${query}`, {
+        signal,
+      });
+      if (!Array.isArray(data)) throw new TicketSourceError("invalidResponse");
+      for (const user of data) {
+        const login = githubLogin(user?.login);
+        if (login) logins.push(login);
+      }
+      if (data.length < PAGE_SIZE) break;
+    }
+    return logins;
   },
   async get(access, key, { signal } = {}) {
     const match = /^([^/#]+)\/([^/#]+)#([1-9]\d{0,8})$/.exec(String(key ?? ""));

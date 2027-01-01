@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { writePrivate, readJSON, problem } from "../../lib/storage.js";
-import { TICKET_SOURCE_IDS } from "./ticket.js";
+import { TICKET_SOURCE_IDS, ruleAuthors } from "./ticket.js";
 
 const copy = serverMessages.tickets;
 export const SEQUENCE_STATES = [
@@ -43,8 +43,12 @@ function origin(value) {
     typeof value.ruleId === "string" &&
     value.ruleId &&
     value.ruleId.length <= 200
-  )
-    return { kind: "rule", ruleId: value.ruleId };
+  ) {
+    // The accounts the rule was limited to at the pickup; a damaged limit drops the item.
+    const authors = ruleAuthors(value.authors);
+    if (authors === null) return null;
+    return { kind: "rule", ruleId: value.ruleId, ...(authors ? { authors } : {}) };
+  }
   return null;
 }
 function options(value) {

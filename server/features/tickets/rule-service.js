@@ -25,6 +25,7 @@ function publicRule(rule, picked) {
     id: rule.id,
     source: rule.source,
     label: rule.label,
+    ...(rule.authors ? { authors: rule.authors } : {}),
     kind: rule.kind,
     options: rule.options,
     paused: rule.paused,
@@ -57,6 +58,22 @@ export class TicketRuleService {
     return this.rules.locked ? { rules, locked: this.rules.locked } : { rules };
   }
 
+  /**
+   * The accounts the dialog offers for "Only issues by": the repository's assignable
+   * people, or none with the failure's `code`. The owner can type any name either way.
+   */
+  async authorChoices(projectId) {
+    const project = this.tickets.resolveProject(projectId);
+    const { github } = await this.tickets.accesses(project);
+    if (!github) return { authors: [], code: "notConnected" };
+    try {
+      return { authors: await this.tickets.sources.github.assignees(github) };
+    } catch (error) {
+      if (!(error instanceof TicketSourceError)) throw error;
+      return { authors: [], code: error.code };
+    }
+  }
+
   /** A rule needs its source and GitHub, which its sequence opens pull requests on. */
   async connected(projectId, checked) {
     const project = this.tickets.resolveProject(projectId);
@@ -78,13 +95,23 @@ export class TicketRuleService {
   /**
    * A full replace, `paused` included: Pause and Resume send the saved rule. A change of
    * `paused` alone needs no connected source, so a failing rule can still be paused.
+   * Only `authors` may be left out: a page loaded before the field existed sends none,
+   * and must not open a limited rule to everyone. An empty list removes the limit.
    */
   async update(projectId, ruleId, input) {
     this.rules.refuseLocked();
     const checked = ruleInput(input);
     const saved = this.rules.rule(projectId, ruleId);
+    if (input.authors === undefined && saved?.authors && checked.source === "github")
+      checked.authors = saved.authors;
     const same = (rule) =>
-      canonical([rule.source, labelKey(rule.label), rule.kind, rule.options]);
+      canonical([
+        rule.source,
+        labelKey(rule.label),
+        rule.authors ?? [],
+        rule.kind,
+        rule.options,
+      ]);
     if (saved && same(saved) === same(checked)) {
       const made = this.rules.update(projectId, ruleId, checked);
       if (!made.paused) this.monitor?.request();

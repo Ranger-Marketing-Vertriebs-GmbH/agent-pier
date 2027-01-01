@@ -7,15 +7,18 @@ import Segment from "../../components/Segment.jsx";
 import api from "../../lib/api.js";
 import { labelRuleDialogCopy as copy } from "../../lib/i18n/messages/ticket-rules.js";
 import { projectTicketsCopy } from "../../lib/i18n/messages/tickets.js";
+import LabelRuleAuthors from "./LabelRuleAuthors.jsx";
 import SequenceOptionsFields, { useSequenceOptions } from "./SequenceOptionsFields.jsx";
-import { rulesPath } from "./ticket-rules.js";
+import { authorCandidate, rulesPath } from "./ticket-rules.js";
 import "./project-tickets.css";
 
 /**
  * Adds a label rule to `projectId`, or edits `rule`: the source (a choice only while
- * both are connected), the label (case and outer spaces ignored), the options every
+ * both are connected), the label (case and outer spaces ignored), the accounts whose
+ * issues it takes (GitHub only, nobody chosen means everyone), the options every
  * picked-up ticket runs with ("Allow merge" off by default, with a warning while on)
- * and Paused. `onSaved` awaits the pushed change.
+ * and Paused. `tickets` are the open ones the Tickets tab read. `onSaved` awaits the
+ * pushed change.
  */
 export default function LabelRuleDialog({
   projectId,
@@ -23,6 +26,7 @@ export default function LabelRuleDialog({
   state,
   defaults,
   sources,
+  tickets,
   close,
   onSaved,
 }) {
@@ -32,6 +36,9 @@ export default function LabelRuleDialog({
     rule?.source || (sources.github ? "github" : "plane"),
   );
   const [label, setLabel] = useState(rule?.label || "");
+  const [authors, setAuthors] = useState(rule?.authors || []);
+  // Typed into the account field but not added: saving would silently drop the name.
+  const [typed, setTyped] = useState("");
   const [paused, setPaused] = useState(rule?.paused === true);
   const [initial] = useState(() =>
     rule ? { kind: rule.kind, options: rule.options } : undefined,
@@ -48,7 +55,19 @@ export default function LabelRuleDialog({
         button={copy.save}
         disabled={!ready || !label.trim()}
         submit={async () => {
-          const body = { source, label: label.trim(), paused, ...options };
+          const github = source === "github";
+          const text = typed.trim();
+          const known = authors.some(
+            (login) => login.toLowerCase() === authorCandidate(text)?.id,
+          );
+          if (github && text && !known) throw new Error(copy.authorPending(text));
+          const body = {
+            source,
+            label: label.trim(),
+            ...(github ? { authors } : {}),
+            paused,
+            ...options,
+          };
           if (rule) await api(rulesPath(projectId, rule.id), "PUT", body);
           else await api(rulesPath(projectId), "POST", body);
           await onSaved?.();
@@ -87,6 +106,15 @@ export default function LabelRuleDialog({
             {copy.labelHint}
           </small>
         </div>
+        {source === "github" && (
+          <LabelRuleAuthors
+            projectId={projectId}
+            authors={authors}
+            onChange={setAuthors}
+            onTyped={setTyped}
+            tickets={tickets}
+          />
+        )}
         <SequenceOptionsFields {...fieldProps} mergeWarning={copy.allowMergeWarning} />
         <ListCard label={copy.paused}>
           <ToggleRow

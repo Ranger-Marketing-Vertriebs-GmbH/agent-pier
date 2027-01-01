@@ -25,8 +25,8 @@ const ruleBody = (extra = {}) => ({
  * The application with a GitHub-linked project whose ticket reads go to a fake GitHub.
  * Rule polling is off: the owner routes are under test, not the monitor.
  */
-async function ruleApp(t) {
-  const github = await fakeGithub(t, { issues: [githubIssue(12)] });
+async function ruleApp(t, fake = {}) {
+  const github = await fakeGithub(t, { issues: [githubIssue(12)], ...fake });
   const f = await applicationFixture(t, {
     ticketFetch: github.fetchImpl,
     ticketSequences: { intervalMs: 0 },
@@ -184,6 +184,7 @@ test("a member gets 403", async (t) => {
     ["POST", rules, ruleBody({ label: "other" })],
     ["PUT", `${rules}/${ruleId}`, ruleBody({ paused: true })],
     ["DELETE", `${rules}/${ruleId}`],
+    ["GET", rules.replace(/rules$/, "rule-authors")],
   ]) {
     const response = await f.request(endpoint, { method, headers, body: payload });
     // Owner routes answer users like unknown routes (route-access.js).
@@ -210,14 +211,14 @@ test("a rule file of a newer version keeps the server up with the rules read-onl
   const { body } = await call(rules, { method: "POST", body: ruleBody() });
   const file = path.join(f.dataDir, "ticket-rules.json");
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-  const content = JSON.stringify({ ...saved, version: 2 });
+  const content = JSON.stringify({ ...saved, version: 3 });
   fs.writeFileSync(file, content);
   await f.restart();
   const read = await call(rules);
   assert.equal(read.status, 200);
   assert.deepEqual(read.body, {
     rules: [],
-    locked: { code: "unsupportedVersion", version: 2 },
+    locked: { code: "unsupportedVersion", version: 3 },
   });
   for (const [path_, method, body_] of [
     [rules, "POST", ruleBody({ label: "other" })],
@@ -230,4 +231,50 @@ test("a rule file of a newer version keeps the server up with the rules read-onl
     assert.equal(refused.body.error, copy.rulesLocked);
   }
   assert.equal(fs.readFileSync(file, "utf8"), content);
+});
+
+test("a rule keeps its creator limit through edits, pause and a restart", async (t) => {
+  const { f, call, rules } = await ruleApp(t);
+  const authors = ["github-actions[bot]", "octocat"];
+  const created = await call(rules, { method: "POST", body: ruleBody({ authors }) });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.rule.authors, authors);
+  const one = `${rules}/${created.body.rule.id}`;
+  // A page from before the update knows no `authors`: its edit never lifts the limit.
+  const old = await call(one, { method: "PUT", body: ruleBody({ paused: true }) });
+  assert.deepEqual(old.body.rule.authors, authors);
+  assert.equal(old.body.rule.paused, true);
+  await f.restart();
+  assert.deepEqual((await call(rules)).body.rules[0].authors, authors);
+  const open = await call(one, { method: "PUT", body: ruleBody({ authors: [] }) });
+  assert.equal("authors" in open.body.rule, false);
+});
+
+test("a bad creator limit is refused with 400 and the reason", async (t) => {
+  const { call, rules } = await ruleApp(t);
+  const post = (extra) => call(rules, { method: "POST", body: ruleBody(extra) });
+  for (const authors of [["a b"], ["octocat", "OCTOCAT"], "octocat"]) {
+    const refused = await post({ authors });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error, copy.invalidRuleAuthors);
+  }
+  const plane = await post({ source: "plane", authors: ["octocat"] });
+  assert.equal(plane.status, 400);
+  assert.equal(plane.body.error, copy.ruleAuthorsGithubOnly);
+});
+
+test("rule-authors lists assignable people, at most three pages", async (t) => {
+  const assignees = Array.from({ length: 350 }, (_, n) => `user${n}`);
+  const { call, rules } = await ruleApp(t, { assignees });
+  const read = await call(rules.replace(/rules$/, "rule-authors"));
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body, { authors: assignees.slice(0, 300) });
+});
+
+test("rule-authors answers a code when GitHub refuses the list", async (t) => {
+  const failures = { "GET /repos/acme/app/assignees": 403 };
+  const { call, rules } = await ruleApp(t, { failures });
+  const read = await call(rules.replace(/rules$/, "rule-authors"));
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body, { authors: [], code: "forbidden" });
 });

@@ -14,6 +14,8 @@ export const ticketQueueCopy = {
     githubRequired: "Der GitHub-Zugang fehlt oder wurde abgelehnt.",
     sourceUnavailable: "Die Ticketquelle ist nicht mehr verbunden.",
     ticketUnavailable: "Das Ticket wurde nicht gefunden.",
+    authorNotAllowed:
+      "Das Issue stammt nicht von einem Konto, auf das die Label-Regel beschränkt war.",
     startFailed: "Das Ticket konnte nicht gestartet werden.",
     startInterrupted: "AgentPier wurde neu gestartet, während dieses Ticket startete.",
     taskNotDelivered: "Die Aufgabe hat die Session nicht erreicht.",

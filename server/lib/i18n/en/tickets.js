@@ -28,6 +28,9 @@ export const tickets = Object.freeze({
   invalidRule: "The label rule is invalid.",
   invalidRuleLabel:
     "The label needs 1 to 50 characters, without commas or control characters.",
+  invalidRuleAuthors:
+    "“Only issues by” takes at most 20 different GitHub names, for example octocat or github-actions[bot].",
+  ruleAuthorsGithubOnly: "“Only issues by” is available for GitHub only.",
   ruleNotFound: "The label rule was not found.",
   tooManyRules: "This project already has 20 label rules.",
   ruleExists: "A rule for this source and label already exists.",

@@ -6,6 +6,42 @@ export const labelKey = (name) =>
     .trim()
     .toLowerCase();
 
+// A GitHub login (letters, digits, hyphens; underscores in managed accounts) or an app's,
+// which ends in "[bot]".
+const LOGIN = /^[a-z0-9][a-z0-9_-]{0,38}(?:\[bot\])?$/i;
+export const MAX_RULE_AUTHORS = 20;
+
+/** The one spelling every login comparison uses. */
+const loginKey = (login) => login.toLowerCase();
+
+/**
+ * A GitHub login, or null. "ghost" is the account GitHub shows in place of every deleted
+ * one, so it names nobody.
+ */
+export function githubLogin(value) {
+  if (typeof value !== "string" || !LOGIN.test(value)) return null;
+  return loginKey(value) === "ghost" ? null : value;
+}
+
+/**
+ * The accounts a label rule is limited to: undefined when it has no limit (absent or
+ * empty), null when the value is not a list of up to MAX_RULE_AUTHORS distinct logins.
+ */
+export function ruleAuthors(value) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_RULE_AUTHORS) return null;
+  if (!value.length) return undefined;
+  if (value.some((login) => !githubLogin(login))) return null;
+  return new Set(value.map(loginKey)).size === value.length ? [...value] : null;
+}
+
+/** Whether a rule limited to `authors` takes the ticket; an unknown creator never passes. */
+export function authorAllowed(authors, ticket) {
+  if (authors === undefined) return true;
+  const author = githubLogin(ticket?.author);
+  return !!author && authors.some((login) => loginKey(login) === loginKey(author));
+}
+
 export const BODY_LIMIT = 16000;
 const TITLE_LIMIT = 500;
 const LABEL_LIMIT = 100;
@@ -98,6 +134,9 @@ export function cleanTicket(raw = {}) {
   // states may share a name.
   const stateId = text(typeof raw.stateId === "string" ? raw.stateId : "").trim();
   if (stateId) ticket.stateId = stateId.slice(0, 100);
+  // Who created it (GitHub only); absent when the tracker names nobody.
+  const author = githubLogin(raw.author);
+  if (author) ticket.author = author;
   if (truncated) ticket.truncated = true;
   return ticket;
 }
