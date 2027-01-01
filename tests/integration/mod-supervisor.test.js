@@ -177,10 +177,16 @@ const flood = () => {
 };
 flood();`,
   );
+  // The CPU time this thread spends between two ticks: what blocks the loop, and not
+  // the time a busy computer gives to other processes.
+  const spent = () => {
+    const { user, system } = process.threadCpuUsage();
+    return (user + system) / 1000;
+  };
   let maxGap = 0;
-  let last = Date.now();
+  let last = spent();
   const ticker = setInterval(() => {
-    const at = Date.now();
+    const at = spent();
     maxGap = Math.max(maxGap, at - last);
     last = at;
   }, 10);

@@ -72,13 +72,14 @@ for (const tool of ["codex", "opencode"])
   test(`${tool}: the first chat message waits until a starting CLI shows its prompt`, async (t) => {
     // Regression: a message sent while the TUI was still loading was pasted into
     // a screen that dropped it, then left "Delivery uncertain".
-    const x = await fixture(t, tool, null, { startupDelayMs: 1500 });
+    const x = await fixture(t, tool, null, { starting: true });
     x.f.application.chatDelivery.retryMs = 50;
     const input = x.body("First message after start");
     const first = await x.post(input);
     assert.equal(first.status, "pending");
     assert.equal(first.waiting, "starting");
     assert.deepEqual(await x.recorder.readBytes(), Buffer.alloc(0));
+    await x.recorder.finishStartup();
     let result;
     for (let attempt = 0; attempt < 200; attempt++) {
       result = await x.post(input);
