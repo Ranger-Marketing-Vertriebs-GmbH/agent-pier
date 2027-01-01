@@ -356,13 +356,23 @@ test("a session launched with AgentPier's inline configuration runs its model", 
   assert.equal(ends.length, 1);
 });
 
-/** An app whose OpenCode sessions run the scripted model; `userConfig` is the account's. */
-async function relayApp(t, opencode, userConfig, { theme } = {}) {
+/**
+ * An app whose OpenCode sessions run the scripted model; `userConfig` is the account's.
+ * With `slowStart` a plugin of the account takes 3 s to load, and the terminal UI starts
+ * 1 s late: in between, unless the launch waits for the server's plugins.
+ */
+async function relayApp(t, opencode, userConfig, { theme, slowStart } = {}) {
   const f = await applicationFixture(t);
   const app = f.application;
+  let bin = opencode.bin;
+  if (slowStart) {
+    bin = path.join(f.root, "opencode");
+    const script = `#!/bin/sh\n[ "$1" = --server ] && sleep 1\nexec '${opencode.bin}' "$@"\n`;
+    fs.writeFileSync(bin, script, { mode: 0o700 });
+  }
   const command = app.accounts.command.bind(app.accounts);
   app.accounts.command = async (id, _binaries, login, mode, options) => {
-    const launch = await command(id, { opencode: opencode.bin }, login, mode, {
+    const launch = await command(id, { opencode: bin }, login, mode, {
       ...options,
       cliVersion: opencode.version,
     });
@@ -372,11 +382,18 @@ async function relayApp(t, opencode, userConfig, { theme } = {}) {
     launch.env.OPENCODE_DISABLE_MODELS_FETCH = "true";
     if (theme)
       launch.env.OPENCODE_CLI_CONFIG_CONTENT = JSON.stringify({ theme: { name: theme } });
+    assert.ok(launch.env.XDG_CONFIG_HOME.startsWith(f.dataDir));
+    const folder = path.join(launch.env.XDG_CONFIG_HOME, "opencode");
     if (userConfig) {
-      assert.ok(launch.env.XDG_CONFIG_HOME.startsWith(f.dataDir));
-      const folder = path.join(launch.env.XDG_CONFIG_HOME, "opencode");
       fs.mkdirSync(folder, { recursive: true });
       fs.writeFileSync(path.join(folder, "opencode.json"), JSON.stringify(userConfig));
+    }
+    if (slowStart) {
+      fs.mkdirSync(path.join(folder, "plugins"), { recursive: true });
+      fs.writeFileSync(
+        path.join(folder, "plugins/slow.js"),
+        `export default { id: "slow", setup: () => new Promise((resolve) => setTimeout(resolve, 3000)) };\n`,
+      );
     }
     return launch;
   };
@@ -391,15 +408,16 @@ async function relayApp(t, opencode, userConfig, { theme } = {}) {
     ...f,
     app,
     events,
-    async start(launchMode, { agentbus = false, ...options } = {}) {
-      const session = await app.launch({
+    launch: (launchMode, options) =>
+      app.launch({
         accountId: account.id,
         cwd: f.project,
-        agentbus,
+        agentbus: false,
         launchMode,
         ...options,
-      });
-      return this.attach(session);
+      }),
+    async start(launchMode, options) {
+      return this.attach(await this.launch(launchMode, options));
     },
     /** What the tests use of a running session; again after a reload. */
     async attach(session) {
@@ -541,6 +559,37 @@ test("a permission and a question are answered in the chat", async (t) => {
     () => "the subagent's file",
   );
   await s.idle();
+});
+
+// OpenCode reads the configured providers after the account's plugins. Until then its
+// server lists its own models only, and the terminal UI would take the first of them.
+test("a session whose OpenCode starts slowly shows and keeps its own model", async (t) => {
+  const opencode = await realOpenCode(t);
+  if (!opencode) return;
+  const f = await relayApp(t, opencode, undefined, { slowStart: true });
+  const session = await f.launch("default");
+  // The chat's model control asks the server as soon as it is there, which also has
+  // OpenCode load the folder's plugins.
+  const control = await until(
+    async () => (await f.app.models.read(session.id)).currentModel,
+    () => "the model control",
+  );
+  const s = await f.attach(session);
+  // Its first frame knows no model at all.
+  const shown = (agent) =>
+    until(
+      async () =>
+        new RegExp(`┃ +${agent} · (?!No provider)(\\S.*?) *$`, "m").exec(
+          await s.screen(),
+        )?.[1],
+      async () => `a model of ${agent}; the pane shows:\n${await s.screen()}`,
+    );
+  // The first model each names, not the one it ends up with.
+  assert.match(await shown("Build"), /^Spike /);
+  assert.equal(control, `${MODEL.providerID}/${MODEL.id}`);
+  const target = `${f.app.sessions.target(session.id)}:0.0`;
+  await f.app.sessions.tmux(["send-keys", "-t", target, "BTab"]);
+  assert.match(await shown("Plan"), /^Spike /);
 });
 
 // The theme draws no edge below its prompt box, so AgentPier cannot read a draft there.

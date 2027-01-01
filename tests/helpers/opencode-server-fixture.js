@@ -4,7 +4,8 @@
 // server-sent events `{ id, created, type, location, data }` on `/api/event`.
 // Messages are served newest first, as 2.7.0 does without `?order=asc`, 50 a page or
 // `?limit=` (200 at most), with a cursor on every page that has a message.
-// `models` fills `/api/model` and `/api/model/default`, `agents` and `providers` theirs.
+// `models` fills `/api/model` and `/api/model/default`, `agents` and `providers` theirs,
+// `plugins` `/api/plugin`, which is empty while 2.7.0 loads them.
 // `sessions` maps a session id to `{ info, messages, permissions, forms, inbox,
 // running }` for a test to fill; `requests` records every call. A pathname in
 // `stalled` is never answered, one in `failing` with 500. `port` and `password` are
@@ -66,6 +67,7 @@ export async function fakeOpenCodeServer({
     { id: "plan", name: "Plan", mode: "primary", hidden: false },
   ];
   const providers = [];
+  const plugins = [{ id: "opencode.config.provider", state: { status: "active" } }];
   let url;
 
   const frame = (type, data) =>
@@ -124,6 +126,7 @@ export async function fakeOpenCodeServer({
       return [200, { version: "2.7.0", pid: process.pid, urls: [url], paths: {} }];
     if (method === "GET" && path === "/api/agent") return data(agents);
     if (method === "GET" && path === "/api/provider") return data(providers);
+    if (method === "GET" && path === "/api/plugin") return data(plugins);
     if (method === "GET" && path === "/api/model") return data(models);
     if (method === "GET" && path === "/api/model/default") return data(models[0] ?? null);
     if (path === "/api/session") {
@@ -276,6 +279,7 @@ export async function fakeOpenCodeServer({
     models,
     agents,
     providers,
+    plugins,
     requests,
     stalled,
     failing,

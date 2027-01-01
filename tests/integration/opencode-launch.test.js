@@ -49,7 +49,8 @@ const readJson = (file) => {
 };
 
 // Stands in for `opencode`: `serve` answers as the fake server (or never, `silent`;
-// or finds its port taken as often as `busy` says) and prints `log`, anything else is
+// or finds its port taken as often as `busy` says; without plugins while the file
+// `loading` exists) and prints `log`, anything else is
 // the terminal UI, which stays until the file `quit` appears and ignores signals when
 // `stubborn`. Both record their process, arguments and environment.
 const cliSource = `#!${process.execPath}
@@ -84,6 +85,12 @@ if (serving) {
       password: process.env.${PASSWORD},
       directory: process.cwd(),
     });
+    const loaded = server.plugins.splice(0);
+    const load = () => {
+      if (fs.existsSync(at("loading"))) return void setTimeout(load, 10);
+      server.plugins.push(...loaded);
+    };
+    load();
     // Sends each line [type, data] appended to the file "events"; "fixture.session"
     // sets a session of the server instead.
     let sent = 0;
@@ -147,6 +154,7 @@ function setup(
     silent = false,
     stubborn = false,
     busy = 0,
+    loading = false,
     log = "private server log\n",
     listening = true,
   } = {},
@@ -158,6 +166,7 @@ function setup(
   fs.writeFileSync(command, cliSource, { mode: 0o700 });
   if (silent) fs.writeFileSync(path.join(dir, "silent"), "");
   if (stubborn) fs.writeFileSync(path.join(dir, "stubborn"), "");
+  if (loading) fs.writeFileSync(path.join(dir, "loading"), "");
   fs.writeFileSync(path.join(dir, "busy"), String(busy));
   fs.writeFileSync(path.join(dir, "log"), log);
   const file = path.join(dir, "s1.launch.json");
@@ -193,6 +202,8 @@ function setup(
         .trim()
         .split("\n")
         .map((line) => line.split(" ")),
+    /** The server's plugins are loaded from now on. */
+    loaded: () => fs.rmSync(path.join(dir, "loading")),
     quit: () => fs.writeFileSync(path.join(dir, "quit"), ""),
     /** Has the running server send one event. */
     emit: (type, data) =>
@@ -298,6 +309,38 @@ test(
     const [code] = await run.closed;
     assert.equal(code, 127);
     assert.equal(run.output, "The OpenCode server did not start.\n");
+  },
+);
+
+// Until then the server lists OpenCode's own models without the configured one.
+test(
+  "the terminal UI and AgentPier get the server once its plugins are loaded",
+  caseTimeout,
+  async (t) => {
+    const f = setup(t, { loading: true });
+    const run = f.start();
+    await until(() => f.recorded("serve"), "the server");
+    // Several times what a launch takes that does not wait.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(f.recorded("tui"), null);
+    assert.deepEqual(f.reported, []);
+    f.loaded();
+    await until(() => f.recorded("tui"), "the terminal UI");
+    await until(f.state, "the server's address");
+    f.quit();
+    assert.equal((await run.closed)[0], 0, run.output);
+  },
+);
+
+test(
+  "a plugin that never loads does not keep the terminal UI away",
+  caseTimeout,
+  async (t) => {
+    const f = setup(t, { loading: true });
+    const running = runOpenCodeLaunch(f.file, { env: f.env, pluginMs: 300 });
+    await until(() => f.recorded("tui"), "the terminal UI");
+    f.quit();
+    assert.equal(await running, 0);
   },
 );
 
