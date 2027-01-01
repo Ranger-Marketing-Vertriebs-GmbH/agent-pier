@@ -20,6 +20,11 @@ import {
 } from "./openclaw-wiki.js";
 import { openClawUsage } from "./openclaw-usage.js";
 
+// With semantic memory search on, the first search after a start or ten idle minutes
+// loads the embedding model: 6 to 9 s on an Apple silicon Mac, more than the client's
+// default 10 s on a busy one.
+const memorySearchTimeoutMs = 30000;
+
 // Binds the methods `over(current)` builds to the supervisor's client of each call,
 // with `on(connection)` binding them to the client behind a handle of
 // host.connection() (openclaw-sessions.js explains the bound view).
@@ -141,11 +146,15 @@ function agentFilesOver(current) {
       }
     },
     searchMemory: ({ agentId, query, maxResults }) =>
-      call("tools.invoke", {
-        name: "memory_search",
-        agentId,
-        sessionKey: `agent:${agentId}:main`,
-        args: { query, maxResults },
-      }),
+      call(
+        "tools.invoke",
+        {
+          name: "memory_search",
+          agentId,
+          sessionKey: `agent:${agentId}:main`,
+          args: { query, maxResults },
+        },
+        { timeoutMs: memorySearchTimeoutMs },
+      ),
   };
 }
