@@ -150,7 +150,13 @@ trust_level="trusted"
       const rollout = path.join(home, "sessions", rollouts[0]);
       const records = async () =>
         (await fs.readFile(rollout, "utf8")).trim().split("\n").map(JSON.parse);
-      const before = await records();
+      // Codex draws the answer before it has written the turn's context limit.
+      const written = Date.now() + 5000;
+      let before = await records();
+      while (!observeCodex({}, before).context?.limitTokens && Date.now() < written) {
+        await delay(50);
+        before = await records();
+      }
       const nativeId = before.find((record) => record.type === "session_meta").payload.id;
       const context = (rows) =>
         rows.filter((row) => row.type === "turn_context").at(-1).payload;
