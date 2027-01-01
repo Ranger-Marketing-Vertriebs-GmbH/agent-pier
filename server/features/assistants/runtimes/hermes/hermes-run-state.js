@@ -391,9 +391,9 @@ export class HermesRuns {
     const kind = hermesEventKind(type, payload, !!runId);
     const sessionKey = typeof sid === "string" ? this.keyOf(sid) : null;
     if (type === "prompt.suggestion") return this.suggested(turn, sessionKey, payload);
-    if (type === "message.start")
+    if (turn && type === "message.start")
       turn.latest = { id: text(payload.turn_id) || null, runId, done: false };
-    if (type === "message.complete" && turn.latest) turn.latest.done = true;
+    if (type === "message.complete" && turn?.latest) turn.latest.done = true;
     const reason = kind === "failed" ? failureReason(payload) : null;
     this.emit({
       kind,
