@@ -10,6 +10,8 @@ import { memberLongChatTable } from "../../server/features/assistants/member-lon
 import { modelHintTable } from "../../server/features/assistants/model-hints.js";
 import { MemoryArchive } from "../../server/features/assistants/memory-archive.js";
 import { MemoryReviews } from "../../server/features/assistants/memory-reviews.js";
+import { DreamingSettings } from "../../server/features/assistants/dreaming-settings.js";
+import { DreamStore } from "../../server/features/assistants/dreams/dream-store.js";
 
 // Private content beside the histories (AGENTPIER-110): agent chats, channel
 // messages, workspaces and attachments, pipeline history and unpinned artifacts.
@@ -134,6 +136,12 @@ export function privateContentFixture(t) {
     revision: 1,
   });
   store.close();
+  // A night's summary tells of the agent's memory; how far it dreamed does not.
+  const dreaming = new DreamingSettings({ dataDir });
+  const dreams = new DreamStore(dreaming.db);
+  dreams.applied("home", 1700000000000);
+  dreams.append("home", { at: "2026-11-02T03:00:00.000Z", summary: marker });
+  dreaming.db.close();
   writeAssistantFeature(dataDir, { enabled: true });
   const channels = new DatabaseSync(path.join(assistants, "channels.sqlite"));
   channels.exec(`CREATE TABLE channels(id TEXT PRIMARY KEY, name TEXT);

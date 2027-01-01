@@ -116,6 +116,17 @@ test("without a passphrase, private content is left out and agents keep their se
       [],
     );
   assert.deepEqual(
+    rows(path.join(agents, "dreaming.sqlite"), "SELECT * FROM hermes_dream_diary"),
+    [],
+  );
+  assert.equal(
+    rows(
+      path.join(agents, "dreaming.sqlite"),
+      "SELECT applied_until FROM hermes_dream_agents",
+    )[0].applied_until,
+    1700000000000,
+  );
+  assert.deepEqual(
     rows(path.join(agents, "channels.sqlite"), "SELECT name FROM channels"),
     [{ name: "Family chat" }],
   );
@@ -193,6 +204,11 @@ test("with a passphrase, private content is sealed and restores intact", async (
   assert.equal(
     rows(path.join(agents, "channels.sqlite"), "SELECT body FROM channel_inbox")[0].body,
     JSON.stringify({ text: marker }),
+  );
+  assert.equal(
+    rows(path.join(agents, "dreaming.sqlite"), "SELECT body FROM hermes_dream_diary")
+      .length,
+    1,
   );
   // Credentials still travel only in their sidecar, under this host's key.
   assert.deepEqual(
