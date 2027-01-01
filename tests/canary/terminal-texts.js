@@ -66,6 +66,12 @@ export const terminalTexts = {
       "usageLimitExceeded",
       "usage_limit_exceeded",
     ),
+    // The envelope of an answer to a question Codex asked without waiting.
+    ...of(
+      "server/features/clis/codex/question-reply.js",
+      "<send_user_message_question_reply>",
+      "request_user_input_async",
+    ),
     ...of(codexTui, "Reasoning Level for", "Advanced Reasoning"),
     ...of(
       codexTui,

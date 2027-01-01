@@ -13,6 +13,7 @@ import { artifactLink } from "../artifacts/artifact-return-link.js";
 import ChatImages from "./ChatImages.jsx";
 import Icon from "../../components/Icon.jsx";
 import { chatAttachmentsCopy } from "../../lib/i18n/messages/chat.js";
+import { shownUserText } from "./codex-questions.js";
 import { userAttachments } from "./user-attachments.js";
 import { providerNames, toolDisplayName } from "./presentation.js";
 import { subagentRowStatus, subagentStatusLabel } from "./subagent-presentation.js";
@@ -145,7 +146,7 @@ export default function Message({
   // A user row shows the composer's attachment path lines as chips (user-attachments.js).
   const shown =
     message.role === "user"
-      ? userAttachments(message.text, message.images)
+      ? userAttachments(shownUserText(message.text), message.images)
       : { text: message.text, files: [] };
   return (
     <article

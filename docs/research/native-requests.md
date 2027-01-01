@@ -26,6 +26,27 @@ The proxy preserves unrecognized native traffic. It mirrors recognized pending r
 
 Source: [official app-server documentation](https://developers.openai.com/codex/app-server), plus `codex app-server generate-ts --experimental --out <temporary-directory>` from installed 0.153.4. The generated files used were `ServerRequest.ts`, `ServerNotification.ts`, `v2/ToolRequestUserInput{Params,Question,Response}.ts`, `v2/{CommandExecution,FileChange,Permissions}RequestApproval{Params,Response}.ts`, and `v2/ServerRequestResolvedNotification.ts`.
 
+### Questions Codex does not wait for (0.180.0, 2027-01-01)
+
+With a ChatGPT login Codex's default mode offers the model `request_user_input_async` (only for models whose catalog entry names it in `experimental_supported_tools`; `item/tool/requestUserInput` stays the waiting question of plan mode). Codex answers the call at once with `{"accepted":true}` and goes on or ends its turn. No server request is open, so nothing reports the session as waiting, and the request broker has no part in it.
+
+- **The question** is an `agentMessage` item in `item/started`, `item/completed`, `thread/items/list` and the rollout. Its `id` is the tool call's (`call_…`), its `delivery` is `async`, its `text` names titles and options as Markdown, and `questions` holds the structure: `[{ title, options: string[] | null }]`. There are no descriptions, no headers and no multiple choice. The user may always answer in their own words.
+- **The answer** is an ordinary user message, a steer while a turn runs and a new turn otherwise. Codex's terminal and desktop app send this envelope, one entry per answered question, and read it back to settle their own questions:
+
+  ```text
+  <send_user_message_question_reply>
+  [{"answer":"Blue","question":"Which colour?","questionItemId":"[\"request_user_input_async\",\"call_…\",0]"}]
+  </send_user_message_question_reply>
+  ```
+
+  `questionItemId` is the JSON of tool name, item id and question index. `question` is the title without line breaks, at most 512 bytes; `$` and `@` in it and in the id are escaped, so that the model's words mention no skill or file. Codex recognizes only a message that is nothing but the envelope.
+
+- **Settled** is a question in Codex's terminal by its answer, by any other message of the user (a `!` command aside), by skipping it there, and at the end of the turn. At the end of the turn the terminal only closes its editor: the question stays on the screen and an answer is still understood.
+
+AgentPier reads the structure from the history (`codex-question-row.js`; a shape it does not know leaves the plain text) and derives the open questions from the transcript alone (`openQuestions` in `clis/codex/question-reply.js`, shared with the browser), so a reload or restart neither loses nor revives one. The chat shows them as a card above the composer instead of their text. Unlike the terminal it keeps the card after the turn, because Codex often ends the turn right after asking. Skipping in the terminal leaves no trace in the history, so that card stays until an answer or the next message. The answer goes through the normal [chat delivery](../native-chat-delivery.md#questions-codex-does-not-wait-for).
+
+Sources: `core/src/tools/handlers/request_user_input_async.rs`, `context-fragments/src/answered_question.rs`, `tui/src/async_question_reply.rs`, `tui/src/bottom_pane/async_questions/` and `tui/src/chatwidget/questions.rs` of [`rust-v0.180.0`](https://github.com/openai/codex/tree/rust-v0.180.0), the rollout of a signed-in session, and `tests/integration/codex-question-native.test.js` against the installed CLI.
+
 ## Claude Code
 
 Permission hooks return the documented `hookSpecificOutput` decision with behavior `allow` or `deny`. Question hooks return the matching `PreToolUse` or `PermissionRequest` response with `updatedInput` containing the original questions and answers mapped by question text. A live hook invocation supplies the response channel; AgentPier does not invent a Claude native permission request ID. Empty output hands the operation to the native Terminal flow. `PreToolUse` question hooks run before Claude continues, so no native dialog competes with them. For `PermissionRequest`, Claude Code 2.1.288 shows its own approval dialog while the hook is still waiting, so both dialogs are active at once (see below). [Claude hooks reference](https://code.claude.com/docs/en/hooks#permissionrequest)

@@ -1,3 +1,5 @@
+import { readReplies } from "../../../server/features/clis/codex/question-reply.js";
+
 /** The longest text a chat delivery takes (chat-delivery.js on the server). */
 const MAX_TEXT = 32000;
 
@@ -24,13 +26,14 @@ export function carriedStopNoteIds({ outbox, recent = [] } = {}) {
  * The text a message submits with the pending stop notes of its session
  * (`observability.stopNotes`), and the ids it names so the server forgets them once
  * the delivery is accepted. Slash commands and `!` shell lines never carry a note,
+ * nor does an answer to a question of Codex, which must stay alone,
  * nor does a message that would grow past the delivery limit with `overhead` more
  * characters (its attachment lines); the note then waits for the next message. A line the text holds
  * already (a message put back into the composer) is named, not repeated.
  */
 export function appendStopNotes(text, notes, carried = new Set(), overhead = 0) {
   const unchanged = { text, stopNoteIds: [] };
-  if (/^[/!]/.test(text.trim())) return unchanged;
+  if (/^[/!]/.test(text.trim()) || readReplies(text)) return unchanged;
   const pending = (Array.isArray(notes) ? notes : []).filter(
     (note) =>
       typeof note?.id === "string" &&

@@ -345,7 +345,8 @@ export class ChatDraft {
   // `own` sends that text instead of the draft, which then stays in the composer.
   enqueue(id, messages, context = {}, own = null) {
     return this.mutate((saved) => {
-      if (saved.outbox) {
+      // `recent`: another tab was faster with the same answer to a question card.
+      if (saved.outbox || saved.recent.some((item) => item.id === id)) {
         this.adopt(saved);
         return saved.outbox;
       }

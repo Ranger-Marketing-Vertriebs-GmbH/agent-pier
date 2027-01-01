@@ -4,6 +4,7 @@ import {
 } from "./claude-image-history.js";
 import { codexImageInput } from "./codex-image-input.js";
 import { codexUserShellRows } from "./codex-user-shell.js";
+import { codexQuestionFields } from "./codex-question-row.js";
 import { codexInputTime } from "./native-input-time.js";
 import { toolFileChanges, codexFileChangeRow } from "./tool-file-changes.js";
 import {
@@ -319,7 +320,7 @@ export function normalizeCodex(thread) {
           ...codexImageInput(item.content),
         });
       if (item.type === "agentMessage" || item.type === "plan")
-        add("assistant", string(item.text));
+        add("assistant", string(item.text), codexQuestionFields(thread, item));
       const shell =
         item.type === "commandExecution" && codexUserShellRows(item, id, turn?.id);
       if (shell) for (const row of shell) messages.set(row.id, row);

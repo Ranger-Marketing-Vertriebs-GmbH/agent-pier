@@ -21,6 +21,20 @@
   font-size: 12px;
   color: var(--accent);
 }
+/* Folded, it leaves one line above the composer. */
+.codex-question summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.codex-question .native-request-actions .button {
+  max-width: 100%;
+  font-size: 12px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .native-request pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
