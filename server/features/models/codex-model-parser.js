@@ -2,7 +2,8 @@
 // live composer footer below the prompt.
 // Codex 0.177 adds "persistent" (GPT-6.3-Astra).
 const effort = "default|none|minimal|low|medium|high|xhigh|persistent|max|ultra";
-const footerModel = new RegExp(`^(.+?) (${effort})$`);
+// 0.180.0 adds "fast" for the fast service tier, which some models start with.
+const footerModel = new RegExp(`^(.+?) (${effort})(?: fast)?$`);
 const label = (value) => /^[A-Za-z0-9][A-Za-z0-9._/:\[\] ()-]{0,299}$/.test(value);
 
 export function codexModelFooter(text) {

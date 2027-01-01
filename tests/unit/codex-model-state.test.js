@@ -57,6 +57,8 @@ test("Codex current footer keeps supported effort and provider model labels", ()
     ["gpt-6.3-astra persistent · ~/project", "gpt-6.3-astra persistent"],
     ["gpt-6-astra ultra · ~/project", "gpt-6-astra ultra"],
     ["provider/custom-model default · ~/project", "provider/custom-model"],
+    ["GPT-6 Luna low fast · ~/project", "GPT-6 Luna low"],
+    ["GPT-6 Luna default fast · ~/project", "GPT-6 Luna"],
     ["Probe default · ~", "Probe"],
     ["GPT Custom default · ~", "GPT Custom"],
     ["83% context left · gpt-6-astra high · ~/project", "gpt-6-astra high"],
