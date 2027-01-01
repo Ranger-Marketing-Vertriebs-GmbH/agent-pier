@@ -316,6 +316,7 @@ export default function ProjectTickets({
           sources={connected}
           state={launchState}
           defaults={queue.data?.defaults}
+          tickets={list.data?.tickets}
         />
       )}
       {live.error && !view && <ErrorMessage error={copy.loadFailed} />}

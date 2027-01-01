@@ -8,6 +8,7 @@ import { normalizeProjectPath } from "../projects/project-groups.js";
 import { projectScope } from "../memory/project-scope.js";
 import { atomic, readJson } from "./files.js";
 import { problem } from "../../lib/storage.js";
+import { readsRuleFile } from "../tickets/rule-store.js";
 import { parseManifest } from "../mods/mod-manifest.js";
 
 export function database(file, fn, expectedVersion) {
@@ -185,7 +186,7 @@ export async function mapProjects(directory, projectMap = {}) {
   if (
     ticketRules &&
     typeof ticketRules === "object" &&
-    (ticketRules.version === undefined || ticketRules.version === 1)
+    readsRuleFile(ticketRules.version)
   ) {
     const byId = (id) => mappings.find((m) => m.from === id)?.to || id;
     if (Array.isArray(ticketRules.rules))

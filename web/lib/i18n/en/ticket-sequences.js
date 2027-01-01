@@ -13,6 +13,7 @@ export const ticketQueueCopy = {
     githubRequired: "GitHub access is missing or was refused.",
     sourceUnavailable: "The ticket source is no longer connected.",
     ticketUnavailable: "The ticket could not be found.",
+    authorNotAllowed: "The issue is not by an account the label rule was limited to.",
     startFailed: "The ticket could not be started.",
     startInterrupted: "AgentPier restarted while starting this ticket.",
     taskNotDelivered: "The task did not reach the session.",

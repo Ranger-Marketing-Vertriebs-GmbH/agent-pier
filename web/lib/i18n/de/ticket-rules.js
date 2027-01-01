@@ -13,6 +13,10 @@ export const ticketRulesCopy = {
     "Noch keine Label-Regeln. Eine Regel stellt jedes offene Ticket mit ihrem Label einmal in die Warteschlange.",
   picked: (count) =>
     count === 1 ? "1 Ticket übernommen" : `${count} Tickets übernommen`,
+  onlyBy: (names, more) =>
+    more > 0
+      ? `Nur Issues von ${names} und ${more} ${more === 1 ? "weiterem" : "weiteren"}`
+      : `Nur Issues von ${names}`,
   paused: "Pausiert",
   active: "Aktiv",
   failing: "Fehler",
@@ -49,6 +53,21 @@ export const labelRuleDialogCopy = {
   label: "Label",
   labelHint:
     "Name des Labels; Groß- und Kleinschreibung und Leerzeichen am Rand spielen keine Rolle. Offene Tickets, die es schon tragen, werden auch übernommen.",
+  authors: "Nur Issues von",
+  authorType: "GitHub-Konto",
+  authorsOpen:
+    "Ohne Auswahl startet jedes Issue mit diesem Label die Arbeit, egal wer es erstellt hat.",
+  authorsLimited:
+    "Die Regel übernimmt nur Issues, die unter einem dieser GitHub-Namen erstellt wurden. Das Label brauchen sie trotzdem.",
+  authorsFull: (max) => `Eine Regel nimmt höchstens ${max} Namen auf.`,
+  authorsFailed:
+    "Die Namensliste ließ sich nicht von GitHub laden. Du kannst jeden Namen eintippen.",
+  authorInRepository: "Im Repository",
+  authorOfIssue: "Hat ein offenes Issue",
+  authorSelected: "ausgewählt",
+  authorRemove: (name) => `${name} entfernen`,
+  authorPending: (text) =>
+    `„${text}“ ist noch nicht hinzugefügt. Wähle den Namen in der Liste aus oder leere das Feld.`,
   allowMergeWarning:
     "Wer dieses Label setzen kann, kann die Arbeit an seinem Ticket mergen lassen. Nimm ein Label, das nur vertrauenswürdige Personen setzen können.",
   intro:

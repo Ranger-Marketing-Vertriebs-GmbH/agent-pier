@@ -87,6 +87,7 @@ export const noRules = { rules: [] };
 // GET …/rules, the `tickets.rules` topic's
 // route; `ruleAction({method, path, body})` answers POST, PUT and DELETE …/rules, which
 // are recorded in `ruleCalls`; without it they answer 201 `{ rule }`, 200 or 204.
+// `ruleAuthors` answers GET …/rule-authors, the accounts the rule dialog offers.
 export async function ticketsFixture(
   page,
   {
@@ -97,6 +98,7 @@ export async function ticketsFixture(
     queueAction,
     rules = noRules,
     ruleAction,
+    ruleAuthors = { authors: [] },
   },
 ) {
   const posts = [];
@@ -146,6 +148,10 @@ export async function ticketsFixture(
           json: currentQueue(),
         };
         await route.fulfill(answer);
+        return true;
+      }
+      if (url.pathname === "/api/tickets/projects/m1/rule-authors") {
+        await route.fulfill({ json: ruleAuthors });
         return true;
       }
       if (url.pathname.startsWith("/api/tickets/projects/m1/rules")) {

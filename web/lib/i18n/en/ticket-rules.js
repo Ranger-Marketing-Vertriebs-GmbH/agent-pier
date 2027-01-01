@@ -12,6 +12,8 @@ export const ticketRulesCopy = {
   empty:
     "No label rules yet. A rule adds every open ticket with its label to the queue, once.",
   picked: (count) => (count === 1 ? "1 ticket picked up" : `${count} tickets picked up`),
+  onlyBy: (names, more) =>
+    more > 0 ? `Only issues by ${names} and ${more} more` : `Only issues by ${names}`,
   paused: "Paused",
   active: "Active",
   failing: "Error",
@@ -46,6 +48,21 @@ export const labelRuleDialogCopy = {
   label: "Label",
   labelHint:
     "The label's name; case and spaces around it don't matter. Open tickets that already carry it are picked up too.",
+  authors: "Only issues by",
+  authorType: "GitHub account",
+  authorsOpen:
+    "With nobody chosen, every issue with this label starts work, no matter who created it.",
+  authorsLimited:
+    "The rule picks up only issues one of these accounts created. They still need the label.",
+  authorsFull: (max) => `A rule takes at most ${max} accounts.`,
+  authorsFailed:
+    "The list of accounts could not be loaded from GitHub. You can type any name.",
+  authorInRepository: "In the repository",
+  authorOfIssue: "Has an open issue",
+  authorSelected: "selected",
+  authorRemove: (name) => `Remove ${name}`,
+  authorPending: (text) =>
+    `“${text}” has not been added yet. Choose the name in the list or clear the field.`,
   allowMergeWarning:
     "Anyone who can set this label can get the work on their ticket merged. Use a label only trusted people can set.",
   intro: "Each ticket the rule picks up joins the queue and runs with these settings.",

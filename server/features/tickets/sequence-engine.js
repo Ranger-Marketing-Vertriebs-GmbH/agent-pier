@@ -9,7 +9,7 @@ import { problem } from "../../lib/storage.js";
 import * as prForge from "./pr-forge.js";
 import { prVerdict } from "./pr-status.js";
 import { ticketQueueChanged } from "./live-topics.js";
-import { resumeStart, startItem } from "./sequence-start.js";
+import { readTicket, resumeStart, startItem } from "./sequence-start.js";
 import { isTransient, timedCalls } from "./sequence-reasons.js";
 import { watchParked } from "./sequence-parked.js";
 import {
@@ -362,14 +362,8 @@ export class TicketSequenceEngine {
       : item;
   }
 
-  async readTicket(ctx, item) {
-    try {
-      return { ticket: await ctx.source.get(ctx.access, item.key, this.signal()) };
-    } catch (error) {
-      if (error?.code === "notFound")
-        return { stop: this.park(ctx, item, "ticketUnavailable") };
-      return { stop: this.skip(error, "ticket") };
-    }
+  readTicket(ctx, item) {
+    return readTicket(this, ctx, item);
   }
 
   signal() {

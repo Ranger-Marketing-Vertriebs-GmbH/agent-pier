@@ -78,6 +78,9 @@ export function ticketRoutes(services) {
   );
   const rules = "/tickets/projects/:projectId/rules";
   router.get(rules, (req, res) => res.json(ticketRules.view(req.params.projectId)));
+  router.get("/tickets/projects/:projectId/rule-authors", async (req, res) =>
+    res.json(await ticketRules.authorChoices(req.params.projectId)),
+  );
   router.post(rules, async (req, res) =>
     res
       .status(201)

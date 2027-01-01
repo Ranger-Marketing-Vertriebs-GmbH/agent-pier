@@ -29,6 +29,9 @@ export const tickets = Object.freeze({
   invalidSequence: "Die Ticketfolge ist ungültig.",
   invalidRule: "Die Label-Regel ist ungültig.",
   invalidRuleLabel: "Das Label braucht 1 bis 50 Zeichen, ohne Kommas und Steuerzeichen.",
+  invalidRuleAuthors:
+    "„Nur Issues von“ braucht höchstens 20 verschiedene GitHub-Namen, zum Beispiel octocat oder github-actions[bot].",
+  ruleAuthorsGithubOnly: "„Nur Issues von“ gibt es nur für GitHub.",
   ruleNotFound: "Die Label-Regel wurde nicht gefunden.",
   tooManyRules: "Dieses Projekt hat schon 20 Label-Regeln.",
   ruleExists: "Für diese Quelle und dieses Label gibt es schon eine Regel.",

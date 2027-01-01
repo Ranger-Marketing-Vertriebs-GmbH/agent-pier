@@ -3,8 +3,12 @@ import http from "node:http";
 // Fake GitHub issues API on 127.0.0.1. `issues` are raw GitHub issue objects;
 // `failures` maps "METHOD /path" (query ignored) to an HTTP status; the issue list honours
 // `labels=<name>` (one name, any case); `labels` (names)
-// serves GET /repos/:o/:r/labels/:name case-insensitively.
-export async function fakeGithub(t, { issues = [], failures = {}, labels = [] } = {}) {
+// serves GET /repos/:o/:r/labels/:name case-insensitively; `assignees` (logins) serves
+// GET /repos/:o/:r/assignees in pages.
+export async function fakeGithub(
+  t,
+  { issues = [], failures = {}, labels = [], assignees = [] } = {},
+) {
   const calls = [];
   const server = http.createServer((req, res) => {
     const chunks = [];
@@ -40,6 +44,15 @@ export async function fakeGithub(t, { issues = [], failures = {}, labels = [] } 
               ),
           );
         return send(200, open.slice((page - 1) * size, page * size));
+      }
+      if (
+        req.method === "GET" &&
+        /^\/repos\/[^/]+\/[^/]+\/assignees$/.test(url.pathname)
+      ) {
+        const page = Number(url.searchParams.get("page") || 1);
+        const size = Number(url.searchParams.get("per_page") || 30);
+        const users = assignees.map((login) => ({ login }));
+        return send(200, users.slice((page - 1) * size, page * size));
       }
       const label = /^\/repos\/[^/]+\/[^/]+\/labels\/([^/]+)$/.exec(url.pathname);
       if (req.method === "GET" && label) {

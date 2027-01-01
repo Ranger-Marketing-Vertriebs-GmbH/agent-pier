@@ -3,13 +3,19 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { serverMessages } from "../../lib/i18n/de.js";
 import { writePrivate, readJSON, problem } from "../../lib/storage.js";
-import { TICKET_SOURCE_IDS, labelKey } from "./ticket.js";
+import { TICKET_SOURCE_IDS, labelKey, ruleAuthors } from "./ticket.js";
 import { ruleLabel } from "./rule-input.js";
 
 const copy = serverMessages.tickets;
 export const MAX_RULES = 20;
 export const MAX_PICKUPS = 5000;
-const VERSION = 1;
+// A file with a rule limited to some creators is version 2: an older AgentPier, which would
+// ignore the limit and start everyone's issues, then keeps the rules off instead.
+const PLAIN_VERSION = 1;
+const AUTHORS_VERSION = 2;
+/** Whether this AgentPier reads a rule file of `version` (absent: before versions). */
+export const readsRuleFile = (version) =>
+  [undefined, PLAIN_VERSION, AUTHORS_VERSION].includes(version);
 const MAX_OPTION_BYTES = 8192;
 
 const plain = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -53,6 +59,9 @@ function rule(value) {
   // Labels are checked as ruleInput() checks them, so a hand-edited file matches too.
   const label = ruleLabel(value.label);
   if (!label || !["session", "pipeline"].includes(value.kind)) return null;
+  // A damaged limit drops the rule; without its limit it would start everyone's issues.
+  const authors = ruleAuthors(value.authors);
+  if (authors === null || (authors && value.source !== "github")) return null;
   const checkedOptions = options(value.options);
   if (!checkedOptions || typeof value.paused !== "boolean") return null;
   const createdAt = stamp(value.createdAt) ?? 0;
@@ -61,6 +70,7 @@ function rule(value) {
     projectId: value.projectId,
     source: value.source,
     label,
+    ...(authors ? { authors } : {}),
     kind: value.kind,
     options: checkedOptions,
     paused: value.paused,
@@ -119,7 +129,7 @@ export class TicketRuleStore {
     )
       damaged = true;
     // A file a newer AgentPier wrote (a downgrade, a restored newer backup).
-    if (!damaged && saved.version !== undefined && saved.version !== VERSION) {
+    if (!damaged && !readsRuleFile(saved.version)) {
       const version = Number.isSafeInteger(saved.version) ? saved.version : null;
       this.lock(
         { code: "unsupportedVersion", version },
@@ -171,7 +181,7 @@ export class TicketRuleStore {
   save() {
     this.refuseLocked();
     writePrivate(this.file, {
-      version: VERSION,
+      version: this.list.some((entry) => entry.authors) ? AUTHORS_VERSION : PLAIN_VERSION,
       rules: this.list,
       pickups: [...this.picks.values()],
     });

@@ -222,12 +222,12 @@ test("labels are checked and trimmed on load", () => {
 test("a file of an unknown version loads off and read-only and stays untouched", () => {
   const dir = dataDir();
   const file = path.join(dir, "ticket-rules.json");
-  const content = JSON.stringify({ version: 2, rules: [{ id: "x" }], pickups: [] });
+  const content = JSON.stringify({ version: 3, rules: [{ id: "x" }], pickups: [] });
   fs.writeFileSync(file, content);
   const logs = [];
   const store = new TicketRuleStore({ dataDir: dir, log: (m) => logs.push(m) });
-  assert.deepEqual(store.locked, { code: "unsupportedVersion", version: 2 });
-  assert.deepEqual(logs, ["ticket-rules: unsupported version=2, rules disabled"]);
+  assert.deepEqual(store.locked, { code: "unsupportedVersion", version: 3 });
+  assert.deepEqual(logs, ["ticket-rules: unsupported version=3, rules disabled"]);
   assert.deepEqual(store.allRules(), []);
   const monitor = new TicketRuleMonitor({ rules: store, intervalMs: 60_000 });
   assert.equal(monitor.enabled, false);
@@ -299,4 +299,45 @@ test("a project move drops rules over the limit and logs how many", () => {
   assert.deepEqual(store.rules("old"), []);
   assert.ok(store.picked("new", "github", "o/r#1"));
   assert.deepEqual(logs, ["ticket-rules: move dropped-over-limit count=2"]);
+});
+
+test("a creator limit survives a restart and marks the file as version 2", () => {
+  const dir = dataDir();
+  const file = path.join(dir, "ticket-rules.json");
+  const version = () => JSON.parse(fs.readFileSync(file, "utf8")).version;
+  const store = new TicketRuleStore({ dataDir: dir });
+  const made = store.create("p1", input("agent"));
+  assert.ok(!("authors" in made));
+  assert.equal(version(), 1);
+  // An AgentPier that knows only version 1 locks such a file instead of ignoring the limit.
+  store.update("p1", made.id, input("agent", { authors: ["octocat"] }));
+  assert.equal(version(), 2);
+  const again = new TicketRuleStore({ dataDir: dir });
+  assert.equal(again.locked, null);
+  assert.deepEqual(again.rule("p1", made.id).authors, ["octocat"]);
+  again.moveProject("p1", "p2");
+  assert.deepEqual(again.rule("p2", made.id).authors, ["octocat"]);
+  again.update("p2", made.id, input("agent"));
+  assert.equal(version(), 1);
+});
+
+test("a stored rule with a damaged creator limit is dropped, never opened to everyone", () => {
+  const dir = dataDir();
+  const store = new TicketRuleStore({ dataDir: dir });
+  const made = store.create("p1", input("agent"));
+  const file = path.join(dir, "ticket-rules.json");
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  saved.version = 2;
+  saved.rules = [null, "octocat", ["a b"], ["a", "A"]].map((authors, n) => ({
+    ...made,
+    id: `r${n}`,
+    label: `l${n}`,
+    authors,
+  }));
+  saved.rules.push({ ...made, source: "plane", authors: ["octocat"] });
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const logs = [];
+  const again = new TicketRuleStore({ dataDir: dir, log: (m) => logs.push(m) });
+  assert.deepEqual(again.allRules(), []);
+  assert.deepEqual(logs, ["ticket-rules: dropped-invalid count=5"]);
 });

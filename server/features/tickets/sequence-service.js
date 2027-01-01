@@ -13,7 +13,7 @@ import { repairDefaults } from "./sequence-fixes.js";
 import { findSession, worktreeName } from "./sequence-start.js";
 import { canonicalKey, sequenceInput } from "./ticket-start-input.js";
 import { TicketWorktrees } from "./ticket-worktree.js";
-import { labelKey } from "./ticket.js";
+import { authorAllowed, labelKey } from "./ticket.js";
 
 const copy = serverMessages.tickets;
 const REPAIR_CACHE_MS = 60_000;
@@ -146,12 +146,13 @@ export class TicketSequenceService {
   /**
    * Appends the tickets a rule found, in the given order, inside the queue's lock. The
    * rule is read again there: a rule deleted, paused or moved to another label while
-   * its source was read appends nothing for its old state. A ticket that was picked,
-   * queued (done included), started or is being started is skipped; a queued or started
-   * one gets a pickup, so it stays skipped once its queue item or start record is
-   * pruned. Pickups are written only after the append; when that write fails, the queue
-   * item itself keeps the next pass from appending again, and that pass records the
-   * missing pickup.
+   * its source was read appends nothing for its old state, and the accounts it is
+   * limited to now decide. An issue of anyone else leaves no pickup, so a wider rule
+   * takes it later. A ticket that was picked, queued (done included), started or is
+   * being started is skipped; a queued or started one gets a pickup, so it stays
+   * skipped once its queue item or start record is pruned. Pickups are written only
+   * after the append; when that write fails, the queue item itself keeps the next pass
+   * from appending again, and that pass records the missing pickup.
    */
   async appendFromRule(project, ruleId, tickets, { signal } = {}) {
     const outcome = await this.engine.exclusive(project.id, async () => {
@@ -165,6 +166,7 @@ export class TicketSequenceService {
       for (const ticket of tickets) {
         if (ticket?.source !== rule.source || typeof ticket.key !== "string") continue;
         if (!(ticket.labels ?? []).some((name) => labelKey(name) === label)) continue;
+        if (!authorAllowed(rule.authors, ticket)) continue;
         if (fresh.some((other) => other.key === ticket.key)) continue;
         const { source, key } = ticket;
         if (this.rules.picked(project.id, source, key)) continue;
@@ -209,7 +211,12 @@ export class TicketSequenceService {
             title: ticket.title,
             url: ticket.url,
             kind: rule.kind,
-            origin: { kind: "rule", ruleId: rule.id },
+            // The limit goes along: it is checked again whenever the ticket is read.
+            origin: {
+              kind: "rule",
+              ruleId: rule.id,
+              ...(rule.authors ? { authors: rule.authors } : {}),
+            },
             options: rule.options,
           })),
         );
