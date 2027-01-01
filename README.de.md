@@ -26,7 +26,8 @@ Die Anleitungen unter `docs/` sind überwiegend auf Englisch.
   ([Plan-Limits](docs/system-status.md#plan-limits), auf Englisch).
 - **Native CLI-Sessions:** echte tmux-Terminals mit Anmeldung, Modellen und
   Rückfragen der jeweiligen CLI, dazu eine Chat-Ansicht, die Antworten schon beim
-  Schreiben zeigt, die eigenen Slash-Befehle, Skills und Plugin-Befehle der CLI
+  Schreiben zeigt, sie auf Klick
+  [stoppt](docs/chat-observability.md#stopping-the-answer-itself), die eigenen Slash-Befehle, Skills und Plugin-Befehle der CLI
   ergänzt, sich auf dem Handy wiederherstellt und Diktat annimmt, dazu ein Tab
   „Änderungen“ zum Prüfen des Arbeitsverzeichnisses mit Kommentaren an den Agenten
   ([Anleitung](docs/diff-review.md), auf Englisch;

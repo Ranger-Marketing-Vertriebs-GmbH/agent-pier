@@ -23,6 +23,7 @@ and agents that work as a team.
   it resets and whether it lasts until then ([plan limits](docs/system-status.md#plan-limits)).
 - **Native CLI sessions:** real tmux-backed terminals with each CLI's own login,
   models and prompts, plus a chat view that shows replies while they are written,
+  [stops an answer](docs/chat-observability.md#stopping-the-answer-itself) on a click,
   completes the CLI's own slash commands, skills and plugin commands, recovers on the
   phone and takes dictation, and a Changes tab to review the working tree and send
   comments to the agent ([changes guide](docs/diff-review.md),

@@ -447,6 +447,10 @@ member is used.
    the model door contract (`AGENTPIER_CLI_MODEL_DOOR_CONTRACT=1`, [testing](testing.md)).
    Then walk the files in the branch budget (below) and decide for each whether the new
    CLI needs handling there; prefer a capability or driver member to a new branch.
+   Stopping is a driver of its own, registered per CLI in
+   `server/application/task-services.js`: `stop` and `canStop` for background tasks and
+   the `answer` member for the answer itself ([architecture](architecture.md#stopping-the-answer)).
+   A CLI without it shows no Stop.
 7. Add the CLI's mark to `web/components/ProviderMark.jsx`; UI copy goes through the
    German and English catalogs.
 8. Update [CLI updates](cli-updates.md), [providers](providers.md) and the READMEs.
