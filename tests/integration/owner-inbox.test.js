@@ -332,6 +332,13 @@ test("the broker lists every session's requests without side effects or internal
   assert.equal(entry.sessionId, "alpha");
   assert.equal(broker.hasPending("alpha"), true);
   assert.equal(broker.hasPending("beta"), false);
+  // The stop of an answer may end only a question of the main conversation.
+  assert.equal(broker.mainAsks("alpha"), true);
+  assert.equal(broker.mainAsks("beta"), false);
+  const agent = { sessionId: "gamma", subject: { tool: "Bash", agent: "Explore" } };
+  broker.entries.set("of-a-subagent", agent);
+  assert.equal(broker.mainAsks("gamma"), false);
+  broker.entries.delete("of-a-subagent");
   // Reading twice changes nothing, unlike the per-session list.
   assert.deepEqual(broker.listAll(), [entry]);
 });

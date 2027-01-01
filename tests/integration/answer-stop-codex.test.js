@@ -48,7 +48,10 @@ test("messages behind Codex's answer follow the stop once each", options, async 
   await chat.shows("sleep 30");
   const turn = await chat.turn();
   // Longer than the screen: Codex gives both back run together with the draft.
-  const long = ["correction alpha", ...Array.from({ length: 60 }, (_, i) => `line ${i}`)];
+  const long = [
+    "correction alpha",
+    ...Array.from({ length: 200 }, (_, i) => `line ${i}`),
+  ];
   const first = await chat.send(long.join("\n"));
   const second = await chat.send("correction beta");
   await chat.type("my draft");

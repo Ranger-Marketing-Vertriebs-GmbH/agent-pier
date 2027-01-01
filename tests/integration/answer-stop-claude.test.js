@@ -98,8 +98,11 @@ test("an answer without a word yet is stopped and says so", options, async (t) =
   assert.deepEqual(rows.slice(-2), ["user: instead", "assistant: Hello from the mock."]);
 });
 
-for (const [name, prompt] of [
+// Claude Code draws its own permission dialog beside the card, a moment after it.
+const dialog = /Do you want to proceed\?/;
+for (const [name, prompt, shown] of [
   ["a permission card", "ASKRUN it"],
+  ["a permission card with its dialog", "ASKRUN it", dialog],
   ["a question card", "ASKUSER it"],
 ])
   test(`stopping closes ${name} of Claude Code unanswered`, options, async (t) => {
@@ -109,6 +112,7 @@ for (const [name, prompt] of [
     const cards = async () => (await app.requests.list(session.id)).requests;
     await chat.send(prompt);
     await until(async () => (await cards()).length === 1, real.shown);
+    if (shown) await until(async () => shown.test(await real.screen()), real.shown);
     const waiting = await chat.send("correction alpha");
     assert.deepEqual(await chat.stop(await chat.turn()), { stopped: true });
     await until(async () => (await cards()).length === 0, real.shown);

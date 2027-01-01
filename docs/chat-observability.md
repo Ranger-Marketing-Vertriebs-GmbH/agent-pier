@@ -149,7 +149,7 @@ The chat composer appends the pending lines to the owner's next message, after a
 
 ### Stopping the answer itself
 
-**Stop** beside Send ends the answer being written, with one click and no question. The text so far stays, with "Stopped by you" below it; an Esc in the terminal reads "Stopped". Messages already sent follow at once, so you can send the correction first and then stop. Subagents and background commands are not stopped; what the CLI ends with its turn (a command it waited for) ends. An open AgentPier question or approval card closes unanswered. While Claude Code shows a dialog of its own in the terminal the stop is refused: close the dialog there and try again. Stopping the answer adds no note for the model. How each CLI does it is in [architecture](architecture.md#stopping-the-answer).
+**Stop** beside Send ends the answer being written, with one click and no question. The text so far stays, with "Stopped by you" below it; an Esc in the terminal reads "Stopped". Messages already sent follow at once, so you can send the correction first and then stop. Subagents and background commands are not stopped; what the CLI ends with its turn (a command it waited for) ends. An open AgentPier question or approval card closes unanswered. While Claude Code shows another dialog in the terminal (a menu, or the question of a subagent) the stop is refused: close the dialog there and try again. Stopping the answer adds no note for the model. How each CLI does it is in [architecture](architecture.md#stopping-the-answer).
 
 ## Tool output size
 

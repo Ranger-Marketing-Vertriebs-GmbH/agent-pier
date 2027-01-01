@@ -404,6 +404,11 @@ export class RequestBroker {
   hasPending(sessionId) {
     return [...this.entries.values()].some((entry) => entry.sessionId === sessionId);
   }
+  /** Whether the one open request is the main conversation's own, not a subagent's. */
+  mainAsks(sessionId) {
+    const open = [...this.entries.values()].filter((e) => e.sessionId === sessionId);
+    return open.length === 1 && !open[0].subject?.agent;
+  }
   /** hasPending() after an open startup dialog was compared with the screen. */
   async stillPending(sessionId) {
     await refreshOpenStartup(this, sessionId).catch(() => {});

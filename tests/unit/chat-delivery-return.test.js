@@ -16,7 +16,7 @@ const shown = (text) =>
   ].join("\n");
 
 // The receipts of two messages Codex holds behind its turn, and one it has taken.
-function setup({ box = "first", clears = true } = {}) {
+function setup({ box = "first second", before = "", clears = true, screens = [] } = {}) {
   const folder = "/data/s1";
   const receipts = new Map(
     [
@@ -43,7 +43,11 @@ function setup({ box = "first", clears = true } = {}) {
       id: "s1",
       tx: {
         session: { id: "s1", tool: "codex" },
-        screen: async () => ({ raw: world.raw, pane }),
+        raw: shown(before),
+        screen: async () => {
+          if (screens.length) world.raw = shown(screens.shift());
+          return { raw: world.raw, pane };
+        },
       },
       waiting: waiting.map(promptTextHash),
       clear: async () => {
@@ -79,6 +83,17 @@ test("text that is not this chat's stays in the box, and nothing is sent", async
     assert.equal(await take(waiting), false);
     assert.deepEqual([world.cleared, world.queued], [0, []]);
   }
+});
+
+test("a draft already in the box is not taken for the messages", async () => {
+  // Codex puts the messages in front of the draft a moment after the interrupt.
+  const screens = ["my draft", "my draft", "first second my draft"];
+  const late = setup({ before: "my draft", screens });
+  assert.equal(await late.take(["first", "second"]), true);
+  assert.deepEqual([late.world.cleared, screens.length], [1, 0]);
+  const never = setup({ before: "the second", box: "the second" });
+  assert.equal(await never.take(["first", "second"]), false);
+  assert.deepEqual([never.world.cleared, never.world.queued], [0, []]);
 });
 
 test("without proof that the box was filled and then emptied nothing is resent", async () => {

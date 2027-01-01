@@ -101,7 +101,8 @@ export async function createServices(config) {
   const mutationBarrier = new MutationBarrier();
   const audit = new AuditStore(config);
   const notifications = new NotificationService({ ...config, audit });
-  let requests, agentbus, inbox;
+  // Late-bound: the bridge mod's state needs the chat streams created below.
+  let requests, agentbus, inbox, claudeMod;
   const providerCatalog = new ProviderCatalog({ dataDir: config.dataDir });
   const providerConnections = new ProviderConnections({
     dataDir: config.dataDir,
@@ -257,8 +258,6 @@ export async function createServices(config) {
   const github = new GithubCredentials({ dataDir: config.dataDir, repositories });
   await github.sync();
   const tasks = createTaskServices({ config, sessions, chat, history, chatEvents });
-  // Late-bound: the bridge mod's state needs the chat streams created below.
-  let claudeMod = null;
   const activity = new SessionActivity({
     sessions,
     hooks: async (session) =>
@@ -445,6 +444,7 @@ export async function createServices(config) {
     // A new launch or a stopped session: the mod reports again only once it loads.
     onLaunch: (sessionId) => claudeMod.forget(sessionId),
   });
+  tasks.useRequests(requests);
   await requests.ready;
   const chatDelivery = createChatDelivery({
     ...config,

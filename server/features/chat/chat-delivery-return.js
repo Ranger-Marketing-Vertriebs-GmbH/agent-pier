@@ -18,14 +18,22 @@ function unaccepted(delivery, id) {
   });
 }
 
-/** Whether the prompt box holds text that came back: a draft, or one filling the screen. */
-function holdsReturned(tool, fresh, texts) {
-  const { state } = nativePromptState(tool, fresh);
-  if (state !== "unknown") return state === "draft";
-  const screen = squash(fresh.raw.replace(/\x1b\[[0-9;:]*m/g, ""));
-  return texts.some((text) =>
-    text.split("\n").some((line) => squash(line) && screen.includes(squash(line))),
-  );
+/** What the prompt box shows, without its spacing: the rows from its `›` on. */
+function boxOf(raw) {
+  const rows = raw.replace(/\x1b\[[0-9;:]*m/g, "").split("\n");
+  const top = rows.findLastIndex((row) => /^[›»] /.test(row));
+  return top < 0 ? "" : squash(rows.slice(top).join(""));
+}
+
+/**
+ * Whether the prompt box now holds the text that came back, whose end stays in view
+ * however long it is. A draft was there before, and the text comes a moment after the
+ * interrupt: a filled box alone proves nothing.
+ */
+function holdsReturned(tool, fresh, texts, before) {
+  if (!["draft", "unknown"].includes(nativePromptState(tool, fresh).state)) return false;
+  const box = boxOf(fresh.raw);
+  return box !== before && box.includes(squash(texts.at(-1)).slice(-40));
 }
 
 /**
@@ -36,7 +44,7 @@ function holdsReturned(tool, fresh, texts) {
  * all of them are messages of this chat and the box was seen filled and then empty:
  * anything else stays in the box, and its message asks the owner as an unconfirmed one
  * does. A draft typed in the terminal goes, as with every chat message. Called under
- * the session lock (`tx`). Returns whether the messages were queued again.
+ * the session lock (`tx`), whose `raw` is the screen before the interrupt. Returns whether the messages were queued again.
  */
 export async function takeBack(
   delivery,
@@ -58,7 +66,8 @@ export async function takeBack(
     }
   };
   const { tool } = tx.session;
-  if (!(await until((fresh) => holdsReturned(tool, fresh, texts)))) return false;
+  const before = boxOf(tx.raw);
+  if (!(await until((fresh) => holdsReturned(tool, fresh, texts, before)))) return false;
   await clear();
   if (!(await until((fresh) => nativePromptState(tool, fresh).state === "empty")))
     return false;
