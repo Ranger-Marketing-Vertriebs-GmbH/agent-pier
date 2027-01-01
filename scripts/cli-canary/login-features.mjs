@@ -5,11 +5,23 @@ import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  openQuestions,
+  writeReplies,
+} from "../../server/features/clis/codex/question-reply.js";
 import { isAnswer, textOf } from "./login-chat.mjs";
 import { accountId } from "./login-folder.mjs";
 import { anyColours, coloursIn, stripes } from "./login-image.mjs";
 import { sameModel, showsChoice, tokensOf, usageProblems } from "./login-usage.mjs";
 import { CannotRun, NotFollowed } from "./login-verdict.mjs";
+
+/** The open card among `rows` with a question that offers `labels`, as the chat shows it. */
+const cardWith = (rows, labels) =>
+  openQuestions(rows).find(({ questions }) =>
+    questions.some(({ options }) =>
+      labels.every((label) => options.some((option) => option.includes(label))),
+    ),
+  );
 
 /** A word nobody would write by accident. */
 export const codeWord = (name) => `${name}${randomInt(1000, 10_000)}`;
@@ -237,8 +249,8 @@ export function featureChecks({
   }
 
   /**
-   * Claude Code waits for the answer to a card. Codex asks without waiting: its question
-   * is a message with the choices, and the answer is the next message.
+   * Claude Code waits for the answer to its card. Codex asks without waiting: its question
+   * is a message whose choices the chat shows as a card, and the answer is the next message.
    */
   async function checkQuestion() {
     const labels = ["amber", "cobalt", "olive"].map(codeWord);
@@ -271,13 +283,29 @@ export function featureChecks({
       if (called) throw new Error("The question did not appear as a card.");
       if (claude || !isQuestion(first.rows, labels))
         throw new NotFollowed("The model asked no question with these options.");
-      replied = await chat.turn(chosen, { done: answered });
+      replied = await answerCard(first.rows, labels, chosen, answered);
     }
     const reply = replied.rows.filter(isAnswer).slice(-1);
     if (labels.some((label) => label !== chosen && has(reply, label)))
       throw new NotFollowed("The answer names more than the chosen label.");
     if (!has(reply, chosen))
       throw new Error("The chosen answer did not reach the agent.");
+  }
+
+  /** Answers Codex's question as its card in the chat does; the card must then be gone. */
+  async function answerCard(rows, labels, chosen, done) {
+    const card = cardWith(rows, labels);
+    if (!card) throw new Error("The question did not appear as a card.");
+    const replies = card.questions.map(({ id, title, options }) => ({
+      id,
+      question: title,
+      answer: options.find((option) => option.includes(chosen)) ?? options[0] ?? chosen,
+    }));
+    const { deliveryId } = card;
+    const replied = await chat.turn(writeReplies(replies), { deliveryId, done });
+    if (cardWith(await chat.rows(), labels))
+      throw new Error("The answered question is still open as a card.");
+    return replied;
   }
 
   async function checkImage() {
