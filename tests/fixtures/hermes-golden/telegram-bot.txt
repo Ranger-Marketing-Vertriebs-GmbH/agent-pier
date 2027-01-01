@@ -121,8 +121,6 @@ display:
   prompt_suggestions: false
 cron:
   proactive: false
-goals:
-  max_turns: 20
 ==> plugins/agentpier-deepgram/__init__.py <==
 """AgentPier: voice notes of this agent's Telegram bot, transcribed by Deepgram.
 

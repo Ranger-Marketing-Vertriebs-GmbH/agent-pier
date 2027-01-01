@@ -86,8 +86,6 @@ display:
   prompt_suggestions: false
 cron:
   proactive: false
-goals:
-  max_turns: 20
 ==> plugins/agentpier-team/__init__.py <==
 """AgentPier team tools and tool guard for this agent.
 

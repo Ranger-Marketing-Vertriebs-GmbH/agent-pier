@@ -157,7 +157,8 @@ test("subagents stay on and the practical defaults hold for every home", () => {
     assert.equal(c.plugins.auto_apply, false);
     assert.equal(c.display.prompt_suggestions, false);
     assert.equal(c.cron.proactive, false);
-    assert.equal(c.goals.max_turns, 20);
+    // A goal is meant to run long: its limit is left to Hermes.
+    assert.equal(c.goals, undefined);
   }
 });
 

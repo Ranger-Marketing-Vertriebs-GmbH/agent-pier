@@ -99,8 +99,6 @@ const practicalDefaults = [
   // Hermes proposes no scheduled jobs of its own (cron/suggestions.py
   // suggestion_policy): routines are AgentPier's.
   [["cron", "proactive"], false],
-  // A /goal stops after 20 turns, Hermes's limit before v1.0.8, instead of 250.
-  [["goals", "max_turns"], 20],
 ];
 
 // What Hermes cannot take from the desired state yet, by reason id. `placed`: the

@@ -355,7 +355,6 @@ offer or do something nobody asked for:
 | `telemetry.shared_metrics.offer_version`           | `2`     | The "no" counts as answered: no later question, no feature test (the offer to repeat a finished task) |
 | `display.prompt_suggestions`                       | `false` | No model call for a suggested next message, which AgentPier does not show                             |
 | `cron.proactive`                                   | `false` | Hermes suggests no routines of its own                                                                |
-| `goals.max_turns`                                  | `20`    | A `/goal` stops after 20 turns (Hermes's own default: 250)                                            |
 | `agent.clarify_timeout`                            | `3600`  | A question waits an hour (Hermes's own default: 90 s)                                                 |
 
 Invisible subagents (`delegate_task`) stay on. In a session of the messaging gateway,

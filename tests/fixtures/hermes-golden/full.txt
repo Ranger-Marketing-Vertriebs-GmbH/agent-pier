@@ -79,8 +79,6 @@ display:
   prompt_suggestions: false
 cron:
   proactive: false
-goals:
-  max_turns: 20
 ==> (remove) <==
 plugins/agentpier-guard
 plugins/agentpier-team

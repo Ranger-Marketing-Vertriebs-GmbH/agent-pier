@@ -100,8 +100,6 @@ display:
   prompt_suggestions: false
 cron:
   proactive: false
-goals:
-  max_turns: 20
 ==> pdf.json <==
 {
   "name": "pdf",
