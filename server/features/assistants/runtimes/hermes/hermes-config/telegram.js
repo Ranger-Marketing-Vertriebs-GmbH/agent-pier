@@ -9,7 +9,7 @@ import { readHermesConfig } from "./home-merge.js";
 
 // The agent's own Telegram bot for other people (the `channelBots` capability) as
 // Hermes's own Telegram adapter runs it in the agent's messaging gateway
-// (plugins/platforms/telegram at Hermes v1.0.8, apps/docs/content/en/user-guide/messaging/
+// (plugins/platforms/telegram at Hermes v1.1.2, apps/docs/content/en/user-guide/messaging/
 // telegram.md). One home, one bot token, one poller: the token is the agent's bot
 // alone, never the owner's AgentPier bot (native-telegram-store.js requireFree).
 //

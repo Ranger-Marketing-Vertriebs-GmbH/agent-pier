@@ -92,7 +92,7 @@ try:
     # Hermes's own check (approval/gate.py check_dangerous_command) asks before the
     # shell commands it flags as dangerous; the guard leaves those to it, so such a
     # command asks the owner once, with Hermes's reason, instead of twice.
-    from tools.approval_detection import detect_dangerous_command as _dangerous
+    from approval.detection.patterns import detect_dangerous_command as _dangerous
 except Exception:  # A Hermes without it: the guard asks for every command itself.
     _dangerous = None
 
@@ -160,7 +160,7 @@ def _chat_guard(tool_name, args, every=True):
 
 def _in_cron():
     try:
-        from tools.approval_context import _is_cron_approval_context
+        from approval.context import _is_cron_approval_context
 
         return bool(_is_cron_approval_context())
     except Exception:
@@ -202,7 +202,7 @@ def _ssh_config(paths, task_id):
     except Exception:
         return False  # Hermes's own write gate is missing as well.
     try:
-        from tools.file_tools_write_guards import _resolved_or_raw
+        from tools.builtin.files.guards import _resolved_or_raw
     except Exception:
         _resolved_or_raw = lambda path, _task: os.path.abspath(os.path.expanduser(path))
     for path in paths:
@@ -216,7 +216,7 @@ def _ssh_config(paths, task_id):
 
 def _hardline(text):
     try:
-        from tools.approval_detection import detect_hardline_command
+        from approval.detection.patterns import detect_hardline_command
 
         return bool(detect_hardline_command(text)[0])
     except Exception:
@@ -225,7 +225,7 @@ def _hardline(text):
 
 def _allowlisted(text):
     try:
-        from tools.approval_floors import _command_matches_permanent_allowlist
+        from approval.floors import _command_matches_permanent_allowlist
 
         return bool(_command_matches_permanent_allowlist(text))
     except Exception:

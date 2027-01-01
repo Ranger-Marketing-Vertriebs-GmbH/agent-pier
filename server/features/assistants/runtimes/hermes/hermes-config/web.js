@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 // An agent's web search and web fetch on Hermes (apps/docs/content/en/user-guide/
-// features/web-search.md, tools/web_tools.py at v1.0.8): `web_search` and `web_extract` (the
+// features/web-search.md, tools/web_tools.py at v1.1.2): `web_search` and `web_extract` (the
 // `web` toolset; `search` holds web_search alone) run on the backends
 // `web.search_backend` and `web.extract_backend` pin, each a bundled or a plugin
 // provider (agent/web_search_registry.py). The owner's choice for every agent
@@ -180,7 +180,7 @@ def _client():
     # Hermes's connect-time SSRF guard (utils/url_safety.py), with private networks
     # always refused: the browser's network setting never widens web fetch.
     import httpx
-    from tools import url_safety as safety
+    from utils import url_safety as safety
 
     class _Strict(safety._SSRFGuardedNetworkBackend):
         def _connect_ips(self, host, port):

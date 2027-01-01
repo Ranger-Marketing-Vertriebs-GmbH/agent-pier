@@ -841,7 +841,7 @@ runtime switch. Enabling starts the installation in the background and then the 
 while it runs, the install state's `installStep` (`{ step, index, of }`: `download`,
 `python`, `packages`, `check`, `tools`, from `hermes-install.js` `HERMES_INSTALL_STEPS`)
 names the step, which the **State** row shows as "step 3 of 5, installing the Python
-packages (about 790 MB)", sampled every 3 s by the `runtimes` live topic;
+packages (about 800 MB)", sampled every 3 s by the `runtimes` live topic;
 disabling stops their process sets and keeps the installation for the next opt-in.
 When this AgentPier pins a newer release than the installed one, the group shows
 **Update** (`POST /api/assistant-runtime/hermes/update`): the new release is installed
@@ -860,8 +860,8 @@ exactly those items as [for OpenClaw](#pause-agents-and-update) (turns stopped t
 their Hermes session, unknown outcomes reviewed, routine runs waited for).
 
 **The pin.** `server/features/assistants/runtimes/hermes/hermes-manifest.json` names a
-release tag of `NousResearch/hermes-agent` and the commit it names (release `v1.0.8`,
-commit `a6a70598`, since 2026-12-23), the SHA-256 of its source archive and of the
+release tag of `NousResearch/hermes-agent` and the commit it names (release `v1.1.2`,
+commit `d8778557`, since 2027-01-01), the SHA-256 of its source archive and of the
 `pyproject.toml` and `uv.lock` inside it, the extras (`messaging`, for the messaging
 gateway, `mcp`, for the agents' MCP servers, and `ddgs`, for DuckDuckGo web search), the CPython version, a uv version
 with the SHA-256 of its release archive per platform (macOS and Linux, x64 and arm64),
@@ -869,9 +869,9 @@ and the pypdfium2 release with one wheel and its SHA-256 per platform (`pdfium`)
 AgentPier's pdf tool reads PDF pages with ([Hermes runtime](hermes-runtime.md#pdfs)). The archive
 is the commit's, so a moved
 tag cannot change what is installed. The archive does not carry the release's own
-version (`pyproject.toml` says `1.0.6` at the `v1.0.8` tag, and `0.0.0` before
+version (`pyproject.toml` says `1.0.6` at the `v1.1.2` tag, and `0.0.0` before
 `v1.0.0`); the version AgentPier shows is the tag without its `v`
-(`1.0.8`), or the first 12 characters of the commit for a pin of a bare commit, and
+(`1.1.2`), or the first 12 characters of the commit for a pin of a bare commit, and
 `hermes --version` reports the upstream release date it carries (still `2026.9.24`).
 
 **Installation** (`runtimes/hermes/hermes-install.js`, under its own installation lock
@@ -894,8 +894,9 @@ against its SHA-256, goes into the environment with the installation's own uv (`
 install --no-deps --no-index --no-cache`, it has no dependencies), and its import is
 checked; `tools/pdfium.json` records it (`hermes-pdfium.js`). A `receipt.json` written last marks the installation
 complete; a folder without one is a crashed attempt and is replaced. The uv cache is
-removed afterwards. The installation needs about 790 MB (source 450 MB, environment
-235 MB with pypdfium2, CPython 76 MB, uv 27 MB on macOS arm64; `v0.23.5` took 625 MB).
+removed afterwards. The installation needs about 800 MB (source 470 MB, environment
+233 MB with pypdfium2, CPython 76 MB, uv 27 MB on macOS arm64; 110 MB of it is bytecode
+Python writes as Hermes runs; `v1.0.8` took 790 MB).
 An installation from
 before the pdf tool gets its pypdfium2 in place at the next server start
 (`hermesStagingDue`); running agents pick it up at their next pdf call. Nothing else
@@ -955,20 +956,19 @@ either is logged and left to its supervisor, and the update still ends `rolled_b
 installation's real processes).
 
 AgentPier supports only the release it pins; the one
-rollback target is the previous pin (now `v0.23.5`), and the homes it
+rollback target is the previous pin (now `v1.0.8`), and the homes it
 compiles run on both: the RPC bridge and the team plugin read and write Hermes's store
 through `persistence_assembly`, the bridge mints its tickets with
 `hermes_cli.gateway_runtime_attach.mint_ticket`, and AgentPier's plugins import
-Hermes's modules by the names `v0.23.5` has, which `v1.0.8` keeps importable after
-its source moved (`hermes_agent/compat/moves.py`, for example `tools.approval_detection`
-for `approval.detection.patterns`). An installation on an older release than the
+Hermes's modules by the names both releases have (Hermes's aliases for the names from
+before its source moved, `hermes_agent/compat/moves.py`, may go from `v1.3.0` on). An installation on an older release than the
 previous pin is not supported: update it through the AgentPier releases in between.
-`v1.0.8` raises `config.yaml` from schema version 54 to 60 and migrates a home at its
-first start (the steps that can touch a home AgentPier compiled: 57 removes a
-`delegation.max_iterations` of 250, 60 resets `lsp.enabled` and
-`lsp.install_strategy` to off and manual; AgentPier writes neither key). A rollback
-restores each home from the snapshot taken before the update, so `v0.23.5` reads its
-own schema 54 again; a home `v1.0.8` migrated is never handed to `v0.23.5`.
+`v1.1.2` raises `config.yaml` from schema version 60 to 61 and migrates a home at its
+first start (the one step drops a saved `voice.gpt_live.model` of `gpt-live-1.1`, a key
+AgentPier does not write); the schema version of Hermes's session store (`state.db`)
+stays 35. A rollback
+restores each home from the snapshot taken before the update, so `v1.0.8` reads its
+own schema 60 again; a home `v1.1.2` migrated is never handed to `v1.0.8`.
 A native contract (`tests/integration/hermes-update-contract.test.js`)
 updates an agent from the previous release to the pinned one this way, a rollback first
 and then a commit, and finds the agent's set ready the moment each of them returns. Runtime retention keeps the installations a selection,

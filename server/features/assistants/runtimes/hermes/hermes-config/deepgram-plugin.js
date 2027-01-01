@@ -1,6 +1,6 @@
 // AgentPier's Deepgram speech-to-text for Hermes: a profile plugin that registers a
 // transcription provider (agent/transcription_provider.py, `ctx.
-// register_transcription_provider`, Hermes v1.0.8). With `stt.provider` naming it,
+// register_transcription_provider`, Hermes v1.1.2). With `stt.provider` naming it,
 // Hermes's gateway hands every voice note of the agent's own Telegram bot to it
 // (speech/transcription/transcriber.py: built-ins first, then command providers, then
 // plugins; `stt.<provider>.model` and `.language` are passed in). It calls Deepgram's

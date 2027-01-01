@@ -52,7 +52,7 @@ from hermes_cli.config import load_config
 from hermes_cli.moa_config import normalize_moa_config, resolve_moa_preset
 from hermes_cli.runtime_provider import resolve_runtime_provider
 from agent.auxiliary_client import _resolve_moa_aggregator
-from tools.environments.local_env_policy import _is_hermes_internal_secret
+from terminal_backends.local_env_policy import _is_hermes_internal_secret
 config = load_config()
 raw = config.get("moa") or {}
 moa = normalize_moa_config(raw)

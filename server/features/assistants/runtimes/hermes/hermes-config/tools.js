@@ -4,7 +4,7 @@ import { chatPlaceholderFolders } from "../../../chat-file-folders.js";
 // What an agent's desired state allows, as Hermes toolsets to switch off
 // (`agent.disabled_toolsets`, apps/docs/content/en/user-guide/configuration.mdx "Global
 // Toolset Disable": applied after every platform's tool list, per tool) and Hermes's
-// approval mode. Toolset names: tools/toolsets.py at Hermes v1.0.8.
+// approval mode. Toolset names: tools/toolsets.py at Hermes v1.1.2.
 
 // Shell levels: AgentPier's (native-capabilities.js shellLevels) and the stricter
 // Hermes-only one, every command asks (ADR 0006 decision 5).

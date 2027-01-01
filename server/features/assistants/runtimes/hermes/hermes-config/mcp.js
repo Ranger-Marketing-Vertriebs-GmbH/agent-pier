@@ -9,7 +9,7 @@ import { chatPlaceholderFolders } from "../../../chat-file-folders.js";
 // The MCP servers bound to one agent (agent-desired-state.js `mcp`, the store's
 // definitions and secrets in the desired state's host `mcp`, mcp-inputs.js) as
 // Hermes's `mcp_servers` (apps/docs/content/en/reference/mcp-config-reference.md, verified
-// against Hermes v1.0.8 tools/mcp/transport.py). Each agent has its own home, so
+// against Hermes v1.1.2 tools/mcp/transport.py). Each agent has its own home, so
 // a server keeps its stored name, and Hermes names its tools `mcp__<server>__<tool>`
 // (tools/mcp/schema.py mcp_prefixed_tool_name).
 // Secrets never stand in config.yaml: every environment value, header and URL is a

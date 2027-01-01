@@ -57,7 +57,7 @@ const validPdfium = (pin) =>
       sha256.test(wheel.sha256 || ""),
   );
 
-// A release pin names its version after the tag ("v1.0.8" → "1.0.8"); a pin of a
+// A release pin names its version after the tag ("v1.1.2" → "1.1.2"); a pin of a
 // bare commit after the commit's first 12 characters.
 const versionOf = (m) =>
   m.tag === undefined ? m.commit.slice(0, 12) : String(m.tag).slice(1);
