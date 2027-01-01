@@ -115,12 +115,16 @@ test("a file of another folder changes nothing, and nothing is pushed while noth
   };
   const { live } = await subscribed(f, topic);
   t.after(() => live.ws.close());
-  // Reading the file is no change of it: the watch settles instead of reading on.
-  await delay(600);
-  const settled = reads;
-  await delay(600);
-  assert.equal(reads, settled);
-  // A neighbour in the same folder reads again, but its digest is equal: no frame.
+  // Reading the file is no change of it: the watch settles instead of reading on. Not at
+  // a given time: macOS may report the file's creation above only after the watch began,
+  // and that reads it once more.
+  for (const end = Date.now() + 10_000; ;) {
+    const before = reads;
+    await delay(600);
+    if (reads === before) break;
+    assert.ok(Date.now() < end, `the watch reads on: ${reads} reads`);
+  }
+  // A neighbour in the same folder changes nothing: no frame.
   await fs.writeFile(path.join(f.home, "other.txt"), "x");
   await delay(600);
   assert.deepEqual(
