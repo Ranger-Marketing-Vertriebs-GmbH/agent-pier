@@ -1617,7 +1617,7 @@ are still deprecated and still accepted.
 - All native contract files of the shard list (89, in three parallel shards) on the final
   tree and runtime
   (`2026.12.26-node26.15.1-darwin-arm64-lock103a233d32f5-patchf8eadfc78d64`): 167 tests,
-  167 passed, 0 skipped, the semantic memory contract with the real model included.
+  167 passed, 0 skipped, the semantic memory contract with the real model included. Run again with AgentPier's own dream for OpenClaw agents, without the cross-version and update contracts: 166 passed, 0 skipped; those two files: 6 passed.
 - The run before it, beside the other test suites on a busy computer, failed 4 tests. A
   leak scan met a folder the Gateway had just removed, and a browser did not start and was
   not started again, because the helper did not recognise tool errors as compact JSON; both
