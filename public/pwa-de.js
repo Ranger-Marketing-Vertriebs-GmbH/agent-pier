@@ -107,6 +107,11 @@ self.agentPierNotificationCopy = {
       body: "Eine Label-Regel eines Projekts ist fehlgeschlagen. Öffne den Tab Tickets, um den Grund zu sehen.",
       name: "Label-Regel braucht dich",
     },
+    "schedule-failed": {
+      title: "AgentPier: Ein Zeitplan braucht dich",
+      body: "Ein Zeitplan konnte seine Pipeline nicht starten. Öffne den Tab Zeitpläne, um den Grund zu sehen.",
+      name: "Zeitplan braucht dich",
+    },
     "craft-question": {
       title: "AgentPier: Ein Nachbau braucht dich",
       body: "Ein Nachbau von Craft Anything wartet auf deine Antwort oder Freigabe.",

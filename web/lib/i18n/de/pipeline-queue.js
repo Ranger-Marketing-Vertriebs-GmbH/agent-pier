@@ -29,6 +29,7 @@ export const pipelineQueueCopy = {
   runState: (status) => `Lauf: ${status}`,
   runDeleted: "Lauf gelöscht",
   viaMcp: "über MCP",
+  viaSchedule: "aus einem Zeitplan",
   baseBranch: (branch) => `Basis ${branch}`,
   budget: (tokens) => `Budget ${tokens} Tokens`,
   moveUp: (title) => `„${title}“ nach oben verschieben`,

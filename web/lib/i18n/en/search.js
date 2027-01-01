@@ -58,6 +58,7 @@ export const searchCopy = {
     createBackup: "Create backup",
     openInbox: "Open inbox",
     addLabelRule: "Add label rule",
+    addSchedule: "Add schedule",
     startTickets: "Start tickets",
     deleteProject: "Delete project",
     showChanges: "Show changes",

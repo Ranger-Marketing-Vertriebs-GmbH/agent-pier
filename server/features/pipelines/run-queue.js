@@ -24,7 +24,8 @@ function optionalText(value, max, message, pattern) {
   if (text && pattern && !pattern.test(text)) throw problem(message);
   return text || null;
 }
-function taskValue(task) {
+/** A run's task text, or a refusal: not empty, at most 64 KiB. */
+export function taskValue(task) {
   if (typeof task !== "string" || !task.trim() || Buffer.byteLength(task) > 65536)
     throw problem(copy.invalidTask);
   return task;

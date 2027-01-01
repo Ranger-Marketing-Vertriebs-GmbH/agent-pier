@@ -77,7 +77,7 @@ function browsersHold(services, id) {
 
 /**
  * Whether the older row holds pipeline or ticket work: verification steps, its own
- * risk rules or queue settings, queued or past runs, a ticket link, ticket rules or a
+ * risk rules or queue settings, queued or past runs, schedules, a ticket link, ticket rules or a
  * ticket sequence. A merge would combine these with the current row's own, so only
  * the owner merges such a row. Fails closed when a store is missing.
  */
@@ -91,6 +91,7 @@ function holdsWork(services, id) {
     definitions.getQueueSettings(id).custom ||
     pipelines.store.hasProject(id) ||
     Boolean(pipelineQueue.ownsProject(id)) ||
+    Boolean(services.pipelineSchedules?.store.ownsProject(id)) ||
     tickets.ownsProject(id)
   );
 }

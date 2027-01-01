@@ -216,6 +216,7 @@ export function capture({
     addJson("repositories.json");
     addJson("ticket-sources.json");
     addJson("ticket-rules.json");
+    addJson("pipeline-schedules.json");
     addJson("preferences.json");
     addJson("project-groups.json");
     addJson("views.json");

@@ -14,6 +14,7 @@ import {
   pipelineRunTopic,
   pipelineRunsChangedTopic,
   pipelineRunsTopic,
+  pipelineSchedulesTopic,
 } from "../features/pipelines/live-topics.js";
 import { settingsSummaryTopic } from "../features/settings/live-topics.js";
 import { connectionProblemsTopic } from "../features/providers/live-topics.js";
@@ -131,6 +132,7 @@ export function createLiveHub(services, options = {}) {
   hub.define(autopilotOrdersTopic());
   hub.define(pipelineRunTopic(services));
   hub.define(pipelineQueueTopic(services));
+  hub.define(pipelineSchedulesTopic(services));
   hub.define(pipelineActiveTopic(services));
   hub.define(pipelineCountsTopic(services));
   hub.define(pipelineRunsTopic(services));
@@ -227,6 +229,7 @@ const QUIET_WRITE_AREAS = new Set([
   "file-transfers",
   "pipeline-runs",
   "pipeline-queue",
+  "pipeline-schedules",
   "memory",
   "project-groups",
   "assistant-order",

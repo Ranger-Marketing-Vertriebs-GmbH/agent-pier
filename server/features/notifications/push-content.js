@@ -136,6 +136,8 @@ export function pushLink(event) {
     return "/settings/updates";
   if (event.kind === "ticket-needs-owner" || event.kind === "ticket-rule-failed")
     return `/projects/${segment(event.projectId)}?tab=tickets`;
+  if (event.kind === "schedule-failed")
+    return `/pipelines/schedules/${segment(event.projectId)}`;
   if (event.kind === "test") return "/settings/notifications";
   // The payload's `modId` leads on to the mod itself (public/pwa-render.js target). The
   // link stays the Mods page, the only one the workers of 2.24.0-rc.9 to rc.12 accept.
@@ -155,7 +157,7 @@ export function pushLink(event) {
 
 /**
  * Where an event comes from: one session, rebuild, agent chat, agent, run, project's
- * ticket sequences or project's label rules, or null. Agents
+ * ticket sequences or label rules, a pipeline schedule, or null. Agents
  * hold several chats, so an event of one chat is its chat's, not the whole agent's.
  */
 export function pushSource(event) {
@@ -169,6 +171,7 @@ export function pushSource(event) {
   // each other on a device.
   if (event.kind === "ticket-rule-failed")
     return `ticket-rules:${event.projectId}${event.ticketSource ? `:${event.ticketSource}` : ""}`;
+  if (event.kind === "schedule-failed") return `schedule:${event.scheduleId}`;
   if (event.sessionId) return `session:${event.sessionId}`;
   if (event.rebuildId) return `craft:${event.rebuildId}`;
   if (event.runId) return `run:${event.runId}`;

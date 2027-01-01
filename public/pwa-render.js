@@ -8,14 +8,14 @@
   // A rebuild's question: `<rebuildId>:<questionId>`.
   const question = `${uuid}:[A-Za-z0-9][A-Za-z0-9_.-]{0,79}`;
   const linkPattern = new RegExp(
-    `^/(?:|inbox(?:/(?:question|approval|gate|action|team)/${id})?|craft/${uuid}|sessions/${id}/chat|pipelines/runs/${id}|agents(?:/${id}/(?:settings(?:\\?tab=capabilities&page=memory)?|chats/${id}))?|projects/${id}\\?tab=tickets|connections\\?section=github|mods(?:/[a-z][a-z0-9-]{1,30})?|settings/(?:github|notifications|updates))$`,
+    `^/(?:|inbox(?:/(?:question|approval|gate|action|team)/${id})?|craft/${uuid}|sessions/${id}/chat|pipelines/(?:runs|schedules)/${id}|agents(?:/${id}/(?:settings(?:\\?tab=capabilities&page=memory)?|chats/${id}))?|projects/${id}\\?tab=tickets|connections\\?section=github|mods(?:/[a-z][a-z0-9-]{1,30})?|settings/(?:github|notifications|updates))$`,
   );
   const modId = /^[a-z][a-z0-9-]{1,30}$/;
   // The grouping tags of push-content.js pushSource: a session, rebuild, run, agent
-  // chat, agent or a project's ticket sequences, or its label rules of one ticket
-  // source; ungrouped, the event's id (a rebuild question's too).
+  // chat, agent, pipeline schedule or a project's ticket sequences, or its label rules
+  // of one ticket source; ungrouped, the event's id (a rebuild question's too).
   const tagPattern = new RegExp(
-    `^(?:(?:(?:session|agent|chat|run|tickets|ticket-rules|craft):)?${id}|ticket-rules:${id}:(?:github|plane)|${question})$`,
+    `^(?:(?:(?:session|agent|chat|run|tickets|ticket-rules|schedule|craft):)?${id}|ticket-rules:${id}:(?:github|plane)|${question})$`,
   );
   const validId = (value) =>
     typeof value === "string" && new RegExp(`^${id}$`).test(value);

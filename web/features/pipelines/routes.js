@@ -1,6 +1,13 @@
 const valid = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 // The tabs of the pipelines page; the ⌘K index has an entry for each.
-export const pipelineTabs = ["runs", "definitions", "profiles", "verification", "queue"];
+export const pipelineTabs = [
+  "runs",
+  "definitions",
+  "profiles",
+  "verification",
+  "queue",
+  "schedules",
+];
 const tabPattern = new RegExp(
   `^/pipelines(?:/(${pipelineTabs.join("|")})(?:/([^/]+))?)?$`,
 );

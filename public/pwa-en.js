@@ -107,6 +107,11 @@ self.agentPierNotificationCopyEn = {
       body: "A label rule of a project failed. Open the Tickets tab to see why.",
       name: "Label rule needs attention",
     },
+    "schedule-failed": {
+      title: "AgentPier: A schedule needs attention",
+      body: "A schedule could not start its pipeline. Open the Schedules tab to see why.",
+      name: "Schedule needs attention",
+    },
     "craft-question": {
       title: "AgentPier: A rebuild needs you",
       body: "A Craft Anything rebuild is waiting for your answer or approval.",

@@ -5,6 +5,9 @@
 // a deleted run and the queue's onChange (items added, moved, retried, removed,
 // claimed, started or failed, and its settings) signal them through
 // pipelineRunChanged and pipelineQueueChanged; the topics follow nothing themselves.
+// `pipeline.schedules:<projectId>` is a project's schedules with their last runs, the
+// value GET /api/pipeline-schedules/:projectId answers; every saved change of a schedule
+// and every change of its project's queue or of its run signals it (run-schedules.js).
 // Owner only.
 
 import { RUN_STATUSES } from "./run-counts.js";
@@ -76,6 +79,25 @@ export function pipelineQueueTopic(services) {
     scopeKey: () => "owner",
     read: (_principal, projectId) => services.pipelineQueue.view(projectId),
   };
+}
+
+/** The `pipeline.schedules` topic definition for LiveHub#define. */
+export function pipelineSchedulesTopic(services) {
+  return {
+    name: "pipeline.schedules",
+    mode: "state",
+    // 20 schedules with task texts of up to 64 KiB.
+    maxBytes: RUN_MAX_BYTES,
+    param: PIPELINE_PARAM,
+    authorize: owner,
+    scopeKey: () => "owner",
+    read: (_principal, projectId) => services.pipelineSchedules.view(projectId),
+  };
+}
+
+/** Signals the schedules topic of `projectId` on `hub`. */
+export function pipelineSchedulesChanged(hub, projectId) {
+  hub?.invalidate("pipeline.schedules", projectId);
 }
 
 // The run lists and counts. `pipeline.counts[:<projectId>]` is the count of each

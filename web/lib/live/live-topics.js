@@ -147,6 +147,12 @@ export const liveTopics = Object.freeze({
     path: under("/pipeline-queue"),
     interval: 3000,
   }),
+  // A project's schedules, pushed on every change of them, of their runs and the queue.
+  "pipeline.schedules": Object.freeze({
+    mode: "state",
+    path: under("/pipeline-schedules"),
+    interval: 5000,
+  }),
   // The pills' former poll; the counts change only with a run's status or project.
   "pipeline.counts": Object.freeze({
     mode: "state",

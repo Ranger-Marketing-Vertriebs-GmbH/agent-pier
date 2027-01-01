@@ -1,61 +1,21 @@
-import AnchoredSelect from "../../components/AnchoredSelect.jsx";
 import React, { useState } from "react";
 import api from "../../lib/api.js";
 import useAsyncAction from "../../lib/useAsyncAction.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import Modal from "../../components/Modal.jsx";
-import Segment from "../../components/Segment.jsx";
 import TokenBudgetInput from "./TokenBudgetInput.jsx";
 import { MAX_TOKEN_BUDGET, parseTokenBudget } from "./token-budget.js";
 import { pipelineCopy as copy } from "../../lib/i18n/messages/pipelines.js";
 import { formatNumber } from "../../lib/i18n/index.js";
 import { commonCopy } from "../../lib/i18n/messages/common.js";
 import useResource from "../../lib/useResource.js";
-import ProjectFields, { segmentLimit } from "./ProjectFields.jsx";
+import PipelineField from "./PipelineField.jsx";
+import ProjectFields from "./ProjectFields.jsx";
 import { listedProjectsPath } from "../../lib/project-list.js";
 import { pipelineQueueCopy as queueCopy } from "../../lib/i18n/messages/pipeline-queue.js";
 import { ticketStartCopy } from "../../lib/i18n/messages/tickets.js";
 import { startRefusal, ticketStartPath } from "../projects/ticket-list.js";
 import "./run-dialog.css";
-
-function PipelineField({ definitions, value, onChange, disabled }) {
-  const pipelines = definitions.data?.pipelines || [];
-  if (pipelines.length > segmentLimit)
-    return (
-      <label>
-        {copy.runPipeline}
-        <AnchoredSelect
-          label={copy.runPipeline}
-          required
-          value={value}
-          disabled={disabled}
-          onChange={onChange}
-          options={[
-            { value: "", label: copy.definitions },
-            ...pipelines.map((p) => ({ value: p.id, label: p.name })),
-          ]}
-        />
-      </label>
-    );
-  return (
-    <div className="run-dialog-field">
-      <span>{copy.runPipeline}</span>
-      {pipelines.length ? (
-        <Segment
-          label={copy.runPipeline}
-          className="run-dialog-segment"
-          required
-          value={value}
-          disabled={disabled}
-          onChange={onChange}
-          options={pipelines.map((p) => ({ value: p.id, label: p.name }))}
-        />
-      ) : (
-        definitions.data && <p className="run-dialog-empty">{copy.noDefinitions}</p>
-      )}
-    </div>
-  );
-}
 
 // The registered project and the folder a started run works in.
 function ProjectAndFolder({
