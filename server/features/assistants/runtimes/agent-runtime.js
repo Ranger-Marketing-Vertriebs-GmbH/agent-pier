@@ -312,7 +312,9 @@ export { RUNTIME_SLOTS } from "./runtime-surfaces.js";
  *   - list({ agentId }): every routine of the agent (of every agent without one),
  *     disabled ones included; rejects (unavailable, 503) on a listing it cannot page.
  *   - add({ routine }): the created routine; update({ id, patch }): the routine
- *     after it, `patch` naming the fields that change; remove({ id }).
+ *     after it, `patch` naming the fields that change; remove({ id,
+ *     keepCommands }) (`keepCommands: true`: the background commands its runs started
+ *     go on; without it a runtime may end them).
  *   - run({ id, force }): `{ queued, refused }`, whether the run was queued or the
  *     runtime refused it; `force` runs a disabled routine or one not due.
  *   - runs({ id, limit }): `{ entries }`, the routine's recent run records.

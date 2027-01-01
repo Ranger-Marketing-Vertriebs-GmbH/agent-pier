@@ -167,10 +167,13 @@ export class HookRuns {
       return events.get(event.id);
     });
   }
-  // `agent`: the agent (or its id) whose runtime holds the job.
-  removeJob(id, agent) {
+  // `agent`: the agent (or its id) whose runtime holds the job. The job of a settled
+  // event goes with `keepCommands`: what its run started in the background outlives it.
+  removeJob(id, agent, { keepCommands = false } = {}) {
     return Promise.resolve()
-      .then(() => this.scheduler(agent).remove({ id }))
+      .then(() =>
+        this.scheduler(agent).remove({ id, ...(keepCommands && { keepCommands }) }),
+      )
       .catch(() => {});
   }
   /** The completion webhook of an event's job. */
@@ -222,7 +225,7 @@ export class HookRuns {
     // The hook deleted meanwhile: its event is a tombstone (HookEvents.forget) and
     // settles as it is, without a result or notice.
     if (events.get(event.id)?.status !== "running")
-      return this.removeJob(event.jobId, agent);
+      return this.removeJob(event.jobId, agent, { keepCommands: true });
     const hook = store.get(event.hookId);
     const quiet = ok && silent(text);
     // What the hook may do now: paused or lost rights since it started notify nobody.
@@ -277,7 +280,7 @@ export class HookRuns {
           }),
         )
         .catch(() => {});
-    await this.removeJob(event.jobId, agent);
+    await this.removeJob(event.jobId, agent, { keepCommands: true });
     this.assistants.changed({ conversationId: conversation?.id });
   }
   /** A permanent member's result reaches its lead (agent-hook-reports.js). */
@@ -417,7 +420,7 @@ export class HookRuns {
       }
       for (const job of jobs) {
         if (running(job) || unsettled(events.get(hookEventOf(job)))) continue;
-        await this.removeJob(job.id, job.owner);
+        await this.removeJob(job.id, job.owner, { keepCommands: true });
       }
       // Tombstones of deleted hooks age out here (live hooks prune on admit).
       events.expire();
