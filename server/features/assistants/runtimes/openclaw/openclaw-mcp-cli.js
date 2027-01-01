@@ -198,7 +198,7 @@ function redactedUrl(line, url) {
 export function parseLoginOutput(stdout, name) {
   const all = lines(stdout);
   const saved = `MCP OAuth credentials saved for "${name}".`;
-  const prompt = all.findIndex((line) => line.startsWith("Open this URL to authorize"));
+  const prompt = all.findIndex((line) => loginPrompt.test(line));
   if (prompt < 0) {
     if (all.includes(saved)) return { authorized: true };
     return null;
@@ -216,6 +216,11 @@ export function parseLoginOutput(stdout, name) {
   if (!state) return null;
   return { authorizationUrl: url.href, state };
 }
+
+// The line above the authorization URL: OpenClaw 2026.12.26's words, and those of the
+// rollback target 2026.12.18.
+const loginPrompt =
+  /^Open this URL to (?:connect the Gateway's shared account for|authorize) "/;
 
 const authStates = new Set([
   "unauthenticated",

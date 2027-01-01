@@ -252,7 +252,7 @@ else if (command === "login") {
       ? "Could not start the local OAuth callback (OAuth callback redirect must use HTTP on a loopback address)."
       : "Could not start the local OAuth callback (listen EADDRINUSE: address already in use 127.0.0.1:4380).",
   );
-  out(`Open this URL to authorize "${name}":`);
+  out(`Open this URL to connect the Gateway's shared account for "${name}":`);
   if (mode !== "no-url")
     out(mode === "no-state" ? url.replace(/&state=[^&]+/, "") : printedUrl);
   out(`After approval, run openclaw mcp login ${name} --code <code>.`);
