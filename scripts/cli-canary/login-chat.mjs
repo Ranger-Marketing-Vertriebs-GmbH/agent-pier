@@ -297,12 +297,25 @@ export function createChat({
     await until("the prompt after the reload", limits.start, ready);
   }
 
-  /** What the chat's live stream brings from now on: `{ replies, input, close() }`. */
+  /** Stops the answer the chat shows running; whether it did, or null without one. */
+  async function stopAnswer() {
+    const { answer } = await snapshot();
+    if (!answer) return null;
+    return (await request("POST", at("/answer/stop"), { turn: answer.turn })).stopped;
+  }
+
+  /**
+   * What the chat's live stream brings from now on: `{ replies, texts, input, close() }`,
+   * `texts` with the text of each run so far.
+   */
   async function watch() {
-    const seen = { replies: [], input: null };
+    const seen = { replies: [], texts: new Map(), input: null };
     seen.close = await live(at("/chat-stream"), (frame) => {
-      if (frame.type === "stream")
-        seen.replies.push({ runId: frame.runId, length: frame.from + frame.text.length });
+      if (frame.type === "stream") {
+        const { runId, from, text } = frame;
+        seen.replies.push({ runId, length: from + text.length });
+        seen.texts.set(runId, (seen.texts.get(runId) ?? "").slice(0, from) + text);
+      }
       const data = frame.data?.metadata ?? frame.data;
       if (data && "nativeInput" in data) seen.input = data.nativeInput;
     });
@@ -366,12 +379,15 @@ export function createChat({
     start,
     stop,
     ready,
+    stopAnswer,
     listModels,
     model,
     choose,
     chooseCheap,
     closePicker,
     snapshot,
+    requests,
+    activity,
     rows,
     known,
     send,

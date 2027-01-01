@@ -57,6 +57,8 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
       // Steps of a turn under way: each look at the activity takes one.
       steps: [],
       queued: [],
+      // The text of the answer being written, or null.
+      writing: null,
       word: null,
       pending: null,
       used: null,
@@ -112,17 +114,28 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     else write();
   };
   const write = (last) => {
+    const text = `${"one\ntwo\n".repeat(80)}${last}`;
+    const runId = `r${++count}`;
+    chat.writing = "";
     for (const length of [5, 50, 500])
       chat.steps.push(() => {
+        const from = chat.writing.length;
+        chat.writing = text.slice(0, length);
         for (const listener of listeners)
-          listener({
-            type: "stream",
-            runId: "r",
-            from: length / 2,
-            text: "x".repeat(length / 2),
-          });
+          listener({ type: "stream", runId, from, text: chat.writing.slice(from) });
       });
-    chat.steps.push(() => say(`one\ntwo\n${last}`));
+    chat.steps.push(() => {
+      chat.writing = null;
+      say(text);
+    });
+  };
+  const busy = () => chat.steps.length + chat.cards.length > 0;
+  /** The turn ends where it is; the text written so far stays. */
+  const cut = () => {
+    chat.steps = [];
+    chat.cards = [];
+    if (chat.writing) row({ role: "assistant", text: chat.writing });
+    chat.writing = null;
   };
   const question = (labels) => {
     if (!claude)
@@ -171,6 +184,7 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
       );
     },
     also: (word) => say(word),
+    word: (word) => say(word),
     question,
     image: (file) => say(coloursOf(uploads.get(file)).join(", ")),
     subagent,
@@ -197,6 +211,7 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     [/read the file (\S+) in/, "subagent"],
     [/Here is a list|cat list\.txt/, "list"],
     [/^\/compact$/, "compact"],
+    [/Reply with the word (\w+) and nothing else/, "word"],
     [/^(.*)$/, "echo"],
   ];
   function act(text) {
@@ -213,8 +228,11 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
   }
   const step = () => {
     if (chat.steps.length) chat.steps.shift()();
-    else if (chat.queued.length) act(chat.queued.shift());
-    else return false;
+    else if (chat.queued.length) {
+      const text = chat.queued.shift();
+      row({ role: "user", text });
+      act(text);
+    } else return false;
     return true;
   };
   const menu = (kind, labels, current) => ({
@@ -290,10 +308,20 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     },
     "POST models/cancel": () => ({ picker: (chat.picker = null) }),
     "POST input": ({ text }) => {
-      row({ role: "user", text });
-      if (chat.steps.length) chat.queued.push(text);
-      else act(text);
+      // Codex cuts its text short for a message, but not a command it runs.
+      if (!claude && chat.writing !== null) cut();
+      if (busy()) chat.queued.push(text);
+      else {
+        row({ role: "user", text });
+        act(text);
+      }
       return { status: "handed-off" };
+    },
+    "POST answer/stop": () => {
+      if (!busy()) return { stopped: false };
+      cut();
+      row({ role: "note", notice: "stopped", by: "owner", text: "" });
+      return { stopped: true };
     },
     "GET input": () => ({ status: "accepted" }),
     "POST upload": (body) => {
@@ -303,6 +331,7 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     },
     "GET chat": () => ({
       messages: [...chat.rows],
+      answer: busy() ? { turn: "t", stopping: false } : null,
       observability: {
         context: context(),
         totals: { totalTokens: chat.totals },

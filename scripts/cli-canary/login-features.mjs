@@ -9,6 +9,7 @@ import {
   openQuestions,
   writeReplies,
 } from "../../server/features/clis/codex/question-reply.js";
+import { answerChecks, slowly } from "./login-answer.mjs";
 import { isAnswer, textOf } from "./login-chat.mjs";
 import { accountId } from "./login-folder.mjs";
 import { anyColours, coloursIn, stripes } from "./login-image.mjs";
@@ -56,8 +57,15 @@ export function featureChecks({
   word,
   remember,
   noticed,
+  answerMs,
 }) {
   const claude = cli === "claude";
+  const outside = claude
+    ? "Run it with the Bash tool, in the foreground."
+    : 'Run it once in the shell with sandbox_permissions set to "require_escalated", so that I am asked for approval first.';
+  const interrupting = answerChecks({
+    ...{ cli, chat, until, limits, log, answerMs, codeWord, outside },
+  });
 
   /** Picks another model, and another effort where the CLI asks for it, and back. */
   async function checkSwitch() {
@@ -105,9 +113,6 @@ export function featureChecks({
   }
   const allow = ["allow", "accept"];
   const deny = ["deny", "decline", "cancel"];
-  const outside = claude
-    ? "Run it with the Bash tool, in the foreground."
-    : 'Run it once in the shell with sandbox_permissions set to "require_escalated", so that I am asked for approval first.';
 
   async function checkApproval() {
     // What the command prints is not in the command: its output must come from running it.
@@ -169,12 +174,10 @@ export function featureChecks({
       throw new Error("The chat shows an output of the denied command.");
   }
 
-  const slowly = (last) =>
-    `Write the numbers from 1 to 150 as words, one per line, without using any tool. Then write ${last} as the last line.`;
-
   /**
    * A second message during a turn: both arrive and are answered, each once. Codex cuts
-   * an answer it is writing short for the second message, so a command runs there.
+   * an answer it is writing short for the second message, so a command runs there; that
+   * the cut text stays is checked after it (login-answer.mjs).
    */
   async function checkQueue() {
     const [one, two] = ["first", "second"].map(codeWord);
@@ -219,6 +222,7 @@ export function featureChecks({
     // Both messages arrived, each once; what is wrong now is the model's.
     if (answers.length > 1) throw new NotFollowed("The model repeated its answer.");
     if (!done) throw new NotFollowed("An answer lacks its word.");
+    if (!claude) await interrupting.checkCut();
   }
 
   /** The running answer is in the live stream before the turn ends. */
@@ -520,6 +524,7 @@ export function featureChecks({
     switch: checkSwitch,
     approval: checkApproval,
     queue: checkQueue,
+    stop: interrupting.checkStop,
     live: checkLive,
     question: checkQuestion,
     image: checkImage,
