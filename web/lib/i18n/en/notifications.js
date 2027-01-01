@@ -95,6 +95,7 @@ export const notificationCopy = {
     "session-resume-failed": "Session could not be resumed",
     "ticket-needs-owner": "A ticket sequence waits for you",
     "ticket-rule-failed": "A label rule needs attention",
+    "schedule-failed": "A schedule needs attention",
     "craft-question": "A Craft Anything rebuild waits for you",
     "session-message": "Message from a session",
     mod: "Message from a mod",

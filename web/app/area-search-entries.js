@@ -26,6 +26,8 @@ import { notificationCopy } from "../lib/i18n/messages/notifications.js";
 import { operationsCopy } from "../lib/i18n/messages/operations.js";
 import { pipelineCopy } from "../lib/i18n/messages/pipelines.js";
 import { pipelineQueueCopy } from "../lib/i18n/messages/pipeline-queue.js";
+import { pipelineSchedulesCopy } from "../lib/i18n/messages/pipeline-schedules.js";
+import { searchCopy } from "../lib/i18n/messages/search.js";
 import { planLimitsCopy } from "../lib/i18n/messages/plan-limits.js";
 import { previewCopy } from "../lib/i18n/messages/previews.js";
 import { projectAgentsCopy } from "../lib/i18n/messages/project-agents.js";
@@ -88,6 +90,20 @@ export const serviceWords = {
   ],
   "web-search": ["Brave", "Brave Search"],
 };
+
+// Words people type for a pipeline that starts by itself.
+const scheduleWords = [
+  "cron",
+  "cronjob",
+  "timer",
+  "recurring",
+  "scheduled run",
+  "every day",
+  "regelmäßig",
+  "wiederkehrend",
+  "geplanter Lauf",
+  "automatisch starten",
+];
 
 /** The pages inside the areas; `agentsOnly` ones need the agent feature. */
 export function areaPageEntries() {
@@ -226,6 +242,13 @@ export function areaPageEntries() {
       [...pipelines, bilingual(() => pipelineQueueCopy.tab)],
       { route: pipelinesRoute("queue") },
     ),
+    pageEntry(
+      "pipelines-schedules",
+      () => pipelineSchedulesCopy.tab,
+      pipelines,
+      { route: pipelinesRoute("schedules") },
+      { extra: scheduleWords },
+    ),
     pageEntry("craft-rebuilds", () => craftCopy.list.title, craft, {
       route: { view: "craft", rebuildId: "" },
     }),
@@ -306,6 +329,17 @@ export function areaActionEntries(action) {
       ),
       { route: connectionsRoute("mail"), pending: "mail-add" },
       { aliases: [alias("addMailAccount")].map(bilingual) },
+    ),
+    // The page on screen takes it for its project; else the tab opens (AppSearch).
+    action(
+      "add-schedule",
+      () => searchCopy.actions.addSchedule,
+      join(
+        bilingual(text.pipelines),
+        bilingual(() => pipelineSchedulesCopy.tab),
+      ),
+      { route: pipelinesRoute("schedules"), pending: "schedule-add" },
+      { suggested: false },
     ),
     action(
       "new-view",

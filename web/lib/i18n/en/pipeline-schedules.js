@@ -1,0 +1,35 @@
+// Pipelines › Schedules: the list of a project's schedules and the dialog that adds or
+// edits one.
+export const pipelineSchedulesCopy = {
+  tab: "Schedules",
+  heading: "Schedules",
+  help: (zone) =>
+    `A schedule adds its pipeline to this project's queue at the set time. Times are in the host's time zone (${zone}).`,
+  add: "Add schedule",
+  editTitle: "Edit schedule",
+  save: "Save schedule",
+  empty:
+    "No schedules yet. Add one to have a pipeline start by itself, for example every morning.",
+  loading: "Loading schedules …",
+  dailyAt: (time) => `Daily at ${time}`,
+  weekdaysAt: (time) => `Weekdays at ${time}`,
+  weeklyAt: (day, time) => `Every ${day} at ${time}`,
+  nextRun: (time) => `Next run: ${time}`,
+  lastRun: (time, result) => `Last run: ${time} · ${result}`,
+  skipped: (time) => `Skipped: ${time}, because the previous run was not over yet`,
+  failed: (time, reason) => `Start failed: ${time}. ${reason}`,
+  runDeleted: "Deleted",
+  openLastRun: "Open last run",
+  states: { active: "Active", paused: "Paused", failing: "Failing" },
+  rowActions: (name) => `Actions for schedule ${name}`,
+  startNow: "Start now",
+  pause: "Pause",
+  resume: "Resume",
+  deleteTitle: (name) => `Delete schedule for “${name}”?`,
+  deleteBody: "It starts no more runs. Past runs are kept.",
+  repeat: "When",
+  repeats: { daily: "Daily", weekdays: "Weekdays", weekly: "Weekly" },
+  weekday: "Day of the week",
+  time: "Time",
+  timeHelp: (zone) => `Local time of the host (${zone}).`,
+};

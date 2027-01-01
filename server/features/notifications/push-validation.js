@@ -92,6 +92,8 @@ export const pushKinds = [
   "ticket-needs-owner",
   // A label rule cannot read its tickets; one notice per error kind until it clears.
   "ticket-rule-failed",
+  // A pipeline schedule could not start its run; once until one starts again.
+  "schedule-failed",
   // A Craft Anything rebuild asks a question or for an approval (rebuild-questions.js).
   "craft-question",
   // A coding session sent its owner a message with the notify tool (session-messages.js).
@@ -169,6 +171,9 @@ export function pushPayload(input) {
         throw problem("Invalid notification kind.");
       payload.ticketSource = input.ticketSource;
     }
+  } else if (input.kind === "schedule-failed") {
+    payload.projectId = pushId(input.projectId);
+    payload.scheduleId = pushId(input.scheduleId);
   } else if (input.kind.startsWith("pipeline-")) payload.runId = pushId(input.runId);
   else if (agentKinds.includes(input.kind)) {
     payload.assistantId = pushId(input.assistantId);
@@ -261,7 +266,7 @@ export function acceptedNoticeText(candidate, current = {}) {
 const craftItem =
   /inbox\/craft\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}%3A[A-Za-z0-9][A-Za-z0-9_.-]{0,79}/;
 const linkPattern =
-  /^\/(?:|inbox(?:\/(?:question|approval|gate|action|team)\/[A-Za-z0-9_-]{1,120})?|craft\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|sessions\/[A-Za-z0-9_-]{1,120}\/chat|pipelines\/runs\/[A-Za-z0-9_-]{1,120}|agents(?:\/[A-Za-z0-9_-]{1,120}\/(?:settings(?:\?tab=capabilities&page=memory)?|chats\/[A-Za-z0-9_-]{1,120}))?|projects\/[A-Za-z0-9_-]{1,120}\?tab=tickets|connections\?section=github|mods|settings\/(?:github|notifications|updates))$/;
+  /^\/(?:|inbox(?:\/(?:question|approval|gate|action|team)\/[A-Za-z0-9_-]{1,120})?|craft\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|sessions\/[A-Za-z0-9_-]{1,120}\/chat|pipelines\/(?:runs|schedules)\/[A-Za-z0-9_-]{1,120}|agents(?:\/[A-Za-z0-9_-]{1,120}\/(?:settings(?:\?tab=capabilities&page=memory)?|chats\/[A-Za-z0-9_-]{1,120}))?|projects\/[A-Za-z0-9_-]{1,120}\?tab=tickets|connections\?section=github|mods|settings\/(?:github|notifications|updates))$/;
 
 const itemPattern = new RegExp(
   `^/(?:inbox/(?:question|approval|gate|action|team)/[A-Za-z0-9_-]{1,120}|${craftItem.source})$`,

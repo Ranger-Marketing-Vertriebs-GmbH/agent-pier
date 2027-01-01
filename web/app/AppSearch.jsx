@@ -101,6 +101,7 @@ export default function AppSearch({
     // Delete project only opens the dialog of a project that was current; otherwise
     // it just shows the projects page, so no auto-selected project is offered.
     const noProject = target.action === "delete-project" && !projectOnScreen(route);
+    const offeredOnScreen = Boolean(target.pending) && pageActionOffered(target.pending);
     if (target.pending && !noProject) requestPageAction(target.pending);
     if (isModEntry(entry)) return chooseModEntry(entry, { close, navigate });
     setOpen(false);
@@ -117,6 +118,8 @@ export default function AppSearch({
       return navigate({ view: "workspace", sessionId: target.session, mode: null });
     }
     if (target.action === "launch") return launch();
+    // A project's schedules on screen: the dialog opens there, for that project.
+    if (target.pending === "schedule-add" && offeredOnScreen) return undefined;
     if (target.action === "write-mod") return writeMod();
     // Signing out leaves the workspace: unsaved changes ask first, as the menu's button.
     if (target.action === "sign-out")

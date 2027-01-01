@@ -40,6 +40,7 @@ function ItemRow({ item, first, last, busy, call, onDelete, onOpenRun }) {
     item.baseBranch && copy.baseBranch(item.baseBranch),
     item.tokenBudget && copy.budget(formatNumber(item.tokenBudget)),
     item.source?.kind === "mcp" && copy.viaMcp,
+    item.source?.kind === "schedule" && copy.viaSchedule,
   ].filter(Boolean);
   return (
     <li className={`queue-item queue-item-${item.state}`}>

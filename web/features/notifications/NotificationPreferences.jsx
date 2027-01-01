@@ -36,6 +36,7 @@ export const eventGroups = [
       "agent-hook-throttled",
       "agent-memory-review-failed",
       "ticket-rule-failed",
+      "schedule-failed",
       "update-failed",
     ],
   ],

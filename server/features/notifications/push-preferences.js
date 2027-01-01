@@ -39,6 +39,8 @@ export const pushEventDefaults = Object.freeze({
   "ticket-needs-owner": true,
   // A label rule of a project cannot read its tickets (rule-monitor.js).
   "ticket-rule-failed": true,
+  // A pipeline schedule could not start its run (run-schedules.js).
+  "schedule-failed": true,
   // A Craft Anything rebuild waits for an answer or an approval.
   "craft-question": true,
   // A coding session tells its owner something it was asked to (notify tool). Not

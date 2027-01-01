@@ -80,6 +80,7 @@ import { ProjectDuplicates } from "./application/project-duplicates.js";
 import { pipelineDefinitionRoutes } from "./http/routes/pipeline-definitions.js";
 import { pipelineRunRoutes } from "./http/routes/pipeline-runs.js";
 import { pipelineQueueRoutes } from "./http/routes/pipeline-queue.js";
+import { pipelineScheduleRoutes } from "./http/routes/pipeline-schedules.js";
 import { auditHttp } from "./features/audit/audit-http.js";
 import { auditRoutes } from "./http/routes/audit.js";
 import { createApiRegistry } from "./http/api-registry.js";
@@ -222,8 +223,6 @@ export async function createApplication(config) {
   services.sessionChanges = new SessionChanges({ sessions: services.sessions });
   services.autopilot = createAutopilot(services);
   Object.assign(services, await createPipelineServices(services));
-  services.projectRebind.definitions = services.pipelineDefinitions;
-  services.projectRebind.runQueue = services.pipelineQueue;
   services.projectRebind.tickets = ticketProjectMoves({
     ticketStore: services.ticketStore,
     rules: services.ticketRuleStore,
@@ -336,6 +335,7 @@ export async function createApplication(config) {
     services.ticketSequenceEngine.start();
     // Polls the label rules 30 s after start-up, then every 10 min (config.ticketRules).
     services.ticketRuleMonitor.start();
+    services.pipelineSchedules.start(); // catches up one missed run each
     if (config.updateCheck !== false) services.updateChecker.start();
     services.planLimits.start();
     services.systemStatus.start();
@@ -539,6 +539,7 @@ export async function createApplication(config) {
   mount(pipelineDefinitionRoutes(services));
   mount(pipelineRunRoutes(services));
   mount(pipelineQueueRoutes(services));
+  mount(pipelineScheduleRoutes(services));
   mount(auditRoutes(services));
   mount(requestsRoutes(services));
   mount(inboxRoutes(services));

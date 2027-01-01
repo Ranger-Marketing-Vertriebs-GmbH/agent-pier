@@ -222,6 +222,8 @@ export function auditEvent(input) {
       "return",
       "queue",
       "queue-settings",
+      // A pipeline schedule the owner created, changed, started or deleted.
+      "schedule",
       // Agent email (audit-mail-details.js): approvals and grant changes.
       "mail",
       "mail-grants",

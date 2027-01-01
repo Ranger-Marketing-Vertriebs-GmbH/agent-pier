@@ -8,7 +8,9 @@ import DefinitionsPage from "./DefinitionsPage.jsx";
 import RunsPage from "./RunsPage.jsx";
 import VerificationPage from "./VerificationPage.jsx";
 import QueuePage from "./QueuePage.jsx";
+import SchedulesPage from "./SchedulesPage.jsx";
 import { pipelineQueueCopy } from "../../lib/i18n/messages/pipeline-queue.js";
+import { pipelineSchedulesCopy } from "../../lib/i18n/messages/pipeline-schedules.js";
 import "./pipelines.css";
 
 // The run counter follows the pushed run counts (`pipeline.counts`); the definition
@@ -52,6 +54,7 @@ export default function PipelinePage({
     { id: "profiles", label: copy.profiles, count: counts.profiles },
     { id: "verification", label: copy.verification },
     { id: "queue", label: pipelineQueueCopy.tab },
+    { id: "schedules", label: pipelineSchedulesCopy.tab },
   ];
   return (
     <div className="page pipeline-page">
@@ -93,6 +96,8 @@ export default function PipelinePage({
           <VerificationPage {...{ route, navigate, home }} />
         ) : tab === "queue" ? (
           <QueuePage {...{ route, navigate, home }} />
+        ) : tab === "schedules" ? (
+          <SchedulesPage {...{ route, navigate, home }} />
         ) : (
           <RunsPage {...{ route, navigate, home }} />
         )}

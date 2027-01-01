@@ -10,7 +10,7 @@ import { folderKey } from "./project-deletion-scope.js";
 /**
  * Removes everything AgentPier keeps about a deleted project folder, the mirror of
  * ProjectRebind#adopt with "remove" instead of "move": session records, AgentBus
- * folders, pipeline runs and their workspace records, queue items, verification,
+ * folders, pipeline runs and their workspace records, queue items, schedules, verification,
  * risk and queue settings, ticket data, SSH access, secrets, artifacts, remembered
  * approvals, agent grants and creations, Craft rebuild records, cloned-repository
  * entries, group assignments, and last the memory rows. Every step removes what is
@@ -49,6 +49,8 @@ export async function removeProjectData(
     services.pipelineWorkspace?.forget(id);
   }
   for (const id of body.projectIds) {
+    // Before the queue, so a schedule adds no further item.
+    services.pipelineSchedules?.store.removeProject(id);
     services.pipelineQueue?.removeProject(id);
     services.pipelineDefinitions?.removeProject(id);
     await services.projectRebind.tickets?.removeProject(id);
@@ -139,6 +141,7 @@ export function projectDataLeft(services, body, folder) {
         services.pipelineWorkspace && fs.existsSync(services.pipelineWorkspace.file(id)),
     ),
     queue: owns((id) => Boolean(pipelineQueue?.ownsProject(id))),
+    schedules: owns((id) => Boolean(services.pipelineSchedules?.store.ownsProject(id))),
     pipelineSettings: owns((id) => Boolean(pipelineDefinitions?.hasVerification(id))),
     tickets: owns((id) => Boolean(projectRebind.tickets?.ownsProject(id))),
     ssh: owns((id) => services.sshManagement.knowsProject(id)),

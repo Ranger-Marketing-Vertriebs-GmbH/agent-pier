@@ -208,6 +208,26 @@ export async function mapProjects(directory, projectMap = {}) {
         .map((pickup) => ({ ...pickup, projectId: byId(pickup.projectId) }));
     atomic(rulesFile, ticketRules);
   }
+  // Pipeline schedules move with the project. The queue is not archived, and times missed
+  // before the restore must start nothing: without `countFrom` a schedule counts from the
+  // restored instance's first start (pipelines/schedule-store.js), its last run forgotten.
+  const schedulesFile = path.join(directory, "pipeline-schedules.json"),
+    saved = readJson(schedulesFile, null);
+  if (Array.isArray(saved?.schedules))
+    atomic(schedulesFile, {
+      ...saved,
+      schedules: saved.schedules.map((schedule) => ({
+        ...schedule,
+        projectId:
+          mappings.find((m) => m.from === schedule?.projectId)?.to || schedule?.projectId,
+        countFrom: null,
+        lastDay: null,
+        run: null,
+        skippedAt: null,
+        error: null,
+        notified: false,
+      })),
+    });
   restoreArtifacts(directory, mappings);
   return mappings.map(({ scope: _scope, ...mapping }) => mapping);
 }

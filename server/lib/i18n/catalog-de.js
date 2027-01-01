@@ -34,6 +34,7 @@ import { sessionTransfer } from "./de/session-transfer.js";
 import { cliProfiles } from "./de/cli-profiles.js";
 import { pipelines } from "./de/pipelines.js";
 import { pipelineQueue } from "./de/pipeline-queue.js";
+import { pipelineSchedules } from "./de/pipeline-schedules.js";
 import { projectGroups } from "./de/project-groups.js";
 import { views } from "./de/views.js";
 import { mods } from "./de/mods.js";
@@ -74,6 +75,7 @@ export const germanServerMessages = Object.freeze({
   cliProfiles,
   pipelines,
   pipelineQueue,
+  pipelineSchedules,
   projectGroups,
   views,
   mods,

@@ -146,6 +146,14 @@ export function requestAudit(req) {
     else if (segments[4] === "move") action = "updated";
     else if (segments[4]) return null;
     else if (req.method === "POST" && segments[3]) return null;
+  } else if (area === "pipeline-schedules") {
+    // /pipeline-schedules/<project>[/<schedule>[/start]]
+    resourceType = "pipeline";
+    kind = "schedule";
+    projectId = resourceId;
+    resourceId = identity(operation);
+    if (segments[3] === "start") action = "started";
+    else if (segments[3]) return null;
   } else if (area === "tools") {
     resourceType = "tool";
     action = "installed";
@@ -180,6 +188,7 @@ export function auditHttp(audit, { onError = () => {} } = {}) {
           body?.pipeline?.id ||
           body?.run?.id ||
           body?.item?.id ||
+          body?.schedule?.id ||
           body?.entry?.id ||
           body?.project?.id ||
           body?.job?.id,
