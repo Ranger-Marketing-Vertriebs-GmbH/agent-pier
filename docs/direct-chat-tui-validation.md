@@ -344,6 +344,11 @@ footer are unchanged. The chat showed it as an unknown startup menu without
 options. Both layouts are read (`claude-folder-trust.js`), the new one verified with
 2.1.358 at 50 and 120 columns.
 
+With a real login, the auto mode prompt has a line with its keys below the two rows:
+`Not answered yet · ↑/↓ to choose · Esc to decline` in 2.1.340, `enter to confirm · esc to
+decline` in 2.1.358. Without it in the parser the chat showed no card while a message
+stayed pending. That line now ends the screen; Down and Enter still decline in both.
+
 ```sh
 node --test tests/unit/claude-startup-prompts.test.js tests/unit/claude-folder-trust.test.js \
   tests/integration/claude-auto-mode-prompts.test.js
