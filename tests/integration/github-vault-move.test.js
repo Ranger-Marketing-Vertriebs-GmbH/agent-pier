@@ -95,11 +95,17 @@ async function closedOrigin() {
   return `http://127.0.0.1:${port}`;
 }
 
-// A loopback server that accepts every request and never answers it.
+// A loopback server that accepts every request and never answers it; `most()` is how
+// many waited at the same time at most.
 async function silentOrigin(t) {
-  const server = http.createServer(() => {});
+  let waiting = 0;
+  let most = 0;
+  const server = http.createServer((request, response) => {
+    most = Math.max(most, ++waiting);
+    response.once("close", () => (waiting -= 1));
+  });
   t.after(await listen(server));
-  return `http://127.0.0.1:${server.address().port}`;
+  return { url: `http://127.0.0.1:${server.address().port}`, most: () => most };
 }
 
 /**
@@ -158,7 +164,7 @@ async function start(t, { mode = "vault", others = false, down = false, hang = 0
   });
   const originFor = (origin) => {
     if (closed && origin.includes("down.")) return closed;
-    if (silent && origin.includes("hang")) return silent;
+    if (silent && origin.includes("hang")) return silent.url;
     return fake.origin;
   };
   // A broker (none while no forwarder path is wired) keeps its gh sockets below a
@@ -192,6 +198,7 @@ async function start(t, { mode = "vault", others = false, down = false, hang = 0
     readSecret,
     githubRecords,
     originFor,
+    silent,
     wire: async () =>
       tracked(await wireVaultTokens(services, { log, originFor, brokerSeams })),
     // wireGithubVault as the start's token step calls it.
@@ -522,14 +529,10 @@ test("the adapter names every marker's refs, grouped per connection, and the pla
 
 test("a check that never ends leaves its token a file without holding the others up", async (t) => {
   const s = await start(t, { hang: 2 });
-  const timeoutMs = 2500;
-  const { move } = s.wireGithub({ originFor: s.originFor, moveTimeoutMs: timeoutMs });
-  const started = performance.now();
-  const result = await move();
-  const elapsed = performance.now() - started;
-  assert.deepEqual(result, { moved: 2, left: 2 });
+  const { move } = s.wireGithub({ originFor: s.originFor, moveTimeoutMs: 2500 });
+  assert.deepEqual(await move(), { moved: 2, left: 2 });
   // The two silent hosts waited at the same time, not one after the other.
-  assert.ok(elapsed < 2 * timeoutMs, `the move took ${Math.round(elapsed)} ms`);
+  assert.equal(s.silent.most(), 2);
   assert.deepEqual(Object.keys(s.readSecret(s.ids[0])), ["vaultRefs"]);
   assert.deepEqual(Object.keys(s.readSecret(s.ids[1])), ["vaultRefs"]);
   for (const [index, id] of s.ids.slice(2).entries()) {
