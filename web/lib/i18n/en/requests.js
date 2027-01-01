@@ -44,6 +44,11 @@ export const requestCopy = {
       description:
         "Claude reports that this session's auto mode classifier requests are still billed as before. Continuing keeps auto mode working; cancelling interrupts the action that is waiting. Your chat draft is preserved until you decide.",
     },
+    modelChoice: {
+      title: "Use a newer Codex model?",
+      description:
+        "Before it starts, Codex asks whether this session should move from its current model to a newer one. The new model then also becomes this account's default. Codex remembers the answer and does not ask again for the current model. Your chat draft is preserved until you decide.",
+    },
     addedFolder: {
       title: "Add the chat attachment folder",
       description:
@@ -73,6 +78,7 @@ export const requestCopy = {
       decline: "Keep the current mode",
     },
     autoModeBilling: { continue: "Continue in auto mode", cancel: "Cancel the action" },
+    modelChoice: { try: "Use the new model", existing: "Keep the current model" },
     addedFolder: { add: "Add folder and continue", exit: "Exit session" },
     sessionOwner: { copy: "Copy and continue", exit: "Exit session" },
     sessionCopy: { continue: "Copy and continue", cancel: "Go back" },

@@ -5,8 +5,10 @@
 // collect, and native activity reads it again (a read also looks for a startup dialog
 // on the screen). Until Claude's startup is complete, and for STARTUP_GRACE_MS after its
 // receipt, a startup dialog has no signal,
-// so only then does the topic sample the screen every 1.5 s.
+// so only then does the topic sample the screen every 1.5 s. Codex's question about an
+// older model has none either: sampled for a minute after a launch and while it is open.
 import { inStartupWindow } from "./claude-startup-prompts.js";
+import { inQuestionWindow } from "./codex-model-question.js";
 
 export const SESSION_PARAM = /^[a-zA-Z0-9-]{1,64}$/;
 export const REQUESTS_SAMPLE_MS = 1500;
@@ -58,7 +60,11 @@ export function sessionRequestsTopic(
     sampleMs,
     async sampling(id) {
       const session = await services.sessions.get(id).catch(() => null);
-      return Boolean(session) && inStartupWindow(services.requests, session, { graceMs });
+      if (!session) return false;
+      return (
+        (await inStartupWindow(services.requests, session, { graceMs })) ||
+        inQuestionWindow(services.requests, session)
+      );
     },
     watch({ param, invalidate }) {
       let status;

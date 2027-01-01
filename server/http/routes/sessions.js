@@ -2,6 +2,7 @@ import { deleteSession } from "../../application/session-deletion.js";
 import {
   requireChatInput,
   requireCurrentChatInput,
+  requireUnblockedScreen,
 } from "../../application/request-input-guard.js";
 import { dismissDelivery } from "../../features/chat/chat-delivery-dismiss.js";
 import { serverMessages } from "../../lib/i18n/de.js";
@@ -95,6 +96,7 @@ export function sessionsRoutes(services) {
       req.body.submit,
       async (session, raw) => {
         requireCurrentChatInput(requests, req.params.id);
+        requireUnblockedScreen(session, raw);
         return models.guardInput(req.params.id, session, raw);
       },
     );

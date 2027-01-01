@@ -379,8 +379,8 @@ member is used.
 - `promptProof?(rows, text)`: whether the draft rows show `text` in another form than its
   lines (Codex joins wrapped rows).
 - `blockingScreen?(raw, { cwd, started, session })`: a screen that holds chat input as a
-  pending request (Codex's startup hook review and its hooks browser while it lists
-  hooks to review, Claude Code startup dialogs, including the attachment folder
+  pending request (Codex's startup hook review, its hooks browser while it lists
+  hooks to review and its question about an older model, Claude Code startup dialogs, including the attachment folder
   dialog in sessions launched with `--add-dir`).
 - `images`: `pathText(file)` (the paste of one image path; Codex quotes it),
   `wait?(manager, session, count, { timeoutMs, exact })` (the chip wait, default

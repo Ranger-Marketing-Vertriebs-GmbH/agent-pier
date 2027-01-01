@@ -5,12 +5,16 @@
 // - `stale`: the CLI moved on to a later call, so nothing waits for this one.
 // - `socket`: the CLI's request channel closed (the process ended or was killed).
 // - `discard`: the session stopped or was removed.
-// - `startup`: a Claude startup screen left the terminal.
+// - `startup`: a startup screen of the CLI left the terminal.
 export const endCauses = ["timeout", "native", "stale", "socket", "discard", "startup"];
 
 /** The cause a native channel reported with `resolved`; any other outcome is native. */
 export const endCause = (outcome) =>
   ["timeout", "native", "stale"].includes(outcome) ? outcome : "native";
 
-// Claude's startup screens arrive as permissions, but they are not tool approvals.
-export const startupPresentations = ["claudeFolderTrust", "claudeStartupPrompt"];
+// Startup screens of the CLIs arrive as permissions, but they are not tool approvals.
+export const startupPresentations = [
+  "claudeFolderTrust",
+  "claudeStartupPrompt",
+  "codexStartupPrompt",
+];
