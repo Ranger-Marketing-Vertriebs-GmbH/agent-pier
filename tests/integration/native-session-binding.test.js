@@ -477,9 +477,11 @@ for (const shell of ["/bin/sh", "/bin/dash"])
       fs.writeFileSync("hooked", String(process.pid));
       setInterval(() => {}, 1000);`,
     );
-    // Started in the background of a shell that ends: whoever runs this test may itself
+    // Started in the background of a process that ends: whoever runs this test may itself
     // be a coding CLI, which would be found by its name above the hook.
-    spawnSync("/bin/sh", ["-c", '"$0" "$1" >/dev/null 2>&1 &', process.execPath, cli], {
+    const starter = `import { spawn } from "node:child_process";
+      spawn(process.execPath, [process.argv[1]], { detached: true, stdio: "ignore" }).unref();`;
+    spawnSync(process.execPath, ["--input-type=module", "-e", starter, cli], {
       cwd: ctx.cwd,
       env: { ...process.env, ...prepared.env, AGENTBUS_RUNTIME_PID: "" },
     });
