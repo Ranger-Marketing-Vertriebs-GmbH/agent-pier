@@ -50,6 +50,7 @@ export function createTaskServices({ config, sessions, chat, history, chatEvents
   });
   // Created later than these services: see useChat().
   let chatServices = null;
+  let requests = null;
   const answerControl = new AnswerControl({
     sessions,
     chat,
@@ -69,7 +70,12 @@ export function createTaskServices({ config, sessions, chat, history, chatEvents
     chatServices = services;
     mod.commands = claudeCommands;
     claudeCommands.onTurn = (id, turn) => mod.resume(id, turn);
-    const answer = claudeAnswer({ mod, sessions, history });
+    const answer = claudeAnswer({
+      mod,
+      sessions,
+      history,
+      asked: (id) => requests?.mainAsks(id) === true,
+    });
     taskControl.register(
       CLAUDE_TOOL,
       claudeTaskDriver({ commands: claudeCommands, mod, answer }),
@@ -106,5 +112,7 @@ export function createTaskServices({ config, sessions, chat, history, chatEvents
     nativeCommands,
     brokerCommands,
     useChat,
+    // The broker, once it exists: a stop asks it which question a dialog belongs to.
+    useRequests: (broker) => (requests = broker),
   };
 }

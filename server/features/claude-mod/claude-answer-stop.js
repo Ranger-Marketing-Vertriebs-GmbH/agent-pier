@@ -1,13 +1,15 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { claudeComposerState } from "../sessions/claude-composer.js";
+import { claudeQuestion } from "../sessions/claude-prompt.js";
 import { claudeInterruptedSince, transcriptEnd } from "../sessions/claude-interrupt.js";
 
 /**
  * Claude Code's `answer` member (chat/answer-control.js). It has no command that ends a
  * turn, so a stop presses Esc in the terminal, once, and only while the bridge mod
  * (`mod`) reports that very turn running and the screen shows the prompt box: in a
- * dialog, picker or native question Esc would answer something else. AgentPier's own
- * request cards leave the prompt box on the screen; Esc ends their turn and closes them.
+ * dialog, picker or native question Esc would answer something else. The exception is
+ * the question AgentPier shows as a card (`asked(sessionId)`): Claude Code draws its own
+ * dialog for it beside the card, and Esc in either ends the turn and closes both.
  * Two presses are at least `gapMs` apart: Esc Esc opens the rewind selector.
  *
  * The transcript's interrupt record confirms the stop. An answer stopped before its
@@ -19,6 +21,7 @@ export function claudeAnswer({
   mod,
   sessions,
   history,
+  asked = () => false,
   gapMs = 1500,
   readyMs = 500,
   confirmMs = 6000,
@@ -39,6 +42,7 @@ export function claudeAnswer({
         const fresh = await tx.screen();
         const { state } = claudeComposerState(fresh.raw, fresh.pane, fresh.composer);
         if (["empty", "text", "draft"].includes(state)) break;
+        if (state === "dialog" && asked(id) && claudeQuestion(fresh)) break;
         // A frame Claude Code is still drawing may show no prompt box for a moment.
         if (state === "dialog" || Date.now() >= deadline)
           return { ok: false, code: "DIALOG" };

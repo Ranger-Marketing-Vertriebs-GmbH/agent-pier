@@ -171,8 +171,13 @@ trust_level="trusted"
   // The disposable home does not know AgentPier's own hooks yet: trust them.
   const keys = (...names) => app.sessions.tmux(["send-keys", "-t", target, ...names]);
   await until(async () => /1\. Review hooks/.test(await screen()), shown, 60000);
-  await keys("Down");
-  await until(async () => /› 2\. Trust all/.test(await screen()), shown);
+  // A key pressed while the dialog is still being drawn is lost.
+  await until(async () => {
+    if (/› 2\. Trust all/.test(await screen())) return true;
+    await keys("Down");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return false;
+  }, shown);
   await keys("Enter");
   await until(
     async () => {

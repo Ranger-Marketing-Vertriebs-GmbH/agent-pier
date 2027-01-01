@@ -34,7 +34,7 @@ const record = (extra = {}) =>
     ...extra,
   }) + "\n";
 
-function setup(t, { raw = box(), onEscape = () => {}, ...times } = {}) {
+function setup(t, { raw = box(), onEscape = () => {}, asked, ...times } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-answer-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "t.jsonl");
@@ -51,6 +51,7 @@ function setup(t, { raw = box(), onEscape = () => {}, ...times } = {}) {
       },
     },
     history: { claudeFile: async () => file },
+    asked,
     gapMs: 120,
     readyMs: 30,
     confirmMs: 200,
@@ -103,6 +104,18 @@ test("no Esc into a native dialog or question, nor after the turn", async (t) =>
   world.turn = "t2";
   assert.deepEqual(await stop("t1"), { ok: false, gone: true });
   assert.deepEqual(world.keys, []);
+});
+
+test("Claude Code's own dialog for the question of a card is ended with its turn", async (t) => {
+  const asked = (id) => id === "s1";
+  const { world, stop } = setup(t, { raw: question, onEscape: interrupted, asked });
+  assert.deepEqual(await stop(), { ok: true });
+  assert.equal(world.keys.length, 1);
+  // A menu the owner opened beside the card asks nothing: Esc would only close it.
+  const menu = ["▔".repeat(60), " Select model", "", "❯ 1. Opus", "  2. Sonnet"];
+  const other = setup(t, { raw: [...menu, " Esc to exit"].join("\n"), asked });
+  assert.deepEqual(await other.stop(), { ok: false, code: "DIALOG" });
+  assert.deepEqual(other.world.keys, []);
 });
 
 test("an Esc without effect is no stop, and two never come close together", async (t) => {
