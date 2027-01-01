@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { serverMessages } from "../../server/lib/i18n/de.js";
 import { projectScope } from "../../server/features/memory/project-scope.js";
 import { fixtureProjectScope } from "../helpers/fixture-project-scope.js";
@@ -34,6 +35,10 @@ function slowGit(t, seconds = 30) {
     ].join("\n"),
     { mode: 0o755 },
   );
+  // The first start of a new executable can take seconds on a loaded host (macOS checks
+  // it), longer than the discovery limit the tests measure: it happens here, uncounted.
+  spawnSync(path.join(bin, "git"));
+  fs.rmSync(calls);
   fs.writeFileSync(slow, "");
   const previous = process.env.PATH;
   const limit = process.env.AGENTPIER_GIT_DISCOVERY_TIMEOUT_MS;
