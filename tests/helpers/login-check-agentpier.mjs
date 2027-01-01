@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
+import { readReplies } from "../../server/features/clis/codex/question-reply.js";
 
 const colours = {
   "220,0,0": "red",
@@ -67,8 +68,8 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
   };
   begin();
   const row = (fields) => chat.rows.push({ id: `m${++count}`, ...fields });
-  const say = (text, id) => {
-    row({ role: "assistant", text, ...(id && { id }) });
+  const say = (text, fields) => {
+    row({ role: "assistant", text, ...fields });
     chat.used = (chat.used ?? 10_000) + 500 + text.length;
     chat.totals += chat.used;
     chat.seen++;
@@ -124,7 +125,12 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     chat.steps.push(() => say(`one\ntwo\n${last}`));
   };
   const question = (labels) => {
-    if (!claude) return say(`Which?\n- ${labels.join("\n- ")}`, `call_${++count}`);
+    if (!claude)
+      return say(`Which?\n- ${labels.join("\n- ")}`, {
+        id: `call_${++count}`,
+        questions: [{ title: "Which?", options: labels }],
+        questionDeliveryId: `d${count}`,
+      });
     card(
       {
         kind: "question",
@@ -194,6 +200,8 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     [/^(.*)$/, "echo"],
   ];
   function act(text) {
+    const replies = readReplies(text);
+    if (replies) return say(replies.map(({ answer }) => answer).join("\n"));
     const [pattern, name] = wishes.find(([pattern]) => pattern.test(text));
     const found = pattern.exec(text).slice(1);
     acted.push(name);

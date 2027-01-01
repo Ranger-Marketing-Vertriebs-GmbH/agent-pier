@@ -468,6 +468,27 @@ test("a model that does not do what it is asked is no finding and no pass", asyn
   );
 });
 
+test("a question of Codex must be a card that its answer settles", async () => {
+  const chatWith = (edit) => ({
+    change: {
+      "GET chat": (answer) => {
+        const value = answer();
+        return { ...value, messages: value.messages.map(edit) };
+      },
+    },
+  });
+  // Today's text alone, without the structure the card is made of.
+  const plain = chatWith(({ questions: _questions, ...row }) => row);
+  assert.equal(await verdict("codex", "question", plain), "failed");
+  // The answer comes back, but nothing in the chat says what it answered.
+  const unsettled = chatWith((row) =>
+    row.text?.startsWith("<send_user_message") ? { ...row, role: "note" } : row,
+  );
+  assert.equal(await verdict("codex", "question", unsettled), "failed");
+  const healthy = await judge("codex", {}, { only: ["question"] });
+  assert.equal(healthy.checks.question, "passed");
+});
+
 test("what the chat loses or doubles is a finding", async () => {
   const without = (drop) => (answer) => {
     const value = answer();

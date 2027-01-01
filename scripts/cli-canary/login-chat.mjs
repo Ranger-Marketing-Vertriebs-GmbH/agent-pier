@@ -184,11 +184,10 @@ export function createChat({
   const rows = async () => (await snapshot().catch(() => null))?.messages ?? [];
 
   /** Hands `text` with `files` (uploaded before) over as the composer does. */
-  async function send(text, files = []) {
+  async function send(text, files = [], deliveryId = randomUUID()) {
     if (messages >= MAX_MESSAGES) throw new CannotRun("messages");
     messages++;
     const { id, accountId: owner, tool, createdAt } = session;
-    const deliveryId = randomUUID();
     const deliveryScope = JSON.stringify([id, owner, tool, createdAt ?? null]);
     const body = [text, ...files.map(({ path }) => path)].join("\n");
     const receipt = await request("POST", at("/input"), {
@@ -271,9 +270,9 @@ export function createChat({
 
   const known = async () => new Set((await rows()).map(({ id }) => id));
   /** One message and the turn it starts. */
-  async function turn(text, { files, ...options } = {}) {
+  async function turn(text, { files, deliveryId, ...options } = {}) {
     const before = await known();
-    await send(text, files);
+    await send(text, files, deliveryId);
     return follow(before, options);
   }
 
