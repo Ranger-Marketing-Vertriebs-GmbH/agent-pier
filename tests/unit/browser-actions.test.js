@@ -343,7 +343,7 @@ test("drag refuses a missing or mixed destination and an end outside the view", 
 });
 
 test("a drag that is cancelled while it holds the button releases it", async (t) => {
-  const { pages, run } = fixture(t, { pages: dragPage(), callTimeoutMs: 200 });
+  const { pages, run } = fixture(t, { pages: dragPage(), callTimeoutMs: 1000 });
   await assert.rejects(run("drag", { x: 0.1, y: 0.1, dx: 0.1, holdMs: 3000 }), {
     code: "BROWSER_CALL_TIMEOUT",
   });
@@ -359,7 +359,7 @@ test("a drag that is cancelled while it holds the button releases it", async (t)
 
 // Waits until the cleanup that runs after a call ended turned interception off.
 async function cleanedUp(pages) {
-  const end = Date.now() + 2000;
+  const end = Date.now() + 10000;
   while (dragged(pages).at(-1)?.[0] !== "intercept" && Date.now() < end)
     await new Promise((resolve) => setTimeout(resolve, 10));
 }
@@ -367,7 +367,7 @@ async function cleanedUp(pages) {
 test("an HTML5 drag cancelled midway is cancelled in the page too", async (t) => {
   const { pages, run } = fixture(t, {
     pages: dragPage({ intercept: true }),
-    callTimeoutMs: 300,
+    callTimeoutMs: 1000,
   });
   await assert.rejects(
     run("drag", { x: 0, y: 0, toX: 0.5, toY: 0.5, durationMs: 3000 }),

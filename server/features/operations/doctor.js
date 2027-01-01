@@ -31,7 +31,8 @@ const needsRemedy = (status) => status === "warn" || status === "fail";
 export async function inertCommand(command, args, env) {
   try {
     const result = await execute(command, args, {
-      timeout: 3000,
+      // An installed CLI on a busy computer takes seconds to say its version.
+      timeout: 10000,
       maxBuffer: 32768,
       encoding: "utf8",
       env: { PATH: process.env.PATH || "/usr/bin:/bin", LANG: "C", ...env },
