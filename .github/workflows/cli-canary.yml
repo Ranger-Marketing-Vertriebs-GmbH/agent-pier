@@ -37,6 +37,8 @@ on:
       - .github/workflows/cli-canary.yml
       - scripts/cli-canary/**
       - tests/canary/**
+      - tests/integration/answer-stop-claude.test.js
+      - tests/integration/answer-stop-codex.test.js
       - tests/integration/claude-activity-hooks-contract.test.js
       - tests/integration/claude-plan-approval-contract.test.js
       - tests/integration/cli-mcp-contract.test.js
@@ -53,6 +55,7 @@ on:
       - tests/matrix/codex-endpoint-catalog-cli.test.js
       - tests/matrix/nono-cli-needs.test.js
       - tests/matrix/nono-opencode-needs.test.js
+      - tests/matrix/opencode-real-answer-stop.test.js
       - tests/matrix/opencode-real-contract.test.js
       - tests/matrix/opencode-real-history.test.js
       - tests/matrix/opencode-real-launch.test.js
