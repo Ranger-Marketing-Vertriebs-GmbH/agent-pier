@@ -106,7 +106,15 @@ export function leakedFiles(dataDir, values, exempt = []) {
     }
   };
   const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      // The running Gateway removes its temporary folders meanwhile.
+      if (error.code === "ENOENT" && dir !== dataDir) return;
+      throw error;
+    }
+    for (const entry of entries) {
       const file = path.join(dir, entry.name);
       if (exempt.includes(file)) continue;
       if (entry.isDirectory()) walk(file);
