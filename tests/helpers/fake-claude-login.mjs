@@ -24,6 +24,8 @@ const has = (...words) => words.every((word, index) => args[index] === word);
 
 if (has("--version")) console.log(`${VERSION} (Claude Code)`);
 else if (has("auth", "login")) {
+  // As Codex: a login that is there goes before the new one is complete.
+  fs.rmSync(login, { force: true });
   if (MODE === "cancelled") process.exit(1);
   fs.writeFileSync(login, JSON.stringify({ claudeAiOauth: { accessToken: "secret" } }), {
     mode: 0o600,

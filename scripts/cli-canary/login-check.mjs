@@ -33,6 +33,7 @@ import {
   prune,
   registerAccount,
   rememberPassed,
+  replaceLogin,
 } from "./login-folder.mjs";
 import { cleanUp, startServer } from "./login-server.mjs";
 import { runChecks } from "./login-steps.mjs";
@@ -227,55 +228,64 @@ function reasonOf(error, { log, signal }) {
   return error instanceof TimeUp ? "time" : "internal";
 }
 
+/**
+ * The CLI's own sign-in. Codex's with a code, as in AgentPier: the browser may run on
+ * another computer, which could not reach the address the plain one returns to.
+ */
+export const signInArgs = (cli) =>
+  cli === "codex" ? cliDefinition(cli).loginArgs : ["auth", "login", "--claudeai"];
+
 /** The sign-in of the check's own account, in the person's terminal. */
 async function signIn(options) {
   const { cli, place, log, signal } = options;
   await withRelease(options, async ({ runner, prefix }) => {
     prepareAccount(cli, place);
-    const env = {
-      ...runner.environment(prefix),
-      ...pick(options.env, DESKTOP),
-      ...loginEnvironment(cli, place.config),
-    };
-    const command = path.join(prefix, "bin", cli);
-    const stores = cli === "codex" ? codexCredentialStoreArgs() : [];
-    const args = cli === "codex" ? ["login"] : ["auth", "login", "--claudeai"];
-    options.say("The CLI's own sign-in follows.\n");
-    // In our process group, so that it may read from the terminal.
-    const child = spawn(command, [...stores, ...args], {
-      cwd: env.HOME,
-      env,
-      stdio: options.stdio ?? "inherit",
-    });
-    const end = () => child.kill("SIGTERM");
-    signal?.addEventListener("abort", end);
-    const [code] = await once(child, "exit").finally(() =>
-      signal?.removeEventListener("abort", end),
-    );
-    log(`The sign-in ended, exit ${code}\n`);
-    if (signal?.aborted) throw new CannotRun("stopped");
-    // A login that went anywhere else is none of this check.
-    if (code !== 0 || !hasLogin(place)) throw new CannotRun("login");
-    const { authStatusArgs } = cliDefinition(cli);
-    const status = await runner.run(command, [...stores, ...authStatusArgs], {
-      env,
-      limit: MINUTE,
-    });
-    log(`${authStatusArgs.join(" ")}: ${status.output}\n`);
-    const driver = cliDriver(cli);
-    let plan;
-    try {
-      const { signedIn } = driver.parseAuthStatus(
-        status.output,
-        status.exitCode,
-        status.output,
+    await replaceLogin(place, async () => {
+      const env = {
+        ...runner.environment(prefix),
+        ...pick(options.env, DESKTOP),
+        ...loginEnvironment(cli, place.config),
+      };
+      const command = path.join(prefix, "bin", cli);
+      const stores = cli === "codex" ? codexCredentialStoreArgs() : [];
+      const args = signInArgs(cli);
+      options.say("The CLI's own sign-in follows.\n");
+      // In our process group, so that it may read from the terminal.
+      const child = spawn(command, [...stores, ...args], {
+        cwd: env.HOME,
+        env,
+        stdio: options.stdio ?? "inherit",
+      });
+      const end = () => child.kill("SIGTERM");
+      signal?.addEventListener("abort", end);
+      const [code] = await once(child, "exit").finally(() =>
+        signal?.removeEventListener("abort", end),
       );
-      if (!signedIn) throw new Error("not signed in");
-      plan = driver.planLimits.planLogin(status.output, status.output);
-    } catch (error) {
-      throw new CannotRun("login", { cause: error });
-    }
-    if (!plan) throw new CannotRun("no-plan");
+      log(`The sign-in ended, exit ${code}\n`);
+      if (signal?.aborted) throw new CannotRun("stopped");
+      // A login that went anywhere else is none of this check.
+      if (code !== 0 || !hasLogin(place)) throw new CannotRun("login");
+      const { authStatusArgs } = cliDefinition(cli);
+      const status = await runner.run(command, [...stores, ...authStatusArgs], {
+        env,
+        limit: MINUTE,
+      });
+      log(`${authStatusArgs.join(" ")}: ${status.output}\n`);
+      const driver = cliDriver(cli);
+      let plan;
+      try {
+        const { signedIn } = driver.parseAuthStatus(
+          status.output,
+          status.exitCode,
+          status.output,
+        );
+        if (!signedIn) throw new Error("not signed in");
+        plan = driver.planLimits.planLogin(status.output, status.output);
+      } catch (error) {
+        throw new CannotRun("login", { cause: error });
+      }
+      if (!plan) throw new CannotRun("no-plan");
+    });
   });
 }
 

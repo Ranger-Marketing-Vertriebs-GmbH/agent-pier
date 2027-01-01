@@ -96,6 +96,23 @@ export function hasLogin({ login }) {
   return !!info?.isFile() && info.size > 2;
 }
 
+/**
+ * Runs `signIn` while the login there is lies beside its place, and puts it back when
+ * that fails: Codex deletes the one it finds before the new sign-in is complete.
+ */
+export async function replaceLogin(place, signIn) {
+  const aside = `${place.login}.before`;
+  const had = hasLogin(place);
+  if (had) fs.renameSync(place.login, aside);
+  try {
+    await signIn();
+  } catch (error) {
+    if (had) fs.renameSync(aside, place.login);
+    throw error;
+  }
+  if (had) fs.rmSync(aside);
+}
+
 /** Removes everything from `folder` except the entry `keep`. */
 function keepOnly(folder, keep) {
   if (!fs.lstatSync(folder, { throwIfNoEntry: false })) return;
