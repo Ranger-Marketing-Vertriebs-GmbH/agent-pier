@@ -1,0 +1,29 @@
+/* Stop beside Send (AnswerStopButton.jsx) and the note under a stopped answer. */
+.chat-stop:disabled {
+  opacity: 0.6;
+}
+.chat-stopped-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-meta);
+  font-size: var(--font-size-xs);
+}
+@media (max-width: 700px), (any-pointer: coarse) {
+  /* One more round button while an answer runs; the model name gives way. */
+  .mobile-chat-workspace .chat-composer-shell:has(.chat-stop) {
+    grid-template-columns: 44px minmax(0, 1fr) 44px 44px 44px;
+    grid-template-areas: "attachments attachments attachments attachments attachments" "input input input input input" "add model mic stop send" "status status status status status" "attachment-error attachment-error attachment-error attachment-error attachment-error";
+  }
+  .mobile-chat-workspace .chat-stop {
+    grid-area: stop;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .mobile-chat-workspace .chat-stop-label {
+    display: none;
+  }
+}

@@ -40,12 +40,15 @@ test("the contract has these version 1 keys and no host internals", () => {
     "attachments",
     "busy",
     "canSend",
+    "canStop",
     "canType",
     "maxLength",
     "send",
     "session",
     "setText",
     "status",
+    "stop",
+    "stopping",
     "text",
   ]);
   assert.deepEqual(Object.keys(composerContract(state).attachments).sort(), [
@@ -302,4 +305,19 @@ test("a failed item carries the reason the built-in list shows, others null", ()
     items.map((item) => item.error),
     [null, "Too large", null, null],
   );
+});
+
+test("stop ends the running answer once, and never without one", () => {
+  const contractOf = (answer) => {
+    let stops = 0;
+    const answerStop = { available: false, stopping: false, ...answer };
+    const { state } = make({ answerStop: { ...answerStop, stop: () => stops++ } });
+    const contract = composerContract(state);
+    assert.equal(contract.stop(), undefined);
+    return [contract.canStop, contract.stopping, stops];
+  };
+  assert.deepEqual(contractOf({}), [false, false, 0]);
+  assert.deepEqual(contractOf({ available: true }), [true, false, 1]);
+  assert.deepEqual(contractOf({ available: true, stopping: true }), [false, true, 0]);
+  assert.equal(composerContract(make().state).canStop, false);
 });

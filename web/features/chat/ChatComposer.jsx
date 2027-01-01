@@ -4,6 +4,7 @@ import { providerNames } from "./presentation.js";
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import SlashCompletion from "./SlashCompletion.jsx";
 import useSlashCompletion from "./useSlashCompletion.js";
+import AnswerStopButton from "./AnswerStopButton.jsx";
 import ChatAttachments from "./ChatAttachments.jsx";
 import ModArea from "../../lib/mods/ModArea.js";
 import Part from "../../lib/mods/Part.js";
@@ -39,6 +40,7 @@ function DefaultComposer({
   canSend,
   canAdd,
   canRemove,
+  answerStop,
 }) {
   const input = useRef(null);
   const sendButton = useRef(null);
@@ -153,6 +155,13 @@ function DefaultComposer({
             session.status !== "running" ||
             session.purpose === "login"
           }
+        />
+        <AnswerStopButton
+          answerStop={answerStop}
+          moveFocus={() => {
+            // On to the next message; a phone would open its keyboard.
+            if (!touchInput) input.current?.focus({ preventScroll: true });
+          }}
         />
         <button
           ref={sendButton}

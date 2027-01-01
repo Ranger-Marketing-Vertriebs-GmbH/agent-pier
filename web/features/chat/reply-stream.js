@@ -68,11 +68,7 @@ export function replyGraces(over) {
 }
 
 const normalized = (text) => String(text).replace(/\r\n?/g, "\n").trim();
-// Claude Code records an interrupt as a user row of its own and reports no hook for
-// it, so the interrupted turn's draft lives on: the marker does not start a turn.
-const claudeInterrupt = /^\[Request interrupted by user(?: for tool use)?\]$/;
-const prompt = (row) =>
-  row.role === "user" && !claudeInterrupt.test(normalized(row.text || ""));
+const prompt = (row) => row.role === "user";
 
 /** Whether `text` continues what the history holds of the same reply. */
 const outgrew = (text, stored) => text !== stored && text.startsWith(stored);

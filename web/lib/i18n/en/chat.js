@@ -9,6 +9,10 @@ export const chatComposerCopy = {
     "Answer the open request above or in the terminal. Messages you send now are delivered afterwards.",
   messageSent: "Sent to the running session",
   touchSendHint: "Enter: new line · Use the button to send",
+  answerStop: "Stop answer",
+  answerStopShort: "Stop",
+  answerStopping: "Stopping …",
+  answerStopped: "Answer stopped",
 };
 export const chatAttachmentsCopy = {
   attachAriaLabel: "Add file",
@@ -33,6 +37,8 @@ export const chatImagesCopy = {
 };
 export const chatMessageCopy = {
   providerError: "The model provider refused the request:",
+  stopped: "Stopped",
+  stoppedByOwner: "Stopped by you",
   openModelConnections: "Open model access",
   outputOmitted: (size) => `… ${size} omitted …`,
   loadFullOutput: (size) => `Load full output (${size})`,

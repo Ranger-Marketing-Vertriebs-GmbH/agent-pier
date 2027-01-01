@@ -2,6 +2,7 @@ import useTouchInput from "./useTouchInput.js";
 import { nativeDeliveryStates } from "./native-delivery-state.js";
 import { assertChatSnapshot } from "./chat-sync.js";
 import useChatStream from "./useChatStream.js";
+import useAnswerStop from "./useAnswerStop.js";
 import useChatDelivery from "./useChatDelivery.js";
 import useChatAttachments from "./useChatAttachments.js";
 import { withReadyUploads } from "./chat-upload-send.js";
@@ -58,6 +59,7 @@ export default function useChatController({ active, session, request, onConnecti
     scroll = useRef(0);
   const stream = useChatStream({ active, session, request, onConnection, output, stick });
   const { data, loadError, restored, restoreScroll, followBottom, saveScroll } = stream;
+  const answerStop = useAnswerStop({ session, data, request });
   // Cached rows are not server evidence: deliveries are judged on live frames only.
   useEffect(() => {
     if (delivery.reset && !data?.restored)
@@ -258,7 +260,8 @@ export default function useChatController({ active, session, request, onConnecti
     picking,
     choose,
     loadError,
-    error: delivery.storageError || error,
+    error: delivery.storageError || error || answerStop.error,
+    answerStop,
     setModelPending,
     submit,
     sendText,

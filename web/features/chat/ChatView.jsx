@@ -68,6 +68,7 @@ export default function ChatView({
     choose,
     loadError,
     error,
+    answerStop,
     setModelPending,
     submit,
     sendText,
@@ -443,6 +444,7 @@ export default function ChatView({
                 busy,
                 modelPending,
                 attachments,
+                answerStop,
               }}
             />
           </div>
