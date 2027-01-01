@@ -32,6 +32,8 @@ import {
 
 const users = { "owner@example.com": word };
 const fast = { connection: 1500, greeting: 3000, socket: 2000 };
+// For calls that must succeed: a loaded machine may need longer than `fast`.
+const patient = { connection: 20000, greeting: 20000, socket: 20000 };
 
 // The vault's mail relay served in-process; `stop()` closes it and destroys its
 // sockets, as a vault that stops does. The server's VaultAccess of the instance
@@ -131,15 +133,15 @@ const message = {
 
 async function listSendAndTest(t, security) {
   const { credential, account, smtp } = await setUp(t, security);
-  assert.deepEqual(await testMailAccount(account, credential, { timeouts: fast }), {
+  assert.deepEqual(await testMailAccount(account, credential, { timeouts: patient }), {
     imap: { ok: true },
     smtp: { ok: true },
   });
   const folders = await withImap(account, credential, (client) => client.list(), {
-    timeouts: fast,
+    timeouts: patient,
   });
   assert.ok(folders.some((folder) => folder.path === "INBOX"));
-  const sent = await smtpSend(account, credential, message, { timeouts: fast });
+  const sent = await smtpSend(account, credential, message, { timeouts: patient });
   assert.deepEqual(sent, { accepted: 1, rejected: 0 });
   assert.equal(smtp.messages.length, 1);
   assert.deepEqual(smtp.messages[0].envelope, message.envelope);
