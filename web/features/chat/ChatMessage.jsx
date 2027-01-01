@@ -12,6 +12,7 @@ import { projectLinkPath } from "./chat-file-link.js";
 import { artifactLink } from "../artifacts/artifact-return-link.js";
 import ChatImages from "./ChatImages.jsx";
 import Icon from "../../components/Icon.jsx";
+import "./answer-stop.css";
 import { chatAttachmentsCopy } from "../../lib/i18n/messages/chat.js";
 import { shownUserText } from "./codex-questions.js";
 import { userAttachments } from "./user-attachments.js";
@@ -142,6 +143,15 @@ export default function Message({
       <div className="chat-limit-warnings" role="status" data-message-id={message.id}>
         <p>{message.text}</p>
       </div>
+    );
+  // The CLI recorded that this answer was interrupted; who did it is known only when it
+  // was stopped in the chat (an Esc in the terminal names nobody).
+  if (message.notice === "stopped")
+    return (
+      <p className="chat-stopped-note" data-message-id={message.id}>
+        <Icon name="stop" size={11} fill />
+        {message.by === "owner" ? copy.stoppedByOwner : copy.stopped}
+      </p>
     );
   // A user row shows the composer's attachment path lines as chips (user-attachments.js).
   const shown =

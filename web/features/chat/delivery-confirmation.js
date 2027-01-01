@@ -29,12 +29,16 @@ export const hookBlocked = (receipt) =>
 
 /**
  * Whether `receipt` of the same attempt may replace an item in status `from`.
- * A handoff may still be accepted or blocked by a hook; nothing else is undone.
+ * A handoff may still be accepted or blocked by a hook, or wait again when the CLI gave
+ * the message back unsent with a stopped answer; nothing else is undone.
  */
 export const receiptAdvances = (from, receipt) =>
   from === receipt.status ||
   !["handed-off", "rejected", "accepted"].includes(from) ||
-  (from === "handed-off" && (receipt.status === "accepted" || hookBlocked(receipt)));
+  (from === "handed-off" &&
+    (receipt.status === "accepted" ||
+      hookBlocked(receipt) ||
+      (receipt.status === "pending" && receipt.returned === true)));
 
 /** A handoff the server still confirms from CLI events or the screen. */
 export const awaitsConfirmation = (item) =>

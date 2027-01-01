@@ -1077,6 +1077,11 @@ button. The component gets these props (and no host internals), rebuilt on every
   `!canSend`.
 - `send()`: sends the draft with its attachments; does nothing unless `canSend`. It
   returns nothing.
+- `canStop`: the CLI is writing an answer that can be stopped; `stopping`: a stop was
+  asked for and the answer has not ended yet. `stop()` ends the answer and nothing else:
+  the session goes on, and messages waiting behind it follow. It does nothing unless
+  `canStop`. AgentPier shows a failed stop above the composer itself. Show the button
+  only while `canStop || stopping`, disabled while `stopping`.
 - `status`: `"idle"`, `"pending"` (a request of the session is open) or `"sent"` (the
   last message was sent). It is for a hint beside the field (the built-in composer
   shows one); sending is governed by `canSend` alone.

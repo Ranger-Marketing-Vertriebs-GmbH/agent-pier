@@ -11,6 +11,9 @@
 //   busy         a message is being delivered or the delivery is locked: read-only
 //   canSend      exactly the negation of the default Send button's disabled
 //   send()       sends the draft with its attachments; does nothing unless canSend
+//   canStop      the CLI writes an answer that stop() would end
+//   stopping     a stop was asked for and the answer has not ended yet
+//   stop()       ends the running answer; the session goes on. Nothing unless canStop
 //   status       "idle" | "pending" (a request is open) | "sent" (last message sent)
 //   attachments  { items, add(files), canAdd, remove(id), canRemove, uploading, error }
 //                items: [{ id, name, status, error }]; status is "ready" (saved),
@@ -95,10 +98,11 @@ function attachmentItems(attachments) {
 /**
  * `state`: the composer's props (`session`, `text`, `setText`, `setSent`, `sent`,
  * `busy`, `deliveryLocked`, `sendHeld`, `modelPending`, `requestPending`,
- * `attachments`, `submit`). Rebuilt on every render.
+ * `attachments`, `answerStop`, `submit`). Rebuilt on every render.
  */
 export function composerContract(state) {
-  const { session, attachments } = state;
+  const { session, attachments, answerStop } = state;
+  const canStop = Boolean(answerStop?.available && !answerStop.stopping);
   const canSend = composerCanSend(state);
   // The hook refuses while an upload runs or for an unsupported session, and the default
   // control stays disabled while it loads: add() is only taken when none of these hold.
@@ -124,6 +128,11 @@ export function composerContract(state) {
     // `submit` only needs preventDefault from its event, so no form is required.
     send() {
       if (canSend) state.submit({ preventDefault() {} });
+    },
+    canStop,
+    stopping: Boolean(answerStop?.stopping),
+    stop() {
+      if (canStop) void answerStop.stop();
     },
     status: state.requestPending ? "pending" : state.sent ? "sent" : "idle",
     attachments: {

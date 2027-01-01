@@ -10,6 +10,10 @@ export const chatComposerCopy = {
     "Beantworte die offene Anfrage oben oder im Terminal. Jetzt gesendete Nachrichten werden danach zugestellt.",
   messageSent: "An die laufende Session gesendet",
   touchSendHint: "Enter: neue Zeile · Senden über den Button",
+  answerStop: "Antwort stoppen",
+  answerStopShort: "Stoppen",
+  answerStopping: "Wird gestoppt …",
+  answerStopped: "Antwort gestoppt",
 };
 export const chatAttachmentsCopy = {
   attachAriaLabel: "Datei hinzufügen",
@@ -35,6 +39,8 @@ export const chatImagesCopy = {
 export const chatMessageCopy = {
   providerError: "Der Modellanbieter hat die Anfrage abgelehnt:",
   openModelConnections: "Modell-Zugänge öffnen",
+  stopped: "Gestoppt",
+  stoppedByOwner: "Von dir gestoppt",
   outputOmitted: (size) => `… ${size} ausgelassen …`,
   loadFullOutput: (size) => `Vollständige Ausgabe laden (${size})`,
   loadFullOutputFailed: "Die vollständige Ausgabe konnte nicht geladen werden.",
