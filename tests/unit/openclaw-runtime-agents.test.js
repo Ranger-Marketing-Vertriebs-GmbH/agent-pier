@@ -171,6 +171,8 @@ test("the agentFiles sub-port sends the Gateway requests callers sent before the
         sessionKey: "agent:ap-1:main",
         args: { query: "quartz", maxResults: 12 },
       },
+      // The first search may load the embedding model.
+      { timeoutMs: 30000 },
     ],
   ]);
 });
