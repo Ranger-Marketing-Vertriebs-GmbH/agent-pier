@@ -367,7 +367,7 @@ test("a turn its run confirms after a late acknowledgement keeps running", async
 
 test("a runtime that resumes work keeps a crashed turn awaiting its resume", async (t) => {
   const { service, gateway, runtime, send } = setup(t);
-  runtime.status = () => ({ version: "2026.12.18" });
+  runtime.status = () => ({ version: "2026.12.26" });
   const attempt = await send("Sort the photos");
   service.ledger.transition(attempt.id, "uncertain");
   runtime.generationId = "launch-2";

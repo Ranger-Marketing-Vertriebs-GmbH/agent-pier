@@ -90,7 +90,7 @@ test("managed native runtime enables upstream capabilities without automatic rec
   });
   const config = JSON.parse(fs.readFileSync(paths.config, "utf8"));
   assert.equal(config.plugins.slots.memory, "memory-core");
-  assert.equal(config.plugins.entries["memory-core"].config.dreaming.enabled, false);
+  assert.deepEqual(config.plugins.entries["memory-core"], { enabled: true });
   assert.equal(config.memory.search.provider, "none");
   assert.equal(config.memory.search.rememberAcrossConversations, false);
   assert.equal(config.plugins.entries["skill-workshop"].config.autonomous.mode, "off");

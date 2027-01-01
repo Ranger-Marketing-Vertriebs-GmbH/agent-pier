@@ -1,70 +1,69 @@
-// Official npm distribution integrity verified 2026-12-23 (OpenClaw 2026.12.18, its
+// Official npm distribution integrity verified 2027-01-01 (OpenClaw 2026.12.26, its
 // search plugins and the embedding plugin); nodejs.org SHASUMS256 for Node
 // 26.15.1 verified 2026-12-23 (signed by release key
 // 890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4).
 export const runtimeManifest = {
-  version: "2026.12.18",
+  version: "2026.12.26",
   // The directly previous pin, the only version an activation may roll back to (see
   // the release qualification); the managed team plugin must stay compatible with it.
-  rollbackTargets: ["2026.11.13"],
-  // OpenClaw 2026.12.18 warns on every start below Node 26.15.1 (JSON.parse memory
+  rollbackTargets: ["2026.12.18"],
+  // OpenClaw 2026.12.26 warns on every start below Node 26.15.1 (JSON.parse memory
   // corruption, CVE-2026-143945, and the December 2026 security releases).
   nodeVersion: "26.15.1",
   npmVersion: "11.21.3",
   dependencyLockSha256:
-    "d4af26122463d708789967dfea90041fd8c3beac2f40bd830db50d0f78a5cc83",
+    "103a233d32f51e4aaf6734721d151abb5ca0f97996c3ce2aba5a0e86d7ca1716",
   // Security fixes for transitive packages OpenClaw pins exactly, as npm `overrides`
   // in the locked package.json; the lock must resolve every copy to these versions.
   // Remove an entry once the pinned OpenClaw ships the fixed version itself.
-  // OpenClaw 2026.12.18 pins parse5 8.0.1 (denial of service through low-surrogate
+  // OpenClaw 2026.12.26 pins parse5 8.0.1 (denial of service through low-surrogate
   // pairing, GHSA-wp8c-jm64-5g84, fixed in 8.1.1) and ws 8.23.0 (four denials of
   // service, fixed in 8.23.4). Its linkedom brings domutils 3 through htmlparser2 10
   // (denial of service through deeply nested documents, fixed in 4.1.0), and it pins
   // minimatch 10.2.6 (escape(), GHSA-g3hv-75wg-m249 and others, fixed in 11.0.8).
-  // OpenClaw 2026.12.26 still has all of these.
   dependencyOverrides: {
     domutils: "4.1.2",
     minimatch: "11.0.33",
     parse5: "8.1.1",
     ws: "8.23.4",
   },
-  packageUrl: "https://registry.npmjs.org/openclaw/-/openclaw-2026.12.18.tgz",
+  packageUrl: "https://registry.npmjs.org/openclaw/-/openclaw-2026.12.26.tgz",
   packageIntegrity:
-    "owbcqPP3Elnyk5Uj/aMMAKTKTv/LTa/18nzYGK5/JkrGpfICEGf4s/nQ2rUNOLBR1TnZj4I3izrLtJ63A4gOeA==",
-  // Official OpenClaw web search plugins (npm dist integrity, verified 2026-12-23).
+    "acO8vjAYGZmsyO2j4Y2nPfFZXH28qqJBVCTF6EsHTfBvVXasnVIpUAYxis35Ox9/DqdUxxCUbP/OwjrcwUZrqA==",
+  // Official OpenClaw web search plugins (npm dist integrity, verified 2027-01-01).
   // They join the locked graph; a Gateway only loads one its configuration uses.
   searchPlugins: {
     duckduckgo: {
       id: "duckduckgo",
       package: "@openclaw/duckduckgo-plugin",
-      version: "2026.12.18",
+      version: "2026.12.26",
       integrity:
-        "GR0wdLgTXQy7XkxIayF0d6evOejSNiqt1XNTvlf94WThaTUL4jlgxggwDq/LIYRkER6FaK+ICHUsaMrDUyNYKA==",
+        "jWhvU2DxmJ1sCGIPp+AkbQdxmGswqZAcgZK2nw39hRxQkMMnQnXHFLnkjl0TUAW9OMrvl4hMUjl3rzhbIC3fAw==",
     },
     perplexity: {
       id: "perplexity",
       package: "@openclaw/perplexity-plugin",
-      version: "2026.12.18",
+      version: "2026.12.26",
       integrity:
-        "5t/wTZAWRFUE5s9LGO+8bOns0FV0LmGvlZ5oWiTNfAR1zJNM6netXbTK3767GtP2rzqYmp8sNBG7grIk5pcreg==",
+        "u54/N1HxkMlVkjX0VxivClAscDenXcKZwyDF1abQwSG4hVJvInRMMBeX9y9hW7yCTGbgmvWV2mTIfbEFvcJyNg==",
     },
     brave: {
       id: "brave",
       package: "@openclaw/brave-plugin",
-      version: "2026.12.18",
+      version: "2026.12.26",
       integrity:
-        "Mz8qz2E7kIlStKpzq0eJJuqGY4YjQPuH9FxXORUdP3pSiV2yP2wmny+VmhXsTDaXu2Vh0Vbe2oN+9rUpiW105g==",
+        "M7JqBtirYdzwy686q9DHH4L4A7p3CFOP6vfjnO26+UCf3mCFrANqVSsOrocGgA4iyVfxagl8z3WGErL2nk9AOQ==",
     },
   },
   // OpenClaw's llama.cpp provider: the plugin behind `memory.search.provider:
-  // "local"` (npm dist integrity, verified 2026-12-23). It joins the locked graph; a
+  // "local"` (npm dist integrity, verified 2027-01-01). It joins the locked graph; a
   // Gateway loads it only while the owner's semantic memory search is on.
   embeddingPlugin: {
     id: "llama-cpp",
     package: "@openclaw/llama-cpp-provider",
-    version: "2026.12.18",
+    version: "2026.12.26",
     integrity:
-      "T3vA9T8Bk/QhEHbqy4eDPfsCzwcW2haEBL3SniJHR//mVc9hUuxiMSUm6jA1VSLleYXRMhSrib/Avael3YeIlg==",
+      "grivHZkW7enzhBW5tpkr0fBe8cnUiIBs6dWv5jweIjDnTZma90Bf3SUj3kxQgTXbPTGDuP51AMA5WYEbIr7rOw==",
   },
   // The llama.cpp server that plugin starts for embeddings: the build it was made
   // for (its own LLAMA_SERVER_RELEASE and archive digests), as GitHub release
@@ -98,11 +97,11 @@ export const runtimeManifest = {
       },
     },
   },
-  // The embedding model: EmbeddingGemma 300M (QAT, Q8_0) as GGUF, the plugin's own
-  // default at the repository revision it pins (size and SHA-256 are the plugin's and
-  // Hugging Face's LFS identity, checked against the downloaded file on 2026-11-27).
-  // `file` is the cache name the plugin recognises as its default model, which gives
-  // queries and notes EmbeddingGemma's task prefixes. Downloaded only when the owner
+  // The embedding model: EmbeddingGemma 300M (QAT, Q8_0) as GGUF, the plugin's
+  // default until it moved to EmbeddingGemma 2 (size and SHA-256 are Hugging Face's LFS
+  // identity, checked against the downloaded file on 2026-11-27). `file` is the cache
+  // name by which the plugin still recognises it, which gives queries and notes
+  // EmbeddingGemma's task prefixes. Downloaded only when the owner
   // switches semantic memory search on; licensed under Google's Gemma Terms of Use.
   embeddingModel: {
     id: "embeddinggemma-300m-qat-q8_0",

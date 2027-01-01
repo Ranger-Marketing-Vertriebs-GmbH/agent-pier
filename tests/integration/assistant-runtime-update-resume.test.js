@@ -18,7 +18,7 @@ async function fixture(t, { leave }) {
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const paths = runtimePaths(dataDir);
   const selection = path.join(paths.root, "runtime.json");
-  writePrivate(selection, { version: "2026.11.13", nodeVersion: "26.12.1" });
+  writePrivate(selection, { version: "2026.12.18", nodeVersion: "26.12.1" });
   const history = path.join(paths.state, "history");
   fs.writeFileSync(history, "before");
   const calls = [];
@@ -51,7 +51,7 @@ async function fixture(t, { leave }) {
     dataDir,
     runtime,
     maintenance,
-    stage: async () => ({ version: "2026.11.13", nodeVersion: "26.13.0" }),
+    stage: async () => ({ version: "2026.12.18", nodeVersion: "26.13.0" }),
     freeSpace: async () => Number.MAX_SAFE_INTEGER,
   });
   await updates.stage();

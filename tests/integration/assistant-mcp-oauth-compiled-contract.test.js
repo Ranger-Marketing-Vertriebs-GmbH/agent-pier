@@ -164,10 +164,10 @@ test(
     // Without credentials the turn runs, offers no tools, and backs both servers off.
     assert.deepEqual((await turn(agent, "before-login")).offered, []);
     assert.ok(docsServer.log.some((e) => e.path === "/mcp" && e.rejected === "missing"));
-    // The failed start leaves pending-authorization without a registered client: a
-    // server never logged in still reads "not connected".
+    // The failed start leaves no sign-in under way and no registered client: a server
+    // never logged in still reads "not connected".
     assert.deepEqual((await h.cliStatus()).docs, {
-      state: "pending-authorization",
+      state: "unauthenticated",
       hasTokens: false,
       requiresAuthorization: false,
       hasClientInformation: false,

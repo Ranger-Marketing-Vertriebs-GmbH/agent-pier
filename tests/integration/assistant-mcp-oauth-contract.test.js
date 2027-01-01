@@ -146,7 +146,7 @@ test(
     const printed = started.stdout.split("\n");
     assert.deepEqual(printed.toSpliced(2, 1), [
       `Could not start the local OAuth callback (listen EADDRINUSE: address already in use 127.0.0.1:${held.port}).`,
-      'Open this URL to authorize "docs":',
+      `Open this URL to connect the Gateway's shared account for "docs":`,
       "After approval, run openclaw mcp login docs --code <code>.",
       "If the callback URL includes iss, pass its exact value with --issuer <iss> when completing login manually.",
       "",
@@ -303,24 +303,15 @@ test(
     const logout = await cli(["mcp", "logout", "docs"]);
     assert.equal(logout.code, 0, logout.stderr);
     assert.equal(logout.stdout, 'MCP OAuth credentials cleared for "docs".\n');
-    const noFlags = { ...first.server.authStatus };
-    delete noFlags.state;
-    const { state: cleared, ...clearedFlags } = await state("docs");
-    assert.deepEqual(clearedFlags, noFlags);
-    // `unauthenticated`, unless a Gateway MCP request reached the server after the
-    // logout (macOS CI saw one): its 401 records the challenge on the cleared store.
-    // With the Gateway stopped nothing writes the store; (f) asserts the exact status.
-    assert.ok(["unauthenticated", "pending-authorization"].includes(cleared), cleared);
-    // A turn after the logout settles it: the start without a token records the
-    // challenge, `pending-authorization` without any flag (as a server never logged in).
+    assert.deepEqual(await state("docs"), first.server.authStatus);
+    // A turn after the logout records the server's challenge on the cleared store. It
+    // stays `unauthenticated`, as for a server never logged in: since 2026.12.21 only
+    // a printed sign-in link that can still complete is `pending-authorization`.
     await patchConfig(runtime.client, (config) => ({
       patch: { mcp: { sessionIdleTtlMs: nudgedIdleTtl(config.mcp?.sessionIdleTtlMs) } },
     }));
     await unusable("logged-out");
-    assert.deepEqual(await state("docs"), {
-      ...noFlags,
-      state: "pending-authorization",
-    });
+    assert.deepEqual(await state("docs"), first.server.authStatus);
     // One maintenance window per sign-in step.
     t.diagnostic(`maintenance windows: ${h.windows.count}`);
   },
@@ -422,7 +413,7 @@ test(
     const printed = run.stdout.split("\n");
     assert.deepEqual(printed.toSpliced(2, 1), [
       "Could not start the local OAuth callback (OAuth callback redirect must use HTTP on a loopback address).",
-      'Open this URL to authorize "secure":',
+      `Open this URL to connect the Gateway's shared account for "secure":`,
       "After approval, run openclaw mcp login secure --code <code>.",
       "If the callback URL includes iss, pass its exact value with --issuer <iss> when completing login manually.",
       "",
