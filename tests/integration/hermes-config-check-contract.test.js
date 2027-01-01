@@ -204,7 +204,7 @@ for (const name of Object.keys(hermesGoldenScenarios))
       pluginUpdates: [false, 0],
       languageServers: false,
       toolRules: {},
-      goalTurns: 20,
+      goalTurns: 250,
     });
     if (provider) {
       assert.deepEqual(seen.route.slice(0, 2), [
