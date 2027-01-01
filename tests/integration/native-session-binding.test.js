@@ -1,4 +1,6 @@
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,6 +10,8 @@ import {
   NativeSessionBinding,
   recordNativeSession,
 } from "../../server/features/sessions/native-session-binding.js";
+import { hookOwner } from "../../server/features/sessions/native-session-receipt.js";
+import { chatInputSnapshot } from "../../server/features/sessions/session-chat-input.js";
 import { AccountStore } from "../../server/features/accounts/account-store.js";
 import { ChatStore } from "../../server/features/chat/chat-store.js";
 function setup(t) {
@@ -449,4 +453,71 @@ test("discarding a session removes its temporary folder, also an unreadable one"
   t.after(() => fs.existsSync(locked) && fs.chmodSync(locked, 0o700));
   await new NativeSessionBinding({ dataDir }).discard("s1");
   assert.equal(fs.existsSync(own), false);
+});
+
+for (const shell of ["/bin/sh", "/bin/dash"])
+  test(`a CLI under another process name is bound by itself, not by the ${shell} of its hook`, async (t) => {
+    if (!fs.existsSync(shell)) return t.skip(`no ${shell}`);
+    const ctx = setup(t);
+    const { prepared, session } = await launch(ctx, "renamed", "claude");
+    const plugin = path.join(
+      prepared.args[prepared.args.indexOf("--plugin-dir") + 1],
+      "hooks/hooks.json",
+    );
+    const { command } = JSON.parse(fs.readFileSync(plugin, "utf8")).hooks.SessionStart[0]
+      .hooks[0];
+    // The `; exit` keeps any shell above the hook, as dash stays there by itself.
+    const cli = path.join(ctx.root, "renamed-cli.mjs");
+    fs.writeFileSync(
+      cli,
+      `import { spawnSync } from "node:child_process";
+      import fs from "node:fs";
+      const input = JSON.stringify({ hook_event_name: "SessionStart", session_id: "native", cwd: process.cwd() });
+      spawnSync(${JSON.stringify(shell)}, ["-c", ${JSON.stringify(`${command}; exit 0`)}], { input });
+      fs.writeFileSync("hooked", String(process.pid));
+      setInterval(() => {}, 1000);`,
+    );
+    // Started in the background of a shell that ends: whoever runs this test may itself
+    // be a coding CLI, which would be found by its name above the hook.
+    spawnSync("/bin/sh", ["-c", '"$0" "$1" >/dev/null 2>&1 &', process.execPath, cli], {
+      cwd: ctx.cwd,
+      env: { ...process.env, ...prepared.env, AGENTBUS_RUNTIME_PID: "" },
+    });
+    const hooked = path.join(ctx.cwd, "hooked");
+    for (let tries = 0; tries < 100 && !fs.existsSync(hooked); tries++) await delay(100);
+    await delay(100);
+    const pid = Number(fs.readFileSync(hooked, "utf8"));
+    t.after(() => process.kill(pid, "SIGKILL"));
+    // A process start is known to the second only.
+    await delay(1100);
+    assert.equal(ctx.bindings.verifiedReceipt(session)?.pid, pid);
+    // What a chat message checks before it is typed.
+    const snapshot = await chatInputSnapshot(
+      {
+        directory: path.join(ctx.accounts.dataDir, "sessions"),
+        target: (id) => id,
+        tmux: async () => `%1|${pid}|1|2|0|80|24|0|title\n❯ `,
+      },
+      session,
+    );
+    assert.equal(snapshot.providerSessionId, "native");
+  });
+
+test("the process above a hook is the nearest one that is no command shell", () => {
+  const owner = (...chain) =>
+    hookOwner(1000, {
+      parent: (pid) => (pid - 1000 < chain.length ? pid + 1 : 1),
+      argsOf: (pid) => chain[pid - 1001],
+    }) - 1001;
+  const launcher = "/usr/bin/node /app/server/terminal-launcher.js /x.json";
+  assert.equal(owner("/opt/claude-next --plugin-dir /x", launcher), 0);
+  assert.equal(owner("/bin/sh -c '/usr/bin/node' '/app/hook.js'", "claude-next"), 1);
+  assert.equal(owner("bash -l -c x", "sh -c y", "claude-next", launcher), 2);
+  assert.equal(owner("/usr/bin/zsh -lc x", "claude-next"), 1);
+  // A CLI that is itself a script run by a shell, and one whose arguments name a shell.
+  assert.equal(owner("sh -c x", "/bin/sh /opt/bin/claude --resume -c", launcher), 1);
+  assert.equal(owner("codex-next -c hooks.Stop=[sh -c x]", launcher), 0);
+  // Nothing readable, or shells all the way up: the parent, as before.
+  assert.equal(owner(null, null), 0);
+  assert.equal(owner("sh -c x", "sh -c y"), 0);
 });

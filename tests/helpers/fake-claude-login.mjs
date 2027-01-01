@@ -19,10 +19,6 @@ fs.appendFileSync(
   SPY,
   `${JSON.stringify({ args, env: process.env, pid: process.pid, keychain: keychain.status })}\n`,
 );
-// The process of the real one is called `claude`, by which AgentPier's hooks find it; a
-// Node script's is called MainThread on Linux. Not on macOS: the title would overwrite the
-// arguments and environment there, by which the tests find processes left behind.
-if (process.platform === "linux") process.title = "claude";
 const signedIn = () => fs.existsSync(login) && fs.statSync(login).size > 2;
 const has = (...words) => words.every((word, index) => args[index] === word);
 
