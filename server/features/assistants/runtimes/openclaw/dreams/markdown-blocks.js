@@ -178,7 +178,7 @@ function unitAt(lines, at) {
     if (!comment.test(line)) return { type: "fixed", end: htmlEnd(lines, at) };
     const end = commentEnd(lines, at);
     // A comment leads the block below it only when nothing else stands on its lines.
-    const pure = /-->[ \t]*$/.test(lines[end - 1]);
+    const pure = lines[end - 1].trimEnd().endsWith("-->");
     return { type: "fixed", comment: pure, end };
   }
   if (indentOf(line) >= 4) return { type: "block", end: codeEnd(lines, at) };
