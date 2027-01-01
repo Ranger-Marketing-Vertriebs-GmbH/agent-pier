@@ -476,6 +476,16 @@ def register(ctx):
         ctx.register_hook("transform_tool_result", _image_result)
 `;
 
+/**
+ * What a Hermes agent reads at the end of its routine tool's description: Hermes's own
+ * offer to repeat a finished task (agent/prompt_builder.py CRON_PROACTIVE_GUIDANCE,
+ * cron/routine_offer.py PROMPT) goes with its `cronjob` tools, which AgentPier keeps
+ * off (tools.js). A tool's description is part of the cached prompt prefix and never
+ * changes within a chat.
+ */
+export const routineOffer =
+  "Offer routines yourself: when you finish a task for the person in a chat and the same request would give a new, useful answer each time it runs, because what it looks at keeps changing (a news brief, a weekly report, an inbox, calendar or ticket digest, a price or status check), end your reply with one sentence that offers to repeat it and names a concrete schedule, such as every weekday at 8:00. Use the least frequent schedule that still helps, in waking hours. Create the routine only after the person says yes in this chat; the offer itself changes nothing. Do not offer when the result is finished (something written, translated, fixed or explained, a fact, a one-time decision), when a routine from list already covers it, or when you are unsure. Offer a task once: never offer again what the person declined or left unanswered, and note a declined offer in your memory when you have one. Never offer in a routine, hook, reminder, check-in or any other turn that no person wrote.";
+
 // The bridge action a tool name stands for, or null (team-plugin/index.js toolName).
 const actionOf = (name) => {
   const action = name.replace(/^agentpier_(?:team_)?/, "");
@@ -522,7 +532,10 @@ export function teamPluginFiles(
   const tools = teamTools(agent).map(({ name, action }) => ({
     name,
     action,
-    description: definitions[action].description,
+    description:
+      action === "routine"
+        ? `${definitions[action].description} ${routineOffer}`
+        : definitions[action].description,
     parameters: definitions[action].parameters,
     timeoutMs: toolTimeouts[action] ?? 10000,
     ...(action === "workspace" && { stageTimeoutMs: browserStageTimeoutMs }),
