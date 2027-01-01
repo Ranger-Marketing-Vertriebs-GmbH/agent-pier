@@ -675,3 +675,41 @@ test("an OpenCode reload launches the shown model by its connection's id and che
     message: reload.modelChangedBeforeReload,
   });
 });
+
+test("an OpenCode reload does not pin the default model, but sees a choice made meanwhile", async () => {
+  const f = fixture();
+  const session = { ...f.session, tool: "opencode", attachments: null };
+  session.nativeModelId = undefined;
+  f.services.accounts.get = () => ({ id: "account", tool: "opencode" });
+  f.services.tools = () => [];
+  let chosen = null;
+  f.services.models = {
+    read: async () => ({
+      currentModel: "opencode/still-loading",
+      currentSource: "cli",
+      isDefault: true,
+    }),
+    shown: async () => chosen,
+  };
+  const plan = await f.prepareReload(session, "native-exact");
+  assert.equal(f.calls.find(([key]) => key === "command")[1].modelId, undefined);
+  assert.equal(plan.launch.nativeModelId, undefined);
+  assert.equal(plan.modelFallback, null);
+
+  f.services.bindings.resolve = async () => ({ id: "native-exact" });
+  const checked = new Error("every check before the stop passed");
+  f.services.sessions.replace = async (_id, _prepare, beforeStop) => {
+    await beforeStop(
+      { ...session, status: "running" },
+      async () => "",
+      async () => [],
+    );
+    throw checked;
+  };
+  const interrupting = { ...session, reload: { interrupt: true } };
+  await assert.rejects(f.restartReload(interrupting, plan), checked);
+  chosen = "spike/two";
+  await assert.rejects(f.restartReload(interrupting, plan), {
+    message: reload.modelChangedBeforeReload,
+  });
+});

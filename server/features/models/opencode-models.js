@@ -65,14 +65,17 @@ export class OpenCodeModels {
     const signal = AbortSignal.timeout(timeoutMs);
     const folder = `location%5Bdirectory%5D=${encodeURIComponent(session.cwd)}`;
     return {
-      /** The session's model; without a choice of its own, the default one. */
+      /**
+       * The session's model; without a choice of its own the default one (`isDefault`),
+       * which is another while OpenCode still loads its models.
+       */
       async current() {
         const { data } = await client.get(`/api/session/${id}`, { signal });
         const own = modelOf(data?.model ?? undefined);
-        if (own) return label(own);
+        if (own) return { model: label(own), isDefault: false };
         const answer = await client.get(`/api/model/default?${folder}`, { signal });
         const fallback = modelOf(answer.data ?? undefined);
-        return fallback && label(fallback);
+        return fallback && { model: label(fallback), isDefault: true };
       },
       async models() {
         const { data } = await client.get(`/api/model?${folder}`, { signal });
@@ -93,11 +96,13 @@ export class OpenCodeModels {
     }
     if (live) this.known.set(id, live);
     if (session.status !== "running") this.pickers.delete(id);
-    const currentModel = live || this.known.get(id) || null;
+    const { model: currentModel = null, isDefault = false } =
+      live || this.known.get(id) || {};
     const picker = this.pickers.get(id);
     return {
       currentModel,
       currentSource: live ? "cli" : currentModel ? "confirmed" : null,
+      isDefault,
       picker: picker ? this.menu(picker, currentModel) : null,
       pending: Boolean(picker),
       notice: null,

@@ -608,6 +608,8 @@ test("a chat message under an unreadable theme goes to the open conversation at 
   // A draft in the terminal stays, and the agent picked there is the one that runs.
   await type("-l", "typed draft");
   await shows("typed draft");
+  // Before its models are loaded OpenCode gives the next agent a model of its own.
+  await shows("Build · Spike");
   await type("BTab");
   await shows("Plan · Spike");
   const text = "from the chat\n\n\tindented";
@@ -1002,13 +1004,19 @@ test("an OpenCode session that starts with an unread message hears of it once", 
     interrupt: true,
     requestId: randomUUID(),
   });
-  const state = async () => (await app.reload.status(b.session.id)).state;
-  await until(async () => (await state()) === "completed", state);
+  // With the reason, not only the state, when it fails.
+  const reload = () => app.reload.status(b.session.id);
+  await until(
+    async () => (await reload()).state === "completed",
+    async () => `the reload: ${JSON.stringify(await reload())}`,
+  );
   await until(
     () => sent.length === 2,
     () => "the notice of the new server",
   );
   b = await f.attach(await app.sessions.get(b.session.id));
+  // It had no model of its own, so the reload gave it none.
+  assert.equal(b.session.nativeModelId ?? null, null);
   const hint = sent[1];
   assert.equal(hint.ok, true, "OpenCode takes the prompt");
   assert.equal(hint.params.resume, false);
