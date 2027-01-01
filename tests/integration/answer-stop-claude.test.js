@@ -70,13 +70,21 @@ test(
     assert.deepEqual(await chat.stop(turn), { stopped: true });
     await chat.accepted(second);
     await chat.idle();
-    assert.deepEqual(await chat.rows((rows) => rows.at(-1).startsWith("assistant")), [
+    const answer = "assistant: Hello from the mock.";
+    const rows = await chat.rows(
+      (all) =>
+        all.includes("user: correction beta") && all.at(-1).startsWith("assistant"),
+    );
+    // Claude Code answers both together or, on a slow computer, one after the other.
+    const apart = rows[4] === answer;
+    assert.deepEqual(rows, [
       "user: HOLD one",
       "assistant: Hello from",
       "stopped by owner",
       "user: correction alpha",
+      ...(apart ? [answer] : []),
       "user: correction beta",
-      "assistant: Hello from the mock.",
+      answer,
     ]);
     assertAskedOnce(asked(real.api), ["correction alpha", "correction beta"]);
     assert.match(await real.screen(), /my draft/);
