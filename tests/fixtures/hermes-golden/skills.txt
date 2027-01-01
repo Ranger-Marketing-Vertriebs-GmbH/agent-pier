@@ -53,8 +53,6 @@ memory:
   user_char_limit: 5000
 plugins:
   enabled: []
-  auto_update_check_hours: 0
-  auto_apply: false
 skills:
   disabled:
     - pdf
@@ -79,10 +77,6 @@ telemetry:
     enabled: false
     send: false
     offer_version: 2
-display:
-  prompt_suggestions: false
-cron:
-  proactive: false
 ==> (remove) <==
 plugins/agentpier-guard
 plugins/agentpier-team

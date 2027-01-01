@@ -53,8 +53,6 @@ memory:
 plugins:
   enabled:
     - agentpier-guard
-  auto_update_check_hours: 0
-  auto_apply: false
 skills:
   external_dirs: []
 delegation:
@@ -76,10 +74,6 @@ telemetry:
     enabled: false
     send: false
     offer_version: 2
-display:
-  prompt_suggestions: false
-cron:
-  proactive: false
 ==> plugins/agentpier-guard/__init__.py <==
 """AgentPier guard: asks the owner before shell commands and Python runs.
 

@@ -55,8 +55,6 @@ memory:
 plugins:
   enabled:
     - agentpier-web
-  auto_update_check_hours: 0
-  auto_apply: false
 skills:
   external_dirs: []
 web:
@@ -80,10 +78,6 @@ telemetry:
     enabled: false
     send: false
     offer_version: 2
-display:
-  prompt_suggestions: false
-cron:
-  proactive: false
 ==> plugins/agentpier-web/__init__.py <==
 """AgentPier web tools for this agent: web fetch, and Perplexity through OpenRouter.
 

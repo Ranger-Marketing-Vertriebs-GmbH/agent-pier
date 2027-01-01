@@ -154,12 +154,28 @@ test("subagents stay on and the practical defaults hold for every home", () => {
       send: false,
       offer_version: 2,
     });
-    assert.equal(c.plugins.auto_apply, false);
-    assert.equal(c.display.prompt_suggestions, false);
-    assert.equal(c.cron.proactive, false);
+    // Left to Hermes: suggested messages, its offers (without effect while `cronjob`
+    // is off) and plugin updates.
+    assert.equal(c.display?.prompt_suggestions, undefined);
+    assert.equal(c.cron?.proactive, undefined);
+    assert.equal(c.plugins.auto_apply, undefined);
+    assert.equal(c.plugins.auto_update_check_hours, undefined);
+    assert.ok(c.agent.disabled_toolsets.includes("cronjob"), name);
     // A goal is meant to run long: its limit is left to Hermes.
     assert.equal(c.goals, undefined);
   }
+});
+
+test("a home AgentPier wrote earlier gets Hermes's plugin check back, a chosen pace stays", () => {
+  const after = (hours) => {
+    const input = goldenCompileInput(hermesGoldenScenarios["no-tools"](), {
+      "config.yaml": `plugins:\n  auto_update_check_hours: ${hours}\n`,
+    });
+    const { files } = hermesCompiler.compile(input).homes["ap-a1"];
+    return readHermesConfig(files["config.yaml"]).plugins.auto_update_check_hours;
+  };
+  assert.equal(after(0), undefined);
+  assert.equal(after(168), 168);
 });
 
 test("secrets reach only .env, never config.yaml", () => {

@@ -57,8 +57,6 @@ plugins:
   enabled:
     - agentpier-team
     - agentpier-deepgram
-  auto_update_check_hours: 0
-  auto_apply: false
 skills:
   external_dirs: []
 platforms:
@@ -117,10 +115,6 @@ telemetry:
     enabled: false
     send: false
     offer_version: 2
-display:
-  prompt_suggestions: false
-cron:
-  proactive: false
 ==> pdf.json <==
 null
 ==> plugins/agentpier-web/__init__.py <==
