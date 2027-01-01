@@ -780,7 +780,9 @@ Tailscale name so the stored address stays valid.
 (`agent-hook-runs.js`): created disabled with the event-routine dummy schedule and
 `declarationKey: "agentpier-hook:<event>"`, forced at once with `cron.run`
 (`mode: "force"`), and removed after its completion webhook
-(`/hook-complete/<event>` on the reminder webhook). No job is shared between events or
+(`/hook-complete/<event>` on the reminder webhook), without ending the background
+commands its run started
+([details](assistant-gateway.md#no-durable-commands)). No job is shared between events or
 changed afterwards. The run is a `current` job on the agent's main chat with full
 context (`lightContext: false`, 300 s timeout, or on OpenClaw 1800 s when the run's
 effective shell level is `approval`, so the owner can answer an exec approval before

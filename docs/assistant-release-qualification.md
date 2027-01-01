@@ -1517,6 +1517,117 @@ index are opt-in and not compiled.
 - Not covered locally: Linux x64 and arm64, the Intel macOS installation and the
   semantic memory contract, which the `Assistant runtime` workflow runs.
 
+### OpenClaw 2026.12.18 → 2026.12.26 (2027-01-01)
+
+The update skips 2026.12.19 to 2026.12.25. It was qualified on macOS arm64 (Darwin
+25.5) in disposable data directories. The review read upstream's
+`CHANGELOG/2026.12.<n>.md` of every version from 12.19 to 12.26 for breaking changes,
+changed defaults, migrations and everything AgentPier uses or patches.
+
+**Pins.** `openclaw` 2026.12.26 (`sha512-acO8vjAY…UZrqA==`), the search plugins
+`@openclaw/{duckduckgo,perplexity,brave}-plugin` and `@openclaw/llama-cpp-provider` at
+2026.12.26, each with the registry's integrity, checked against the downloaded
+archives. Node 26.15.1, npm 11.21.3, llama.cpp `b12774` and the embedding model stay.
+`rollbackTargets` is `["2026.12.18"]`, the `cross-version` job checks out `v2.25.3`
+(the last stable release that pins 2026.12.18: lock `30d756fda704…`, patch
+`e7d5d0b9b98f`), `writeGuardRuntimes` names 2026.12.18 and 2026.12.26, and
+`advancedSettingsRuntime` moves to 2026.12.26.
+
+**Lock changes.** Resolved in full twice (no `--keep-graph`), byte for byte the same: 435
+entries (was 420), digest `103a233d32f5…`, `npm audit` without findings. The four
+overrides (`domutils`, `minimatch`, `parse5`, `ws`) are still needed: 2026.12.26 ships the
+old versions. It does not call `makeRe`, which `minimatch` 11 no longer has. New are
+`@openclaw/beam-clean` (platform packages), `@openclaw/fs-safe` for Android,
+`markdown-it-emoji` and `music-metadata` with what they need; 21 entries move, among them
+`@google/genai` 2.32 → 3.9 and `@openclaw/fs-safe` 0.28.2 → 0.29.1. Nothing left.
+
+**Database.** No schema change: state 42 and agents 48, as in 2026.12.18. Rollback
+before commit restores the snapshot; after commit there is no way back, as the release
+that pins 2026.12.18 refuses the newer runtime.
+
+**Package patches.** `lease-release-retry` is carried forward (identity
+`f8eadfc78d64`): `releaseOpenClawStateLeaseBestEffort` is byte for byte the function of
+2026.12.18, only the file's hashed name changed. The three installation guards pass
+without another patch.
+
+**What broke, and the adaptations.**
+
+- **Dreaming is gone.** Upstream removed it in 2026.12.21: no sweep, no diary, no
+  promotion into `MEMORY.md`. The activation's Doctor removes the job and the sweep's
+  working data; `MEMORY.md`, `DREAMS.md` and `memory/dreaming/` stay. AgentPier's
+  dreaming now follows the version that runs: on the pin nothing is compiled and memory is
+  not locked on for OpenClaw agents, on the rollback target everything works as before,
+  Hermes agents go on dreaming. See [Dreaming](assistant-gateway.md#dreaming). The two
+  contracts of the sweep on the pin left; `assistant-dreaming-retired-contract.test.js`
+  pins the new state, the rollback contract still pins the sweep.
+- **Background commands of a hook's run were killed.** Since 2026.12.22 OpenClaw ends the
+  commands an automation's runs started when its job is removed, and AgentPier removes
+  each hook event's job once the event is settled. The adapter now binds the job to a
+  named session before it removes it, which ends nothing
+  ([details](assistant-gateway.md#no-durable-commands)). Deleting a routine or check-in
+  does end the commands its runs started; AgentPier keeps that.
+- **MCP sign-in failed.** `openclaw mcp login` words the line before the link differently,
+  and AgentPier finds the link by it; it now reads both wordings. A server tried without
+  a login, or signed out, reads `unauthenticated` instead of `pending-authorization`. See
+  [MCP OAuth qualification](mcp-oauth-qualification.md#openclaw-20261226).
+- **Memory wiki.** The plugin retired `bridge.indexDreamReports`; the compiler no longer
+  writes it.
+- **The first memory search could time out** with semantic memory search on: loading the
+  embedding model took 6 to 9 s, and on a busy computer it passed the 10 s the client
+  waits. Not new in 2026.12.26; the memory page's search now waits 30 s.
+- **Compatibility code removed**, needed only by 2026.11.13: the adoption of an account
+  by a job that records none (`openclaw-routine-accounts.js`) and the version it asked for.
+
+**Changed upstream defaults.**
+
+- **Claude searches the web by itself (12.24).** On the direct Anthropic API, OpenClaw uses
+  Anthropic's hosted search, charged per search, when no search provider is chosen. It
+  stays off in AgentPier: it needs `web_search` in the agent's tools, which an agent gets
+  only with **Web search** on, and AgentPier then always names the owner's provider.
+- **More context and longer summaries cost more model input and output (12.21, 12.22,
+  12.25).** A switch to a model with more than 200,000 tokens of context keeps more of the
+  conversation; with a direct Anthropic key old tool results stay until the chat is
+  summarised; a summary may use 24,000 output tokens instead of 16,000; the memory
+  step before a summary may run again for each summary. AgentPier sets none of these and
+  follows upstream, as with the keep-warm requests and idle compaction of 2026.12.18.
+- **Shell approvals are bound to the program that runs (12.21)**, and a changed file
+  during the decision voids one. Stricter; an unattended run may stop where it went
+  through before. AgentPier forwards the refusal.
+- **Self-repair of automations (12.21)** reaches a failed check a run reports itself, and
+  only for a job with an owner conversation. AgentPier's own jobs for hooks, reminders and
+  check-ins switch failure alerts, and with them repair, off.
+- **ClawHub installs carry a source label (12.21).** AgentPier installs nothing from
+  ClawHub and runs the Gateway with `DO_NOT_TRACK`.
+- **`sessions_create` is refused through `tools.invoke` (12.26).** AgentPier does not call
+  it.
+- **Unsent channel messages are retried for up to three hours (12.23)**, so a message may
+  arrive late after an outage.
+
+**Expected at a later bump.** Upstream announces that the synchronous plugin SDK calls go
+with the first stable release of January 2027; the team plugin calls only
+`api.runtime.llm.complete`, which is asynchronous. `api.pluginConfig` and cron's `wakeMode`
+are still deprecated and still accepted.
+
+**Results** (macOS arm64, 2027-01-01).
+
+- All native contract files of the shard list (89, in three parallel shards) on the final
+  tree and runtime
+  (`2026.12.26-node26.15.1-darwin-arm64-lock103a233d32f5-patchf8eadfc78d64`): 167 tests,
+  167 passed, 0 skipped, the semantic memory contract with the real model included.
+- The run before it, beside the other test suites on a busy computer, failed 4 tests. A
+  leak scan met a folder the Gateway had just removed, and a browser did not start and was
+  not started again, because the helper did not recognise tool errors as compact JSON; both
+  are fixed. In the attachments and the retired dreaming contract a call got no answer within
+  10 s; which call it was is not known, and neither recurred in six repeats under load.
+- The five cross-version contracts from 2026.12.18 (provisioned by `v2.25.3`) to
+  2026.12.26: 8 of 8 passed. After the update the dreaming job and its working data are gone
+  and the notes stay; after a rejected candidate 2026.12.18 runs again with its data, its
+  workspaces and its dreaming.
+- `scripts/verify-assistant-installation.mjs` passed on a fresh installation; the patch and
+  the native update contracts passed.
+- Not covered locally: Linux x64 and arm64 and the Intel macOS installation, which the
+  `Assistant runtime` workflow runs.
+
 ### OpenClaw 2026.12.18: lock refresh for security fixes (2027-01-01)
 
 OpenClaw, Node, npm, the plugins and the patches stay; only the lock changes, so an

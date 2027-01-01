@@ -92,7 +92,7 @@ Exit code `0`, empty stderr, about 1.1 seconds, no hang. Stdout, exactly:
 
 ```
 Could not start the local OAuth callback (listen EADDRINUSE: address already in use 127.0.0.1:<port>).
-Open this URL to authorize "<name>":
+Open this URL to connect the Gateway's shared account for "<name>":
 <authorization URL>
 After approval, run openclaw mcp login <name> --code <code>.
 If the callback URL includes iss, pass its exact value with --issuer <iss> when completing login manually.
@@ -104,7 +104,9 @@ with the code. AgentPier's OAuth callback passes the `iss` it receives as
 or fragment) to 2026.11.6 and later; 2026.11.3, which declares only `--code` and
 refuses other options, gets none.
 
-The authorization URL is the line after `Open this URL to authorize "<name>":`. Its
+The authorization URL is the line after `Open this URL to connect the Gateway's shared
+account for "<name>":` (up to 2026.12.18 `Open this URL to authorize "<name>":`;
+AgentPier reads both, `loginPrompt` in `openclaw-mcp-cli.js`). Its
 query carries `response_type=code`, `client_id`, `code_challenge`,
 `code_challenge_method=S256`, `redirect_uri` (the configured URL), `state` (a UUID,
 36 characters) and `resource` (the server URL). AgentPier reads `state` from that
@@ -228,8 +230,8 @@ worth; AgentPier accepts this and never logs the code itself.
 | login printed the URL                 | no     | no      | yes    | yes      | yes       | yes     | `pending-authorization`  |
 | `--code` completed                    | yes    | no      | yes    | no       | yes       | no      | `authorized` + expiresAt |
 | refresh token revoked (invalid_grant) | no     | no      | yes    | no       | yes       | no      | `pending-authorization`  |
-| a turn tried it without any login     | no     | no      | no     | –        | –         | –       | `pending-authorization`  |
-| a Gateway request after logout        | no     | no      | no     | no       | no        | no      | `pending-authorization`  |
+| a turn tried it without any login     | no     | no      | no     | –        | –         | –       | `unauthenticated`        |
+| a Gateway request after logout        | no     | no      | no     | no       | no        | no      | `unauthenticated`        |
 | token still refused after a refresh   | yes    | yes     | yes    | no       | yes       | no      | `requires-authorization` |
 
 A revoked refresh token does **not** yield `requires-authorization`: the MCP SDK
@@ -237,9 +239,10 @@ drops the tokens on `invalid_grant`, which leaves `pending-authorization` withou
 tokens. AgentPier must treat "`pending-authorization` and `hasTokens: false` with no
 login in progress" as needing a login, like `requires-authorization`, but only when
 OpenClaw holds a client registration (`hasClientInformation`) or AgentPier connected
-the server before: an agent turn that tries a server never logged in leaves
-`pending-authorization` without a client (the compiled contract reads the flags the
-wrapper keeps; `–` was not recorded), and that server still reads "Not connected".
+the server before: up to 2026.12.18 an agent turn that tries a server never logged in
+left `pending-authorization` without a client, and that server still reads "Not
+connected". Since 2026.12.21 it reads `unauthenticated` (the compiled contract reads the
+flags the wrapper keeps; `–` was not recorded).
 The contract asserts the top-level keys of `status --json` (`path`, `servers`) and of
 each server entry (the fields above), and the full `authStatus` of every state in
 the table.
@@ -263,17 +266,15 @@ refresh (or answers 403 `insufficient_scope`). `expiresAt` follows the token's
 
 - `openclaw mcp logout <name>`: exit `0`, stdout
   `MCP OAuth credentials cleared for "<name>".`; every flag false (the DCR client is
-  dropped too; the row becomes `{ credentialState: "cleared" }`). The state is
-  `unauthenticated` only while no Gateway MCP request reaches the server: any such
+  dropped too; the row becomes `{ credentialState: "cleared" }`). Since 2026.12.21 the
+  state then stays `unauthenticated`, and the contract asserts exactly that, also after
+  a turn. Up to 2026.12.18 it was `unauthenticated` only while no Gateway MCP request reaches the server: any such
   request after the logout is answered 401, and OpenClaw records the server's
   `WWW-Authenticate` challenge on the cleared row (`authorizationChallenge` without
   `requiresAuthorization`), which `projectMcpOAuthCredentialsStatus` reports as
   `pending-authorization` with every flag false, as for a server never logged in.
   This happened once on macOS CI (2026-10-12), between the logout and the next
-  status read, after the `requires-authorization` step. The contract therefore
-  asserts all flags false and either state right after the logout, then runs a turn
-  (after the backoff-reset nudge) and asserts `pending-authorization` without flags;
-  `unauthenticated` exactly is asserted in (f), with the Gateway stopped. AgentPier
+  status read, after the `requires-authorization` step. AgentPier
   needs no change: that state without a client and without an AgentPier login reads
   "not-connected" (or "login-required" for a server connected before).
 - Renaming the server (same URL) shows the new name `unauthenticated`; changing the
@@ -347,7 +348,7 @@ With `oauth.redirectUrl: "https://agentpier.invalid/api/mcp-servers/oauth/callba
 
 ```
 Could not start the local OAuth callback (OAuth callback redirect must use HTTP on a loopback address).
-Open this URL to authorize "<name>":
+Open this URL to connect the Gateway's shared account for "<name>":
 <authorization URL>
 After approval, run openclaw mcp login <name> --code <code>.
 If the callback URL includes iss, pass its exact value with --issuer <iss> when completing login manually.
@@ -479,6 +480,20 @@ Once a release ships the Gateway's `mcp.authLogout` (upstream #188824, on upstre
 `main`, not in 2026.11.3 or 2026.11.5-beta.3), the logout can use that RPC
 (`operator.admin`) without a window; the login keeps the window.
 
+## OpenClaw 2026.12.26
+
+Requalified on 2027-01-01 (macOS arm64) against the pinned 2026.12.26 runtime with the
+plain and the compiled contract. The flow, the `status --json` shape and the
+maintenance windows are unchanged. What differs from 2026.12.18:
+
+- **The sign-in prompt is reworded.** The line before the link names "the
+  Gateway's shared account" now, see (a). AgentPier finds the link by that line, so every sign-in failed
+  on the new runtime until `loginPrompt` (`openclaw-mcp-cli.js`) read both wordings;
+  the old one is the rollback target's.
+- **`pending-authorization` only for a sign-in that can still complete.** A server a
+  turn tried without any login, and a server after a logout, now stay
+  `unauthenticated`. AgentPier showed both as "Not connected" before and still does.
+
 ## OpenClaw 2026.12.18
 
 Requalified on 2026-12-23 (macOS arm64) against the pinned 2026.12.18 runtime
@@ -544,7 +559,8 @@ authorization server:
   `auth: "oauth"` and no headers; the list reads "not-connected".
 - **Backoff and nudge.** A turn before any login runs (`agent.wait` `ok`), is
   offered no MCP tool and backs the servers off; OpenClaw then reports
-  `pending-authorization` without a client, which still reads "not-connected".
+  `unauthenticated` (up to 2026.12.18 `pending-authorization` without a client), which
+  reads "not-connected".
 - **Login.** `POST /api/mcp-servers/<id>/oauth/login` (origin `http://127.0.0.1:<port>`)
   answers `authorize` with a URL for the compiled redirect; the list reads
   "login-pending". The mock authorization server auto-approves; the callback route
@@ -560,8 +576,7 @@ authorization server:
 - **Unauthenticated server.** `spare` is bound throughout and never offered; no
   turn fails because of it and it never reaches its token endpoint.
 - **Logout.** `POST .../oauth/logout` answers `204`; OpenClaw holds no login
-  (`unauthenticated`, or `pending-authorization` without flags once a Gateway MCP
-  request reached the server, see (e)), the list reads "not-connected", and the next
+  (`unauthenticated`, see (e)), the list reads "not-connected", and the next
   turn has no tools.
 - **Rename.** After a second login, `PUT` renames `docs` to `renamed`: the logout
   under the old name runs first, `renamed` holds no login, and renaming back finds

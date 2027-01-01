@@ -874,7 +874,8 @@ A switch with fresh chats also has the new model review the agent's memory; see
   your login session, which is how AgentPier is normally installed. It then runs
   under your user account until it finishes, and the agent gets its result once the
   agent service is back. A command is ended when you reset or delete its chat,
-  switch the agent's shell access to **Off**, or archive or delete the agent. While
+  delete the routine whose run started it, switch the agent's shell access to **Off**,
+  or archive or delete the agent. A command a hook's run started goes on. While
   AgentPier is stopped, nothing ends it; a level you switch to **Off** takes effect
   on a running command as soon as the agent service runs again. On a computer that
   cannot run such services (a container, for example), a background command ends
@@ -1203,6 +1204,16 @@ pause takes a few seconds longer.
 How it is built: [gateway guide](assistant-gateway.md#semantic-memory-search).
 
 #### Dreaming
+
+**OpenClaw agents no longer dream.** OpenClaw removed dreaming, and the agent service
+AgentPier ships now (OpenClaw 2026.12.26) has none: after you activate it under
+**Agents › Runtime**, only [Hermes agents](#choose-the-runtime-openclaw-or-hermes-agent) dream. What an
+OpenClaw agent wrote in earlier nights (`MEMORY.md`, the notes under
+`memory/dreaming/` and the **Dream diary**) stays and still shows under **Memory**;
+OpenClaw deletes only its working data (`memory/.dreams/`), and an agent's **Remember
+information** can be switched off again. An agent still writes to its memory while you
+chat and before a long chat is summarized. Until you activate the update, OpenClaw agents
+dream as described here.
 
 **Agents › Runtime › Dreaming** switches nightly
 dreaming on for all agents at once: **Dream at night**, the hour (default 03:00) and

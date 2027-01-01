@@ -742,7 +742,7 @@ When activating a staged version, the confirmation offers **Move running session
 The assistant service is optional and off initially: until the owner turns on
 **Enable agents** (under **Agents**, or **Agents › Runtime › Function**), nothing is created, downloaded or started. Installations that
 already used agents before this switch existed come back enabled. Enabling it provisions a
-private OpenClaw 2026.12.18 installation and Node 26.15.1 under the data directory's
+private OpenClaw 2026.12.26 installation and Node 26.15.1 under the data directory's
 `assistants/runtimes/` directory. AgentPier itself retains its supported Node range `^24.22.1 || >=26.12.1`.
 Downloads are checked against pinned official Node checksums and npm package
 integrity before activation. Failed staging preserves the previously selected runtime.
@@ -811,19 +811,20 @@ reach uv:
   update download with `PROXY_REQUIRES_NEWER_NODE` instead of trying a direct
   connection. Upgrade the Node that runs AgentPier to the supported range `^24.22.1 || >=26.12.1`.
 
-**The update to OpenClaw 2026.12.18 cannot be undone once committed.** Activation
-runs OpenClaw's own database migration before the agents start (status "Migrating
+**The update to OpenClaw 2026.12.26 cannot be undone once committed.** Activation
+runs OpenClaw's own data migration before the agents start (status "Migrating
 data"; a migration still running after 10 minutes is stopped, and the activation
-rolls back): the state database moves from schema 40 to 42 and each agent's OpenClaw
-database from 42 to 48, and OpenClaw 2026.11.13 refuses the migrated databases. If
+rolls back). It keeps the database schemas of 2026.12.18, but OpenClaw 2026.12.26 no
+longer dreams and deletes the working data of earlier nights; the notes, the diary and
+`MEMORY.md` stay ([Dreaming](agents.md#dreaming)). If
 activation fails before the update is committed, AgentPier rolls back to the
 snapshot it took beforehand. After commit, neither **Agents › Runtime** nor an older
-AgentPier can return the agent service to 2026.11.13. Create a host backup under
-**Settings → Operations → Backups** before you activate 2026.12.18.
+AgentPier can return the agent service to 2026.12.18. Create a host backup under
+**Settings → Operations → Backups** before you activate 2026.12.26.
 
 AgentPier supports only the OpenClaw version it pins and rolls back only to the one
-before it (2026.11.13). An installation whose agents still run an older OpenClaw
-starts no agents after the AgentPier update until the owner activates 2026.12.18
+before it (2026.12.18). An installation whose agents still run an older OpenClaw
+starts no agents after the AgentPier update until the owner activates 2026.12.26
 under **Agents › Runtime**; that activation runs every migration in between in one
 pass.
 

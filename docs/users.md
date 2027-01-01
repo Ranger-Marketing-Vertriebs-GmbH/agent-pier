@@ -101,7 +101,7 @@ An agent for users is either:
   word for word, can be carried into the shared memory that all its users and the
   owner read. The shared memory takes notes from every chat (the agent's own notes,
   the last notes before a long chat is shortened, the memory step before **Summarise
-  now**) and, when the owner switches dreaming on, from the agent's nightly dreaming
+  now**) and, for a Hermes agent when the owner switches dreaming on, from its nightly dreaming
   over all its chats, whose notes can quote chat lines word for word
   ([Dreaming](agents.md#dreaming)). Files sent in a chat stay with that chat: a turn
   in another person's chat cannot read or share them. Media OpenClaw keeps outside
