@@ -12,14 +12,22 @@ export const runtimeManifest = {
   nodeVersion: "26.15.1",
   npmVersion: "11.21.3",
   dependencyLockSha256:
-    "30d756fda7048b879eb4b9ca607b0428a75d62439a1027ca3da3c35a4b2041be",
+    "d4af26122463d708789967dfea90041fd8c3beac2f40bd830db50d0f78a5cc83",
   // Security fixes for transitive packages OpenClaw pins exactly, as npm `overrides`
   // in the locked package.json; the lock must resolve every copy to these versions.
   // Remove an entry once the pinned OpenClaw ships the fixed version itself.
   // OpenClaw 2026.12.18 pins parse5 8.0.1 (denial of service through low-surrogate
-  // pairing, GHSA-wp8c-jm64-5g84, fixed in 8.1.1). It ships ws 8.23.0 itself, so the
-  // ws override of 2026.11.13 is gone.
-  dependencyOverrides: { parse5: "8.1.1" },
+  // pairing, GHSA-wp8c-jm64-5g84, fixed in 8.1.1) and ws 8.23.0 (four denials of
+  // service, fixed in 8.23.4). Its linkedom brings domutils 3 through htmlparser2 10
+  // (denial of service through deeply nested documents, fixed in 4.1.0), and it pins
+  // minimatch 10.2.6 (escape(), GHSA-g3hv-75wg-m249 and others, fixed in 11.0.8).
+  // OpenClaw 2026.12.26 still has all of these.
+  dependencyOverrides: {
+    domutils: "4.1.2",
+    minimatch: "11.0.33",
+    parse5: "8.1.1",
+    ws: "8.23.4",
+  },
   packageUrl: "https://registry.npmjs.org/openclaw/-/openclaw-2026.12.18.tgz",
   packageIntegrity:
     "owbcqPP3Elnyk5Uj/aMMAKTKTv/LTa/18nzYGK5/JkrGpfICEGf4s/nQ2rUNOLBR1TnZj4I3izrLtJ63A4gOeA==",

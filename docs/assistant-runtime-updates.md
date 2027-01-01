@@ -546,10 +546,18 @@ appear in the lock.
 
 When OpenClaw pins a transitive package exactly at a version with a published
 advisory, the manifest's `dependencyOverrides` names the fixed version (exact
-versions only): 2026.12.18 pins `parse5` 8.0.1, so the manifest names
-`{ parse5: "8.1.1" }` (denial of service through low-surrogate pairing,
-GHSA-wp8c-jm64-5g84, fixed in 8.1.1); the `ws` override of 2026.11.13 is gone because
-2026.12.18 ships 8.23.0 itself. The lock refresh writes them as npm
+versions only). For 2026.12.18 these are:
+
+- `parse5` 8.1.1 (pinned at 8.0.1; denial of service through low-surrogate pairing,
+  GHSA-wp8c-jm64-5g84).
+- `ws` 8.23.4 (pinned at 8.23.0; four denials of service through crafted frames and
+  compressed messages).
+- `minimatch` 11.0.33 (pinned at 10.2.6; `escape()` missed a leading `#` or `!`,
+  fixed in 11.0.8). Version 11 has no `makeRe`, which OpenClaw does not call.
+- `domutils` 4.1.2 (3.2.2 came in through `linkedom` and its `htmlparser2` 10; denial
+  of service through deeply nested documents, fixed in 4.1.0).
+
+OpenClaw 2026.12.26 still ships the old versions of the last three. The lock refresh writes them as npm
 `overrides` into `runtime-lock/package.json`. The lock check refuses a package.json
 whose overrides differ from the manifest and a graph in which any locked copy of an
 overridden package has another version. The receipt records the overrides; a runtime

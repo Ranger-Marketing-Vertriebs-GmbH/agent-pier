@@ -54,10 +54,13 @@ test("shipped runtime graph resolves the patched security versions", () => {
     lockedOverrides(runtimeManifest),
   );
   const { packages } = JSON.parse(lockBytes);
-  // Advisories fixed in undici 8.12.2 and zod 4.6.6.
+  // Advisories fixed in the versions named here.
   for (const [name, minimum] of [
     ["undici", "8.12.2"],
     ["zod", "4.6.6"],
+    ["ws", "8.23.4"],
+    ["domutils", "4.1.0"],
+    ["minimatch", "11.0.8"],
   ]) {
     const copies = Object.entries(packages).filter(([key]) =>
       key.endsWith(`node_modules/${name}`),
