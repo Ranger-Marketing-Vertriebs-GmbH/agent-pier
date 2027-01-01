@@ -815,8 +815,9 @@ reach uv:
 runs OpenClaw's own data migration before the agents start (status "Migrating
 data"; a migration still running after 10 minutes is stopped, and the activation
 rolls back). It keeps the database schemas of 2026.12.18, but OpenClaw 2026.12.26 no
-longer dreams and deletes the working data of earlier nights; the notes, the diary and
-`MEMORY.md` stay ([Dreaming](agents.md#dreaming)). If
+longer dreams by itself and deletes the working data of earlier nights; the notes, the
+diary and `MEMORY.md` stay, and AgentPier dreams for its agents from then on
+([Dreaming](agents.md#dreaming)). If
 activation fails before the update is committed, AgentPier rolls back to the
 snapshot it took beforehand. After commit, neither **Agents › Runtime** nor an older
 AgentPier can return the agent service to 2026.12.18. Create a host backup under

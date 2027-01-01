@@ -167,11 +167,17 @@ had local embeddings, so its snapshot holds keyword indexes).
 
 ## Dreaming
 
-OpenClaw 2026.12.21 removed memory-core's dreaming. One contract (variable
-`AGENTPIER_PROACTIVITY_CONTRACT_RUNTIME`) pins that on the pinned runtime, and one pins
-the sweep on the rollback target, which still dreams (see the
-[gateway guide](assistant-gateway.md#dreaming)). Up to 2026.12.18 two more contracts
+OpenClaw 2026.12.21 removed memory-core's dreaming, and AgentPier dreams for its agents
+itself (see the [gateway guide](assistant-gateway.md#dreaming)). Two contracts (variable
+`AGENTPIER_PROACTIVITY_CONTRACT_RUNTIME`) pin that on the pinned runtime, and one pins
+the sweep on the rollback target, which still dreams. Up to 2026.12.18 two more contracts
 pinned the sweep on the pin itself; they left with it.
+
+- `tests/integration/assistant-dream-contract.test.js`: one night of AgentPier's dream,
+  end to end with a fake model. A chat and a day note go in, one call without tools and
+  without a session of its own comes out, `MEMORY.md` changes only where the answer names
+  a block, the backup holds what was read, the diary lists the night above what OpenClaw
+  wrote, and memory search finds the new fact without a refresh.
 
 - `tests/integration/assistant-dreaming-retired-contract.test.js`: no sweep is
   scheduled, an earlier `dreaming` section leaves the configuration, nothing calls a

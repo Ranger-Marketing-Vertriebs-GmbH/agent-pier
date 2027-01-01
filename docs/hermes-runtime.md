@@ -698,7 +698,7 @@ short; they never name AgentPier's memory files or a read-only memory. Hermes's 
 writes without asking (`memory.write_approval` stays off, Hermes's default). AgentPier's
 memory step before a chat summary is OpenClaw's: AgentPier's write guard never sees a Hermes
 agent's writes, so Hermes agents skip it (`memory-step.js`). Notes below `memory/` and
-the OpenClaw Dream Diary stay empty for a Hermes agent.
+a diary file OpenClaw would have written are never read for a Hermes agent.
 
 **Pinned entries.** An entry whose text starts with `📌 ` (`pinMarker`,
 `hermes-config/memory.js`) is pinned. The marker is AgentPier's convention inside
@@ -710,11 +710,14 @@ newer. The owner pins and unpins any entry on the memory page. Only dreaming is 
 by pins.
 
 **Dreaming.** While [dreaming](agents.md#dreaming) is on, every non-archived Hermes
-agent with memory dreams once a night (`hermes-dreams.js`). At the dreaming hour, or up to
+agent with memory dreams once a night. AgentPier runs the same dream for both runtimes
+(`server/features/assistants/dreams/`, scheduled by `agent-dreams.js`); what is Hermes's
+own is its dream format (`runtimes/hermes/dreams/hermes-dream-format.js`: the two entry
+lists, the prompt and the pin guard). At the dreaming hour, or up to
 6 hours after it when AgentPier or the host was down, AgentPier reads both files through
 the files port, copies them to `assistants/memory-backups/<runtimeAgentId>/`
 (`MEMORY-*.md`, `USER-*.md`, the last 7 nights), and makes one `llm.oneshot` call on the
-agent's own model without tools (`hermes-dream.js`). The input is the chats since the
+agent's own model without tools (`dreams/dream-once.js`). The input is the chats since the
 last applied night (the first night: the last 24 hours), at most 60,000 characters a
 night; a long day finishes over the next nights. The prompt asks for each file at or
 below 80 % of its limit; that is an instruction only. Hermes caps every model attempt of
@@ -727,7 +730,7 @@ is stripped from new texts, so dreaming never creates a pin. The files are writt
 through `set` over the hashes read; when the agent changed a file in a chat meanwhile,
 the dream reruns once against the new state and is then postponed. A discarded,
 postponed or failed night leaves the cursor, so its chats are read again. Each night with
-chats leaves one structured diary entry (`hermes-dream-store.js`, in `dreaming.sqlite`),
+chats leaves one structured diary entry (`dreams/dream-store.js`, in `dreaming.sqlite`),
 shown newest first and read only as **Dream diary** on the memory page, up to 256 KiB.
 The memory page follows it over the live topic `agent.memory:<id>`
 ([Live channel](architecture.md#live-channel)).
@@ -1278,7 +1281,7 @@ second call.
 ## Agents on Hermes
 
 Everything that is Hermes's own lives in `server/features/assistants/runtimes/hermes/`:
-the adapter's sub-ports, the compiler (`hermes-config/`), the nightly dreams
+the adapter's sub-ports, the compiler (`hermes-config/`), its nightly dream format
 (`dreams/`), what answers the team plugin's hooks and keeps the agents' images
 (`tools/`: the guards, the browser upload, the routine approvals, generated images),
 the backup path rules (`hermes-backup-paths.js`), the owner's routes
@@ -1293,7 +1296,7 @@ composition roots call `wireRuntimes`, `wireAgentHosts` and `ownProcessWiring`
 (`runtimes/runtime-wiring.js`), which call Hermes's `wire` (the owner's switch, its
 install state for the runtime list, its routes, its start once the server listens),
 `agentHosts` (the fleet of one assistant graph) and `applyInputs`; feature code
-reaches the tool routes, the dreams and the images through
+reaches the tool routes, the dream format and the images through
 `runtimes/runtime-services.js` and the backup rules through
 `runtimes/runtime-backup-paths.js`
 ([ADR 0007](adr/0007-runtime-descriptor.md), decision 7).
@@ -1341,7 +1344,7 @@ other value is OpenClaw's, the default:
 | `approvals.shellLevels`   | `off`, `approval`, `every`, `full`    | `off`, `approval`, `review`, `full` |
 | `approvals.allowlist`     | `exactCommands` (AgentPier remembers) | `patterns`                          |
 | `agentFiles.memoryFormat` | `entries` with character limits       | `markdown`                          |
-| `agentFiles.dreaming`     | `agent` (each agent's nightly dream)  | `host`                              |
+| `agentFiles.dreaming`     | `agent` (always AgentPier's dream)    | `host` (where OpenClaw still does)  |
 | `models.chatgptLogin`     | `agentpierHeld`                       | `any`                               |
 | `channelBots.peopleApply` | `restart`                             | `live`                              |
 | `skills.learnsByDefault`  | `true`                                | `false`                             |
@@ -1670,7 +1673,7 @@ AGENTPIER-344, logins from AGENTPIER-340).
 | Routine runs on an asking level                            | Ask the owner                       | Ask the owner through the guard                     | [Routines](#routines)                                        |
 | Always allow                                               | OpenClaw's allowlist                | AgentPier remembers the exact command               | Same allowlist page, exact commands only                     |
 | Memory                                                     | Files, memory steps, Dream Diary    | `MEMORY.md`, `USER.md`, Hermes's own review, pins   | No memory step; 10,000 / 5,000 characters                    |
-| Dreaming                                                   | memory-core                         | AgentPier's nightly one-shot dream, pins kept       | [Dreaming](#memory-and-instructions); memory stays on        |
+| Dreaming                                                   | AgentPier's nightly one-shot dream  | The same, over both files, pins kept                | [Dreaming](#memory-and-instructions); memory stays on        |
 | Skills                                                     | Bundled, catalog, shopping          | Bundled, catalog, shopping, self-written            | `hermes-agent` always on                                     |
 | Learns its own skills                                      | `skill_workshop`, mode `auto`       | `skills.creation_nudge_interval`                    | Off / on by default; [Skills](#skills)                       |
 | Mixture of Agents                                          | —                                   | `moa.presets.agentpier`, up to three advisors       | [Mixture of Agents](#mixture-of-agents)                      |

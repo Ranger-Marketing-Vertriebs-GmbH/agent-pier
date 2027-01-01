@@ -1045,7 +1045,7 @@ token, and changing or removing the speech key a bot uses. See "Pending restart"
 ### Memory
 
 New agents start with **Remember information** on; you can switch it off unless dreaming
-is on (below), also for Hermes agents. An agent remembers only what it writes down: its conversation gets
+is on (below). An agent remembers only what it writes down: its conversation gets
 shortened (compacted) when it grows long, and older turns are cut. With **Remember
 information** on, AgentPier tells the agent to write durable facts and plans to
 `MEMORY.md` and day notes to `memory/YYYY-MM-DD.md` as soon as you share them, and
@@ -1205,28 +1205,29 @@ How it is built: [gateway guide](assistant-gateway.md#semantic-memory-search).
 
 #### Dreaming
 
-**OpenClaw agents no longer dream.** OpenClaw removed dreaming, and the agent service
-AgentPier ships now (OpenClaw 2026.12.26) has none: after you activate it under
-**Agents › Runtime**, only [Hermes agents](#choose-the-runtime-openclaw-or-hermes-agent) dream. What an
-OpenClaw agent wrote in earlier nights (`MEMORY.md`, the notes under
-`memory/dreaming/` and the **Dream diary**) stays and still shows under **Memory**;
-OpenClaw deletes only its working data (`memory/.dreams/`), and an agent's **Remember
-information** can be switched off again. An agent still writes to its memory while you
-chat and before a long chat is summarized. Until you activate the update, OpenClaw agents
-dream as described here.
-
 **Agents › Runtime › Dreaming** switches nightly
 dreaming on for all agents at once: **Dream at night**, the hour (default 03:00) and
 the time zone, which follows this device when you switch on (**Use my time zone**
-adopts it again later). The change applies at once, without restarting the agent
-service; if the agent service is starting or does not take it, it applies within a
-minute once it is ready. Once a night each agent reviews its own conversations with its own model,
-writes dream notes into its memory and may tidy `MEMORY.md`; a Hermes agent instead
-consolidates `MEMORY.md` and `USER.md` (below). Every agent dreams,
-temporary team members and agents with **Remember information** off included, but
-each only over its own chats and into its own memory. A shared agent dreams over all
-its users' chats and your own into its shared memory, and its notes can quote them
-word for word. A busy agent still dreams that night.
+adopts it again later). Once a night each agent with memory reviews its own
+conversations since its last dream and tidies its long-term memory: it merges
+duplicates, replaces what is outdated and takes in lasting facts. AgentPier runs the
+dream for OpenClaw and Hermes agents alike, temporary team members included. Each agent
+dreams only over its own chats and into its own memory; a shared agent dreams over all
+its users' chats and your own into its shared memory, and its notes can quote them word
+for word. A busy agent still dreams that night, and a night missed because AgentPier or
+the agent service was down is caught up within 6 hours.
+
+**What it costs:** one call to the agent's own model per agent and night, and only when
+there are new chats or day notes; an answer that cannot be used is asked for once more.
+A night with nothing new makes no call and leaves no diary entry.
+
+OpenClaw used to dream by itself and removed that in the version AgentPier ships now
+(OpenClaw 2026.12.26); AgentPier's own dream took over. If dreaming was on, it stays on
+across the update and you need to do nothing: the first night reads the last 24 hours.
+Until you activate the update, OpenClaw agents dream as before, and AgentPier leaves them
+alone, so no agent dreams twice. What an OpenClaw agent wrote in earlier nights
+(`MEMORY.md`, the notes under `memory/dreaming/` and the **Dream diary**) stays and still
+shows under **Memory**; OpenClaw deletes only its working data (`memory/.dreams/`).
 
 - **Switching on** lists the permanent agents that do not remember information yet
   and, after you confirm, switches **Remember information** on for them. If some of
@@ -1235,24 +1236,25 @@ word for word. A busy agent still dreams that night.
   for every permanent agent: the switch is locked and says where to turn dreaming off.
   An agent restored from the archive with memory off can still save other settings;
   once you switch its memory on, it stays on.
-- **Where it shows:** the notes appear under **Memory** like other notes
-  (`memory/dreaming/light/`, `rem/` and `deep/`, one file per night), and the
-  **Dream diary** (`DREAMS.md`) shows first, read-only, also in a user's memory view.
-  Notes are listed newest first, 200 at a time; **Load N more notes** shows older ones.
-  A diary larger than 256 KiB shows its newest entries and says that older ones are
-  cut off.
-  On a user's own agent you see them only while she has switched on **Owner may
-  read chats**, like the rest of its memory; then in full, including notes that quote
-  her chats from before she switched it on ([Privacy](users.md#privacy)).
-  Dreaming's raw copies of the chats (`memory/.dreams/`) are never shown, and the
-  agent's file tools cannot open them.
-- **Backups of `MEMORY.md`:** five minutes before the hour AgentPier copies each
-  OpenClaw agent's `MEMORY.md` to `assistants/memory-backups/<agent>/` in its data directory and
-  keeps the last 7. They never appear in the memory view; host backups keep them
-  encrypted like workspaces. To undo a night's rewrite, copy a backup back over the
-  agent's `MEMORY.md`.
-- **Hermes agents.** At the dreaming hour (a night missed by AgentPier or the host is
-  caught up within 6 hours) AgentPier makes one call to the agent's own model, without
+- **OpenClaw agents.** The call gets `MEMORY.md`, the chats since the last applied night
+  (up to 60,000 characters a night, oldest first, so a long day finishes over the next
+  nights) and the day notes (`memory/YYYY-MM-DD.md`) that changed since then, up to
+  24,000 characters, because a lasting fact often stands only there. Day notes are only
+  read, never changed or deleted. `MEMORY.md` is your Markdown as much as the agent's:
+  AgentPier numbers its blocks (a list item, a paragraph, a table, a code block), and the
+  model may only name a block to drop, rewrite some into one or add new ones. Everything
+  it does not name stays exactly as it was, and so do headings, comments, raw HTML and the
+  order. `USER.md` is yours and no dream touches it. On a shared agent each chat names its
+  person (you, or a user by an anonymous label), so one user's statement never replaces
+  what another person said.
+- **What a night may not do to `MEMORY.md`.** It may not take the file over the 20,000
+  characters OpenClaw puts into a new chat (a longer file may only get shorter), empty it,
+  drop more than a quarter of its blocks or lose more than half of its text. Such an
+  answer is explained to the model once; if the second one is no better, nothing changes.
+  A change that looks like it holds a password or key is left out on its own. If you or
+  the agent write to the file during the dream, it runs once more and is then postponed
+  to the next night. When in doubt nothing is written, and the diary says why.
+- **Hermes agents.** AgentPier makes the call without
   tools, over the chats since the last applied night (the first night: the last 24
   hours), up to 60,000 characters a night, so a long day finishes over the next nights.
   The model merges duplicates, replaces outdated entries, takes in lasting facts and aims
@@ -1266,25 +1268,41 @@ word for word. A busy agent still dreams that night.
   attempt to 60 seconds, not configurable: a model too slow for a full answer fails the
   night, and the diary says so. A discarded, postponed or failed night is tried again
   with the same chats the next night.
-- **Dream diary of Hermes agents.** The **Dream diary** on the memory page lists each
-  night with chats, newest first, read only and structured: what was added, merged,
-  replaced or dropped per file, or why the night was discarded, postponed or failed. It
-  shows up to 256 KiB, the newest entries; the page updates when a night is recorded.
-  The same visibility rules as the rest of the memory apply.
-- **Backups of a Hermes agent's memory:** when its dream starts, AgentPier copies both
-  files to `assistants/memory-backups/<runtimeAgentId>/` as `MEMORY-*.md` and
-  `USER-*.md` and keeps the last 7 nights of each. To undo a night, copy the backup back
-  over the files in `<data>/assistants/hermes/state/<runtimeAgentId>/memories/`; the
-  agent's next chat reads them.
+- **Dream diary.** The **Dream diary** on the memory page lists each night with something
+  new, newest first, read only and structured: what was added, merged, replaced or
+  dropped per file, or why the night was discarded, postponed or failed. It shows up to
+  256 KiB, the newest entries, and says when older ones are cut off; the page updates
+  when a night is recorded. What OpenClaw itself wrote into an agent's diary before the
+  update follows below the newer nights. Users see the diary of their agents too. On a
+  user's own agent you see it only while she has switched on **Owner may read chats**,
+  like the rest of its memory; then in full, including entries that quote her chats from
+  before she switched it on ([Privacy](users.md#privacy)).
+- **Nights that fail.** A discarded, postponed or failed night is tried again the next
+  night from the same point. After a discarded or failed night an OpenClaw agent is asked
+  with half as much, and on a model whose connection states a small context window with
+  less from the start, so an agent with much to read does not fail on the same call every
+  night. AgentPier waits up to 5 minutes for an OpenClaw agent's answer.
+- **Backups of the memory.** When an agent's dream starts, AgentPier copies what it may
+  rewrite (`MEMORY.md`, on a Hermes agent also `USER.md`) to
+  `assistants/memory-backups/<runtimeAgentId>/` in its data directory as `MEMORY-*.md` and
+  `USER-*.md` and keeps the last 7 of each. They never appear in the memory view; host
+  backups keep them encrypted like workspaces. To undo a night, copy a backup back over
+  the agent's `MEMORY.md` (on a Hermes agent the files in
+  `<data>/assistants/hermes/state/<runtimeAgentId>/memories/`); the agent's next chat
+  reads it.
+- **Earlier nights of OpenClaw.** Its dream notes (`memory/dreaming/light/`, `rem/` and
+  `deep/`) stay listed under **Memory** like other notes, newest first, 200 at a time;
+  **Load N more notes** shows older ones. AgentPier's dream does not read them. OpenClaw's
+  raw copies of the chats (`memory/.dreams/`) are never shown, and the agent's file tools
+  cannot open them.
 - **Deleting a chat** removes OpenClaw's archived copy of its transcript and then
-  removes it from dreaming's copies, so later nights no longer read it; notes already
-  written from it stay. Since OpenClaw 2026.10.10 that removal needs a short restart
+  removes it from the copies OpenClaw's own dreaming made of it, so later nights no longer
+  read it; what was already taken into memory from it stays. Since OpenClaw 2026.10.10 that removal needs a short restart
   of the agent service: it waits until no agent is working, but at most 15 minutes,
   and runs before the night's dreaming when you delete a chat shortly before the
   dreaming hour; running agent work is then interrupted. If AgentPier stops first, it
   runs at the next start. If it fails, it is tried in two more restarts and then at
   each start.
-- The data directory must not sit behind a symbolic link, or dreaming writes nothing.
 
 Server details: [Dreaming](assistant-gateway.md#dreaming).
 

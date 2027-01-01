@@ -1554,12 +1554,16 @@ without another patch.
 
 - **Dreaming is gone.** Upstream removed it in 2026.12.21: no sweep, no diary, no
   promotion into `MEMORY.md`. The activation's Doctor removes the job and the sweep's
-  working data; `MEMORY.md`, `DREAMS.md` and `memory/dreaming/` stay. AgentPier's
-  dreaming now follows the version that runs: on the pin nothing is compiled and memory is
-  not locked on for OpenClaw agents, on the rollback target everything works as before,
-  Hermes agents go on dreaming. See [Dreaming](assistant-gateway.md#dreaming). The two
-  contracts of the sweep on the pin left; `assistant-dreaming-retired-contract.test.js`
-  pins the new state, the rollback contract still pins the sweep.
+  working data; `MEMORY.md`, `DREAMS.md` and `memory/dreaming/` stay. AgentPier's own
+  nightly dream, until now for Hermes agents only, takes over: on the pin it runs for
+  OpenClaw agents too, on the rollback target OpenClaw goes on sweeping and AgentPier
+  leaves its agents alone. A switched-on dreaming stays on across the update. See
+  [Dreaming](assistant-gateway.md#dreaming). The two contracts of the sweep on the pin
+  left; `assistant-dreaming-retired-contract.test.js` pins that OpenClaw's side is gone,
+  `assistant-dream-contract.test.js` AgentPier's night, the rollback contract the sweep.
+- **A refused memory write is a conflict again.** OpenClaw answers a write over an
+  outdated hash with `INVALID_REQUEST`; AgentPier now reads it as the conflict it is, for
+  the dream and the memory page.
 - **Background commands of a hook's run were killed.** Since 2026.12.22 OpenClaw ends the
   commands an automation's runs started when its job is removed, and AgentPier removes
   each hook event's job once the event is settled. The adapter now binds the job to a
