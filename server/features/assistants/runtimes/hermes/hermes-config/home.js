@@ -5,7 +5,13 @@ import {
   mergeEnv,
   readHermesConfig,
 } from "./home-merge.js";
-import { isDoorUrl, modelEnvNames, modelSection, noProxyEnv } from "./model.js";
+import {
+  hostedBehindLoopback,
+  isDoorUrl,
+  modelEnvNames,
+  modelSection,
+  noProxyEnv,
+} from "./model.js";
 import { mixtureEnvOwned, mixtureHome } from "./mixture.js";
 import {
   approvalMode,
@@ -214,6 +220,7 @@ export function compileHome(
     skills: builtIn,
     images,
     pdf: pdf?.settings,
+    hosted: hostedBehindLoopback(model?.section),
   });
   // Routine runs on an asking level ask the owner through the team bridge, which the
   // team plugin's bridge.json names (guard-plugin.js); Hermes's cron gate then lets

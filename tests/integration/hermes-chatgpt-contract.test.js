@@ -56,7 +56,11 @@ test(
   async (t) => {
     const dirs = hermesSandbox(t);
     const model = await startFakeModel();
-    const codex = await startFakeCodex({ models: [modelId] });
+    const codex = await startFakeCodex({
+      models: [modelId],
+      cachedTokens: 3000,
+      suggestion: "Show me the next step",
+    });
     const issuer = await startFakeChatgptOAuth();
     const vault = new ChatGptVault({
       dataDir: dirs.root,
@@ -106,6 +110,8 @@ test(
     const { runtime, sessions, events, agent } = hermes;
     const applied = await runtime.config.apply({
       desired: chatgptAgent(profileId),
+      // The team bridge every home names: with it comes the team plugin. Never called.
+      connection: { url: "http://127.0.0.1:9", token: "bridge-fixture-token" },
       modelProxy: {
         url,
         credentialFor: (id) => proxy.credential(["chatgpt", agentId, id]),
@@ -139,6 +145,7 @@ test(
       label: "codex",
       idempotencyKey: "c1",
     });
+    const heard = collectEvents(events);
     const turn = async (message, runId) => {
       const run = collectEvents(events);
       await sessions.send({ key, turn: { message }, idempotencyKey: runId });
@@ -165,6 +172,13 @@ test(
     const second = await turn("after renewal", "run-c2");
     assert.equal(second.kind, "finished", JSON.stringify(second.payload));
     assert.match(second.payload.text, /CODEX: after renewal/);
+    // The proxy's loopback address does not pass for a local model server: the turn is
+    // followed by a suggested next message (team-plugin.js hostedProvider).
+    const suggested = await heard.until((e) => e.kind === "suggestion", 60000);
+    assert.deepEqual(suggested.suggestion, {
+      runId: "run-c2",
+      text: "Show me the next step",
+    });
     assert.equal(issuer.state.refreshes, 1, "AgentPier renewed the login once");
     assert.ok(
       issuer.state.calls.every(

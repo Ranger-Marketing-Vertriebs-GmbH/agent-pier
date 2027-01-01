@@ -8,6 +8,7 @@ import { compileHome } from "../../server/features/assistants/runtimes/hermes/he
 import { readHermesConfig } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
 import {
   endpointKeyEnv,
+  hostedBehindLoopback,
   openRouterKeyEnv,
 } from "../../server/features/assistants/runtimes/hermes/hermes-config/model.js";
 import { advisorKeyEnv } from "../../server/features/assistants/runtimes/hermes/hermes-config/mixture.js";
@@ -290,3 +291,15 @@ for (const name of Object.keys(hermesDoorScenarios))
     assert.equal(doorText(home), expected);
     assert.equal(envOf(home).NO_PROXY, undefined);
   });
+
+test("only a hosted API behind AgentPier's loopback address is named to Hermes as one", () => {
+  const section = (provider, base_url) => hostedBehindLoopback({ provider, base_url });
+  const door = doorAt("main", "model", "/v1");
+  assert.equal(section("openai-codex"), "openai-codex");
+  assert.equal(section("openrouter", door), "openrouter");
+  // OpenRouter's own address needs no word; a custom endpoint may be a local server.
+  assert.equal(section("openrouter"), null);
+  assert.equal(section("custom", door), null);
+  assert.equal(section("moa"), null);
+  assert.equal(hostedBehindLoopback(undefined), null);
+});

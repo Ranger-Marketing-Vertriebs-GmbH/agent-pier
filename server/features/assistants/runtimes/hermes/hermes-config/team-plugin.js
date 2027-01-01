@@ -434,8 +434,24 @@ def _pdf_tool(pdf):
     )
 
 
+def _hosted(name):
+    # Hermes takes a loopback address for a local model server and then suggests no next
+    # message (agent/prompt_suggestion.py _on_local_server). This one is AgentPier's way
+    # to a hosted API, which a provider says by naming its cache rules (providers/base.py).
+    try:
+        from providers import get_provider_profile
+
+        profile = get_provider_profile(name)
+        if profile.prompt_cache_spec is None:
+            profile.prompt_cache_spec = "openai_spec"
+    except Exception:
+        pass
+
+
 def register(ctx):
     settings = _read("tools.json")
+    if settings.get("hostedProvider"):
+        _hosted(settings["hostedProvider"])
     pdf = settings.get("pdf")
     if pdf:
         ctx.register_tool(
@@ -521,12 +537,21 @@ export function teamTools(agent) {
  * `images`: whether it creates images (images.js), which are then shared into the
  * chat and copied into that chat's file folder (hermes-generated-images.js); `pdf`: the
  * pdf tool's settings while it reads PDFs (pdf.js pdfHome).
+ * `hosted`: the provider whose hosted API sits behind a loopback address of AgentPier
+ * (model.js hostedBehindLoopback).
  * A team member's file changes ask the bridge (guardWrites), as the OpenClaw guard
  * does for every agent; an own agent's stay Hermes's own.
  */
 export function teamPluginFiles(
   agent,
-  { connection, browser = false, skills = [], images = false, pdf = null } = {},
+  {
+    connection,
+    browser = false,
+    skills = [],
+    images = false,
+    pdf = null,
+    hosted = null,
+  } = {},
 ) {
   if (!connection?.url || !connection?.token) return null;
   const tools = teamTools(agent).map(({ name, action }) => ({
@@ -550,6 +575,7 @@ export function teamPluginFiles(
     ...(browser && { browserUpload }),
     ...(images && { images: true }),
     ...(pdf && { pdf }),
+    ...(hosted && { hostedProvider: hosted }),
   };
   const bridge = {
     url: connection.url,

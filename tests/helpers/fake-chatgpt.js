@@ -165,7 +165,11 @@ export function compareClientVersions(a, b) {
  * `reject`: access tokens it answers 401 to (a revoked token). `requests` records
  * method, URL, headers and parsed body.
  */
-export async function startFakeCodex({ models = ["gpt-5.4"] } = {}) {
+export async function startFakeCodex({
+  models = ["gpt-5.4"],
+  cachedTokens = 0,
+  suggestion = null,
+} = {}) {
   const requests = [];
   const reject = new Set();
   const server = http.createServer(async (req, res) => {
@@ -225,7 +229,11 @@ export async function startFakeCodex({ models = ["gpt-5.4"] } = {}) {
       res.writeHead(404);
       return res.end();
     }
-    const reply = `CODEX: ${lastUserText(body)}`;
+    const asked = lastUserText(body);
+    const reply =
+      suggestion && asked.startsWith("Predict the next message the user will type")
+        ? suggestion
+        : `CODEX: ${asked}`;
     const id = `resp_${randomBytes(4).toString("hex")}`;
     const item = {
       id: `msg_${randomBytes(4).toString("hex")}`,
@@ -257,7 +265,14 @@ export async function startFakeCodex({ models = ["gpt-5.4"] } = {}) {
         response: {
           id,
           status: "completed",
-          usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+          usage: {
+            input_tokens: cachedTokens + 10,
+            output_tokens: 5,
+            total_tokens: cachedTokens + 15,
+            ...(cachedTokens && {
+              input_tokens_details: { cached_tokens: cachedTokens },
+            }),
+          },
         },
       },
     ];
