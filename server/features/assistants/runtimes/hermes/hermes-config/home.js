@@ -41,7 +41,7 @@ import {
 // its desired state: config.yaml, .env, SOUL.md, the guard plugin, the team plugin
 // (team-plugin.js) and the Deepgram plugin of its own Telegram bot (telegram.js),
 // nothing else.
-// Key names verified against Hermes v1.0.8 (hermes_cli/config_defaults.py unless
+// Key names verified against Hermes v1.1.2 (hermes_cli/config_defaults.py unless
 // named otherwise; docs/hermes-runtime.md lists them).
 
 /**

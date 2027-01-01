@@ -50,7 +50,7 @@ from hermes_cli.config import load_config
 from hermes_cli.tools_config import _get_platform_tools
 from hermes_cli.plugins import discover_plugins, get_plugin_manager, get_pre_tool_call_directive
 from hermes_cli.runtime_provider import resolve_runtime_provider
-from tools.environments.local import _sanitize_subprocess_env
+from terminal_backends.local import _sanitize_subprocess_env
 config = load_config()
 discover_plugins()
 loaded = getattr(get_plugin_manager(), "_plugins", {}).values()

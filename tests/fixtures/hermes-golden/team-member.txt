@@ -214,7 +214,7 @@ def _root(session_id):
 
 def _call_id():
     try:
-        from tools.approval_context import _approval_tool_call_id
+        from approval.context import _approval_tool_call_id
 
         value = _approval_tool_call_id.get()
         if value:

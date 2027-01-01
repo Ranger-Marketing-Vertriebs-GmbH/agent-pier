@@ -6,9 +6,10 @@ import { shortenedMark } from "../hermes-approval-queue.js";
 //
 // - The browser (`browserAsks`): Hermes's `browser_exec` runs the agent's Python on
 //   the host through browser-harness (tools/browser_use_cli.py), past every terminal
-//   check, and Hermes asks before none of it. On an asking shell level the hook asks
-//   the owner as Hermes asks before an execute_code run (approval/gate.py
-//   check_execute_code_guard): in a chat with one rule key for every run; Hermes
+//   check. Hermes's own question for the whole script (approval/gate.py
+//   check_execute_code_guard) skips a turn of the session's own viewer
+//   (`_is_local_viewer_turn`), which AgentPier's chats are. On an asking shell level
+//   the hook asks the owner as Hermes asks before an execute_code run: in a chat with one rule key for every run; Hermes
 //   offers only once or deny for a plugin's question, so AgentPier's card adds "Allow
 //   for this chat" and answers that chat's later runs itself (exec-approvals.js); on
 //   every-command each run asks with its own key, as every command does; in a routine
@@ -69,7 +70,7 @@ try:
     # Hermes's own check (approval/gate.py check_dangerous_command) asks before the
     # shell commands it flags as dangerous; the guard leaves those to it, so such a
     # command asks the owner once, with Hermes's reason, instead of twice.
-    from tools.approval_detection import detect_dangerous_command as _dangerous
+    from approval.detection.patterns import detect_dangerous_command as _dangerous
 except Exception:  # A Hermes without it: the guard asks for every command itself.
     _dangerous = None
 
@@ -137,7 +138,7 @@ def _chat_guard(tool_name, args, every=True):
 
 def _in_cron():
     try:
-        from tools.approval_context import _is_cron_approval_context
+        from approval.context import _is_cron_approval_context
 
         return bool(_is_cron_approval_context())
     except Exception:
@@ -179,7 +180,7 @@ def _ssh_config(paths, task_id):
     except Exception:
         return False  # Hermes's own write gate is missing as well.
     try:
-        from tools.file_tools_write_guards import _resolved_or_raw
+        from tools.builtin.files.guards import _resolved_or_raw
     except Exception:
         _resolved_or_raw = lambda path, _task: os.path.abspath(os.path.expanduser(path))
     for path in paths:
@@ -193,7 +194,7 @@ def _ssh_config(paths, task_id):
 
 def _hardline(text):
     try:
-        from tools.approval_detection import detect_hardline_command
+        from approval.detection.patterns import detect_hardline_command
 
         return bool(detect_hardline_command(text)[0])
     except Exception:
@@ -202,7 +203,7 @@ def _hardline(text):
 
 def _allowlisted(text):
     try:
-        from tools.approval_floors import _command_matches_permanent_allowlist
+        from approval.floors import _command_matches_permanent_allowlist
 
         return bool(_command_matches_permanent_allowlist(text))
     except Exception:

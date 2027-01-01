@@ -6,7 +6,11 @@ import path from "node:path";
 import { contractTimeout } from "../helpers/contract-timeout.js";
 import { startFakeModel } from "../helpers/hermes-fake-model.js";
 import { eventually } from "../helpers/hermes-fake-runtime.js";
-import { hermesContractBrowser, strayAfterStop } from "../helpers/hermes-native.js";
+import {
+  collectEvents,
+  hermesContractBrowser,
+  strayAfterStop,
+} from "../helpers/hermes-native.js";
 import { hermesFleetApp, json } from "../helpers/hermes-app.js";
 import { readHermesConfig } from "../../server/features/assistants/runtimes/hermes/hermes-config/home-merge.js";
 
@@ -177,5 +181,50 @@ test(
     await eventually(async () => !(await running()), 30000, "the browser to stop");
     assert.deepEqual(await strayAfterStop({ root: path.dirname(home.hermesHome) }), []);
     assert.deepEqual(await strayAfterStop({ root: home.home }), []);
+  },
+);
+
+test(
+  "Hermes contract: on Dangerous commands a browser run asks the owner once, with its script",
+  options,
+  async (t) => {
+    const model = await startFakeModel();
+    t.after(() => model.close());
+    const app = await hermesFleetApp(t, model);
+    contractBrowser.use(app);
+    const created = await app.createAgent({
+      name: "Hermes asking browser",
+      shell: "approval",
+      confirmShell: true,
+    });
+    const agent = await json(
+      await app.f.request(`/api/assistants/${created.id}`, {
+        method: "PATCH",
+        body: {
+          revision: created.revision,
+          capabilities: { ...created.capabilities, browser: true },
+          confirmRestart: true,
+        },
+      }),
+    );
+    const { hermesHome } = app.fleet.sets
+      .get(agent.runtimeAgentId)
+      .supervisor.agentPaths();
+    const guard = path.join(hermesHome, "plugins/agentpier-guard/guard.json");
+    await eventually(() => fs.existsSync(guard), 60000, "the guard in the agent's home");
+    const runtime = await app.ready(agent);
+    const run = collectEvents(runtime.events);
+    t.after(() => run.unsubscribe());
+    const chat = await app.chat(agent);
+    const code = 'print("asked " + str(6 * 7))';
+    await chat.send("ask", `CALL: browser_exec ${JSON.stringify({ code })}`);
+    // AgentPier's guard asks; Hermes's own gate for the script (approval/gate.py
+    // check_execute_code_guard) leaves a turn with its viewer attached to it.
+    const asked = await run.until((e) => e.kind === "approval.requested");
+    assert.equal(asked.payload.request.command, code);
+    assert.equal(asked.payload.request.tool, "browser_exec");
+    await runtime.approvals.resolve({ id: asked.payload.id, decision: "allow-once" });
+    await chat.reply(/TOOL_DONE:[\s\S]*asked 42/);
+    assert.equal(run.seen.filter((e) => e.kind === "approval.requested").length, 1);
   },
 );

@@ -1,5 +1,5 @@
 // Cron expressions in a routine's own IANA time zone on Hermes's cron, which matches
-// an expression in the time zone of the agent's process (Hermes v1.0.8
+// an expression in the time zone of the agent's process (Hermes v1.1.2
 // cron/jobs.py compute_next_run: hermes_time.get_timezone(), else the host's zone)
 // unless the job names a `timezone` of its own (cron/jobs_time.py), which AgentPier
 // does not set: Hermes runs a wall-clock time the spring transition skips an hour

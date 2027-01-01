@@ -16,7 +16,7 @@ import {
 } from "../../scripts/hermes-contract-downloads.mjs";
 
 // A rollback to the previous pin (tests/fixtures/hermes-previous-manifest.json,
-// v0.23.5) keeps a working browser: on the home this AgentPier compiles for the
+// v1.0.8) keeps a working browser: on the home this AgentPier compiles for the
 // pinned release, the previous Hermes runs its own browser_exec (browser-harness
 // from its locked environment) against AgentPier's Chromium. The previous
 // installation is built from its manifest (network: GitHub, PyPI), as in the update
