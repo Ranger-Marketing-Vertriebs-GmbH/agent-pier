@@ -50,9 +50,10 @@ const readJson = (file) => {
 
 // Stands in for `opencode`: `serve` answers as the fake server (or never, `silent`;
 // or finds its port taken as often as `busy` says; without plugins while the file
-// `loading` exists) and prints `log`, anything else is
+// `loading` exists; not on the path `stalled` holds) and prints `log`, anything else is
 // the terminal UI, which stays until the file `quit` appears and ignores signals when
-// `stubborn`. Both record their process, arguments and environment.
+// `stubborn`. Both record their process, arguments and environment, and `serve` the
+// last path it was `asked`.
 const cliSource = `#!${process.execPath}
 import fs from "node:fs";
 import path from "node:path";
@@ -61,7 +62,7 @@ const at = (name) => path.join(dir, name);
 const args = process.argv.slice(2);
 const serving = args[0] === "serve";
 fs.writeFileSync(at(serving ? "serve.tmp" : "tui.tmp"), JSON.stringify({
-  pid: process.pid, args, cwd: process.cwd(),
+  pid: process.pid, parent: process.ppid, args, cwd: process.cwd(),
   password: process.env.${PASSWORD},
   username: process.env.OPENCODE_SERVER_USERNAME ?? null,
   config: process.env.OPENCODE_CONFIG_CONTENT,
@@ -85,6 +86,12 @@ if (serving) {
       password: process.env.${PASSWORD},
       directory: process.cwd(),
     });
+    if (fs.existsSync(at("stalled")))
+      server.stalled.add(fs.readFileSync(at("stalled"), "utf8"));
+    setInterval(() => {
+      const last = server.requests.at(-1);
+      if (last) fs.writeFileSync(at("asked"), last.path);
+    }, 10);
     const loaded = server.plugins.splice(0);
     const load = () => {
       if (fs.existsSync(at("loading"))) return void setTimeout(load, 10);
@@ -155,6 +162,7 @@ function setup(
     stubborn = false,
     busy = 0,
     loading = false,
+    stalled = null,
     log = "private server log\n",
     listening = true,
   } = {},
@@ -166,6 +174,7 @@ function setup(
   fs.writeFileSync(command, cliSource, { mode: 0o700 });
   if (silent) fs.writeFileSync(path.join(dir, "silent"), "");
   if (stubborn) fs.writeFileSync(path.join(dir, "stubborn"), "");
+  if (stalled) fs.writeFileSync(path.join(dir, "stalled"), stalled);
   if (loading) fs.writeFileSync(path.join(dir, "loading"), "");
   fs.writeFileSync(path.join(dir, "busy"), String(busy));
   fs.writeFileSync(path.join(dir, "log"), log);
@@ -175,6 +184,10 @@ function setup(
   const launch = { token: "fixture", command, args, cwd: dir, socketPath };
   fs.writeFileSync(file, JSON.stringify(launch));
   const recorded = (name) => readJson(path.join(dir, `${name}.json`));
+  const asked = (route) => {
+    const file = path.join(dir, "asked");
+    return fs.existsSync(file) && fs.readFileSync(file, "utf8") === route;
+  };
   t.after(() => {
     for (const name of ["serve", "tui"]) {
       const pid = recorded(name)?.pid;
@@ -193,6 +206,7 @@ function setup(
     file,
     env,
     recorded,
+    asked,
     ...broker,
     has: (name) => fs.existsSync(path.join(dir, name)),
     /** `[port, password]` of every server started. */
@@ -530,6 +544,63 @@ test("a stop during the start opens no terminal UI", caseTimeout, async (t) => {
   assert.equal(alive(pid), false);
 });
 
+for (const signal of ["SIGHUP", "SIGTERM"])
+  for (const [step, route, options] of [
+    ["its session is created", "/api/session", { stalled: "/api/session" }],
+    ["its plugins load", "/api/plugin", { loading: true }],
+  ])
+    test(`${signal} while ${step} leaves nothing`, caseTimeout, async (t) => {
+      const f = setup(t, options);
+      const run = f.start();
+      await until(() => f.asked(route), route);
+      const { pid, parent } = f.recorded("serve");
+      const started = Date.now();
+      run.child.kill(signal);
+      const [code] = await run.closed;
+      // At once: neither step is waited for.
+      assert.ok(Date.now() - started < 5000);
+      assert.notEqual(code, 0);
+      assert.equal(run.output, "");
+      assert.equal(alive(pid), false, "the server");
+      assert.equal(alive(parent), false, "the leader of its group");
+      assert.equal(f.recorded("tui"), null);
+      assert.deepEqual(f.reported, []);
+    });
+
+/**
+ * Stops the session and waits until its whole launch has ended. The leader of the
+ * server's group outlives the server by the second its other processes get to end.
+ */
+async function stopLaunch(app, session, cli) {
+  const pane = ["display-message", "-p", "-t", `${app.sessions.target(session.id)}:0.0`];
+  const launcher = Number(await app.sessions.tmux([...pane, "#{pane_pid}"]));
+  const { pid, parent } = cli.recorded("serve");
+  // The launcher runs the wrapper, which the terminal UI names as its parent.
+  const wrapper = cli.recorded("tui")?.parent;
+  const started = [launcher, wrapper, parent, pid].filter(Boolean);
+  assert.ok(started.every(alive));
+  await app.sessions.stop(session.id);
+  await until(() => !started.some(alive), "the launch's end");
+}
+
+test("a session closed while its plugins load leaves nothing", caseTimeout, async (t) => {
+  const f = await applicationFixture(t);
+  const app = f.application;
+  const cli = setup(t, { loading: true });
+  const command = app.accounts.command.bind(app.accounts);
+  app.accounts.command = (id, _binaries, login, mode, options) =>
+    command(id, { opencode: path.join(cli.dir, "opencode.mjs") }, login, mode, {
+      ...options,
+      cliVersion: "2.7.0",
+    });
+  const account = app.accounts.create({ name: "one", tool: "opencode" });
+  const options = { accountId: account.id, cwd: f.project, agentbus: false };
+  const session = await app.launch(options);
+  await until(() => cli.asked("/api/plugin"), "the wait");
+  await stopLaunch(app, session, cli);
+  assert.equal(cli.recorded("tui"), null);
+});
+
 test(
   "AgentPier launches a session with the id it derived and its model inline",
   caseTimeout,
@@ -582,8 +653,7 @@ test(
     const input = await chatInputSnapshot(app.sessions, session);
     assert.equal(input.providerSessionId, pinned);
     assert.ok(input.recoveryGeneration);
-    await app.sessions.stop(session.id);
-    await until(() => !alive(bound.pid), "the server's end");
+    await stopLaunch(app, session, cli);
   },
 );
 
@@ -637,8 +707,7 @@ test(
     assert.equal(bound.pid, state.pid);
     cli.emit("session.execution.started", { sessionID: "ses_second" });
     await until(() => activity().state === "working", "the second session's turn");
-    await app.sessions.stop(session.id);
-    await until(() => !alive(state.pid), "the server's end");
+    await stopLaunch(app, session, cli);
     // A resume continues what the user saw last.
     const stopped = await app.sessions.get(session.id);
     assert.equal((await app.bindings.resolve(stopped)).id, "ses_second");
@@ -710,8 +779,7 @@ for (const launchMode of [undefined, "auto"])
       );
       const bound = await app.bindings.resolve(session, { forInput: true });
       assert.equal(bound.id, pinned);
-      await app.sessions.stop(session.id);
-      await until(() => !alive(bound.pid), "the server's end");
+      await stopLaunch(app, session, cli);
     },
   );
 
@@ -776,7 +844,8 @@ test(
     const listed = async (status) => {
       for (const end = Date.now() + settleMs; Date.now() < end;) {
         const agent = await child();
-        if (agent?.status === status) return agent;
+        // Messages and subagents are two requests: a read in between knows no task yet.
+        if (agent?.status === status && agent.task) return agent;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       assert.fail(`the subagent is not ${status}: ${JSON.stringify(await child())}`);
@@ -791,6 +860,6 @@ test(
     const client = openCodeClient(app.requests.commands.serverState(session.id));
     const { data } = await client.get("/api/session/ses_child");
     assert.equal(data.outcome, "interrupted");
-    await app.sessions.stop(session.id);
+    await stopLaunch(app, session, cli);
   },
 );
