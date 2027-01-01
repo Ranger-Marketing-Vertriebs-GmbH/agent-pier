@@ -1517,6 +1517,22 @@ index are opt-in and not compiled.
 - Not covered locally: Linux x64 and arm64, the Intel macOS installation and the
   semantic memory contract, which the `Assistant runtime` workflow runs.
 
+### OpenClaw 2026.12.18: lock refresh for security fixes (2027-01-01)
+
+OpenClaw, Node, npm, the plugins and the patches stay; only the lock changes, so an
+installed runtime is offered as an update of the same version. Resolved in full (no
+`--keep-graph`): 420 entries, digest `d4af26122463…`, `npm audit` without findings.
+
+- New overrides: `ws` 8.23.4, `minimatch` 11.0.33 and `domutils` 4.1.2, beside
+  `parse5` 8.1.1. OpenClaw 2026.12.26, the newest release on that day, still ships the
+  old versions.
+- `minimatch` and `domutils` move by a major version. Old and new were compared with
+  the pinned Node: 30 patterns against 33 paths with three option sets match the same;
+  `escape()` differs only for a leading `#` or `!`, which is the fix. HTML and XML
+  parsing, selectors and edits through `linkedom`, and the tree of `htmlparser2`, are
+  the same. OpenClaw does not call `makeRe`, which `minimatch` 11 no longer has.
+- Another 12 transitive packages move within their ranges.
+
 ### OpenClaw 2026.11.13 → 2026.12.18 (2026-12-23)
 
 The update skips the stable releases 2026.12.1 to 2026.12.17. It was qualified on
