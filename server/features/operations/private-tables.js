@@ -4,7 +4,8 @@
  * rows survive in no free page. The full copy is sealed with history.
  */
 
-// AgentPier's agent databases (assistants.sqlite, channels.sqlite): conversations,
+// AgentPier's agent databases (assistants.sqlite, channels.sqlite, and the diary of the
+// nightly dreams in dreaming.sqlite, whose summaries tell of memory): conversations,
 // requests and their attempts, cached messages, attachment and share indexes, queued
 // messages, routine results, memory notes, archived memory entries and memory
 // reviews, hidden long-chat and model hints, leads' long-chat notes, action history and
@@ -25,6 +26,8 @@ const agentPierPrivateTables = [
   "channel_inbox",
   "channel_outbox",
   "channel_strangers",
+  "hermes_dream_diary",
+  "hermes_dream_meta",
   "messages",
   "queued_messages",
   "requests",
