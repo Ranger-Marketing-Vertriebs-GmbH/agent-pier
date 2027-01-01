@@ -20,9 +20,10 @@ export function requireCurrentChatInput(requests, sessionId) {
 /**
  * For input typed without the chat's own screen checks: `raw` is the screen it is about
  * to reach, where a question of the CLI would take the text or its Enter as an answer.
+ * A sign-in session is there to answer its CLI's screens, the login code included.
  */
 export function requireUnblockedScreen(session, raw) {
-  if (!isCodingCli(session.tool)) return;
+  if (session.purpose === "login" || !isCodingCli(session.tool)) return;
   const { blockingScreen } = cliDriver(session.tool).tui;
   if (blockingScreen?.(raw, { cwd: session.cwd, started: true, session }))
     throw requestPendingProblem();
