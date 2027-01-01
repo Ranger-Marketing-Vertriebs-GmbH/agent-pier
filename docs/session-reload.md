@@ -2,7 +2,7 @@
 
 Use **Reload & resume** in a Codex, Claude Code or OpenCode session to restart its native CLI with refreshed integrations. This also makes newly installed AgentPier SSH tools available in an existing conversation.
 
-AgentPier verifies the native conversation ID before stopping the CLI and resumes that exact conversation. The AgentPier session ID, working directory, account, attachments, saved chat draft and SSH assignments remain attached to the same session. A reload does not resend chat messages or start a fresh conversation. Login, shell, pipeline and imported historical sessions are excluded.
+AgentPier verifies the native conversation ID before stopping the CLI and resumes that exact conversation. The AgentPier session ID, working directory, account, attachments, saved chat draft and SSH assignments remain attached to the same session, also when the reload switches the account or the session had stopped. Connections and tunnels the CLI itself had open end with it. A reload does not resend chat messages or start a fresh conversation. Login, shell, pipeline and imported historical sessions are excluded.
 
 A session with [plain SSH](ssh-access.md#plain-ssh-from-coding-sessions) keeps its agent socket path and aliases across a reload; the new CLI gets a new agent generation, and the stopped CLI's generation signs nothing more. A restart of the web service brings every running session's agent back at the same socket path, shell sessions included.
 

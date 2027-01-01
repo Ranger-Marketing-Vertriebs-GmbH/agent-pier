@@ -183,7 +183,7 @@ export async function createServices(config) {
       services.browserLease?.releaseSession(session.id);
       await previews?.closeSession(session.id, "session");
       await agentbus?.revoke(session.id);
-      sshSessions.discard(session.id);
+      // SSH assignments stay for a reload, useless without the agent and capability below.
       sessionAgentGrants.discard(session.id);
       sessionSecrets?.discard(session.id);
       await sshAgents?.discard(session.id);
