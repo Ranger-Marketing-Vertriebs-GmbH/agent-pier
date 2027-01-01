@@ -1,10 +1,14 @@
 import { fileURLToPath } from "node:url";
 import { ADAPTER_URL_PLACEHOLDER } from "../../providers/adapter-launch.js";
 import { answerHookTrust } from "../../requests/codex-hook-trust.js";
+import { answerModelQuestion } from "../../requests/codex-model-question.js";
 import { executablePackageGrants } from "./sandbox.js";
 
 export const shellToolName = "item/commandExecution/requestApproval";
-export const startupDialogs = { codexHookTrust: answerHookTrust };
+export const startupDialogs = {
+  codexHookTrust: answerHookTrust,
+  codexStartupPrompt: answerModelQuestion,
+};
 
 /**
  * Starts Codex through codex-launch.js, which relays its app-server requests. Returns

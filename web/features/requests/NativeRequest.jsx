@@ -24,7 +24,9 @@ export default function NativeRequest({ request, updated, openTerminal }) {
     hookTrust = request.presentation === "codexHookTrust",
     folderTrust = request.presentation === "claudeFolderTrust",
     legacyQuestion = request.presentation === "claudeLegacyQuestion",
-    startup = request.presentation === "claudeStartupPrompt",
+    startup = ["claudeStartupPrompt", "codexStartupPrompt"].includes(
+      request.presentation,
+    ),
     // A plain Claude tool approval; its option labels follow the UI language.
     claudeApproval =
       request.source === "claude" &&
@@ -93,6 +95,12 @@ export default function NativeRequest({ request, updated, openTerminal }) {
       {hookTrust && <p>{copy.hookTrustDescription}</p>}
       {folderTrust && <p>{copy.folderTrustDescription}</p>}
       {startup && <p>{startupCopy.description}</p>}
+      {/* What Codex itself says about the newer model. */}
+      {startup && request.subject?.description && (
+        <blockquote className="native-request-quote">
+          {request.subject.description}
+        </blockquote>
+      )}
       {/* The folder of Claude's --add-dir trust dialog. */}
       {startup && request.subject?.path && (
         <pre aria-label={copy.details}>{request.subject.path}</pre>

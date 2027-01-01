@@ -52,6 +52,7 @@ export const inboxCopy = {
     claudeFolderTrust: "Arbeitsordner vertrauen",
     codexHookTrust: "Codex-Hooks prüfen",
     claudeStartupPrompt: "Rückfrage von Claude",
+    codexStartupPrompt: "Rückfrage von Codex",
     claudeLegacyQuestion: "Frage im Terminal",
     channel_input: "Telegram-Eingang noch offen",
     chat_attempt: "Chat-Antwort mit ungewissem Ausgang",

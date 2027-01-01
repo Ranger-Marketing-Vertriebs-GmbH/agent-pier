@@ -1,5 +1,7 @@
 import { problem } from "../lib/storage.js";
 import { requestCopy } from "../lib/i18n/de/requests.js";
+import { isCodingCli } from "../features/clis/catalog.js";
+import { cliDriver } from "../features/clis/drivers.js";
 
 /** A native request (question, permission, startup dialog) awaits an answer. */
 export const requestPendingProblem = () =>
@@ -13,4 +15,15 @@ export async function requireChatInput(requests, sessionId) {
 
 export function requireCurrentChatInput(requests, sessionId) {
   if (requests.hasPending(sessionId)) throw requestPendingProblem();
+}
+
+/**
+ * For input typed without the chat's own screen checks: `raw` is the screen it is about
+ * to reach, where a question of the CLI would take the text or its Enter as an answer.
+ */
+export function requireUnblockedScreen(session, raw) {
+  if (!isCodingCli(session.tool)) return;
+  const { blockingScreen } = cliDriver(session.tool).tui;
+  if (blockingScreen?.(raw, { cwd: session.cwd, started: true, session }))
+    throw requestPendingProblem();
 }

@@ -149,7 +149,7 @@ test("every driver provides prepareRequests, shellToolName and startupDialogs", 
     opencode: "shell",
   };
   const dialogs = {
-    codex: ["codexHookTrust"],
+    codex: ["codexHookTrust", "codexStartupPrompt"],
     claude: ["claudeFolderTrust", "claudeStartupPrompt"],
     opencode: [],
   };

@@ -44,6 +44,11 @@ export const requestCopy = {
       description:
         "Claude meldet, dass die Klassifizierer-Anfragen des Auto-Modus in dieser Session weiter wie bisher abgerechnet werden. Fortfahren lässt den Auto-Modus weiterlaufen; Abbrechen unterbricht die wartende Aktion. Dein Chat-Entwurf bleibt bis zu deiner Entscheidung erhalten.",
     },
+    modelChoice: {
+      title: "Neueres Codex-Modell verwenden?",
+      description:
+        "Codex fragt vor dem Start, ob diese Session vom bisherigen Modell auf ein neueres wechseln soll. Wählst du das neue Modell, wird es auch zum Standard dieses Accounts. Codex merkt sich die Antwort und fragt für das bisherige Modell nicht noch einmal. Dein Chat-Entwurf bleibt bis zu deiner Entscheidung erhalten.",
+    },
     addedFolder: {
       title: "Chat-Anhangsordner hinzufügen",
       description:
@@ -73,6 +78,10 @@ export const requestCopy = {
       decline: "Aktuellen Modus behalten",
     },
     autoModeBilling: { continue: "Im Auto-Modus fortfahren", cancel: "Aktion abbrechen" },
+    modelChoice: {
+      try: "Neues Modell verwenden",
+      existing: "Bisheriges Modell behalten",
+    },
     addedFolder: { add: "Ordner hinzufügen und fortfahren", exit: "Session beenden" },
     sessionOwner: { copy: "Kopieren und fortfahren", exit: "Session beenden" },
     sessionCopy: { continue: "Kopieren und fortfahren", cancel: "Zurück" },

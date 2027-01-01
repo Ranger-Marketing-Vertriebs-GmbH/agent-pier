@@ -14,6 +14,7 @@ import {
 import { LiveHub } from "../../server/features/live/live-hub.js";
 import { ChatEvents } from "../../server/features/chat/chat-events.js";
 import { composerScreen } from "../fixtures/requests/claude-startup-prompts.js";
+import { questionTerra } from "../fixtures/requests/codex-model-question.js";
 import { STARTUP_GRACE_MS } from "../../server/features/requests/claude-startup-prompts.js";
 import { subscribe, until } from "../helpers/live-hub-subscriber.js";
 
@@ -34,13 +35,16 @@ const pushed = (frame) => frame.type === "state";
  * (Claude has written no receipt yet), a broker wired to the hub as services.js wires
  * it, and the topic with a short sampler. `startupDone()` writes the receipt.
  */
-async function fixture(t, { sampleMs = 30, graceMs = 0 } = {}) {
+async function fixture(
+  t,
+  { sampleMs = 30, graceMs = 0, tool = "claude", screen = composerScreen } = {},
+) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "agentpier-live-session-"));
   const cwd = path.join(root, "project");
   await fs.mkdir(cwd);
   const session = {
     id: "fixture",
-    tool: "claude",
+    tool,
     accountId: "account",
     status: "running",
     cwd,
@@ -60,7 +64,7 @@ async function fixture(t, { sampleMs = 30, graceMs = 0 } = {}) {
         session,
         screen: async () => {
           counts.screens += 1;
-          return composerScreen();
+          return screen();
         },
       }),
   };
@@ -72,13 +76,13 @@ async function fixture(t, { sampleMs = 30, graceMs = 0 } = {}) {
   });
   const launch = await broker.prepare({
     id: session.id,
-    account: { id: "account", tool: "claude" },
+    account: { id: "account", tool },
     cwd,
-    launch: { command: "/fixture/claude", args: [], env: {} },
+    launch: { command: `/fixture/${tool}`, args: [], env: {} },
   });
   const bindings = path.join(root, "native-sessions");
   await fs.mkdir(bindings);
-  const binding = { id: session.id, accountId: "account", tool: "claude", cwd };
+  const binding = { id: session.id, accountId: "account", tool, cwd };
   await fs.writeFile(
     path.join(bindings, "fixture.launch.json"),
     JSON.stringify({ ...binding, token: "binding" }),
@@ -252,6 +256,21 @@ test("sampling goes on for the grace period after the receipt, then stops", asyn
   const settled = f.counts.screens;
   await delay(400);
   assert.equal(f.counts.screens, settled);
+  tab.stop();
+});
+
+test("Codex's question about an older model is pushed when it opens and when it leaves", async (t) => {
+  let raw = "";
+  const f = await fixture(t, { tool: "codex", screen: () => raw });
+  const tab = subscribe(f.hub, topic);
+  assert.deepEqual((await tab.next()).data.requests, []);
+  raw = questionTerra;
+  const open = await tab.next(listed, 10000);
+  assert.equal(open.data.requests[0].presentation, "codexStartupPrompt");
+  assert.equal(await f.broker.stillPending("fixture"), true);
+  raw = "";
+  const left = await tab.next((frame) => pushed(frame) && !listed(frame), 10000);
+  assert.deepEqual(left.data.requests, []);
   tab.stop();
 });
 

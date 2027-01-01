@@ -3,6 +3,7 @@
 import { currentCodexModel, codexModelFooter } from "../../models/codex-model-parser.js";
 import { hookTrustScreen } from "../../requests/codex-hook-trust.js";
 import { hookBrowserScreen } from "../../requests/codex-hook-browser.js";
+import { modelQuestionScreen } from "../../requests/codex-model-question.js";
 import {
   clean,
   nativePromptRow,
@@ -376,12 +377,15 @@ export const promptProof = (rows, text) =>
 export const localCommands = ["status", "compact", "model", "diff", "mention"];
 
 /**
- * The startup hook review and the hooks browser while it shows hooks to review hold
- * input until AgentPier answers them (codex-hook-browser.js).
+ * The startup hook review, the hooks browser while it shows hooks to review and the
+ * question about an older model hold input until the owner answers them
+ * (codex-hook-browser.js, codex-model-question.js).
  */
 export function blockingScreen(raw) {
   const browser = hookBrowserScreen(raw);
-  return hookTrustScreen(raw) || (browser?.count ? browser : null);
+  return (
+    hookTrustScreen(raw) || (browser?.count ? browser : null) || modelQuestionScreen(raw)
+  );
 }
 
 /**

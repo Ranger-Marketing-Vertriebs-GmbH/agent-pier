@@ -13,6 +13,7 @@ const claudePlan = "server/features/clis/claude/plan-limits.js";
 const codexTui = "server/features/clis/codex/tui.js";
 const codexHooks = "server/features/requests/codex-hook-trust.js";
 const codexBrowser = "server/features/requests/codex-hook-browser.js";
+const codexModel = "server/features/requests/codex-model-question.js";
 const codexPlan = "server/features/clis/codex/plan-limits.js";
 const openCodeTui = "server/features/clis/opencode/tui.js";
 
@@ -71,6 +72,8 @@ export const terminalTexts = {
       "Lifecycle hooks from config and enabled plugins.",
       "Turn hooks on or off. Your changes are saved automatically.",
     ),
+    // The question whether to leave an older model.
+    ...of(codexModel, "Try new model", "Use existing model"),
   ],
   opencode: of(openCodeTui, "Permission required", "Allow once", "Ask anything…"),
 };
