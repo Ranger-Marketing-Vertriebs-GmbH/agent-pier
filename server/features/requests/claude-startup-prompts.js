@@ -117,6 +117,9 @@ const SESSION_DIALOGS = new Set([
 ]);
 const AUTO_DEFAULT_TITLE = "Make auto mode your default permission mode?";
 const AUTO_DEFAULT_ACCEPT = "Yes, set auto mode as my default permission mode";
+// "enter to confirm · esc to decline", or "Not answered yet · ↑/↓ to choose · Esc to
+// decline" (Claude Code 2.1.340).
+const AUTO_DEFAULT_KEYS = /^(?!.*❯).{0,60}· esc to decline$/i;
 const BILLING_TITLE =
   "We're changing auto mode to no longer charge for classifier requests in Claude Code.";
 const BILLING_BODY =
@@ -128,13 +131,14 @@ const unboxed = (lines) =>
     .map((line) => line.replace(/^\s*[│┃]/, " ").replace(/[│┃]\s*$/, ""))
     .filter((line) => line.trim() && !/^\s*[╭╮╰╯─━│┃]+\s*$/.test(line));
 /**
- * "Make auto mode your default permission mode?": two unnumbered rows end the
- * screen right below the title and its description; no footer, no composer.
+ * "Make auto mode your default permission mode?": two unnumbered rows and the
+ * key footer end the screen below the title and its description; no composer.
  */
 function autoModeDefaultDialog(lines) {
   const title = lines.findLastIndex((line) => line.trim() === AUTO_DEFAULT_TITLE);
   if (title < 0) return null;
   const rest = unboxed(lines.slice(title + 1));
+  if (!AUTO_DEFAULT_KEYS.test(rest.pop()?.trim() ?? "")) return null;
   const rows = rest
     .slice(-2)
     .map((line) =>

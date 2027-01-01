@@ -9,6 +9,7 @@ import {
   apiKeyScreen,
   autoModeBillingScreen,
   autoModeDefaultScreen,
+  earlierAutoModeKeys,
   autoModeLookalikeScreen,
   composerScreen,
   loginScreen,
@@ -142,6 +143,8 @@ test("the auto mode default prompt keeps Claude's own options, also after the re
     startupScreen(autoModeDefaultScreen("accept", "accept edits"), cwd).options[1].label,
     "No, keep accept edits",
   );
+  const earlier = autoModeDefaultScreen("accept", "manual mode", earlierAutoModeKeys);
+  assert.equal(startupScreen(earlier, cwd).selected, "accept");
   // Neither or both rows marked: no selection to work from.
   const raw = autoModeDefaultScreen("accept").replace("❯ Yes", "  Yes");
   assert.equal(startupScreen(raw, cwd), null);

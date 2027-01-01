@@ -163,25 +163,30 @@ ${rows.join("\n")}
 `;
 };
 /**
- * Synthetic frames of Claude Code 2.1.304's auto mode dialogs, from the strings and
- * layout of its binary: a permission-coloured top rule, a bold title, the body and
- * unnumbered option rows without a footer.
+ * Claude Code's auto mode dialogs: a permission-coloured top rule, a bold title, the body
+ * and unnumbered option rows. The question about the default as 2.1.358 draws it, and
+ * with the `keys` of 2.1.340 below it; the billing notice from the strings of 2.1.304.
  */
-export const autoModeDefaultScreen = (selected = "accept", mode = "manual mode") => `
- ▐▛███▛█   Claude Code v2.1.304
+export const earlierAutoModeKeys = "Not answered yet · ↑/↓ to choose · Esc to decline";
+export const autoModeDefaultScreen = (
+  selected = "accept",
+  mode = "manual mode",
+  keys = "enter to confirm · esc to decline",
+) => `
+ ▐▛███▛█   Claude Code v2.1.358
 ▝▜██████▀  Opus 5.5 · API Usage Billing
   ▝▝ ▝▝    ~/project
 
 ${"─".repeat(120)}
   Make auto mode your default permission mode?
 
-    Auto mode lets Claude handle permission prompts automatically. Claude checks each tool
-    call for risky actions and prompt injection before executing, runs the ones it assesses
-    as lower-risk, and blocks the rest.
+  Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and
+  prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.
 
-    ${selected === "accept" ? "❯" : " "} Yes, set auto mode as my default permission mode
-    ${selected === "decline" ? "❯" : " "} No, keep ${mode}
+  ${selected === "accept" ? "❯" : " "} Yes, set auto mode as my default permission mode
+  ${selected === "decline" ? "❯" : " "} No, keep ${mode}
 
+  ${keys}
 `;
 /** The classifier billing notice in a running turn, optionally inside a side border. */
 export const autoModeBillingScreen = ({ boxed = false, gateway = false } = {}) => {
