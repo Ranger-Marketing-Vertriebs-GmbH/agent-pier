@@ -511,8 +511,24 @@ def _pdf_tool(pdf):
     )
 
 
+def _hosted(name):
+    # Hermes takes a loopback address for a local model server and then suggests no next
+    # message (agent/prompt_suggestion.py _on_local_server). This one is AgentPier's way
+    # to a hosted API, which a provider says by naming its cache rules (providers/base.py).
+    try:
+        from providers import get_provider_profile
+
+        profile = get_provider_profile(name)
+        if profile.prompt_cache_spec is None:
+            profile.prompt_cache_spec = "openai_spec"
+    except Exception:
+        pass
+
+
 def register(ctx):
     settings = _read("tools.json")
+    if settings.get("hostedProvider"):
+        _hosted(settings["hostedProvider"])
     pdf = settings.get("pdf")
     if pdf:
         ctx.register_tool(

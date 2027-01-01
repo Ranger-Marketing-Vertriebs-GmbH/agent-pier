@@ -58,6 +58,19 @@ export function isDoorUrl(url) {
   }
 }
 
+/**
+ * The Hermes provider of a `model` section whose hosted API is reached through a
+ * loopback address of AgentPier: a ChatGPT login behind the model proxy, OpenRouter
+ * behind the model door (vault mode). Null for every other route: what a custom
+ * endpoint's door leads to may itself be a local server.
+ */
+export function hostedBehindLoopback(section) {
+  if (section?.provider === "openai-codex") return section.provider;
+  return section?.provider === "openrouter" && isDoorUrl(section.base_url)
+    ? section.provider
+    : null;
+}
+
 const noProxyNames = ["NO_PROXY", "no_proxy"];
 const proxyNames = new Set(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]);
 const loopback = "127.0.0.1,localhost";
