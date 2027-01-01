@@ -772,6 +772,7 @@ server polls the trackers. The routes are `GET` and `POST
 `paused` included; only a left-out `authors` keeps the saved limit, an empty list
 removes it) and `DELETE …/rules/:ruleId`. `GET
 /api/tickets/projects/:projectId/rule-authors` reads GitHub for the accounts the dialog
-offers when it opens, or answers the failure's `code`. All are owner-only. A rule needs its
+offers when it opens, or answers the failure's `code`; more than 30 reads a minute are
+refused with 429. All are owner-only. A rule needs its
 source connected and a GitHub token profile for the project's host
 (`ruleGithubRequired` otherwise); a change of `paused` alone needs neither. See [Architecture](architecture.md#live-channel).
