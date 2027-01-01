@@ -342,8 +342,9 @@ listening }`. `wireRuntimes` merges that generically: the services onto
 - **`runtime-services.js`**, for feature code: what a runtime brings to a feature
   AgentPier shares. `runtimeToolRoutes()` are the team bridge's routes a runtime's own
   plugins call (Hermes's guard, routine approval and browser upload, at their old
-  URLs), `agentDreams(options)` and `dreamDiary` the dreams of agents that dream by
-  themselves, `generatedImages` the images an agent creates in a home of its own.
+  URLs), `dreamFormat(agent)` how a runtime's memory is shown to the nightly dream,
+  answered and checked (_amended 2027-01-01:_ the dream itself is shared, in
+  `server/features/assistants/dreams/`; before, only Hermes agents had it), `generatedImages` the images an agent creates in a home of its own.
 - **`runtime-backup-paths.js`**, for host backups: a runtime's rules over paths of
   its private folder (excluded, private, sealed browser profiles, credentials). It
   imports those rules alone, so backup and restore load no adapter.

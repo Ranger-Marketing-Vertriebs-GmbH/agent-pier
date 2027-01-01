@@ -6105,36 +6105,174 @@ content with its source, not a `{ tool, result }` envelope).
 
 ### Dreaming
 
-OpenClaw 2026.12.21 removed dreaming, so **the pinned OpenClaw (2026.12.26) has none**:
-no sweep, no diary, no promotion into `MEMORY.md`. This section describes the dreaming
-of the rollback target 2026.12.18, which an installation keeps until the owner activates
-the pin; [Hermes agents](#dreaming-of-hermes-agents) dream by AgentPier's own one-shot
-call and go on.
+One owner switch under **Agents › Runtime › Dreaming**: **Dream at night**, the hour
+(default 03:00) and its time zone. Switching on adopts this device's zone; **Use my time
+zone** adopts it again later. The setting lives in `assistants/dreaming.sqlite`
+(`dreaming-settings.js`, `GET`/`PUT /api/assistant-dreaming`). AgentPier dreams for the
+agents of both runtimes (`server/features/assistants/dreams/`); OpenClaw removed its own
+dreaming in 2026.12.21, and only its rollback target 2026.12.18 still
+[sweeps by itself](#openclaws-own-sweep-rollback-target). The switch carries over an
+update as it stands.
 
-- **What AgentPier does.** `dreams(version)` (`openclaw-config/dreaming.js`) says which
-  runtime dreams; the compiler, the desired state and `DreamingService.hostDreams()`
-  follow the version that runs, so a rollback dreams again. On the pin no `dreaming`
-  section is compiled, a saved change waits for no Gateway, the nightly `MEMORY.md`
-  copies of OpenClaw agents end (the last seven stay), and **Remember information** is no
-  longer locked on for them. `GET /api/assistant-dreaming` carries `hostDreams`. The
-  owner's switch and hour stay, for Hermes agents and a rollback.
-- **What OpenClaw does.** The Doctor run of the activation removes the managed cron job
-  `memory-core:memory-dreaming-promotion`, the sweep's files in each workspace's
-  `memory/.dreams/` and its records in the agent databases; a plain start leaves the
-  files. `MEMORY.md`, `DREAMS.md` and
-  `memory/dreaming/` stay and remain readable in the memory view. The memory wiki plugin
-  dropped `bridge.indexDreamReports`; AgentPier no longer writes it.
-- **Contracts.** `assistant-dreaming-retired-contract.test.js` (the pin: nothing
-  scheduled, an earlier section and the working data gone, the notes kept) and
-  `assistant-runtime-cross-version.test.js` (after the update the job is gone and the
-  notes stay; after a rejected candidate the job and the working data are back).
+- **Who and when.** `AgentDreams` (`agent-dreams.js`, ticked each minute by
+  `DreamingBackups`, outside admission) dreams once a night for every non-archived agent
+  with memory whose host is ready, users' own and shared agents and temporary team members
+  included, at the hour in the setting's zone, one agent after another. A missed night is
+  caught up within 6 hours. The night is marked before it starts, so a crash never repeats
+  it.
+- **Never twice.** While the running OpenClaw still sweeps (`DreamingService.hostDreams()`,
+  from `dreams(version)` in `openclaw-config/dreaming.js`), its agents (trait
+  `agentFiles.dreaming: "host"`) are left to it and the night counts as dreamed, also when
+  OpenClaw is updated in the same night. An unknown state counts as sweeping.
+- **Input.** The chats since the cursor (`dream-chats.js`), 60,000 characters a night,
+  oldest first; the first night reads the last 24 hours. Each message goes in with at most
+  2,000 characters. Each chat is labelled with its person, `owner` or a stable opaque
+  `user-<8 hex>` label (`dreamPerson`), and the prompt asks to attribute every fact to its
+  person and never to replace one person's entry with another's statement. A user turn
+  whose request's trusted context names no person (team, coding, member and memory
+  results, goal turns, a lead's task; matched by delivery key, else by text, as the chat's
+  `hideInternal` does) stays out, like the runtime's own notes. A session the runtime no
+  longer knows has nothing to read; any other failed read fails the night, so no chat is
+  skipped behind the cursor.
+- **One call.** `dreamOnce` (`dream-once.js`) reads the memory files through the agent's
+  files port under admission and hands them to `backupMemoryFiles` (`dreaming-backups.js`:
+  `MEMORY-*.md` and `USER-*.md` under `assistants/memory-backups/<runtimeAgentId>/`, the
+  last 7 of each, mode 0600). A backup that cannot be taken fails the night before anything
+  is written. It then asks the agent's own model once (`sessions.reviewMemory`), without
+  tools, outside any session and outside admission. An unreadable answer is asked for once
+  more. So a night costs one model call per agent with something new, two at most.
+- **Format and guard.** How a runtime's files are shown, answered and checked is its dream
+  format (`dreamFormat` of `runtimes/runtime-services.js`): [OpenClaw](#dreaming-of-openclaw-agents),
+  [Hermes](#dreaming-of-hermes-agents). Both name existing entries by id, so a kept one is
+  never retyped.
+- **Writes.** Files go through `set` over `expectedHash` or `expectedMissing`. A file that
+  changed during the dream reruns the night once against the new state, then postpones it.
+  OpenClaw refuses such a write as `INVALID_REQUEST`; `openclaw-agents.js` maps it to the
+  port's `CONFLICT`, for the memory page too.
+- **Cursor and store.** `DreamStore` (`dream-store.js`, in `dreaming.sqlite`) keeps per
+  agent the cursor (the newest message the last applied night read), for day notes one of
+  their own (`dream_note_cursors`), the last night and the structured diary. Its other
+  tables are still named `hermes_dream_*`, from when only Hermes agents had them. Only an
+  applied night moves a cursor. The diary keeps its newest entries within 256 KiB; only
+  codes, counts and the model's one-sentence summary stand in it, and only codes in the log.
+- **Diary.** `GET /assistants/:id/memory/files` lists it first as `DREAMS.md` (read only).
+  Reading it answers the entries and, in `content`, what OpenClaw itself once wrote into
+  the workspace's `DREAMS.md`; the page shows that below the entries.
+- **Topic.** A recorded night signals `agent.memory:<id>` (`agentMemoryChanged`, see the
+  [Live channel](architecture.md#live-channel)).
+- **Memory on for permanent agents.** Permanent agents (personal agents, permanent
+  team members, users' own and shared agents; `dreamingCovered` in
+  `dreaming-service.js`) get their memory switched on and kept on. Switching dreaming
+  on while some of them have memory off answers 409
+  `ASSISTANT_DREAMING_MEMORY_CONFIRMATION_REQUIRED` with their names; the settings page
+  lists them in a confirmation (`kind: "dreamingMemory"`, see the
+  [settings pattern](settings-pattern.md)) and, once confirmed, turns memory on for each.
+  An agent that is busy cannot be changed: dreaming stays off, the answer is 409
+  `ASSISTANT_DREAMING_AGENTS_BUSY` naming the busy agents, and the owner saves again
+  later. While dreaming is on, switching memory off for a permanent agent, or creating
+  an agent with memory off, is refused with `dreamingMemoryRequired`, and the agent's
+  **Remember information** toggle is locked with a hint where to switch dreaming off.
+  A permanent agent whose memory is still off (one restored from the archive) can
+  save other changes; once its memory is on, it stays on. The bulk switch-on sends
+  only the known boolean capabilities with memory on, so a stored legacy key cannot
+  refuse it.
+  New agents start with memory on, also while dreaming is off (`memory-rules.js`).
+- **Memory view.** The note list (`GET
+/assistants/:id/memory/files`, `GET /me/agents/:id/memory`) pages:
+  `?offset=` (a whole number, default 0) returns the next 200 notes newest first (same
+  instant: by name) with `total` and `nextOffset` (null on the last page), the diary
+  heading the first page only. A folder is read up to 10,000 notes. The memory view
+  shows **Load N more notes** while notes are left. A note is read up to 256 KiB; a
+  larger diary file is not refused but read from its end (OpenClaw appended each night's
+  entry there): the last 256 KiB from the first `---` entry break, with
+  `truncated: true` and the whole `size`, and the memory view says that older entries are
+  cut off.
+- **Privacy.** On a user's own agent the owner reaches the memory only under her **Owner
+  may read chats**: without it the owner-content guard (`owner-content-guard.js`,
+  `agentContent` in `owner-privacy.js`) answers 404 on every owner memory route of that
+  agent (`GET` `/memory`, `/memory?name=…`, `/memory/files`, `/memory/search`), dream notes
+  and diary included, while her `/api/me/agents/:id/memory` lists them; with it he reads
+  them in full, older entries included, so they may quote her chats from before the opt-in
+  (`tests/blackbox/owner-privacy-dreaming.test.js`).
 
-OpenClaw's dreaming (memory-core's nightly sweep,
-`plugins.entries.memory-core.config.dreaming`) is one owner switch under **Agents › Runtime › Dreaming**: **Dream at night**, the hour (default
-03:00) and its time zone. Switching on adopts this device's zone; **Use my time zone**
-adopts it again later. The setting lives in `assistants/dreaming.sqlite`
-(`dreaming-settings.js`, `GET`/`PUT /api/assistant-dreaming`) and compiles
-(`runtimes/openclaw/openclaw-config/dreaming.js`) to
+#### Dreaming of OpenClaw agents
+
+The format is `runtimes/openclaw/dreams/openclaw-dream-format.js`. It rewrites `MEMORY.md`
+only: `USER.md` is the owner's (the team plugin refuses an agent's write to it,
+`tool-guard.js`).
+
+- **Day notes.** Besides the chats the call gets the day notes changed since the last
+  applied night (`openclaw-dream-notes.js`): files `YYYY-MM-DD*.md` directly below the
+  workspace's `memory/`, by change time, oldest first, 24,000 characters a night, each with
+  at most its newest 12,000. Read only. Never the lead's copy (`memory/lead/`), OpenClaw's
+  old dream notes (`memory/dreaming/`) or `memory/.dreams/`, and no link is followed.
+- **Blocks.** `markdown-blocks.js` cuts the file into segments whose texts joined are the
+  file again, whatever it holds (byte order mark, CRLF, an open fence, no last line break;
+  `tests/property/openclaw-dream-blocks.property.test.js`). A list item with what is nested
+  in it, a paragraph, quote, table or code block is a block `[M1]`; headings are `[H1]`;
+  front matter, thematic breaks, raw HTML and comments that stand alone are fixed. Comment
+  lines directly above a block belong to it: OpenClaw marks there which chat an entry came
+  from, and `memory forget` goes by them, so a merged block keeps the marks of all it
+  replaces.
+- **Answer.** The model names only changes: `{"text", "from": [ids]}` replaces blocks where
+  the first stands, `{"text", "under": "H2"}` adds one to a section, `{"drop": id}` removes
+  one; `{"keep": "M1-M9"}` is allowed and changes nothing. What it does not name stays byte
+  for byte (`openclaw-dream-answer.js`). An unknown or twice-used id, a text that is not
+  exactly one block, a new heading, or a result that does not read back as its parts makes
+  the whole answer unreadable. An item that `redactSecrets` (`server/lib/secret-redaction.js`)
+  would change is withheld alone: its source blocks stay and the diary counts it.
+- **Guard** (`openclaw-dream-guard.js`). OpenClaw puts `MEMORY.md` into a new session up to
+  20,000 UTF-16 units and cuts the middle out of a larger file
+  (`agents.defaults.bootstrapMaxChars`, left at its default). A night may not take the file
+  past that; a file already larger may only shrink. It may not empty the file, drop more
+  than a quarter of the blocks (at least one) or more than half of the text (at least 200
+  characters). The refusal is told to the model once, then the night is discarded
+  (`tooLarge`, `tooMuchLost`). A file that is not valid UTF-8, seen by its hash, is left
+  alone (`notText`).
+- **Room.** The call is the team plugin's `agentpier.memoryReview` with `maxTokens` 8,000
+  and 300 s (the memory review keeps 4,000 and 120 s). OpenClaw has no input limit of its
+  own there; the plugin takes 256,000 characters. Shown are at most 60,000 characters of
+  `MEMORY.md`; further blocks, and any longer than 8,000, can only stay. `dreamRoom`
+  (`openclaw-dream-prompt.js`) shrinks all parts for a model whose connection states a small
+  context window, and halves them for each night in a row that failed or was discarded (to
+  an eighth), so a large agent does not fail on the same call every night. The cursors then
+  move by what was read.
+- **Memory search.** OpenClaw watches the workspace's memory files and indexes the new
+  `MEMORY.md` by itself; AgentPier refreshes nothing.
+- **Contracts.** `assistant-dream-contract.test.js` runs one night on the pinned OpenClaw
+  (chat, day note, dream, `MEMORY.md`, diary, memory search).
+  `assistant-runtime-cross-version.test.js` updates from the rollback target with dreaming
+  on: OpenClaw dreams before, AgentPier after, and OpenClaw again after a rejected
+  candidate. `assistant-dreaming-retired-contract.test.js` pins OpenClaw's side: nothing
+  scheduled, an earlier section gone, the notes kept.
+
+#### Dreaming of Hermes agents
+
+The format is `runtimes/hermes/dreams/hermes-dream-format.js`.
+
+- **Input and answer.** `hermes-dream-prompt.js` shows both files as entries with ids, the
+  targets (80 % of each limit, an instruction only) and the chats. An entry the answer
+  names nowhere is dropped. Hermes agents keep no day notes. Hermes fixes the request
+  timeout of the call (`llm.oneshot`) at 60 s per model attempt (`run_oneshot`), so a model
+  too slow for a full answer fails the night.
+- **Guard.** `dreamGuard` (`hermes-dream-guard.js`) applies the answer only when every
+  `📌` entry of the start state is present word for word, after Hermes's trim, in the
+  same file and each file is within 10,000 / 5,000 characters. A leading `📌` in a new
+  text is stripped, so dreaming creates no pin. Otherwise nothing is written.
+
+#### OpenClaw's own sweep (rollback target)
+
+OpenClaw 2026.12.18, which an installation keeps until the owner activates the pin and which
+a failed activation rolls back to, dreams by itself (memory-core's nightly sweep,
+`plugins.entries.memory-core.config.dreaming`). The compiler, the desired state and
+`hostDreams()` follow the version that runs. On the pin no `dreaming` section is compiled
+and a saved change waits for no Gateway. The Doctor run of the activation removes the
+managed cron job `memory-core:memory-dreaming-promotion`, the sweep's files in each
+workspace's `memory/.dreams/` and its records in the agent databases; a plain start leaves
+the files. `MEMORY.md`, `DREAMS.md` and `memory/dreaming/` stay and remain readable in the
+memory view.
+
+On 2026.12.18 the switch compiles (`runtimes/openclaw/openclaw-config/dreaming.js`) to
 `dreaming: { enabled, frequency: "0 <hour> * * *", timezone, storage: { mode: "separate" } }`:
 every phase at memory-core's defaults, deep included, and no `model` key, so each agent
 dreams with its own model and model account. A save reaches the running Gateway as a
@@ -6160,43 +6298,10 @@ setting and clears what was pending.
   sweep runs in its own `agent:main:cron:*` session: a busy agent's turn neither blocks
   it nor is interrupted, so no night is skipped and AgentPier adds no busy or retry
   logic. A promoted member joins from the next night.
-- **Memory on for permanent agents.** Permanent agents (personal agents, permanent
-  team members, users' own and shared agents; `dreamingCovered` in
-  `dreaming-service.js`) get their memory switched on and kept on. Switching dreaming
-  on while some of them have memory off answers 409
-  `ASSISTANT_DREAMING_MEMORY_CONFIRMATION_REQUIRED` with their names; the settings page
-  lists them in a confirmation (`kind: "dreamingMemory"`, see the
-  [settings pattern](settings-pattern.md)) and, once confirmed, turns memory on for each.
-  An agent that is busy cannot be changed: dreaming stays off, the answer is 409
-  `ASSISTANT_DREAMING_AGENTS_BUSY` naming the busy agents, and the owner saves again
-  later. While dreaming is on, switching memory off for a permanent agent, or creating
-  an agent with memory off, is refused with `dreamingMemoryRequired`, and the agent's
-  **Remember information** toggle is locked with a hint where to switch dreaming off.
-  A permanent agent whose memory is still off (one restored from the archive) can
-  save other changes; once its memory is on, it stays on. The bulk switch-on sends
-  only the known boolean capabilities with memory on, so a stored legacy key cannot
-  refuse it.
-  New agents start with memory on, also while dreaming is off (`memory-rules.js`).
-- **Output.** Dream notes land in `memory/dreaming/{light,rem,deep}/YYYY-MM-DD.md` and
-  show in the memory view like any other note. The Dream diary (`DREAMS.md` in the
-  workspace root) shows first in the owner's and the users' memory view, read-only.
-  Three notes a night pass 200 within weeks, so the note list (`GET
-/assistants/:id/memory/files`, `GET /me/agents/:id/memory`) pages:
-  `?offset=` (a whole number, default 0) returns the next 200 notes newest first (same
-  instant: by name) with `total` and `nextOffset` (null on the last page), the diary
-  heading the first page only. A folder is read up to 10,000 notes. The memory view
-  shows **Load N more notes** while notes are left. A note is read up to 256 KiB; a
-  larger diary is not refused but read from its end (OpenClaw appends each night's
-  entry at the end of the diary section): the last 256 KiB from the first `---` entry
-  break, with `truncated: true` and the whole `size`, and the memory view says that
-  older entries are cut off.
-  On a user's own agent the owner reaches them only under her **Owner may read chats**:
-  without it the owner-content guard (`owner-content-guard.js`, `agentContent` in
-  `owner-privacy.js`) answers 404 on every owner memory route of that agent (`GET`
-  `/memory`, `/memory?name=…`, `/memory/files`, `/memory/search`), dream notes and
-  diary included, while her `/api/me/agents/:id/memory` lists them; with it he reads
-  them in full, older entries included, so light-sleep notes may quote her chats from
-  before the opt-in (`tests/blackbox/owner-privacy-dreaming.test.js`). The deep phase may rewrite `MEMORY.md`. The raw corpus `memory/.dreams/` (session
+- **Output.** Dream notes land in `memory/dreaming/{light,rem,deep}/YYYY-MM-DD.md`, three a
+  night, and show in the memory view like any other note; the sweep writes its diary into
+  `DREAMS.md` in the workspace root and its deep phase may rewrite `MEMORY.md`. The raw
+  corpus `memory/.dreams/` (session
   corpus, seen hashes, short-term entries) is never listed, read or returned by memory
   search, and the team plugin's `dreams-guard.js` refuses it to the agent's `read`,
   `memory_get`, `write`, `edit` and `apply_patch`, also through `file://` and
@@ -6244,55 +6349,12 @@ setting and clears what was pending.
   must therefore not sit behind a symbolic link; `runtime-paths.js` does not resolve
   it. Default data directories have no linked ancestor.
 
-Contracts pinned all of this while the pin still dreamed (2026.10.7 to 2026.12.18). On
-the rollback target (2026.12.18), which runs this release's compiled configuration after
-a failed activation, `assistant-dreaming-rollback-cross-version.test.js` still pins in the cross-version job that
-the section is accepted, the managed job follows the switch and a live hour change
-without a restart, a sweep keeps each agent to its own chats, and a deleted chat leaves
-dreaming through a queued maintenance window (the live `memory forget` is refused there
-too). See [memory qualification](assistant-memory-qualification.md#dreaming).
-
-#### Dreaming of Hermes agents
-
-The same owner switch (`DreamingSettings`) drives Hermes agents; Hermes has no sweep of
-its own, so `HermesDreams` (`runtimes/hermes/dreams/hermes-dreams.js`, made through
-`agentDreams` of `runtimes/runtime-services.js` and ticked by `DreamingBackups`) runs the
-night. It covers every non-archived Hermes agent with memory, users' own agents and
-temporary members included, at the dreaming hour in the dreaming time zone, and catches
-up a missed night within 6 hours. The memory lock of
-[Memory on for permanent agents](#dreaming) covers permanent Hermes agents too.
-
-- **One-shot.** `dreamOnce` (`hermes-dream.js`) reads `MEMORY.md` and `USER.md` through
-  the agent's files port (`hermesAgentFiles`), hands the contents to
-  `backupMemoryFiles` (`dreaming-backups.js`: `MEMORY-*.md` and `USER-*.md` under
-  `assistants/memory-backups/<runtimeAgentId>/`, the last 7), and makes one `llm.oneshot`
-  (`sessions.reviewMemory`) on the agent's own model, without tools and outside any
-  session. The input (`hermes-dream-prompt.js`) is both files, the targets (80 % of each
-  limit, an instruction only) and the chats since the cursor (`hermes-dream-chats.js`)
-  within a budget of 60,000 characters a night, oldest first. Each chat is labelled with
-  its person, `owner` or a stable opaque `user-<8 hex>` label (`dreamPerson`), and the
-  prompt asks to attribute every fact to its person and never to replace one person's
-  entry with another's statement. A user turn whose request's trusted context names no
-  person (team, coding, member and memory results, goal turns, a lead's task; matched
-  by delivery key, else by text, as the chat's `hideInternal` does) stays out, like the
-  runtime's own notes. A backup that cannot be taken (an agent id that names no folder,
-  `AGENT_ID_INVALID`) fails the night before anything is written. Hermes fixes the request
-  timeout of that call at 60 s per model attempt (`run_oneshot`), so a model too slow for a
-  full answer fails the night.
-- **Guard.** `dreamGuard` (`hermes-dream-guard.js`) applies the answer only when every
-  `📌` entry of the start state is present word for word, after Hermes's trim, in the
-  same file and each file is within 10,000 / 5,000 characters. A leading `📌` in a new
-  text is stripped, so dreaming creates no pin. Otherwise nothing is written.
-- **Writes.** Files go through `set` over `expectedHash` or `expectedMissing`. A file that
-  changed during the dream reruns the night once against the new state, then postpones it.
-- **Cursor and store.** `HermesDreamStore` (`hermes-dream-store.js`, tables in
-  `dreaming.sqlite`) keeps per agent the cursor (the newest message the last applied night
-  read), the last night and the structured diary. Only an applied night moves the
-  cursor; a discarded, postponed or failed night leaves it. The diary keeps its newest
-  entries within 256 KiB. `GET /assistants/:id/memory/files` shows it first as `DREAMS.md`
-  (read only), under the same owner-content guard as the rest of the memory.
-- **Topic.** A recorded night signals `agent.memory:<id>` (`agentMemoryChanged`, see the
-  [Live channel](architecture.md#live-channel)).
+`assistant-dreaming-rollback-cross-version.test.js` pins all of this in the cross-version job
+on the rollback target, which runs this release's compiled configuration: the section is
+accepted, the managed job follows the switch and a live hour change without a restart, a
+sweep keeps each agent to its own chats, and a deleted chat leaves dreaming through a queued
+maintenance window (the live `memory forget` is refused there too). See
+[memory qualification](assistant-memory-qualification.md#dreaming).
 
 ## Work goals (2026-10-24, AGENTPIER-208)
 

@@ -492,7 +492,8 @@ agents 48), but there is still no way back once it is committed: the update pane
 only the pinned 2026.12.26, and an AgentPier release that pins 2026.12.18 refuses
 2026.12.26 through its team plugin. OpenClaw 2026.12.26 also deletes what its retired
 dreaming kept (its job, `memory/.dreams/`, its records in the agent databases; the
-notes stay, see [Dreaming](assistant-gateway.md#dreaming)). Before commit the snapshot
+notes stay and AgentPier's own dream takes over, see
+[Dreaming](assistant-gateway.md#dreaming)). Before commit the snapshot
 restores the previous runtime, its data and the workspaces. An installation that comes
 from 2026.11.13 or older also runs the one-way migrations of 2026.12.18 (state 40 to
 42, agents 42 to 48).

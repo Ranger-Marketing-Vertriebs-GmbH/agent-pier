@@ -119,8 +119,8 @@ histories and private content, always encrypted (see "Sealed history"):
   chat attachments (`workspaces/<agent>/attachments/`, and a Hermes agent's
   `chat-files/<agent>/<chat>/`, up to 1 GB per agent; the agent's Profile > Chat
   attachments > **Clear attachments** empties them),
-  the copies of each agent's `MEMORY.md` taken before dreaming
-  (`memory-backups/<runtime agent>/`, the last 7 per agent), files agents shared
+  the copies of each agent's memory files taken before dreaming
+  (`memory-backups/<runtime agent>/`, the last 7 of each file), files agents shared
   with you (`shares/<agent>/`), OpenClaw's transcripts and
   session index (`state/agents/<agent>/sessions/`), its media (`state/media/`),
   its memory index (`state/memory/`), every other file below `state/` outside the
@@ -148,8 +148,9 @@ either copy travel only in the sealed sidecar, exactly as without this split.
   indexes, queued messages, routine results and events, memory notes, hidden
   long-chat hints, action history, team records other than policy and settings (teams, members, groups of members,
   lead requests), and Telegram inbox, outbox
-  and unknown senders. `pdf-model.sqlite` and `dreaming.sqlite` (the dreaming switch,
-  hour and time zone) hold only configuration. In `web-search.sqlite` the table
+  and unknown senders. `pdf-model.sqlite` holds only configuration. `dreaming.sqlite`
+  keeps the dreaming switch, hour and time zone and how far each agent has dreamed; the
+  [Dream diary](agents.md#dreaming) is private. In `web-search.sqlite` the table
   `perplexity_copy`, the owner's copy of a provider key for Perplexity web search
   ([tokens in the key vault](#tokens-in-the-key-vault)), is a credential table: its row
   travels only in the sealed sidecar of a backup with credentials, or not at all. The
