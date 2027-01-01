@@ -11,6 +11,7 @@ import { AssistantStore } from "../../server/features/assistants/assistant-store
 import { RequestLedger } from "../../server/features/assistants/request-ledger.js";
 import { AssistantConfig } from "../../server/features/assistants/assistant-config.js";
 import { NativeMemory } from "../../server/features/assistants/native-memory.js";
+import { openClawCompiler } from "../../server/features/assistants/runtimes/openclaw/openclaw-compiler.js";
 import { provisionTeamPlugin } from "../../server/features/assistants/team-plugin-install.js";
 import { readJSON, writePrivate } from "../../server/lib/storage.js";
 import { assistantRoutineModel } from "../helpers/assistant-routine-model.js";
@@ -37,7 +38,7 @@ const agentDatabases = (paths) => {
     .filter((file) => fs.existsSync(file));
 };
 // The agent database schema of the rollback target and the pin.
-const agentSchemas = { "2026.11.13": 42, "2026.12.18": 48 };
+const agentSchemas = { "2026.12.18": 48, "2026.12.26": 48 };
 const schemas = (paths) =>
   Object.fromEntries(
     agentDatabases(paths).map((file) => {
@@ -58,6 +59,16 @@ const doctorLeftovers = (paths) => [
     ),
   ...(fs.existsSync(`${paths.state}.update-captures`) ? ["state.update-captures"] : []),
 ];
+// An agent that dreamed: the notes memory-core's sweep leaves in its workspace (the
+// update keeps them) and its machine files (the candidate deletes them).
+const dreamingOn = { enabled: true, hour: 3, timeZone: "Europe/Berlin" };
+const dreamNotes = {
+  "DREAMS.md": "# Dream Diary\n\nCROSS_VERSION_DREAM\n",
+  "memory/dreaming/light/2026-12-30.md": "# Light Sleep\n\n- Orchids.\n",
+};
+// Doctor deletes only what has the sweep's own format.
+const dreamMachineFile = "memory/.dreams/session-corpus/2026-12-30.txt";
+const dreamMachineText = "[main/sessions/chat.jsonl#L1] User: I water the orchids.\n";
 const variants = {
   upgrade: "activation retains memory, schedules, history and receipts",
   reject: "validation failure restores previous runtime and state",
@@ -130,6 +141,8 @@ for (const [variant, title] of Object.entries(variants))
         native: { token: "fixture-webhook" },
         hostMaxConcurrent: 4,
         profiles: store.listAssistants(),
+        // Dreaming was on before the update; only the rollback target still dreams.
+        dreaming: openClawCompiler.dreams(installed.version) ? dreamingOn : null,
       });
       phase(`start ${previous.version}`);
       await runtime.start();
@@ -168,6 +181,14 @@ for (const [variant, title] of Object.entries(variants))
         content: "CROSS_VERSION_NOTE_4729",
         ...(note.missing ? { expectedMissing: true } : { expectedHash: note.hash }),
       });
+      const workspace = path.join(runtime.paths.workspaces, a.id);
+      for (const [name, text] of Object.entries({
+        ...dreamNotes,
+        [dreamMachineFile]: dreamMachineText,
+      })) {
+        fs.mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+        fs.writeFileSync(path.join(workspace, name), text);
+      }
       phase("model turn");
       const chat = await createGatewaySession(runtime.client, {
         agentId: a.runtimeAgentId,
@@ -304,14 +325,24 @@ for (const [variant, title] of Object.entries(variants))
       const retained = jobs.jobs.find((j) => j.id === job.id);
       assert.equal(retained.enabled, false);
       assert.equal(retained.schedule.tz, "Europe/Berlin");
+      // OpenClaw 2026.12.26 has no dreaming: its job goes, what it wrote stays. A
+      // rollback has the job again, and the workspace as the snapshot took it.
+      const dreaming = jobs.jobs.filter(
+        (j) => j.declarationKey === "memory-core:memory-dreaming-promotion",
+      );
+      assert.equal(dreaming.length, rejectCandidate ? 1 : 0);
+      for (const [name, text] of Object.entries(dreamNotes))
+        assert.equal(fs.readFileSync(path.join(workspace, name), "utf8"), text, name);
+      const machine = fs.existsSync(path.join(workspace, dreamMachineFile));
+      assert.equal(machine, rejectCandidate, "deleted, or restored with the snapshot");
       const history = await runtime.client.call("chat.history", {
         sessionKey: chat.key,
         limit: 50,
       });
       assert.ok(JSON.stringify(history.messages).includes(input.text));
       assert.ok(JSON.stringify(history.messages).includes("A useful assistant reply."));
-      // OpenClaw 2026.12.18 migrates each agent database from schema 42 to 48
-      // (one-way: 2026.11.13 refuses it), and a committed activation must have done so.
+      // OpenClaw 2026.12.26 keeps the agent database schema 48 of 2026.12.18. A pin that
+      // raises it changes the map above: a committed activation must have migrated.
       if (!rejectCandidate) {
         const files = agentDatabases(runtime.paths);
         assert.ok(

@@ -69,15 +69,15 @@ test("runtime selection rejects symlinked executable ancestors", async (t) => {
   await assert.rejects(selectedAssistantRuntime({ dataDir }), /unsafe/i);
 });
 
-test("the manifest pins OpenClaw 2026.12.18 and only its direct predecessor as rollback target", () => {
-  assert.equal(runtimeManifest.version, "2026.12.18");
-  assert.deepEqual(runtimeManifest.rollbackTargets, ["2026.11.13"]);
+test("the manifest pins OpenClaw 2026.12.26 and only its direct predecessor as rollback target", () => {
+  assert.equal(runtimeManifest.version, "2026.12.26");
+  assert.deepEqual(runtimeManifest.rollbackTargets, ["2026.12.18"]);
 });
 
 test("fresh enable uses private Node and reuses a verified installation on update", async (t) => {
   const { dataDir, options } = assistantInstallFixture(t);
   const installed = await ensureAssistantRuntime(options);
-  assert.equal(installed.version, "2026.11.13");
+  assert.equal(installed.version, "2026.12.18");
   assert.ok(fs.existsSync(installed.nodePath));
   assert.ok(fs.existsSync(installed.entryPath));
   const { stageAssistantRuntime, selectedAssistantRuntime } =

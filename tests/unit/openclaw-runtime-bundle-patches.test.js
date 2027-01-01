@@ -136,7 +136,7 @@ test("the pinned version's patches", () => {
   const [lease] = list;
   // A lease release that met a SQLite lock is retried for 30 s instead of 5 s; the
   // shared contention constant, which the agent execution also reads, stays as is.
-  assert.equal(lease.file, "dist/openclaw-state-lease-storage-Dm9V607u.mjs");
+  assert.equal(lease.file, "dist/openclaw-state-lease-storage-Fe9XvcL5.mjs");
   assert.match(lease.before, /a\?OPENCLAW_SQLITE_BUSY_TIMEOUT_MS:/);
   assert.equal(lease.after, "const o=n+(a?3e4:LEASE_CONTENTION_RETRY_TIMEOUT_MS);");
   // The rollback target keeps the patches its installation carries; none is applied

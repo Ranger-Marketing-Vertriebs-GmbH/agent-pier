@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "@openclaw/brave-plugin": "2026.12.18",
-    "@openclaw/duckduckgo-plugin": "2026.12.18",
-    "@openclaw/llama-cpp-provider": "2026.12.18",
-    "@openclaw/perplexity-plugin": "2026.12.18",
+    "@openclaw/brave-plugin": "2026.12.26",
+    "@openclaw/duckduckgo-plugin": "2026.12.26",
+    "@openclaw/llama-cpp-provider": "2026.12.26",
+    "@openclaw/perplexity-plugin": "2026.12.26",
     "openclaw": "file:openclaw.tgz"
   },
   "overrides": {

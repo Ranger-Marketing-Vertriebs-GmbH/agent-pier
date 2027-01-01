@@ -199,14 +199,14 @@ test("Doctor reads openclaw.json without keys the candidate version refuses", as
     );
     return seen;
   };
-  const candidate = await read("2026.12.18");
+  const candidate = await read("2026.12.26");
   assert.deepEqual(candidate.agents, {
     defaults: { workspace: "/w" },
     entries: { "ap-1": { model: "m" } },
     list: [{ id: "ap-2" }],
   });
   // Every supported candidate refuses the key.
-  assert.deepEqual((await read("2026.11.13")).agents, candidate.agents);
+  assert.deepEqual((await read("2026.12.18")).agents, candidate.agents);
 });
 
 // OpenClaw refuses the built-in Skill Workshop section a 2026.11.6 start compiled;
@@ -233,7 +233,7 @@ test("Doctor reads a built-in Skill Workshop section in its plugin's layout", as
     );
     return seen;
   };
-  const plugin = await read("2026.12.18");
+  const plugin = await read("2026.12.26");
   assert.deepEqual(plugin.skills, { load: { watch: true } });
   assert.deepEqual(plugin.plugins.allow, [
     "agentpier-teams",

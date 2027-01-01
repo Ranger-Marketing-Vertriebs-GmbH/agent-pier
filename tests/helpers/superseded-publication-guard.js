@@ -12,7 +12,7 @@ import path from "node:path";
  * that refusal included, into `AgentDatabaseStartupSupersededError`, which the loop
  * retries. This guard reads the installed package, so a pin bump that drops the
  * conversion fails until AgentPier patches the retry again. The patterns read the
- * minified package (2026.11.13 and 2026.12.18), whose loop takes its bound from a
+ * minified package (2026.12.18 and 2026.12.26), whose loop takes its bound from a
  * retry policy (`attempts`).
  */
 const lifecycle =
