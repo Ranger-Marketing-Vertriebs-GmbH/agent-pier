@@ -24,17 +24,12 @@ const detachedTarget = "session:agentpier-removed";
  */
 export const openClawRoutines = (supervisor, clientOf) =>
   boundPort(
-    (current) =>
-      routinesOver(
-        current,
-        () => supervisor.status?.()?.version,
-        () => supervisor.paths?.state,
-      ),
+    (current) => routinesOver(current, () => supervisor.paths?.state),
     supervisor,
     clientOf,
   );
 
-function routinesOver(current, version, stateDir) {
+function routinesOver(current, stateDir) {
   const call = async (...args) => current().call(...args);
   const port = {
     // Every routine of `agentId` (every agent's without one), disabled ones included.
@@ -95,7 +90,6 @@ function routinesOver(current, version, stateDir) {
         list: port.list,
         stateDir: stateDir(),
         agentId,
-        version: version(),
       }),
   };
   return port;

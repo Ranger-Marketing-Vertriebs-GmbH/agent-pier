@@ -4,15 +4,11 @@ import http from "node:http";
 // tools, the direct-only tools and its controls (tool_search, tool_describe,
 // dispatch_action) as schemas; every other OpenClaw and plugin tool is named in the
 // system prompt's directory, which the model may call by its exact name. MCP tools
-// are listed in neither: they are found by tool_search. 2026.12.18 writes the
-// directory as one line ("Deferred tools: a, b, c") and lists the tools a run was
-// granted later under its own heading, one "- name: description" a line; the
-// rollback target 2026.11.13 writes "- name (owner): description" lines under
-// "Available deferred-schema tools:".
-const listHeadings = [
-  "Available deferred-schema tools:",
-  "Granted deferred tools, current until a later list replaces this one",
-];
+// are listed in neither: they are found by tool_search. The directory is one line
+// ("Deferred tools: a, b, c"); the tools a run was granted later are listed under their
+// own heading, one "- name: description" a line.
+const grantedHeading =
+  "Granted deferred tools, current until a later list replaces this one";
 const directoryLine = /^Deferred tools: (.*)$/m;
 const toolName = /^[A-Za-z0-9](?:[A-Za-z0-9_.:-]*[A-Za-z0-9_])?$/;
 // The directory is read from any text of the request (Chat Completions messages,
@@ -23,8 +19,8 @@ function* texts(value) {
     for (const [key, item] of Object.entries(value))
       if (key !== "tools") yield* texts(item);
 }
-function listedNames(text, heading) {
-  const start = text.indexOf(heading);
+function grantedNames(text) {
+  const start = text.indexOf(grantedHeading);
   if (start < 0) return [];
   const names = [];
   for (const line of text.slice(start).split("\n").slice(1)) {
@@ -38,8 +34,7 @@ function listedNames(text, heading) {
 export function deferredToolNames(input) {
   const names = new Set();
   for (const text of texts(input)) {
-    for (const heading of listHeadings)
-      for (const name of listedNames(text, heading)) names.add(name);
+    for (const name of grantedNames(text)) names.add(name);
     for (const name of directoryLine.exec(text)?.[1].split(", ") ?? [])
       if (toolName.test(name)) names.add(name);
   }
