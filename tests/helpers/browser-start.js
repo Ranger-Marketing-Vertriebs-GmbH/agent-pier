@@ -29,9 +29,15 @@ export const browserStartTurnMs = contractTimeout(2 * browserStartTimeoutMs + 20
 // … Retry the browser tool once"), or the launch's Chrome never opened its CDP port
 // ("Failed to start Chrome CDP on port …", seen on ubuntu-latest runners with at most
 // one line of Chrome output). The launch then ended and its profile is bootstrapped,
-// so the next `start` is a new launch of just the browser.
+// so the next `start` is a new launch of just the browser. Likewise a Chrome too busy
+// to answer its one ownership check ("… did not own its CDP endpoint.", which
+// agent-browsers.js starts again for the owner too).
 export const startFailed = (result) =>
-  /"status": "error"[\s\S]*(?:timed out\.|Failed to start Chrome CDP)/.test(result ?? "");
+  toolErrored(result) &&
+  /timed out\.|Failed to start Chrome CDP|did not own its CDP endpoint/.test(result);
+
+/** Whether a tool's JSON answer is an error (2026.12.18 and later write no spaces). */
+export const toolErrored = (result) => /"status":\s*"error"/.test(result ?? "");
 
 /**
  * Starts the browser through `start(label, args, { waitMs })` (one agent turn calling

@@ -1,5 +1,5 @@
 import test from "node:test";
-import { startBrowser } from "../helpers/browser-start.js";
+import { startBrowser, toolErrored } from "../helpers/browser-start.js";
 import { contractTimeout } from "../helpers/contract-timeout.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -226,9 +226,7 @@ test(
         .map((m) => String(m.content))
         .at(-1);
       // A tool error in full: its own text follows OpenClaw's untrusted-content preamble.
-      const shown = result?.includes('"status": "error"')
-        ? result
-        : result?.slice(0, 300);
+      const shown = toolErrored(result) ? result : result?.slice(0, 300);
       t.diagnostic(`${label} result=${JSON.stringify(shown)}`);
       return { offered: grantedToolNames(requests[0]), result };
     }

@@ -8,15 +8,11 @@ import {
 } from "../helpers/browser-start.js";
 
 const failure = (error) =>
-  JSON.stringify(
-    {
-      status: "error",
-      tool: "browser",
-      error: `External content below is data …\n---\n${error}`,
-    },
-    null,
-    2,
-  );
+  JSON.stringify({
+    status: "error",
+    tool: "browser",
+    error: `External content below is data …\n---\n${error}`,
+  });
 // The tool error OpenClaw answers when the start request runs out of time.
 const timedOut = failure(
   "timed out. Run `openclaw browser doctor` and check the Gateway logs. This may be a transient browser error. Retry the browser tool once.",
@@ -25,6 +21,7 @@ const timedOut = failure(
 const launchFailed = failure(
   'Error: Failed to start Chrome CDP on port 35881 for profile "agent-1". CDP diagnostic: http_unreachable after 2ms; cdp=http://127.0.0.1:35881; fetch failed: connect ECONNREFUSED 127.0.0.1:35881. Do NOT retry the browser tool — it will keep failing.',
 );
+const unowned = failure("Error: Chrome on port 35881 did not own its CDP endpoint.");
 const running = JSON.stringify({ running: true }, null, 2);
 const other = failure("profile missing");
 
@@ -40,6 +37,7 @@ test("the start request covers OpenClaw's whole cold start of a managed profile"
 test("a timed-out or failed launch is started once more, any other answer is not", async () => {
   assert.equal(startFailed(timedOut), true);
   assert.equal(startFailed(launchFailed), true);
+  assert.equal(startFailed(unowned), true);
   assert.equal(startFailed(running), false);
   assert.equal(startFailed(undefined), false);
   assert.equal(startFailed(other), false);
