@@ -50,7 +50,7 @@ and agents that work as a team.
   drag and drop, and keep views saved on the host ([views](docs/views.md),
   [screenshot](docs/screenshots/split-view-desktop.png)).
 - **Pipelines with review:** reusable profiles, isolated Git worktrees, parallel
-  reviewers whose verdicts are joined, bounded review loops, checks, a risk gate for sensitive paths, a token budget per run, a run queue per project with a concurrency limit and human approval,
+  reviewers whose verdicts are joined, bounded review loops, checks, a risk gate for sensitive paths, a token budget per run, a run queue per project with a concurrency limit, schedules that start a pipeline at a time of day, and human approval,
   line comments on a run's changes that go back with the gate's feedback, and a
   finished run sent back to a chosen stage with them,
   plus a built-in software factory from spec to pull request
