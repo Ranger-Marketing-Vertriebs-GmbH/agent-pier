@@ -6,7 +6,7 @@ import { serverMessages } from "../../lib/i18n/de.js";
 import { problem } from "../../lib/storage.js";
 import { providerId } from "../chat/history-files.js";
 import { readJson, writeJsonAtomic } from "../../../vendor/agentbus/core/fsx.js";
-import { pidStart } from "../../../vendor/agentbus/core/proc.js";
+import { parentPid, pidStart, psField } from "../../../vendor/agentbus/core/proc.js";
 import { findRuntimePid } from "../../../vendor/agentbus/hooks/register.js";
 import { pushNative } from "../requests/native-push.js";
 import { isLaunchFile } from "./session-own-folder.js";
@@ -25,6 +25,28 @@ export function receiptPath(file) {
   )
     throw problem(serverMessages.sessions.invalidNativeBinding);
   return file.replace(/\.launch\.json$/, ".receipt.json");
+}
+// A shell that runs one command, as a CLI starts its hooks: `/bin/sh -c "<command>"`.
+const commandShell =
+  /^(?:\S*\/)?(?:sh|dash|ash|bash|zsh|ksh|fish)(?:\s+-[\w-]+)*?\s+-\w*c(?:\s|$)/;
+/**
+ * The CLI above the hook `pid` when no ancestor has the CLI's name (a renamed binary,
+ * a wrapper): the nearest one that is no shell started for a command. bash, which is
+ * `/bin/sh` on macOS, is replaced by the hook it starts; dash, which is it on Debian
+ * and Ubuntu, may stay above the hook and ends with it, so a receipt naming it would
+ * read as another process at the next message.
+ */
+export function hookOwner(
+  pid,
+  { parent = parentPid, argsOf = (id) => psField(id, "args") } = {},
+) {
+  const first = parent(pid);
+  let owner = first;
+  for (let depth = 0; depth < 8 && owner > 1; depth++) {
+    if (!commandShell.test(argsOf(owner) ?? "")) return owner;
+    owner = parent(owner);
+  }
+  return first;
 }
 /**
  * Writes the launch's receipt: this native conversation runs in the CLI process
@@ -59,7 +81,7 @@ export function recordNativeSession(
     try {
       pid = findRuntimePid(launch.tool);
     } catch {
-      pid = process.ppid;
+      pid = hookOwner(process.pid) ?? process.ppid;
     }
   }
   const started = ps(pid);
