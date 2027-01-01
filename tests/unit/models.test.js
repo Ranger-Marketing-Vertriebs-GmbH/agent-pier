@@ -185,6 +185,166 @@ test("the chat lists and chooses a Codex model the native list hides", async () 
   const stuck = await models.open("one");
   assert.equal(stuck.picker.options.length, 8);
 });
+const twelveModels = [
+  "GPT-6.3 Astra",
+  "GPT-6.2 Sol",
+  "GPT-6.2 Astra",
+  "GPT-6.1 Terra",
+  "GPT-6.1 Sol",
+  "GPT-6 Astra",
+  "GPT-6 Sol",
+  "GPT-6 Luna",
+  "GPT-5.6 Sol",
+  "GPT-5.6 Terra",
+  "GPT-5.6 Luna",
+  "GPT-5.5",
+];
+const withoutStyles = (raw) => raw.replace(/\x1b\[[0-9;]*m/g, "");
+test("Codex's model rows without a number count on from the ninth", async () => {
+  for (const [name, first, selected, current, below] of [
+    ["top", 0, 0, "GPT-6.3 Astra", true],
+    ["9", 1, 8, null, true],
+    ["10", 2, 9, null, true],
+    ["11", 3, 10, null, true],
+    ["12", 4, 11, null, false],
+    ["7", 4, 6, null, false],
+    ["current", 2, 9, "GPT-5.6 Terra", true],
+    ["narrow", 3, 10, null, true],
+  ]) {
+    const raw = await fixture(`codex-0180-models12-${name}.ansi`);
+    const menu = parseModelPicker("codex", raw);
+    const shown = twelveModels.slice(first, first + 8);
+    assert.deepEqual(
+      menu?.options.map((o) => [o.id, o.label]),
+      shown.map((label, i) => [String(first + i), label]),
+      name,
+    );
+    assert.equal(menu.selected, String(selected), name);
+    assert.equal(menu.currentModel, current, name);
+    assert.deepEqual(menu.window, { above: first > 0, below }, name);
+    assert.equal(currentModel("codex", raw), null, name);
+    assert.equal(modelPromptReady("codex", raw), false, name);
+  }
+  const levels = await fixture("codex-0180-models12-effort.ansi");
+  const effort = parseModelPicker("codex", levels);
+  assert.equal(effort.title, "Select Reasoning Level for GPT-5.6 Terra");
+  assert.equal(effort.options.length, 5);
+  // Where no row has a number, nothing tells which rows these are.
+  const lost = await fixture("codex-0180-models22-18.ansi");
+  assert.equal(parseModelPicker("codex", lost), null);
+});
+test("other indented text is no row of a Codex model list", async () => {
+  const raw = withoutStyles(await fixture("codex-0180-models12-7.ansi"));
+  const labels = (text) => parseModelPicker("codex", text)?.options.map((o) => o.label);
+  const blank = /^ {6}GPT-5\.6 Terra.*\n/m;
+  assert.match(raw, blank);
+  assert.deepEqual(labels(raw), twelveModels.slice(4));
+  // At another column, after a gap, or below a row before the ninth.
+  for (const text of ["    a note\n", "       a note\n", "\n      a note\n"])
+    assert.deepEqual(
+      labels(raw.replace(/^ {6}GPT-5.*\n/gm, "").replace(/^( {2}9\..*\n)/m, `$1${text}`)),
+      twelveModels.slice(4, 9),
+      JSON.stringify(text),
+    );
+  assert.deepEqual(
+    labels(raw.replace(/^( {2}8\..*\n)/m, "$1      a note\n")),
+    twelveModels.slice(4),
+  );
+  // A list quoted above the composer is no picker.
+  assert.equal(labels(`${raw.trimEnd()}\n› Ask Codex\n  GPT-6 Luna low · ~`), undefined);
+});
+/** Codex's `/model` screen for `names`, the row `selected` in a part from `first` on. */
+function codexList(names, { selected, first }) {
+  const width = Math.max(...names.map((name) => name.length)) + 2;
+  const rows = names.slice(first, first + 8).map((name, i) => {
+    const row = first + i;
+    const number = row < 9 ? `${row + 1}. ` : "    ";
+    return `${row === selected ? "›" : " "} ${number}${name.padEnd(width)}Model ${row}`;
+  });
+  const below = first + 8 < names.length;
+  return [
+    "  Select Model and Effort",
+    "",
+    ...(first ? ["↑"] : []),
+    ...rows,
+    ...(below ? ["↓"] : []),
+    "",
+    "  enter select · esc back",
+  ].join("\n");
+}
+/** A Codex that opens, moves through and leaves the list of `names`. */
+async function listingCodex(names) {
+  const idle = JSON.parse(await fixture("../tui-input/codex-0180-ultra.json")).idle.raw;
+  const effort = await fixture("codex-0180-models12-effort.ansi");
+  const fake = fakeManager("codex", idle);
+  const at = { selected: 0, first: 0 };
+  fake.state.onKeys = (keys) => {
+    if (keys[0] === "Enter" && fake.state.screen !== idle) {
+      fake.state.screen = effort;
+      return;
+    }
+    for (const key of keys) {
+      if (key === "Enter") continue;
+      at.selected += key === "Down" ? 1 : -1;
+      at.first = Math.min(Math.max(at.first, at.selected - 7), at.selected);
+    }
+    fake.state.screen = codexList(names, at);
+  };
+  return { ...fake, at, models: new ModelController({ sessions: fake.sessions }) };
+}
+test("the chat lists and chooses Codex models from the tenth row on", async () => {
+  // The list drawn here is the captured one.
+  const rows = (raw) =>
+    withoutStyles(raw)
+      .split("\n")
+      .filter((line) => /^[› ] (?:\d\. | {4})\S/.test(line))
+      .map((line) => line.slice(0, 20).trimEnd());
+  for (const [name, at] of [
+    ["10", { selected: 9, first: 2 }],
+    ["12", { selected: 11, first: 4 }],
+    ["7", { selected: 6, first: 4 }],
+  ]) {
+    const captured = rows(await fixture(`codex-0180-models12-${name}.ansi`));
+    assert.equal(captured.length, 8);
+    assert.deepEqual(rows(codexList(twelveModels, at)), captured, name);
+  }
+
+  const { models, calls, at } = await listingCodex(twelveModels);
+  const opened = await models.open("one");
+  assert.deepEqual(
+    opened.picker.options.map((o) => o.label),
+    twelveModels,
+  );
+  assert.equal(opened.picker.selected, "0");
+  assert.equal(at.selected, 0);
+  calls.length = 0;
+  const chosen = await models.select("one", {
+    token: opened.picker.token,
+    optionId: "10",
+  });
+  assert.deepEqual(calls, [Array(10).fill("Down"), ["Enter"]]);
+  assert.equal(at.selected, 10);
+  assert.equal(chosen.picker.kind, "effort");
+});
+test("a longer Codex list is offered up to the last part that shows where it lies", async () => {
+  const names = Array.from({ length: 22 }, (_, i) => `Fixture ${i + 1}`);
+  const last = parseModelPicker("codex", await fixture("codex-0180-models22-16.ansi"));
+  assert.deepEqual(
+    last.options.map((o) => o.label),
+    names.slice(8, 16),
+  );
+  assert.deepEqual(last.window, { above: true, below: true, last: true });
+
+  const { models, at } = await listingCodex(names);
+  const opened = await models.open("one");
+  assert.deepEqual(
+    opened.picker.options.map((o) => o.label),
+    names.slice(0, 16),
+  );
+  assert.equal(at.selected, 0);
+  await models.select("one", { token: opened.picker.token, optionId: "15" });
+  assert.equal(at.selected, 15);
+});
 test("Codex 0.180.0 lists Persistent among GPT-6.3 Astra's reasoning levels", async () => {
   const select = parseModelPicker("codex", await fixture("codex-0180-model-select.ansi"));
   assert.equal(select?.kind, "model");

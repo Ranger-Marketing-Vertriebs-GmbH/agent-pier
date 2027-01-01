@@ -214,8 +214,9 @@ export class ModelController {
   }
   /**
    * Walks a list the CLI shows a part of to both ends, so the chat lists every row,
-   * and back to the row that was selected. A step the screen does not confirm stops
-   * with the screen as it is.
+   * and back to the row that was selected. The way down ends where the CLI would no
+   * longer show which rows it lists (`window.last`: Codex's 16th). A step the screen
+   * does not confirm stops with the screen as it is.
    */
   async reveal(id, tx, raw) {
     const tool = tx.session.tool;
@@ -242,7 +243,11 @@ export class ModelController {
       ["below", 1],
       ["above", -1],
     ])
-      for (let rounds = 0; menu.window?.[edge] && rounds < 20; rounds++)
+      for (
+        let rounds = 0;
+        menu.window?.[edge] && !(step > 0 && menu.window.last) && rounds < 20;
+        rounds++
+      )
         if (!(await move(position(menu.options.at(step > 0 ? -1 : 0)) + step)))
           return screen;
     await move(position(origin));

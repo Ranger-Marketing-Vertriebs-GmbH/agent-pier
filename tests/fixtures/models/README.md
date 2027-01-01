@@ -62,3 +62,17 @@ turns the composer prompt into a purple `»`
 `tests/fixtures/tui-input/codex-0180-max.json` and `codex-0180-persistent.json` hold the
 composer of a Codex started with `model_reasoning_effort="max"` or `"persistent"`, empty
 and with a draft.
+
+`codex-0180-models12-*.ansi`, `-models22-*.ansi` and `-composer-fast.ansi` are Codex
+0.180.0 screens taken on 2027-01-01 like the first `codex-0180-*` ones (disposable
+`HOME` and `CODEX_HOME`, a custom provider at an unreachable loopback address; Codex's
+warning about the temporary `CODEX_HOME` was removed). Without a login `/model` lists
+the twelve models of the built-in catalog. Only rows 1 to 9 show a number; the others
+have blanks there, selected or not. `-models12-top.ansi`, `-7`, `-9`, `-10`, `-11` and
+`-12` have that row selected, `-7` after moving up from the end; `-current.ansi` opens
+on GPT-5.6 Terra, the current model in row 10; `-narrow.ansi` is 36 columns wide, where
+Codex leaves out the descriptions; `-effort.ansi` has the levels of GPT-5.6 Terra after
+Enter on row 10. `-models22-16.ansi` and `-models22-18.ansi` come from a catalog of 22
+invented models: the 16th row selected, with the ninth as the only numbered one, and
+the 18th, where no row has a number. `-composer-fast.ansi`: the composer after GPT-6
+Luna was chosen, whose footer adds "fast" for the fast service tier.

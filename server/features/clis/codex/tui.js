@@ -151,12 +151,17 @@ function parsePicker(raw) {
   // The native dialog footer must be the last content on screen. A model menu
   // quoted in an assistant response still has the real composer below it.
   if (!pickerFooter(lines, start)) return null;
-  const { options, selected, current, numbers } = numberedOptions(lines, start, kind);
+  const { options, selected, current, numbers } = numberedOptions(lines, start, kind, {
+    numbersEnd: true,
+  });
   // Codex shows eight rows of a longer list (nine models with a ChatGPT login in
   // 0.180.0), with an ↑ or ↓ row where it hides some. Its row numbers count the whole
   // list, so there they are the options' ids and `window` says where rows are hidden.
+  // Only the rows 1 to 9 show a number; `last` marks a part that must not move down,
+  // as the ninth is its first row and no other tells where the part lies.
   const marked = (glyph) => lines.slice(start + 1).some((line) => line.text === glyph);
   const window = { above: marked("↑"), below: marked("↓") };
+  if (numbers[0] === 9) window.last = true;
   const scrolls = window.above || window.below;
   const id = (index) => String(numbers[index] - 1);
   const menu = pickerMenu(raw, {
