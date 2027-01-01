@@ -137,7 +137,8 @@ The Shell lifecycle test launches a local shell with the fixture's empty home. I
 The opt-in tests below that start an installed Claude Code, Codex or OpenCode run by hand
 with the switches shown. The [CLI canary](#cli-canary) runs those listed in
 `scripts/cli-canary/targets.mjs` daily against the newest releases. A test that needs a
-signed-in account, such as the one for plan limits, is not among them.
+signed-in account, such as the one for plan limits, is not among them; the
+[login check](#login-check) uses one on a person's own computer.
 
 The installed Codex reload compatibility test is opt-in:
 
@@ -802,7 +803,45 @@ node scripts/cli-canary/check.mjs --cli codex --version 0.180.0 --out test-resul
 
 Its exit code is 0 when the release passed, 1 for a finding and 2 when the check could not run.
 
-The canary has no login, so it does not see screens that need one, such as usage limit notices and the model list of a subscription. A text found in the binary is no proof that the CLI still draws it in the same place. GitHub stops schedules after 60 days without activity in the repository.
+The canary has no login, so it does not see screens that need one, such as usage limit notices and the model list of a subscription; the [login check](#login-check) covers a part of these. A text found in the binary is no proof that the CLI still draws it in the same place. GitHub stops schedules after 60 days without activity in the repository.
+
+### Login check
+
+What a release does with a real subscription is checked on a person's own computer, macOS or Linux, by `scripts/cli-canary/login-check.mjs`, for Claude Code and Codex. No workflow runs it: tokens of a subscription never go to CI. It uses a login made for it alone.
+
+Sign in once per CLI, in your own terminal. The CLI's own sign-in opens the browser; pick the account the check may use:
+
+```sh
+node scripts/cli-canary/login-check.mjs --login claude
+node scripts/cli-canary/login-check.mjs --login codex
+```
+
+Then check npm's latest release, or an exact one:
+
+```sh
+node scripts/cli-canary/login-check.mjs --cli claude
+node scripts/cli-canary/login-check.mjs --cli codex --version 0.180.0
+```
+
+A run installs the release into a throwaway folder, starts a temporary AgentPier from the checkout with its own data, port and tmux server, and asks it over HTTP like the browser: the sign-in status, the plan limits, a session start, the model list, an answer in the chat, and whether the reloaded session still knows the first message. It sends two short messages, four at most when checks are repeated, and ends after 15 minutes. Claude Code runs on Haiku, Codex on a mini, nano or Luna model when its list has one, at low effort. Claude Code makes a few small requests of its own beside each message.
+
+| Exit code | Meaning                                                                                                                                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | Every check passed. One that failed first and passed when repeated is marked flaky.                                                                                                                                                               |
+| 1         | A finding: a check failed twice.                                                                                                                                                                                                                  |
+| 2         | The check could not run, with the reason in one sentence: not signed in, login expired or without a plan, plan limit reached, no network, a fault of the provider, another run in progress, a release that cannot be installed, time up, stopped. |
+
+Errors of a CLI are sorted by their wording (`login-verdict.mjs`). One in new words counts as a finding, so read the log before you trust a finding. Plan limits that the provider refuses to give twice in a row are a finding too, although the release may be fine.
+
+`--if-new` returns 0 at once when this version already passed with the same commit of the checkout. A checkout with changes or untracked files has no such commit: nothing is remembered for it or skipped.
+
+**What it keeps.** Everything lies in `~/.agentpier-login-check` (mode 0700; another place with `--folder` or `AGENTPIER_LOGIN_CHECK_DIR`): per CLI the login, the last result, the last raw log and the last version that passed. Result and terminal output name only checks, versions and the reasons above. **The log (`claude.log`, `codex.log`, mode 0600) holds the chat and the screen and may hold private data, such as the account's e-mail address: do not attach it to an issue.** To sign out, delete the folder; the provider's account settings end the login itself.
+
+**How the login stays apart.** The CLI runs with its config folder inside that folder, and the login is a file there: `.credentials.json` for Claude Code, `auth.json` for Codex. On macOS Claude Code would use the keychain. The check puts a `security` stand-in first in its `PATH` that holds nothing and takes nothing, and Claude Code then keeps the login in the file. Codex is told to use the file by its credential store settings. The environment is built from scratch with a throwaway `HOME`: of the caller's variables only the proxy and certificate ones are passed on, and for the sign-in those of a Linux desktop. So API keys, `~/.claude`, `~/.codex`, AgentPier's accounts and existing keychain items are never used.
+
+A run that is stopped cleans up. One that was killed is cleaned up by the next run of the same CLI; the login survives both, since the CLI renews it in place.
+
+`tests/unit/cli-login-check.test.js` and `tests/integration/cli-login-check.test.js` test the check with a stand-in Claude Code and no login.
 
 ### Affected-test selection
 

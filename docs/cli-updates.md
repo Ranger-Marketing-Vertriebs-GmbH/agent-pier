@@ -83,6 +83,14 @@ An issue with the label `cli-canary` says that the newest release of a CLI fails
 
 After the merge, leave the issue open: the next daily run closes it when both systems pass. If you close it earlier and the release still fails, that run opens a new one.
 
+### Check a release with a real login
+
+The canary is signed out. Before you raise a minimum version, or when a release changes something only a subscription shows, run the [login check](testing.md#login-check) for Claude Code or Codex on your own computer:
+
+1. Sign in once, with a login made only for this check: `node scripts/cli-canary/login-check.mjs --login <claude|codex>`.
+2. Check the release: `node scripts/cli-canary/login-check.mjs --cli <claude|codex> [--version <x.y.z>]`. It sends two short messages, at most four, on that plan.
+3. Exit code 2 says nothing about the release; do what the printed sentence says and run it again. Exit code 1 is a finding: read the log it names, which may hold private data, reproduce the fault in AgentPier and adapt it as above.
+
 <a id="opencode-2"></a>
 
 ### Moving from OpenCode 1

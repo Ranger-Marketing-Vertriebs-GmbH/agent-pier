@@ -454,7 +454,8 @@ member is used.
    allowed skips in `scripts/cli-canary/targets.mjs`, the texts its parsers wait for in
    `tests/canary/terminal-texts.js`, and the `cli` options and `paths` in
    `.github/workflows/cli-canary.yml`. `tests/unit/cli-canary-*.test.js` fail for a CLI
-   of `CODING_CLI_IDS` that is missing there.
+   of `CODING_CLI_IDS` that is missing there. The [login check](testing.md#login-check)
+   covers Claude Code and Codex only.
 
 ## Guard tests
 
