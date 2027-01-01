@@ -29,6 +29,8 @@ test("the routines sub-port sends the Gateway requests callers sent before the p
   await routines.add({ routine });
   await routines.update({ id: "j1", patch: { enabled: false } });
   await routines.remove({ id: "j1" });
+  // Bound to a session it never runs in first, so OpenClaw ends none of its commands.
+  await routines.remove({ id: "j2", keepCommands: true });
   await routines.run({ id: "j1", force: true });
   await routines.run({ id: "j1" });
   await routines.runs({ id: "j1", limit: 20 });
@@ -40,6 +42,8 @@ test("the routines sub-port sends the Gateway requests callers sent before the p
     ["cron.add", job],
     ["cron.update", { id: "j1", patch: { enabled: false } }],
     ["cron.remove", { id: "j1" }],
+    ["cron.update", { id: "j2", patch: { sessionTarget: "session:agentpier-removed" } }],
+    ["cron.remove", { id: "j2" }],
     ["cron.run", { id: "j1", mode: "force" }],
     ["cron.run", { id: "j1" }],
     ["cron.runs", { id: "j1", limit: 20 }],
