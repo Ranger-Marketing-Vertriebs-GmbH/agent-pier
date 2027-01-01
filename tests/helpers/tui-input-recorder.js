@@ -20,8 +20,9 @@ const state = {
 const style = ${JSON.stringify(options.emptyStyle || "cursor")};
 const ignoreEnter = ${JSON.stringify(Boolean(options.ignoreEnter))};
 const ignoreEditing = ${JSON.stringify(Boolean(options.ignoreEditing))};
-// \`startupDelayMs\`: a CLI still starting shows no prompt and drops typed input.
-let loading = ${JSON.stringify(Boolean(options.startupDelayMs))};
+// \`starting\`: a CLI still starting shows no prompt and drops typed input, until the
+// test calls the recorder's \`finishStartup\`.
+let loading = ${JSON.stringify(Boolean(options.starting))};
 function render() {
   if (loading) {
     process.stdout.write("\\x1b[2J\\x1b[1;1HStarting…");
@@ -100,11 +101,14 @@ function key(input) {
   }
 }
 render();
-if (loading)
-  setTimeout(() => {
+if (loading) {
+  const starting = setInterval(() => {
+    if (!fs.existsSync(${JSON.stringify(options.started || "")})) return;
+    clearInterval(starting);
     loading = false;
     render();
-  }, ${Number(options.startupDelayMs) || 0});
+  }, 20);
+}
 process.stdout.on("resize", render);
 process.stdin.on("data", (data) => {
   key(data.toString());
@@ -123,6 +127,8 @@ export async function createTuiInputRecorder(
   const capture = path.join(directory, "bytes");
   const timing = path.join(directory, "timing.jsonl");
   const ready = path.join(directory, "ready");
+  const started = path.join(directory, "started");
+  const composer = claude || native;
   await fs.writeFile(capture, "");
   await fs.writeFile(timing, "");
   await fs.writeFile(
@@ -137,7 +143,7 @@ process.stdin.on("data", data => {
   offset += data.length;
 });
 process.stdout.write("\\x1b[?2004h" + ${JSON.stringify(screen)});
-${claude || native ? claudeComposer(claude || native) : ""}
+${composer ? claudeComposer({ ...composer, started }) : ""}
 fs.writeFileSync(${JSON.stringify(ready)}, "ready");
 `,
   );
@@ -170,6 +176,7 @@ fs.writeFileSync(${JSON.stringify(ready)}, "ready");
           `(${JSON.stringify(text)}); received ${received.slice(-2000)}`,
       );
     },
+    finishStartup: () => fs.writeFile(started, ""),
     readBytes: () => fs.readFile(capture),
     async receivedAt() {
       const contents = await fs.readFile(timing, "utf8");
