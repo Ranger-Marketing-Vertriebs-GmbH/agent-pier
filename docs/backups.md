@@ -57,7 +57,10 @@ Always, as public (unencrypted) members:
   with a restored start record, which stay skipped, and drops the pickups of queue
   items, since the queue is not archived, so the first pass queues those open tickets
   again; see
-  [Label rules](ticket-sources.md#label-rules)),
+  [Label rules](ticket-sources.md#label-rules)), pipeline schedules
+  (`pipeline-schedules.json`; a restore moves them to the mapped project, forgets their
+  last run and counts from the restored instance's first start, so no time missed before
+  starts anything; see [Schedules](pipelines.md#schedules)),
   preferences, the project groups of the
   projects page (`project-groups.json`; a restore with a project mapping moves their
   folder paths along), pipeline definitions and the settings of `config.json`
