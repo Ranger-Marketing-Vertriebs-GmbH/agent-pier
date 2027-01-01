@@ -1,5 +1,6 @@
 import { test, expect } from "../helpers/browser-test.js";
 import { baseURL } from "../helpers/browser.js";
+import { clampedText } from "../helpers/clamped-text.js";
 import { chatAssistant, chatFixture } from "../helpers/assistant-chat-fixture.js";
 
 // Teams with a long objective and a long member assignment must stay inside their
@@ -206,10 +207,9 @@ for (const language of ["de", "en"])
       const clamped = [note.locator("span"), review.locator(".assistant-team-clamp")];
       if (size === "phone")
         for (const text of clamped)
-          expect(
-            await text.evaluate((e) => e.scrollHeight > e.clientHeight),
-            "the long objective is clamped",
-          ).toBe(true);
+          expect((await clampedText(text)).cut, "the long objective is clamped").toBe(
+            true,
+          );
       await expect(note).toHaveAttribute("title", new RegExp(objective.slice(0, 40)));
     });
   }

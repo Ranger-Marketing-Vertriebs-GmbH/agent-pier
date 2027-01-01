@@ -1,5 +1,6 @@
 import { openExtensions } from "../helpers/navigation.js";
 import { test, expect } from "../helpers/browser-test.js";
+import { clampedText } from "../helpers/clamped-text.js";
 import { recordApiRequests } from "../helpers/visibility.js";
 import { baseURL as base } from "../helpers/browser.js";
 import {
@@ -284,13 +285,9 @@ test("installed plugin pagination searches every page and clamps after a smaller
   await page.getByRole("button", { name: "Neu laden", exact: true }).click();
   await expect(page.locator(".extension-list .plugin-row")).toHaveCount(20);
   const long = extensionRow(page, "Installed 0");
-  const clamp = await long.locator(".skill-row-description").evaluate((node) => ({
-    lines: Math.round(
-      node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight),
-    ),
-    cut: node.scrollHeight > node.clientHeight,
-  }));
-  expect(clamp).toEqual({ lines: 2, cut: true });
+  const clamp = await clampedText(long.locator(".skill-row-description"));
+  expect(Math.round(clamp.height / clamp.lineHeight)).toBe(2);
+  expect(clamp.cut).toBe(true);
   await expect(long).toContainText("market · 1.0.0");
   await page.getByRole("button", { name: "Installierte Plugins: Nächste Seite" }).click();
   await expect(extensionRow(page, "Installed 20")).toBeVisible();
