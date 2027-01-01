@@ -13,7 +13,11 @@ cp.spawn = (...args) => {
     const emit = child.emit;
     child.emit = function (event, message, ...rest) {
       if (event === "message" && message?.type === "ready") {
-        fs.writeFileSync(process.env.HOLD_MARKER, String(child.pid));
+        // Renamed into place: a reader that finds the marker finds the whole PID. An empty
+        // one reads as 0, and signal 0 to PID 0 finds the test's own group alive forever.
+        const marker = process.env.HOLD_MARKER;
+        fs.writeFileSync(`${marker}.tmp`, String(child.pid));
+        fs.renameSync(`${marker}.tmp`, marker);
         return true; // held: the launcher stays in its start phase
       }
       return emit.call(this, event, message, ...rest);
