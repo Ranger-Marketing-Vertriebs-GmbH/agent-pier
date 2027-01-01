@@ -246,11 +246,13 @@ test("launch rejects invalid grants, shell/login/pipeline access and cleans up a
 
 test("session lifecycle persists only safe grant metadata and stop revokes access", async (t) => {
   const f = await applicationFixture(t);
-  f.application.accounts.command = () => ({
-    command: process.execPath,
-    args: ["-e", "setInterval(() => {}, 1000)", "--"],
-    env: {},
+  // A program of its own: Node itself would take the launch's `-c` for its own option
+  // and exit, and access ends with the session.
+  const cli = path.join(f.dataDir, "waiting-cli");
+  await fs.writeFile(cli, `#!${process.execPath}\nsetInterval(() => {}, 1000);\n`, {
+    mode: 0o700,
   });
+  f.application.accounts.command = () => ({ command: cli, args: [], env: {} });
   const response = await f.request("/api/sessions", {
     method: "POST",
     body: {

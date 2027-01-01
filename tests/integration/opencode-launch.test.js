@@ -32,6 +32,8 @@ const alive = (pid) => {
     return false;
   }
 };
+// A killed process stays visible until the system has collected it.
+const gone = (pid) => until(() => !alive(pid), `the end of process ${pid}`);
 async function until(check, what) {
   for (const end = Date.now() + settleMs; Date.now() < end;) {
     const value = check();
@@ -273,7 +275,7 @@ test(
     const [code] = await run.closed;
     assert.equal(code, 0, run.output);
     assert.equal(f.has("serve.term"), true, "the server got SIGTERM");
-    assert.equal(alive(server.pid), false);
+    await gone(server.pid);
     await until(() => !f.state(), "the end of the report");
     assert.deepEqual(
       fs.readdirSync(f.dir).filter((name) => name.includes("opencode-server")),
@@ -310,7 +312,7 @@ test("a server that never answers ends the launch with 127", caseTimeout, async 
   assert.equal(f.attempts().length, 1, "only a taken port is tried again");
   assert.equal(f.recorded("tui"), null, "no terminal UI without a server");
   assert.deepEqual(f.reported, []);
-  assert.equal(alive(f.recorded("serve").pid), false);
+  await gone(f.recorded("serve").pid);
 });
 
 test(
@@ -541,7 +543,7 @@ test("a stop during the start opens no terminal UI", caseTimeout, async (t) => {
   assert.notEqual(code, 0);
   assert.equal(run.output, "");
   assert.equal(f.recorded("tui"), null);
-  assert.equal(alive(pid), false);
+  await gone(pid);
 });
 
 for (const signal of ["SIGHUP", "SIGTERM"])
@@ -561,8 +563,8 @@ for (const signal of ["SIGHUP", "SIGTERM"])
       assert.ok(Date.now() - started < 5000);
       assert.notEqual(code, 0);
       assert.equal(run.output, "");
-      assert.equal(alive(pid), false, "the server");
-      assert.equal(alive(parent), false, "the leader of its group");
+      await gone(pid);
+      await gone(parent);
       assert.equal(f.recorded("tui"), null);
       assert.deepEqual(f.reported, []);
     });
