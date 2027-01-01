@@ -278,3 +278,12 @@ test("rule-authors answers a code when GitHub refuses the list", async (t) => {
   assert.equal(read.status, 200);
   assert.deepEqual(read.body, { authors: [], code: "forbidden" });
 });
+
+test("rule-authors stops asking GitHub after 30 reads a minute", async (t) => {
+  const { call, rules } = await ruleApp(t, { assignees: ["monalisa"] });
+  const route = rules.replace(/rules$/, "rule-authors");
+  for (let n = 0; n < 30; n++) assert.equal((await call(route)).status, 200);
+  const refused = await call(route);
+  assert.equal(refused.status, 429);
+  assert.deepEqual(refused.body, { authors: [], code: "rateLimited" });
+});
