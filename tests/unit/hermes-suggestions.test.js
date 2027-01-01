@@ -21,6 +21,8 @@ async function session() {
   return {
     key,
     seen,
+    sessionless: (type, payload) =>
+      peer.send(event(type, undefined, payload, { seq: ++seq })),
     submit: (runId) =>
       sessions.send({ key, turn: { message: "Hi" }, idempotencyKey: runId }),
     start: (run, turnId) => send("message.start", { turn_id: turnId }, `ad-${run}`),
@@ -73,4 +75,16 @@ test("one that is early, late, for another turn or without a turn is dropped", a
   );
   // No dropped one reaches the listeners under another kind.
   assert.ok(!JSON.stringify(s.seen).includes("Show me the plan"));
+});
+
+test("a turn frame that names no session breaks nothing", async () => {
+  const s = await session();
+  await s.submit("r1");
+  s.sessionless("message.start", { turn_id: "t0" });
+  s.sessionless("message.complete", { status: "complete" });
+  s.start("r1", "t1");
+  s.complete("r1");
+  s.suggest("t1");
+  const [seen] = await s.suggestions();
+  assert.deepEqual(seen.suggestion, { runId: "r1", text: "Show me the plan" });
 });
