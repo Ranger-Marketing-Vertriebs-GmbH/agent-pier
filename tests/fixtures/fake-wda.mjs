@@ -39,7 +39,8 @@
 //
 // <state>/wda-log.jsonl gets one line per request: { udid, port, method, path, body }.
 // <state>/wda-behaviour.json { fail: { "<METHOD> <path>": { status, error } },
-// startMs, frameBytes, sourceMs } changes the answers (`sourceMs`: a slow tree).
+// startMs, frameBytes, sourceMs, slowStatus: { nth, ms } } changes the answers
+// (`sourceMs`: a slow tree; `slowStatus`: the process's nth /status takes `ms`).
 // An iPhone's runner, like the real one, handles one route at a time. The process ends by itself once its
 // simulator is no longer booted in the fake's devices.json, or the state folder is
 // gone, so a test never leaves one behind.
@@ -151,6 +152,7 @@ function body(request) {
 
 // One route at a time on an iPhone, as WDA's main thread serves them.
 let queue = Promise.resolve();
+let statusReads = 0;
 const server = http.createServer((request, response) => {
   if (!iphone) return handle(request, response);
   const turn = queue.then(() => handle(request, response));
@@ -172,7 +174,10 @@ async function handle(request, response) {
   if (session !== undefined && session !== sessionId)
     return answer(response, 404, { error: "invalid session id", message: session }, null);
   switch (route) {
-    case "GET /status":
+    case "GET /status": {
+      const slow = behaviour().slowStatus;
+      if (slow && ++statusReads === slow.nth)
+        await new Promise((resolve) => setTimeout(resolve, slow.ms));
       return answer(
         response,
         200,
@@ -198,6 +203,7 @@ async function handle(request, response) {
               os: { name: "iOS", version: "26.5" },
             },
       );
+    }
     case "GET /screenshot":
       return answer(response, 200, fakePng().toString("base64"));
     case "GET /wda/activeAppInfo":

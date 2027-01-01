@@ -207,8 +207,8 @@ export class Runner {
   }
 
   /** WDA's /status value (an iPhone's names the phone's Wi-Fi address: never sent on). */
-  status() {
-    return this.call("GET", "/status", undefined, { timeoutMs: STATUS_MS });
+  status({ timeoutMs = STATUS_MS } = {}) {
+    return this.call("GET", "/status", undefined, { timeoutMs });
   }
 
   /** Whether the screen is locked, as WDA sees it. */
