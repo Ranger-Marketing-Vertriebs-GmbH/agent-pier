@@ -2325,6 +2325,10 @@ own agents too. Each costs one more small model request after the turn
 ([details, and models without suggestions](hermes-runtime.md#suggested-next-message)).
 OpenClaw agents make none.
 
+![A suggested message below the empty message field](screenshots/agent-suggested-message-desktop.png)
+
+On a phone: [suggested message](screenshots/agent-suggested-message-phone.png).
+
 ## Messages while the agent works
 
 While the agent works on a message, **Stop** replaces the send button and is the only
