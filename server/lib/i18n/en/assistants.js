@@ -127,7 +127,7 @@ export const assistants = {
   dreamingMemoryConfirm:
     "Dreaming needs memory: these agents do not remember information yet. Confirm to switch it on for all of them.",
   dreamingMemoryRequired:
-    "While dreaming is on, a permanent agent that dreams keeps its memory. Switch dreaming off under Agents › Runtime to turn it off here.",
+    "While dreaming is on, every permanent agent keeps its memory. Switch dreaming off under Agents › Runtime to turn it off here.",
   dreamingAgentsBusy: "These agents are working right now. Try again when they are done.",
   heartbeatPrefix: "Check-in:",
   reminderChannelRequired:

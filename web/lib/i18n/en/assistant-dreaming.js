@@ -2,7 +2,7 @@ export const assistantDreamingCopy = {
   title: "Dreaming",
   enable: "Dream at night",
   description:
-    "Once a night every Hermes agent reviews its own conversations with its own model, consolidates MEMORY.md and USER.md, keeps pinned entries word for word and notes the night in its dream diary. OpenClaw agents stop dreaming with the update to OpenClaw 2026.12.26, which removed it; their notes and dream diaries stay. The last 7 versions are kept. A shared agent reviews all its users' chats into its shared memory, and its notes can quote them word for word. Temporary team members dream too.",
+    "Once a night every agent with memory reviews its own conversations since its last dream, with one call on its own model, and notes the night in its dream diary. An OpenClaw agent also reads its day notes and consolidates MEMORY.md; headings and everything it does not rewrite stay as they are. A Hermes agent consolidates MEMORY.md and USER.md and keeps pinned entries word for word. A night with nothing new makes no call. The last 7 versions are kept. A shared agent reviews all its users' chats into its shared memory, and its notes can quote them word for word. Temporary team members dream too.",
   hour: "Time",
   timeZone: (zone) => `Time in ${zone}.`,
   adoptZone: (zone) => `Use my time zone (${zone})`,
@@ -34,6 +34,10 @@ export const assistantDreamingCopy = {
       `Discarded: a pinned entry in ${file} would have been lost. Nothing was changed.`,
     tooLarge: (file) =>
       `Discarded: ${file} would have been over its limit. Nothing was changed.`,
+    tooMuchLost: (file) =>
+      `Discarded: too much of ${file} would have been lost in one night. Nothing was changed.`,
+    notText: (file) =>
+      `Not dreamed: ${file} is not plain UTF-8 text and could not be written back as it is. Nothing was changed.`,
     unreadable: "Discarded: the agent's answer could not be read. Nothing was changed.",
   },
   nightPostponed: (file) =>
@@ -42,4 +46,9 @@ export const assistantDreamingCopy = {
     "Not dreamed: the agent or its model was not available. The next night tries again.",
   nightCounts: (file, { added, merged, replaced, dropped }) =>
     `${file}: ${added} added, ${merged} merged, ${replaced} replaced, ${dropped} dropped`,
+  nightWithheld: (count) =>
+    count === 1
+      ? "1 change was left out because it looked like a password or key."
+      : `${count} changes were left out because they looked like a password or key.`,
+  diaryEarlier: "Earlier diary, written by OpenClaw:",
 };

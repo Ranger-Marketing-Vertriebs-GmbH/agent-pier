@@ -11,7 +11,9 @@ import { AssistantStore } from "../../server/features/assistants/assistant-store
 import { RequestLedger } from "../../server/features/assistants/request-ledger.js";
 import { AssistantConfig } from "../../server/features/assistants/assistant-config.js";
 import { NativeMemory } from "../../server/features/assistants/native-memory.js";
-import { openClawCompiler } from "../../server/features/assistants/runtimes/openclaw/openclaw-compiler.js";
+import { DreamingBackups } from "../../server/features/assistants/dreaming-backups.js";
+import { DreamingService } from "../../server/features/assistants/dreaming-service.js";
+import { DreamingSettings } from "../../server/features/assistants/dreaming-settings.js";
 import { provisionTeamPlugin } from "../../server/features/assistants/team-plugin-install.js";
 import { readJSON, writePrivate } from "../../server/lib/storage.js";
 import { assistantRoutineModel } from "../helpers/assistant-routine-model.js";
@@ -62,6 +64,10 @@ const doctorLeftovers = (paths) => [
 // An agent that dreamed: the notes memory-core's sweep leaves in its workspace (the
 // update keeps them) and its machine files (the candidate deletes them).
 const dreamingOn = { enabled: true, hour: 3, timeZone: "Europe/Berlin" };
+// 03:00 in Berlin of the day after tomorrow: no night this test runs in.
+const nightAfter = new Date(
+  Math.ceil(Date.now() / 86400000 + 1) * 86400000 + 2 * 3600000,
+);
 const dreamNotes = {
   "DREAMS.md": "# Dream Diary\n\nCROSS_VERSION_DREAM\n",
   "memory/dreaming/light/2026-12-30.md": "# Light Sleep\n\n- Orchids.\n",
@@ -95,6 +101,9 @@ for (const [variant, title] of Object.entries(variants))
       const store = new AssistantStore({ dataDir }),
         ledger = new RequestLedger(store.db);
       const model = await assistantRoutineModel();
+      // The owner's switch, on before the update as her install holds it.
+      const settings = new DreamingSettings({ dataDir });
+      settings.save(dreamingOn, settings.get().revision);
       let runtime;
       // Also when the test times out: node:test starts the next test while a
       // timed-out body still runs, and its Gateway would compete with the next one.
@@ -102,6 +111,7 @@ for (const [variant, title] of Object.entries(variants))
         try {
           await runtime?.close();
         } finally {
+          settings.close();
           store.close();
           await model.close();
           fs.rmSync(dataDir, { recursive: true, force: true });
@@ -141,9 +151,11 @@ for (const [variant, title] of Object.entries(variants))
         native: { token: "fixture-webhook" },
         hostMaxConcurrent: 4,
         profiles: store.listAssistants(),
-        // Dreaming was on before the update; only the rollback target still dreams.
-        dreaming: openClawCompiler.dreams(installed.version) ? dreamingOn : null,
+        // Only the rollback target still dreams itself.
+        dreaming: assistants.dreaming.compiled(installed.version),
       });
+      assistants.dreaming = new DreamingService({ settings, assistants });
+      const { agentDreams } = new DreamingBackups({ settings, assistants });
       phase(`start ${previous.version}`);
       await runtime.start();
       phase("apply the configuration");
@@ -181,6 +193,7 @@ for (const [variant, title] of Object.entries(variants))
         content: "CROSS_VERSION_NOTE_4729",
         ...(note.missing ? { expectedMissing: true } : { expectedHash: note.hash }),
       });
+      assert.deepEqual(agentDreams.due(nightAfter), [], "OpenClaw dreams for it");
       const workspace = path.join(runtime.paths.workspaces, a.id);
       for (const [name, text] of Object.entries({
         ...dreamNotes,
@@ -391,6 +404,30 @@ for (const [variant, title] of Object.entries(variants))
         callsBefore,
         "upgrade, rollback and restart must not replay model turns",
       );
+      // The switch needs nothing of the owner: OpenClaw's sweep is over, AgentPier's own
+      // dream takes the agent from the next night on. After a rollback OpenClaw has it.
+      assert.equal(settings.get().enabled, true);
+      assert.deepEqual(
+        agentDreams.due(nightAfter).map((agent) => agent.id),
+        rejectCandidate ? [] : [a.id],
+      );
+      if (variant === "upgrade") {
+        phase("dream");
+        const note = path.join(workspace, "memory", "2026-12-31.md");
+        fs.writeFileSync(note, "- The orchids moved.\n");
+        const evening = new Date(nightAfter.getTime() - 3600000);
+        fs.utimesSync(note, evening, evening);
+        model.reply = JSON.stringify({
+          "MEMORY.md": [{ text: "The orchids moved." }],
+          summary: "Added the move.",
+        });
+        const [entry] = await agentDreams.tick(nightAfter);
+        assert.equal(entry.outcome, "applied", JSON.stringify(entry));
+        assert.equal(
+          (await memory.read(a.id, "MEMORY.md")).content,
+          "CROSS_VERSION_NOTE_4729\n\nThe orchids moved.\n",
+        );
+      }
       if (variant === "authRefresh") {
         assert.ok(reloads.length >= 2, "the candidate and the restart reloaded");
         await Promise.all(reloads);

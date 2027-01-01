@@ -12,8 +12,7 @@ import {
   wiredRuntimes,
 } from "../../server/features/assistants/runtimes/runtime-wiring.js";
 import {
-  agentDreams,
-  dreamDiary,
+  dreamFormat,
   generatedImages,
   runtimeToolRoutes,
   serviceRuntimes,
@@ -332,20 +331,14 @@ test("Hermes's guard and browser upload refuse an agent of another or an unknown
 });
 
 test("the runtimes' parts of shared features are reached without naming one", async () => {
-  // Dreams: made with the store in the dreaming settings' database.
-  assert.equal(dreamDiary.listing(undefined, "a"), null);
-  assert.equal(dreamDiary.note(undefined, "a"), null);
-  const diary = { entries: [{ night: "2026-11-08" }], size: 10, modifiedAt: "x" };
-  const store = { diary: (id) => (id === "a" ? diary : null) };
-  assert.deepEqual(dreamDiary.listing(store, "a"), {
-    name: "DREAMS.md",
-    diary: true,
-    size: 10,
-    modifiedAt: "x",
-  });
-  assert.equal(dreamDiary.note(store, "a").readOnly, true);
-  assert.equal(dreamDiary.note(store, "b"), null);
-  assert.equal(typeof agentDreams, "function");
+  // Dreams: each runtime's own way with its memory files; an unknown one has none.
+  const formats = RUNTIME_IDS.map((runtime) => dreamFormat({ runtime }));
+  assert.equal(new Set(formats).size, RUNTIME_IDS.length);
+  for (const format of formats) {
+    assert.ok(format.files.includes("MEMORY.md"));
+    for (const part of ["size", "plan"]) assert.equal(typeof format[part], "function");
+  }
+  assert.equal(dreamFormat({ runtime: "unknown" }), null);
   // Generated images: a folder without a key, or another file, is left alone.
   const entry = { isFile: () => true, name: "report.txt" };
   assert.equal(

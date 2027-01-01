@@ -1,3 +1,11 @@
+import {
+  chatsInput,
+  clip,
+  dreamBudget,
+  dreamMessageLimit,
+  dreamSummaryLimit,
+  unfenced,
+} from "../../../dreams/dream-prompt.js";
 import { reviewEntries, reviewInput } from "../../../memory-review-prompt.js";
 import {
   entryDelimiter,
@@ -9,9 +17,7 @@ import {
 // The nightly dream (the memory consolidation of a Hermes agent): one call on the
 // agent's model with no chat history. The model answers with entry ids and new
 // texts; an entry it keeps is named by id, so a kept entry is never retyped.
-export const dreamBudget = 60000;
-export const dreamMessageLimit = 2000;
-export const dreamSummaryLimit = 600;
+export { dreamBudget, dreamMessageLimit, dreamSummaryLimit };
 
 const fileNames = Object.keys(memoryLimits);
 const target = (file) => Math.floor(memoryLimits[file] * 0.8);
@@ -45,45 +51,6 @@ export const hermesDreamInstructions = [
     "one sentence on what changed, in the language of the chats.",
 ].join("\n\n");
 
-const clip = (text, limit) => [...String(text ?? "")].slice(0, limit).join("");
-
-function chatsInput(chats) {
-  const dated = chats
-    .map((chat) => ({
-      channel: chat.channel,
-      person: chat.person ?? "person",
-      messages: [...(chat.messages ?? [])].sort((a, b) => a.at - b.at),
-    }))
-    .filter((chat) => chat.messages.length)
-    .sort((a, b) => a.messages[0].at - b.messages[0].at);
-  // The newest messages win when the chats exceed the budget, counted in code points
-  // as Hermes counts (dreamChats selects within it, so nothing it chose is cut here).
-  const all = dated.flatMap((chat, c) => chat.messages.map((m) => ({ c, m })));
-  all.sort((a, b) => b.m.at - a.m.at);
-  let used = 0;
-  const kept = new Set();
-  for (const item of all) {
-    const size = [...clip(item.m.text, dreamMessageLimit)].length;
-    if (used + size > dreamBudget) break;
-    used += size;
-    kept.add(item.m);
-  }
-  const blocks = [];
-  dated.forEach((chat, c) => {
-    const lines = chat.messages
-      .filter((m) => kept.has(m))
-      .map(
-        (m) =>
-          `${m.role === "agent" ? "agent" : chat.person}: ${clip(m.text, dreamMessageLimit)}`,
-      );
-    if (lines.length)
-      blocks.push(
-        `--- chat ${c + 1} (${chat.channel}, ${chat.person})\n${lines.join("\n")}`,
-      );
-  });
-  return blocks.join("\n\n");
-}
-
 /** The user message of the dream: both files with entry ids, then the chats. */
 export function dreamInput({ files, chats }) {
   const limits = fileNames
@@ -95,12 +62,6 @@ export function dreamInput({ files, chats }) {
   );
   return `Targets (80 % of the limit):\n${limits}\n\n${memory}\n\n=== Chats\n${chatsInput(chats ?? [])}`;
 }
-
-const unfenced = (text) => {
-  const trimmed = String(text ?? "").trim();
-  const fence = trimmed.match(/^```[a-z]*\s*\n([\s\S]*?)\n?```$/i);
-  return fence ? fence[1] : trimmed;
-};
 
 /**
  * The dream's answer as new files, per-file counts and a summary, or null when the

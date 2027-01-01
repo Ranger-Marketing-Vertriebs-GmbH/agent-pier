@@ -1,7 +1,8 @@
-// The Dream diary as the memory pages show it. A Hermes agent's diary comes as
-// structured entries, newest first (hermes-dream-store.js); each is written here in
-// the reader's language, and only the model's summary keeps its own. An OpenClaw
-// agent's DREAMS.md, like every other note, is shown as written.
+// The Dream diary as the memory pages show it. AgentPier's dreams leave structured
+// entries, newest first (dream-store.js); each is written here in the reader's language,
+// and only the model's summary keeps its own. What OpenClaw wrote into an agent's
+// DREAMS.md while it still dreamed itself follows below them as written, like every
+// other note.
 
 const fileNames = ["MEMORY.md", "USER.md"];
 
@@ -20,13 +21,19 @@ function entryText(entry, copy) {
   if (entry.outcome !== "applied") return lines.join("\n");
   for (const name of fileNames)
     if (entry.counts?.[name]) lines.push(copy.nightCounts(name, entry.counts[name]));
+  const withheld = fileNames.reduce(
+    (sum, name) => sum + (entry.counts?.[name]?.withheld ?? 0),
+    0,
+  );
+  if (withheld) lines.push(copy.nightWithheld(withheld));
   if (entry.summary) lines.push(String(entry.summary));
   return lines.join("\n");
 }
 
 /** The text the memory page shows for `file` (a read note), with `copy` the dreaming catalog. */
 export function diaryText(file, copy) {
-  if (Array.isArray(file?.entries))
-    return file.entries.map((entry) => entryText(entry, copy)).join("\n\n");
-  return file?.content ?? "";
+  const content = file?.content ?? "";
+  if (!Array.isArray(file?.entries)) return content;
+  const nights = file.entries.map((entry) => entryText(entry, copy));
+  return (content ? [...nights, copy.diaryEarlier, content] : nights).join("\n\n");
 }

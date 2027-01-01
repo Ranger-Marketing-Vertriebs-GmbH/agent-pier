@@ -191,7 +191,6 @@ export async function fixture(page, { account, session } = {}) {
           enabled: false,
           hour: 3,
           timeZone: "UTC",
-          hostDreams: false,
           withoutMemory: [],
         },
       });

@@ -76,27 +76,27 @@ test("switching on asks first and names the agents without memory", async (t) =>
   assert.deepEqual(dreamingPatches(f), []);
 });
 
-test("on an OpenClaw without dreaming the switch covers Hermes agents only", async (t) => {
+test("on an OpenClaw that no longer dreams the switch covers every agent, AgentPier dreams", async (t) => {
   const f = dreaming(t, ["A", "B", "C", "H"], runtimeManifest.version);
   const stored = f.store.getAssistant(f.h.id);
   f.store.db
     .prepare("UPDATE assistants SET body=? WHERE id=?")
     .run(JSON.stringify({ ...stored, runtime: "hermes" }), f.h.id);
-  const view = f.dreaming.get();
-  assert.equal(view.hostDreams, false);
   assert.deepEqual(
-    view.withoutMemory.map(({ name }) => name),
-    ["H"],
+    f.dreaming.get().withoutMemory.map(({ name }) => name),
+    ["B", "H"],
   );
   const saved = await f.dreaming.save({ ...night, confirmMemory: true }, 1);
   assert.equal(saved.enabled, true);
-  assert.equal(saved.pending, undefined, "there is nothing to apply");
+  assert.equal(saved.pending, undefined, "the Gateway has nothing to apply");
+  assert.equal("hostDreams" in saved, false);
   assert.deepEqual(dreamingPatches(f), []);
-  assert.equal(hasMemory(f, f.h), true);
-  assert.equal(hasMemory(f, f.b), false, "an OpenClaw agent's memory is left alone");
-  assert.equal(f.dreaming.holds(f.store.getAssistant(f.h.id)), true);
-  assert.equal(f.dreaming.holds(f.store.getAssistant(f.a.id)), false);
-  assert.equal(f.dreaming.holds({ name: "New", capabilities: {} }), false);
+  for (const agent of [f.a, f.b, f.h]) {
+    assert.equal(hasMemory(f, agent), true, agent.name);
+    assert.equal(f.dreaming.holds(f.store.getAssistant(agent.id)), true, agent.name);
+  }
+  assert.equal(f.dreaming.holds({ name: "New", capabilities: {} }), true);
+  assert.equal(f.dreaming.holds(f.store.getAssistant(f.member.id)), false);
   assert.equal(f.dreaming.compiled(runtimeManifest.version), null);
   await ticking(f).run();
   assert.deepEqual(dreamingPatches(f), []);

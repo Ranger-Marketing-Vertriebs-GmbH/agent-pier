@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  dreamTimeoutMs,
   memoryReviewInputLimit,
   memoryReviewMethod,
   registerMemoryReview,
@@ -88,4 +89,15 @@ test("an invalid request or a failure answers no content", async () => {
     code: "UNAVAILABLE",
     message: "LLM_COMPLETION_TIMEOUT",
   });
+});
+
+test("a nightly dream names its answer's tokens and has longer", async () => {
+  const { call, calls } = method(async () => ({ text: "{}" }));
+  const dream = { agentId: "ap-1", instructions: "Dream.", input: "=== MEMORY.md" };
+  assert.equal((await call({ ...dream, maxTokens: 8000 })).ok, true);
+  assert.equal(calls[0].maxTokens, 8000);
+  assert.equal(calls[0].execution.timeoutMs, dreamTimeoutMs);
+  for (const maxTokens of [0, -1, 1.5, "8000", 8001])
+    assert.equal((await call({ ...dream, maxTokens })).error.code, "INVALID_REQUEST");
+  assert.equal(calls.length, 1);
 });

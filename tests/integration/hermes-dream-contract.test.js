@@ -10,9 +10,12 @@ import {
   startHermes,
   strayAfterStop,
 } from "../helpers/hermes-native.js";
-import { dreamOnce } from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream.js";
+import { dreamOnce as dreamOver } from "../../server/features/assistants/dreams/dream-once.js";
+import { hermesDreamFormat } from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream-format.js";
 
-// One nightly dream (hermes-dream.js) on the pinned Hermes: the agent's files through
+const dreamOnce = (input) => dreamOver({ format: hermesDreamFormat, ...input });
+
+// One nightly dream (dreams/dream-once.js) on the pinned Hermes: the agent's files through
 // its agentFiles port and the agent's model through Hermes's one-shot call, with the
 // in-repo fake model, whose "DREAM_REPLY: <json>" in a chat is the dream's answer.
 const options = { skip: hermesSkip, timeout: contractTimeout(600000) };
@@ -20,7 +23,7 @@ const agentId = "hermes-agent";
 const seeded =
   "📌 Owner's vault is /srv/quartz\n§\nOwner likes tea\n§\nOwner likes green tea";
 
-async function dreamOver(t, answer) {
+async function dreamWith(t, answer) {
   const model = await startFakeModel();
   t.after(() => model.close());
   const dirs = hermesSandbox(t);
@@ -57,7 +60,7 @@ test(
   "Hermes contract: a dream consolidates memory and keeps a pinned entry",
   options,
   async (t) => {
-    const { outcome, memory, model, dirs, stop } = await dreamOver(t, {
+    const { outcome, memory, model, dirs, stop } = await dreamWith(t, {
       "MEMORY.md": [
         { keep: "M1" },
         { text: "Owner likes green tea", from: ["M2", "M3"] },
@@ -82,7 +85,7 @@ test(
   "Hermes contract: a dream that drops a pinned entry is discarded",
   options,
   async (t) => {
-    const { outcome, memory, dirs, stop } = await dreamOver(t, {
+    const { outcome, memory, dirs, stop } = await dreamWith(t, {
       "MEMORY.md": [{ text: "Owner likes green tea", from: ["M2", "M3"] }],
       "USER.md": [],
       summary: "Merged tea.",

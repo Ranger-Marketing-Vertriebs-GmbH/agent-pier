@@ -320,8 +320,8 @@ test("search drops results from the dreaming corpus", async (t) => {
 async function hermesDiaryFixture(t) {
   const f = await dreamFixture(t);
   const { DatabaseSync } = await import("node:sqlite");
-  const { HermesDreamStore } =
-    await import("../../server/features/assistants/runtimes/hermes/dreams/hermes-dream-store.js");
+  const { DreamStore: HermesDreamStore } =
+    await import("../../server/features/assistants/dreams/dream-store.js");
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const agent = f.store.getAssistant(f.id);

@@ -1,14 +1,15 @@
 /*
- * What Hermes's nightly dream (hermes-dreams.js) keeps per agent, in dreaming.sqlite
- * beside the owner's switch (DreamingSettings#db): the cursor (the newest chat message
- * the last applied night read), the night it last dreamed, and its diary of
- * structured entries. The browser renders the entries in the reader's language; only
- * the model's summary keeps its own.
+ * What the nightly dreams (agent-dreams.js) keep per agent, in dreaming.sqlite beside
+ * the owner's switch (DreamingSettings#db): the cursor (the newest chat message the last
+ * applied night read), for an agent with day notes the same for those, the night it
+ * last dreamed, and its diary of structured entries. The browser renders the entries in
+ * the reader's language; only the model's summary keeps its own. The tables are named
+ * after the runtime whose agents had them first; they hold every agent's.
  */
 import { createHash } from "node:crypto";
 
-// The memory view shows the diary as `DREAMS.md`, like OpenClaw's Dream Diary.
-export const hermesDiaryName = "DREAMS.md";
+// The memory view shows the diary as `DREAMS.md`, the file OpenClaw kept its own in.
+export const diaryName = "DREAMS.md";
 
 // The diary keeps its newest entries within this many bytes of entry text; what an
 // older entry took is counted in `pruned_bytes`, so the size stays the whole diary's.
@@ -16,14 +17,15 @@ export const diaryLimit = 262144;
 
 const bytes = (text) => Buffer.byteLength(text);
 
-export class HermesDreamStore {
+export class DreamStore {
   constructor(db) {
     this.db = db;
     db.exec(
       "CREATE TABLE IF NOT EXISTS hermes_dream_agents(assistant_id TEXT PRIMARY KEY, applied_until INTEGER, night TEXT);" +
         "CREATE TABLE IF NOT EXISTS hermes_dream_diary(id INTEGER PRIMARY KEY, assistant_id TEXT, at TEXT, body TEXT);" +
         "CREATE INDEX IF NOT EXISTS hermes_dream_diary_agent ON hermes_dream_diary(assistant_id, id);" +
-        "CREATE TABLE IF NOT EXISTS hermes_dream_meta(assistant_id TEXT PRIMARY KEY, pruned_bytes INTEGER);",
+        "CREATE TABLE IF NOT EXISTS hermes_dream_meta(assistant_id TEXT PRIMARY KEY, pruned_bytes INTEGER);" +
+        "CREATE TABLE IF NOT EXISTS dream_note_cursors(assistant_id TEXT PRIMARY KEY, applied_until INTEGER);",
     );
   }
   row(id) {
@@ -52,6 +54,21 @@ export class HermesDreamStore {
     this.db
       .prepare(
         "INSERT INTO hermes_dream_agents(assistant_id, applied_until) VALUES (?,?) ON CONFLICT(assistant_id) DO UPDATE SET applied_until=excluded.applied_until",
+      )
+      .run(id, until);
+  }
+  /** The change time of the newest day note the last applied night read, or null. */
+  noteCursor(id) {
+    return (
+      this.db
+        .prepare("SELECT applied_until FROM dream_note_cursors WHERE assistant_id=?")
+        .get(id)?.applied_until ?? null
+    );
+  }
+  notesApplied(id, until) {
+    this.db
+      .prepare(
+        "INSERT INTO dream_note_cursors VALUES (?,?) ON CONFLICT(assistant_id) DO UPDATE SET applied_until=excluded.applied_until",
       )
       .run(id, until);
   }
@@ -115,6 +132,7 @@ export class HermesDreamStore {
         "hermes_dream_agents",
         "hermes_dream_diary",
         "hermes_dream_meta",
+        "dream_note_cursors",
       ])
         for (const { assistant_id: id } of this.db
           .prepare(`SELECT DISTINCT assistant_id FROM ${table}`)
@@ -136,35 +154,45 @@ export class HermesDreamStore {
 }
 
 /**
- * Agent `id`'s diary as the memory view lists it, or null without an entry (or
- * without the dream store, `store` undefined).
+ * Agent `id`'s diary as the memory view lists it, or null without one. `file` is the
+ * diary OpenClaw wrote for the agent itself (`{ size, modifiedAt }` of its DREAMS.md),
+ * null without one: both are one item.
  */
-export function diaryListing(store, id) {
+export function diaryListing(store, id, file = null) {
   const diary = store?.diary(id);
-  if (!diary?.entries.length) return null;
+  if (!diary?.entries.length) return file && { ...file, name: diaryName, diary: true };
   return {
-    name: hermesDiaryName,
+    name: diaryName,
     diary: true,
-    size: diary.size,
-    modifiedAt: diary.modifiedAt,
+    size: diary.size + (file?.size ?? 0),
+    modifiedAt:
+      file && file.modifiedAt > diary.modifiedAt ? file.modifiedAt : diary.modifiedAt,
   };
 }
 
 /**
  * Agent `id`'s diary as the memory view reads it: read-only entries (newest first),
- * no text, hashed over the entries; `truncated` and the whole size once older
- * entries were cut. Null without an entry.
+ * hashed over them; `truncated` and the whole size once older entries were cut. `file`
+ * is OpenClaw's own diary as a read note: its text stands in `content`, older than every
+ * entry. Null without an entry, whatever `file` holds.
  */
-export function diaryNote(store, id) {
+export function diaryNote(store, id, file = null) {
   const diary = store?.diary(id);
   if (!diary?.entries.length) return null;
+  const content = file?.content ?? "";
+  const truncated = diary.truncated || file?.truncated === true;
   return {
-    name: hermesDiaryName,
-    content: "",
+    name: diaryName,
+    content,
     entries: diary.entries,
     missing: false,
     readOnly: true,
-    hash: createHash("sha256").update(JSON.stringify(diary.entries)).digest("hex"),
-    ...(diary.truncated ? { truncated: true, size: diary.size } : {}),
+    hash: createHash("sha256")
+      .update(JSON.stringify(diary.entries))
+      .update(content)
+      .digest("hex"),
+    ...(truncated
+      ? { truncated: true, size: diary.size + (file?.size ?? Buffer.byteLength(content)) }
+      : {}),
   };
 }

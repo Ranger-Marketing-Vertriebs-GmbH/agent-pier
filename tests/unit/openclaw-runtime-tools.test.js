@@ -10,6 +10,7 @@ import {
 } from "../../server/features/assistants/team-plugin/chat-title.js";
 import {
   memoryReviewMethod,
+  dreamTimeoutMs,
   memoryReviewTimeoutMs,
 } from "../../server/features/assistants/team-plugin/memory-review.js";
 
@@ -181,6 +182,14 @@ test("the memory review is the team plugin's method on the agent's model", async
   assert.deepEqual(await sessions.reviewMemory(review), { text: "[]" });
   assert.deepEqual(client.calls, [
     [memoryReviewMethod, review, { timeoutMs: memoryReviewTimeoutMs + 5000 }],
+  ]);
+  // A nightly dream says how long its answer may be and waits longer for it.
+  const dream = { ...review, maxTokens: 8000 };
+  await sessions.reviewMemory(dream);
+  assert.deepEqual(client.calls[1], [
+    memoryReviewMethod,
+    dream,
+    { timeoutMs: dreamTimeoutMs + 5000 },
   ]);
 });
 

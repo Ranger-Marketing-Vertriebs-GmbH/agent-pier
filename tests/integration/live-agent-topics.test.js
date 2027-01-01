@@ -98,7 +98,7 @@ test("the memory topic pushes when a night is recorded", { timeout }, async (t) 
     night: "2026-11-08",
     outcome: "applied",
   });
-  // As HermesDreams#dream ends a recorded night.
+  // As AgentDreams#dream ends a recorded night.
   dreams.onChange(heron.id);
   const frame = await live.next((frame) => frame.topic === topic, 1000);
   assert.deepEqual(frame.data.files[0], {

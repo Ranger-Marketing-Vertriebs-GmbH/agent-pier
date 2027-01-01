@@ -20,8 +20,8 @@ export const hermesDescriptor = defineRuntimeDescriptor({
       // command AgentPier remembers (exec-remembered.js).
       allowlist: "exactCommands",
     },
-    // MEMORY.md and USER.md as separated entries with character limits; each agent
-    // dreams by itself (hermes-dreams.js), not through the host's dreaming.
+    // MEMORY.md and USER.md as separated entries with character limits; no Hermes
+    // version dreams itself, AgentPier always does (dreams/agent-dreams.js).
     agentFiles: { memoryFormat: "entries", dreaming: "agent" },
     // Only a ChatGPT login AgentPier holds reaches Hermes, through its model proxy.
     models: { chatgptLogin: "agentpierHeld" },

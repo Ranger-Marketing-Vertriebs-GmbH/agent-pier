@@ -4,11 +4,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { DreamingBackups } from "../../server/features/assistants/dreaming-backups.js";
 import { DreamingSettings } from "../../server/features/assistants/dreaming-settings.js";
-import { HermesDreamStore } from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream-store.js";
+import { DreamStore as HermesDreamStore } from "../../server/features/assistants/dreams/dream-store.js";
 import {
-  HermesDreams,
+  AgentDreams as HermesDreams,
   dreamNight,
-} from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dreams.js";
+} from "../../server/features/assistants/dreams/agent-dreams.js";
 import { runtimePaths } from "../../server/features/assistants/runtime-paths.js";
 import { attachHermesFleet } from "../../server/features/assistants/runtimes/hermes/hermes-hosts.js";
 import { shellService } from "../helpers/assistant-shell-service.js";

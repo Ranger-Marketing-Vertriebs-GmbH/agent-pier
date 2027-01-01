@@ -5,15 +5,14 @@ import {
   memoryEnabled,
   personalEligible,
 } from "./native-capabilities.js";
-import { compilerFor, hostReady, runtimeFor, traitOf } from "./runtimes/runtime-for.js";
+import { compilerFor, hostReady, runtimeFor } from "./runtimes/runtime-for.js";
 
 export const DREAMING_MEMORY_CONFIRMATION_REQUIRED =
   "ASSISTANT_DREAMING_MEMORY_CONFIRMATION_REQUIRED";
 export const DREAMING_AGENTS_BUSY = "ASSISTANT_DREAMING_AGENTS_BUSY";
 /**
- * The permanent agents dreaming can cover, on either runtime; whether one dreams also
- * depends on its runtime (DreamingService.dreams). Temporary members follow their
- * lead's memory and are never raised.
+ * The permanent agents dreaming covers, on either runtime: with dreaming on, each keeps
+ * its memory. Temporary members follow their lead's memory and are never raised.
  */
 export const dreamingCovered = (agent) => personalEligible(agent);
 const named = ({ id, name }) => ({ id, name });
@@ -25,42 +24,33 @@ const named = ({ id, name }) => ({ id, name });
  * refused) stays pending until the one-minute backup tick applies it (`converge`), or a
  * start compiles it (`compiled`).
  *
- * An agent that dreams by itself (Hermes, trait `agentFiles.dreaming: "agent"`) always
- * follows the switch. An OpenClaw agent does only on a runtime whose memory-core still
- * sweeps (openclaw-config/dreaming.js `dreams`): on a later one the switch neither
- * reaches the Gateway nor keeps the agent's memory on.
+ * The switch covers every agent, and AgentPier dreams for them (dreams/agent-dreams.js).
+ * The one exception is the rollback target of OpenClaw, whose memory-core still sweeps
+ * its agents itself (openclaw-config/dreaming.js `dreams`): only there the switch also
+ * reaches the Gateway.
  */
 export class DreamingService {
   constructor({ settings, assistants, warn = console.warn }) {
     Object.assign(this, { settings, assistants, warn });
   }
-  /** Whether the shared host's OpenClaw (running, or else selected) still dreams. */
+  /** Whether the shared host's OpenClaw (running, or else selected) dreams itself. */
   hostDreams() {
     const { runtime } = this.assistants;
     const version = runtime?.status?.().version ?? runtime?.runtime?.version;
     return compilerFor(null).dreams(version);
   }
-  /** Whether permanent agent `agent` dreams once the switch is on. */
-  dreams(agent) {
-    return (
-      dreamingCovered(agent) &&
-      (traitOf(agent, "agentFiles", "dreaming") === "agent" || this.hostDreams())
-    );
-  }
   /** Whether `agent` (a record or a new agent's input) must keep its memory now. */
   holds(agent) {
-    return this.enabled() && this.dreams(agent);
+    return this.enabled() && dreamingCovered(agent);
   }
   uncovered() {
     return this.assistants.store
       .listAssistants()
-      .filter((agent) => this.dreams(agent) && !memoryEnabled(agent));
+      .filter((agent) => dreamingCovered(agent) && !memoryEnabled(agent));
   }
-  /** `hostDreams`: whether OpenClaw agents dream too (the memory switch's lock). */
   get() {
     return {
       ...this.settings.get(),
-      hostDreams: this.hostDreams(),
       withoutMemory: this.uncovered().map(named),
     };
   }
@@ -100,7 +90,7 @@ export class DreamingService {
         agents: busy,
       });
     this.settings.save(next, revision);
-    // Nothing to apply on a runtime without dreaming.
+    // Only an OpenClaw that dreams itself has to take it.
     this.pending = this.hostDreams();
     await this.assistants
       .admit(() => this.converge())

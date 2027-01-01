@@ -1,6 +1,8 @@
 import http from "node:http";
+// Every request is answered with `model.reply`.
 export async function assistantRoutineModel() {
   const requests = [];
+  const model = { requests, reply: "A useful assistant reply." };
   const server = http.createServer(async (req, res) => {
     if (req.method === "GET") {
       res.writeHead(200, { "content-type": "application/json" });
@@ -17,7 +19,7 @@ export async function assistantRoutineModel() {
     requests.push(input);
     res.writeHead(200, { "content-type": "text/event-stream" });
     for (const [delta, finish_reason] of [
-      [{ content: "A useful assistant reply." }, null],
+      [{ content: model.reply }, null],
       [{}, "stop"],
     ]) {
       res.write(
@@ -27,13 +29,12 @@ export async function assistantRoutineModel() {
     res.end("data: [DONE]\n\n");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  return {
-    requests,
+  return Object.assign(model, {
     url: `http://127.0.0.1:${server.address().port}/v1`,
     close: () =>
       new Promise((r) => {
         server.closeAllConnections();
         server.close(r);
       }),
-  };
+  });
 }

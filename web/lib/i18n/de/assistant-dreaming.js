@@ -2,7 +2,7 @@ export const assistantDreamingCopy = {
   title: "Träumen",
   enable: "Nachts träumen",
   description:
-    "Einmal pro Nacht geht jeder Hermes-Agent mit seinem eigenen Modell seine eigenen Unterhaltungen durch, führt MEMORY.md und USER.md zusammen, behält angeheftete Einträge wörtlich und hält die Nacht in seinem Traumtagebuch fest. OpenClaw-Agenten träumen ab dem Update auf OpenClaw 2026.12.26 nicht mehr, weil OpenClaw das Träumen entfernt hat; ihre Notizen und Traumtagebücher bleiben. Die letzten 7 Fassungen bleiben erhalten. Ein geteilter Agent geht die Chats all seiner Nutzer in sein geteiltes Gedächtnis durch, und seine Notizen können sie wörtlich zitieren. Temporäre Teammitglieder träumen auch.",
+    "Einmal pro Nacht geht jeder Agent mit Gedächtnis seine eigenen Unterhaltungen seit dem letzten Träumen durch, mit einem Aufruf seines eigenen Modells, und hält die Nacht in seinem Traumtagebuch fest. Ein OpenClaw-Agent liest dazu seine Tagesnotizen und führt MEMORY.md zusammen; Überschriften und alles, was er nicht umschreibt, bleiben, wie sie sind. Ein Hermes-Agent führt MEMORY.md und USER.md zusammen und behält angeheftete Einträge wörtlich. Eine Nacht ohne Neues löst keinen Aufruf aus. Die letzten 7 Fassungen bleiben erhalten. Ein geteilter Agent geht die Chats all seiner Nutzer in sein geteiltes Gedächtnis durch, und seine Notizen können sie wörtlich zitieren. Temporäre Teammitglieder träumen auch.",
   hour: "Uhrzeit",
   timeZone: (zone) => `Uhrzeit in ${zone}.`,
   adoptZone: (zone) => `Meine Zeitzone verwenden (${zone})`,
@@ -35,6 +35,10 @@ export const assistantDreamingCopy = {
       `Verworfen: Ein angehefteter Eintrag in ${file} wäre verloren gegangen. Nichts wurde geändert.`,
     tooLarge: (file) =>
       `Verworfen: ${file} wäre über seiner Grenze gewesen. Nichts wurde geändert.`,
+    tooMuchLost: (file) =>
+      `Verworfen: In einer Nacht wäre zu viel aus ${file} verloren gegangen. Nichts wurde geändert.`,
+    notText: (file) =>
+      `Nicht geträumt: ${file} ist kein reiner UTF-8-Text und ließe sich nicht unverändert zurückschreiben. Nichts wurde geändert.`,
     unreadable:
       "Verworfen: Die Antwort des Agenten war nicht lesbar. Nichts wurde geändert.",
   },
@@ -44,4 +48,9 @@ export const assistantDreamingCopy = {
     "Nicht geträumt: Der Agent oder sein Modell war nicht erreichbar. Die nächste Nacht versucht es erneut.",
   nightCounts: (file, { added, merged, replaced, dropped }) =>
     `${file}: ${added} hinzugefügt, ${merged} zusammengeführt, ${replaced} ersetzt, ${dropped} entfernt`,
+  nightWithheld: (count) =>
+    count === 1
+      ? "1 Änderung wurde ausgelassen, weil sie nach einem Passwort oder Schlüssel aussah."
+      : `${count} Änderungen wurden ausgelassen, weil sie nach einem Passwort oder Schlüssel aussahen.`,
+  diaryEarlier: "Früheres Tagebuch, von OpenClaw geschrieben:",
 };

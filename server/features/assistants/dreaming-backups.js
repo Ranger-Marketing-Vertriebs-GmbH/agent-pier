@@ -5,13 +5,14 @@ import { promisify } from "node:util";
 import { readJSON } from "../../lib/storage.js";
 import { openInsideSync } from "./project-open.js";
 import { compilerFor, ownProcess } from "./runtimes/runtime-for.js";
-import { agentDreams } from "./runtimes/runtime-services.js";
+import { AgentDreams } from "./dreams/agent-dreams.js";
+import { DreamStore } from "./dreams/dream-store.js";
 import { privateFolder } from "./runtime-paths.js";
 
 /*
  * Copies of each agent's MEMORY.md taken shortly before the night's dreaming run
- * (memory-core's deep phase may rewrite it), of a Hermes agent's MEMORY.md and USER.md
- * before its own dream (hermes-dream.js), and the removal of a deleted chat from
+ * (memory-core's deep phase may rewrite it), of the memory files AgentPier's own dream
+ * of an agent may rewrite (dreams/dream-once.js), and the removal of a deleted chat from
  * dreaming's own copies. The copies live outside the workspaces, below
  * `assistants/memory-backups/<runtimeAgentId>/`, so neither the memory view nor the
  * agent's file tools see them; backups seal them like workspaces (private-content.js).
@@ -95,7 +96,7 @@ function writeCopy(folder, prefix, content, { keep, now }) {
 }
 
 /**
- * Copies a Hermes agent's memory files, as its dream read them through the agent's
+ * Copies an agent's memory files, as its dream read them through the agent's
  * files port (`contents`: `{ "MEMORY.md": string|null, "USER.md": string|null }`),
  * into its backup folder as `MEMORY-<stamp>.md` and `USER-<stamp>.md`, keeping the
  * newest `keep` of each. A null content (a missing file) takes no copy. Returns the
@@ -154,20 +155,21 @@ export const sweepNear = (now, settings, minutes = 15) =>
 /**
  * A one-minute tick. It first applies a dreaming change the running Gateway has not
  * taken yet (DreamingService.converge). While dreaming is on, on an OpenClaw that still
- * dreams (DreamingService.hostDreams), and the night's run is at most five minutes away, it backs up MEMORY.md of every agent compiled into the
- * runtime (all of them dream) that has no copy from the last six hours. Each tick also removes the copies
- * of agents whose workspace is gone (a deleted agent, an ended temporary member), and
- * a Hermes agent's copies and dream records once the agent is gone. After the admitted
- * part, each tick starts Hermes's own nightly dreams (hermes-dreams.js), which take
- * their copies themselves.
+ * dreams itself (DreamingService.hostDreams), and the night's run is at most five minutes
+ * away, it backs up MEMORY.md of every agent compiled into the runtime (all of them
+ * dream) that has no copy from the last six hours. Each tick also removes the copies and
+ * the dream records of agents that are gone (deleted, an ended temporary member, or an
+ * OpenClaw agent without its workspace). After the admitted part, each tick starts
+ * AgentPier's own dreams (dreams/agent-dreams.js), which take their copies themselves.
  */
 export class DreamingBackups {
   constructor({ settings, assistants, clock = () => new Date(), keep = 7 }) {
     Object.assign(this, { settings, assistants, clock, keep });
-    // The dreams of agents that dream by themselves (runtime-services.js).
-    this.agentDreams = assistants.agentDreams = agentDreams({
+    // AgentPier's own dreams, with their records beside the switch.
+    this.agentDreams = assistants.agentDreams = new AgentDreams({
       settings,
       assistants,
+      store: new DreamStore(settings.db),
       clock,
       keep,
     });
@@ -190,8 +192,8 @@ export class DreamingBackups {
       return this.tick(now ?? this.clock());
     });
     // Outside admission and not awaited: a dream waits on the agent's model.
-    this.agentDreams?.tick(now ?? this.clock()).catch((error) => {
-      console.warn("Agents' own dreams failed:", error?.code || "UNAVAILABLE");
+    this.agentDreams.tick(now ?? this.clock()).catch((error) => {
+      console.warn("Agents' dreams failed:", error?.code || "UNAVAILABLE");
     });
     return taken;
   }
@@ -212,7 +214,7 @@ export class DreamingBackups {
       if (!agent || (!ownProcess(agent) && !fs.existsSync(workspace(agent))))
         fs.rmSync(path.join(root, name), { recursive: true, force: true });
     }
-    this.agentDreams?.store.prune(new Set([...agents.values()].map((agent) => agent.id)));
+    this.agentDreams.store.prune(new Set([...agents.values()].map((agent) => agent.id)));
     const { enabled, hour, timeZone } = this.settings.get();
     // Only OpenClaw's sweep needs these copies; a runtime without it takes none.
     if (!enabled || !this.assistants.dreaming?.hostDreams()) return [];

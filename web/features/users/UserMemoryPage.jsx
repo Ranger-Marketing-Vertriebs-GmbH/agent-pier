@@ -31,7 +31,7 @@ export default function UserMemoryPage({ agent }) {
       const note = await userApi.readMemory(agent.id, file.name);
       setReading({
         title: label(file),
-        // A Hermes agent's diary comes as entries, written in her language.
+        // AgentPier's own entries are written in her language.
         content: diaryText(note, dreamingCopy),
         cut: note.truncated
           ? dreamingCopy.diaryTruncated(formatBytes(note.size, locale))

@@ -7,7 +7,7 @@ import { assistantProblem, textValue } from "./assistant-validation.js";
 import { leadMirrorDir } from "./member-memory.js";
 import { openInside } from "./project-open.js";
 import { memoryFor, runtimeFor, traitOf } from "./runtimes/runtime-for.js";
-import { dreamDiary } from "./runtimes/runtime-services.js";
+import { diaryListing, diaryName, diaryNote } from "./dreams/dream-store.js";
 const names = new Set(["MEMORY.md", "USER.md"]);
 const projectFile = (file, name) => ({
   name,
@@ -19,10 +19,10 @@ const projectFile = (file, name) => ({
 // memory/. The two root files are edited through the Gateway; notes under memory/
 // are the agent's own working layer, read and rewritten in its workspace.
 const noteName = /^memory\/(?:[A-Za-z0-9][\w.-]*\/){0,3}[A-Za-z0-9][\w.-]*\.md$/;
-// OpenClaw's Dream Diary: a file in the workspace root, shown read-only. A Hermes
-// agent's diary lives in its dream store (runtime-services.js dreamDiary) under the same name;
-// a DREAMS.md in its workspace is never listed or read.
-const diaryName = "DREAMS.md";
+// The dream diary (dreams/dream-store.js) is read-only and one item, `DREAMS.md`. An
+// OpenClaw agent may still have the file OpenClaw wrote under that name in its workspace:
+// its text follows AgentPier's own entries. A Hermes agent never had one, so a file of
+// that name in its workspace is never listed or read.
 // Dreaming's raw corpus; it is never listed, read or searched.
 export const corpusFolder = /(^|\/)memory\/\.dreams(\/|$)/;
 // Notes the owner may rewrite: not the diary, the lead's mirrored copy or the corpus.
@@ -78,7 +78,7 @@ export class NativeMemory {
     const agent = this.assistants.store.getAssistant(id);
     return traitOf(agent, "agentFiles", "memoryFormat") !== "entries";
   }
-  // The store of the dreams agents run by themselves (DreamingBackups sets it), if any.
+  // The store of AgentPier's own dreams (DreamingBackups sets it), if any.
   get dreamStore() {
     return this.assistants.agentDreams?.store;
   }
@@ -114,21 +114,22 @@ export class NativeMemory {
         nextOffset: next < notes.length ? next : null,
       };
     };
-    if (!this.dayNotes(id)) {
-      const diary = dreamDiary.listing(this.dreamStore, id);
+    const addDiary = (own = null) => {
+      const diary = diaryListing(this.dreamStore, id, own);
       if (diary) files.push(diary);
-    } else {
+    };
+    if (!this.dayNotes(id)) addDiary();
+    else {
       try {
         await assertRealDirectories(root, false);
         const stat = await fs.lstat(path.join(root, diaryName));
-        if (stat.isFile())
-          files.push({
-            name: diaryName,
-            size: stat.size,
-            modifiedAt: stat.mtime.toISOString(),
-            diary: true,
-          });
+        addDiary(
+          stat.isFile()
+            ? { size: stat.size, modifiedAt: stat.mtime.toISOString() }
+            : null,
+        );
       } catch (error) {
+        addDiary();
         if (error.code !== "ENOENT") return page();
       }
     }
@@ -162,16 +163,27 @@ export class NativeMemory {
     return page(notes);
   }
   async readNote(id, name) {
+    if (name !== diaryName) return this.readFile(id, name);
+    this.root(id);
+    let own = null;
+    let failed = assistantProblem("notFound", 404);
+    if (this.dayNotes(id))
+      try {
+        own = await this.readFile(id, name);
+      } catch (error) {
+        failed = error;
+      }
+    const note = diaryNote(this.dreamStore, id, own) ?? own;
+    if (!note) throw failed;
+    return note;
+  }
+  // A note under memory/ or OpenClaw's own diary, as its file holds it.
+  async readFile(id, name) {
     const diary = name === diaryName;
     if (!diary && (!noteName.test(name) || name.split("/").includes("..")))
       throw assistantProblem("invalid");
     const root = this.root(id),
       file = path.join(root, name);
-    if (diary && !this.dayNotes(id)) {
-      const note = dreamDiary.note(this.dreamStore, id);
-      if (!note) throw assistantProblem("notFound", 404);
-      return note;
-    }
     let handle;
     try {
       // Every component must be a real directory or file inside the workspace.
