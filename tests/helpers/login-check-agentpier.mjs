@@ -11,8 +11,7 @@ const colours = {
   "0,150,0": "green",
   "0,0,230": "blue",
   "255,225,0": "yellow",
-  "0,0,0": "black",
-  "255,255,255": "white",
+  "140,0,180": "purple",
 };
 /** The colours along the first row of a PNG without a row filter. */
 function coloursOf(png) {
@@ -186,7 +185,8 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     also: (word) => say(word),
     word: (word) => say(word),
     question,
-    image: (file) => say(coloursOf(uploads.get(file)).join(", ")),
+    image: (file, edit = (seen) => seen) =>
+      say(edit(coloursOf(uploads.get(file))).join(", ")),
     subagent,
     list: () => {
       chat.used = (chat.used ?? 10_000) + 9_000;
@@ -220,8 +220,8 @@ export function agentPier(cli, { change = {}, acts = {}, project = "/work" } = {
     const [pattern, name] = wishes.find(([pattern]) => pattern.test(text));
     const found = pattern.exec(text).slice(1);
     acted.push(name);
-    const normal = () =>
-      name === "question" ? healthy.question(found) : healthy[name](...found);
+    const normal = (...more) =>
+      name === "question" ? healthy.question(found) : healthy[name](...found, ...more);
     const times = acted.filter((entry) => entry === name).length;
     if (!acts[name]) return normal();
     return acts[name](normal, times, { say, tool, card, row, chat, found, project });

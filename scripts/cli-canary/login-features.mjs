@@ -12,7 +12,7 @@ import {
 import { answerChecks, slowly } from "./login-answer.mjs";
 import { isAnswer, textOf } from "./login-chat.mjs";
 import { accountId } from "./login-folder.mjs";
-import { anyColours, coloursIn, stripes } from "./login-image.mjs";
+import { COLOURS, anyColours, coloursIn, missesOne, stripes } from "./login-image.mjs";
 import { sameModel, showsChoice, tokensOf, usageProblems } from "./login-usage.mjs";
 import { CannotRun, NotFollowed } from "./login-verdict.mjs";
 
@@ -316,14 +316,18 @@ export function featureChecks({
     const colours = anyColours();
     log(`Colours: ${colours}\n`);
     const file = await chat.upload("picture.png", stripes(colours));
-    const named = (rows) => coloursIn(textOf(rows.filter(isAnswer))).join();
+    const named = (rows) => coloursIn(textOf(rows.filter(isAnswer)));
+    const complete = (rows) => named(rows).join().includes(colours.join());
     const { rows } = await chat.turn(
       `The attached picture shows ${colours.length} stripes. Reply with their colours from left to right and nothing else. ` +
-        "Use only these names: red, green, blue, yellow, black, white.",
-      { files: [file], done: (seen) => named(seen).includes(colours.join()) },
+        `Use only these names: ${Object.keys(COLOURS).join(", ")}.`,
+      { files: [file], done: complete },
     );
-    if (!named(rows).includes(colours.join()))
-      throw new Error("The answer does not name what the picture shows.");
+    if (complete(rows)) return;
+    // The picture arrived; the model overlooked a stripe.
+    if (missesOne(named(rows), colours))
+      throw new NotFollowed("The answer lacks a stripe of the picture.");
+    throw new Error("The answer does not name what the picture shows.");
   }
 
   async function checkSubagent() {

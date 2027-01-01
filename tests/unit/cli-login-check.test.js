@@ -630,6 +630,15 @@ test("what the chat loses or doubles is a finding", async () => {
     }),
     "not-followed",
   );
+  // A stripe overlooked is the model's mistake; a wrong order may be the picture's.
+  for (const [edit, state] of [
+    [(seen) => seen.slice(0, -1), "not-followed"],
+    [(seen) => seen.slice(0, 2), "failed"],
+    [(seen) => seen.reverse(), "failed"],
+  ]) {
+    const acts = { image: (normal) => normal(edit) };
+    assert.equal(await verdict("codex", "image", { acts }), state);
+  }
 });
 
 test("an interrupted answer must keep its text, its note and the message behind it", async () => {

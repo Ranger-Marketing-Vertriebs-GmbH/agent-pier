@@ -869,7 +869,7 @@ A usage limit cannot be caused on purpose. When a run meets one, or a warning of
 
 A run sends about 20 to 25 messages, 50 at most when checks are repeated, and takes about 2 to 4 minutes; it ends after 45. Claude Code runs on Haiku, Codex on a mini, nano or Luna model when its list has one, at low effort. Claude Code makes a few small requests of its own beside each message. Claude Code is set to ask for approvals, because some plans start it in auto mode.
 
-A check is repeated until it passes once, fails twice, or the model twice does not do what it was asked (another file, no question, no subagent). A check after one that did not pass gets a new session, so that one fault does not become several. Without an answer in the chat only the pipeline is still checked.
+A check is repeated until it passes once, fails twice, or the model twice does not do what it was asked (another file, no question, no subagent, one of the picture's stripes overlooked). A check after one that did not pass gets a new session, so that one fault does not become several. Without an answer in the chat only the pipeline is still checked.
 
 | Exit code | Meaning                                                                                                                                                                                                                                                            |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
