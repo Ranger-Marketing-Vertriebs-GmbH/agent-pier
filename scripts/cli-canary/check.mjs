@@ -4,41 +4,27 @@
 // (installation, tmux, nono, this script). The result file holds only names from our own
 // lists; the output of the CLI and the tests goes to the job log and to `<out>.log`.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { detectTools } from "../../server/features/accounts/account-store.js";
-import { parseCliVersion } from "../../server/features/tools/cli-version.js";
 import { removeTreeSync } from "../../server/lib/remove-tree.js";
 import { terminalTexts } from "../../tests/canary/terminal-texts.js";
-import { markedProcesses, sweepRun } from "../test-process-sweep.mjs";
+import { sweepRun } from "../test-process-sweep.mjs";
+import {
+  CheckError,
+  MINUTE,
+  NoVersion,
+  TimeUp,
+  createRunner,
+  onPath,
+  thisSystem,
+} from "./runner.mjs";
 import { missingTexts } from "./scan-texts.mjs";
 import { SCHEMA, isRelease } from "./result-schema.mjs";
 import { CLIS, otherClisOnly, target as targetOf } from "./targets.mjs";
 import { fileVerdict, passedTests } from "./verdict.mjs";
 
 const checkout = fileURLToPath(new URL("../..", import.meta.url));
-const MINUTE = 60_000;
-const nodeFolder = path.dirname(process.execPath);
-const systemFolders = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-
-/** The check itself cannot go on; says nothing about the CLI. */
-class CheckError extends Error {}
-/** The time for the whole check is up. */
-class TimeUp extends CheckError {
-  constructor() {
-    super("The time was up.");
-  }
-}
-/** A program could not be started at all. */
-class NotStarted extends CheckError {}
-/** The CLI is installed and gives no version, whatever keeps it from that. */
-class NoVersion extends CheckError {}
 
 const newResult = ({ cli, minVersion }, version, system) => ({
   schema: SCHEMA,
@@ -54,17 +40,6 @@ const newResult = ({ cli, minVersion }, version, system) => ({
   // Listed files the time did not suffice for.
   unchecked: [],
 });
-const thisSystem = process.platform === "darwin" ? "macos" : "linux";
-
-function onPath(name, folders) {
-  for (const folder of folders.filter(Boolean))
-    try {
-      const file = path.join(folder, name);
-      fs.accessSync(file, fs.constants.X_OK);
-      if (fs.statSync(file).isFile()) return file;
-    } catch {}
-  return null;
-}
 
 /** The regular executables of an installed package that may hold the CLI itself. */
 function largeExecutables(folder) {
@@ -101,137 +76,14 @@ export async function checkCli({
   log = () => {},
   signal,
 }) {
-  const { cli, npmPackage, minVersion } = target;
+  const { cli, minVersion } = target;
   const deadline = Date.now() + budgetMs;
   const result = newResult(target, version, system);
   const scratch = path.join(root, ".cache");
   let work;
   let temporary;
   let tools;
-  const running = new Set();
-  let runs = 0;
-
-  /** A fresh home, and nothing of the caller's environment. */
-  function environment(prefix) {
-    const id = ++runs;
-    const home = path.join(work, `home-${id}`);
-    const tmp = path.join(temporary, String(id).padStart(3, "0"));
-    for (const folder of [home, tmp]) fs.mkdirSync(folder, { mode: 0o700 });
-    return {
-      PATH: [prefix && path.join(prefix, "bin"), tools, nodeFolder, ...systemFolders]
-        .filter(Boolean)
-        .join(path.delimiter),
-      HOME: home,
-      XDG_CONFIG_HOME: path.join(home, ".config"),
-      XDG_DATA_HOME: path.join(home, ".local/share"),
-      XDG_STATE_HOME: path.join(home, ".local/state"),
-      XDG_CACHE_HOME: path.join(home, ".cache"),
-      TMPDIR: tmp,
-      USER: os.userInfo().username,
-      SHELL: "/bin/sh",
-      TERM: "xterm-256color",
-      LANG: system === "macos" ? "en_US.UTF-8" : "C.UTF-8",
-      // Finds what outlives the run (test-process-sweep.mjs).
-      AGENTPIER_TEST_RUN: randomUUID(),
-    };
-  }
-
-  const kill = (child, name) => {
-    try {
-      process.kill(-child.pid, name);
-    } catch {
-      /* Gone already. */
-    }
-  };
-
-  /** Whether the group of `child` still has a process. */
-  const alive = (child) => {
-    try {
-      return process.kill(-child.pid, 0);
-    } catch {
-      return false;
-    }
-  };
-
-  /**
-   * One command in a process group of its own, which ends with it or at `limit`.
-   * Its output goes to a file, so a process that keeps it open delays nothing. The end
-   * of the budget is a limit too (`cut`), except for the `last` command.
-   */
-  async function run(command, args, { env, cwd = env.HOME, limit, last = false }) {
-    if (signal?.aborted) throw new CheckError("The check was stopped.");
-    const left = last ? Infinity : deadline - Date.now();
-    if (left <= 0) throw new TimeUp();
-    const cut = left < limit;
-    const file = path.join(work, `output-${runs}-${randomUUID()}`);
-    const fd = fs.openSync(file, "w");
-    const notStarted = (error) =>
-      new NotStarted(`${command} could not be started: ${error.message}`);
-    let child;
-    try {
-      child = spawn(command, args, {
-        cwd,
-        env,
-        detached: true,
-        stdio: ["ignore", fd, fd],
-      });
-    } catch (error) {
-      throw notStarted(error);
-    } finally {
-      fs.closeSync(fd);
-    }
-    running.add(child);
-    const begun = Date.now();
-    let timedOut = false;
-    let force;
-    const timer = setTimeout(
-      () => {
-        timedOut = true;
-        kill(child, "SIGTERM");
-        force = setTimeout(() => kill(child, "SIGKILL"), 3000);
-      },
-      Math.min(limit, left),
-    );
-    let exitCode;
-    try {
-      [exitCode] = await once(child, "exit");
-    } catch (error) {
-      throw notStarted(error);
-    } finally {
-      clearTimeout(timer);
-      clearTimeout(force);
-      // The runner of node:test may leave before its test file, whose exit handler
-      // stops the tmux servers it started.
-      if (child.pid) {
-        for (let waited = 0; !timedOut && waited < 5000 && alive(child); waited += 50)
-          await delay(50);
-        kill(child, "SIGKILL");
-      }
-      running.delete(child);
-    }
-    if (signal?.aborted) throw new CheckError("The check was stopped.");
-    // A session whose terminal is gone ends its CLI first, which takes a second or two.
-    const markers = [`AGENTPIER_TEST_RUN=${env.AGENTPIER_TEST_RUN}`, env.TMPDIR];
-    for (let tries = 0; !timedOut && tries < 20; tries++) {
-      if (!markedProcesses(markers).length) break;
-      await delay(250);
-    }
-    const outlived = sweepRun(markers);
-    const output = [
-      fs.readFileSync(file, "utf8"),
-      ...outlived.map((entry) => `STOPPED (outlived its run): ${entry.command}\n`),
-      ...(timedOut
-        ? [cut ? "ENDED: the time was up\n" : `ENDED at the limit of ${limit / 1000} s\n`]
-        : []),
-    ].join("");
-    fs.rmSync(file, { force: true });
-    return {
-      exitCode: timedOut ? null : exitCode,
-      cut: timedOut && cut,
-      output,
-      seconds: ((Date.now() - begun) / 1000).toFixed(1),
-    };
-  }
+  let runner;
 
   /** Whether the runner has what the tests need, whatever the CLI does. */
   async function prerequisites() {
@@ -243,8 +95,8 @@ export async function checkCli({
       if (!file) throw new CheckError(`${name} is not installed.`);
       fs.symlinkSync(fs.realpathSync(file), path.join(tools, name));
     }
-    const env = environment();
-    const other = foundClis(env)[0];
+    const env = runner.environment();
+    const other = runner.foundClis(env)[0];
     if (other)
       throw new CheckError(`${other.path} would be found by the tests; remove it.`);
     for (const [name, ...args] of [
@@ -254,7 +106,7 @@ export async function checkCli({
       ["nono", "wrap", "-s", "--allow-cwd", "--", "/bin/sh", "-c", "exit 0"],
     ]) {
       // Not in the home folder, which nono shares with nobody: its state lies there.
-      const probe = await run(path.join(tools, name), args, {
+      const probe = await runner.run(path.join(tools, name), args, {
         env,
         cwd: tools,
         limit: MINUTE,
@@ -265,71 +117,17 @@ export async function checkCli({
     for (const { system: only, command, reason } of target.prerequisites ?? []) {
       if (only !== system) continue;
       const [name, ...args] = command;
-      const probe = await run(name, args, { env, cwd: tools, limit: MINUTE });
+      const probe = await runner.run(name, args, { env, cwd: tools, limit: MINUTE });
       log(`${command.join(" ")}: ${probe.output}`);
       if (probe.exitCode !== 0) throw new CheckError(`This runner lacks: ${reason}.`);
     }
-  }
-
-  /** The coding CLIs AgentPier finds with `env`, also outside PATH. */
-  const foundClis = (env) =>
-    detectTools(env).filter((tool) => CLIS.includes(tool.id) && tool.installed);
-
-  /**
-   * Installs `wanted` where AgentPier installs a CLI itself, below a data directory of
-   * its own, so a sandbox gets the grant such an installation gets. Resolves the prefix.
-   */
-  async function install(wanted) {
-    const prefix = path.join(work, `data-${wanted}`, "clis", cli);
-    const env = {
-      ...environment(prefix),
-      npm_config_cache: path.join(work, "npm-cache"),
-      ...(registry ? { npm_config_registry: registry } : {}),
-    };
-    const npm = onPath("npm", [nodeFolder, ...callerPath.split(path.delimiter)]);
-    if (!npm) throw new CheckError("npm is not installed.");
-    const options = ["--global", "--prefix", prefix, "--no-audit", "--no-fund"];
-    // npm runs no install script it was not told to; the CLIs fetch or link their
-    // binary in theirs.
-    options.push("--no-update-notifier", `--allow-scripts=${npmPackage}`);
-    const installed = await run(npm, ["install", ...options, `${npmPackage}@${wanted}`], {
-      env,
-      limit: 10 * MINUTE,
-    });
-    log(`npm install ${npmPackage}@${wanted}:\n${installed.output}`);
-    if (installed.exitCode !== 0) throw new CheckError("The installation failed.");
-    const command = path.join(prefix, "bin", cli);
-    const clis = foundClis(env).map((found) => found.path);
-    if (clis.some((file) => file !== command))
-      throw new CheckError(`The tests would run ${clis.join(", ")}.`);
-    if (!clis.length)
-      throw new NoVersion(`${cli} ${wanted} is installed without a program ${cli}.`);
-    await confirmVersion(prefix, wanted, env);
-    return prefix;
-  }
-
-  async function confirmVersion(prefix, wanted, env, { last } = {}) {
-    const command = path.join(prefix, "bin", cli);
-    const silent = `${cli} ${wanted} does not say its version.`;
-    const answer = await run(command, ["--version"], { env, limit: MINUTE, last }).catch(
-      (error) => {
-        if (!(error instanceof NotStarted)) throw error;
-        throw new NoVersion(`${silent} ${error.message}`);
-      },
-    );
-    log(`${cli} --version: ${answer.output}`);
-    if (answer.cut) throw new TimeUp();
-    const found = answer.exitCode === 0 && parseCliVersion(answer.output);
-    if (!found) throw new NoVersion(silent);
-    if (found !== wanted)
-      throw new CheckError(`The installed ${cli} is not version ${wanted}.`);
   }
 
   /** Whether minVersion starts here, where the checked release did not. */
   async function minimumStarts() {
     if (minVersion === version) return false;
     try {
-      await install(minVersion);
+      await runner.install(minVersion);
       return true;
     } catch (error) {
       if (!(error instanceof CheckError) || signal?.aborted) throw error;
@@ -341,7 +139,7 @@ export async function checkCli({
   /** Runs one listed file against the CLI in `prefix`. */
   async function runFile({ file, env: switches }, prefix, label) {
     const command = path.join(prefix, "bin", cli);
-    const env = environment(prefix);
+    const env = runner.environment(prefix);
     const lines = path.join(env.TMPDIR, "events.jsonl");
     const notes = path.join(env.TMPDIR, "notes.jsonl");
     for (const [name, value] of Object.entries(switches))
@@ -358,7 +156,7 @@ export async function checkCli({
     watch.searchParams.set("file", pathToFileURL(path.join(root, file)).href);
     watch.searchParams.set("out", notes);
     log(`START ${file} (${label})\n`);
-    const { exitCode, output, seconds, cut } = await run(
+    const { exitCode, output, seconds, cut } = await runner.run(
       process.execPath,
       [
         ...["--import", helper("tmux-reaper.js").href],
@@ -431,11 +229,23 @@ export async function checkCli({
     // Short: a Unix socket path holds about 100 bytes.
     temporary = fs.mkdtempSync(path.join("/tmp", "apc-"));
     tools = path.join(work, "tools");
+    runner = createRunner({
+      target,
+      system,
+      work,
+      temporary,
+      tools,
+      callerPath,
+      registry,
+      deadline,
+      log,
+      signal,
+    });
     await prerequisites();
     result.stage = "install";
     let prefix;
     try {
-      prefix = await install(version);
+      prefix = await runner.install(version);
     } catch (error) {
       if (!(error instanceof NoVersion) || !(await minimumStarts())) throw error;
       log(`${error.message} ${minVersion} does, here.\n`);
@@ -479,7 +289,8 @@ export async function checkCli({
     // A CLI that replaced itself meanwhile: which release was tested is not known. One that
     // gives no answer now, on a loaded runner too, takes back nothing that failed.
     try {
-      await confirmVersion(prefix, version, environment(prefix), { last: true });
+      const env = runner.environment(prefix);
+      await runner.confirmVersion(prefix, version, env, { last: true });
     } catch (error) {
       const found = twice.length || result.missingTexts.length;
       if (!(error instanceof NoVersion) || !found) throw error;
@@ -490,7 +301,7 @@ export async function checkCli({
     let minimum = null;
     if (twice.length && minVersion !== version)
       try {
-        minimum = await install(minVersion);
+        minimum = await runner.install(minVersion);
       } catch (error) {
         if (!(error instanceof CheckError) || signal?.aborted) throw error;
         log(`No comparison with ${minVersion}: ${error.message}\n`);
@@ -507,9 +318,7 @@ export async function checkCli({
     result.status = failed ? "failed" : "passed";
   }
 
-  const stop = () => {
-    for (const child of running) kill(child, "SIGKILL");
-  };
+  const stop = () => runner?.stop();
   signal?.addEventListener("abort", stop);
   try {
     await check();
