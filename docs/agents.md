@@ -1218,8 +1218,9 @@ for word. A busy agent still dreams that night, and a night missed because Agent
 the agent service was down is caught up within 6 hours.
 
 **What it costs:** one call to the agent's own model per agent and night, and only when
-there are new chats or day notes; an answer that cannot be used is asked for once more.
-A night with nothing new makes no call and leaves no diary entry.
+there are new chats or day notes; an answer that cannot be used is asked for once more,
+and a dream starts over once when the memory changed meanwhile. A night with
+nothing new makes no call and leaves no diary entry.
 
 OpenClaw used to dream by itself and removed that in the version AgentPier ships now
 (OpenClaw 2026.12.26); AgentPier's own dream took over. If dreaming was on, it stays on

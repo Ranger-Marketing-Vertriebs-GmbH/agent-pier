@@ -6140,7 +6140,8 @@ update as it stands.
   last 7 of each, mode 0600). A backup that cannot be taken fails the night before anything
   is written. It then asks the agent's own model once (`sessions.reviewMemory`), without
   tools, outside any session and outside admission. An unreadable answer is asked for once
-  more. So a night costs one model call per agent with something new, two at most.
+  more. So a night costs one model call per agent with something new; a second one follows
+  only an unusable or refused answer, and the night starts over once after a conflict.
 - **Format and guard.** How a runtime's files are shown, answered and checked is its dream
   format (`dreamFormat` of `runtimes/runtime-services.js`): [OpenClaw](#dreaming-of-openclaw-agents),
   [Hermes](#dreaming-of-hermes-agents). Both name existing entries by id, so a kept one is
