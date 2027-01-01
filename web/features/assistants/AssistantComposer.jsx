@@ -15,6 +15,8 @@ import MemberMentionMenu from "./MemberMentionMenu.jsx";
 import useMemberMention from "./useMemberMention.js";
 import DictationButton from "../dictation/DictationButton.jsx";
 import { usePaneId } from "../../lib/pane-context.js";
+import ComposerSuggestion from "./ComposerSuggestion.jsx";
+import useChatSuggestion from "./useChatSuggestion.js";
 
 const maxHeight = 6 * 22;
 const optionsId = "assistant-composer-options";
@@ -29,6 +31,8 @@ const optionsId = "assistant-composer-options";
 // `onSubmit(event, ids)` resolves true once the message with them was accepted.
 // A lead's composer offers its members after "@" (`mentionMembers`). Without `team`
 // (a restricted user's chat) the one-message team permission is not offered.
+// `suggestion` ({ runId, text }, the chat feed's) is offered while nothing is written
+// yet and the agent is idle; Tab or a tap only fills the field with it.
 export default function AssistantComposer({
   assistant,
   conversationId,
@@ -53,6 +57,7 @@ export default function AssistantComposer({
   scroll,
   mentionMembers = [],
   team = true,
+  suggestion = null,
 }) {
   const mobile = useMobileLayout();
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -78,6 +83,35 @@ export default function AssistantComposer({
     field,
     onText: change,
   });
+  const { offered, dismiss } = useChatSuggestion(conversationId, suggestion, {
+    empty: !text && !attachments.items.length && !teamAllowed,
+    idle: available && !active && !queued,
+    busy,
+  });
+  const suggestionHint = usePaneId("assistant-suggestion");
+  const acceptSuggestion = () => {
+    if (!offered) return;
+    change(offered);
+    field.current?.focus();
+  };
+  const dismissSuggestion = () => {
+    dismiss();
+    // The button goes: a keyboard stays in the composer, a phone's stays closed.
+    if (!touchInput) field.current?.focus();
+  };
+  // Tab and Escape belong to the suggestion only while it shows and the field, still
+  // empty, has the focus; everywhere else they move on as usual.
+  const suggestionKey = (event) => {
+    const { key, shiftKey, altKey, ctrlKey, metaKey } = event;
+    if (!offered || event.nativeEvent.isComposing) return false;
+    if (shiftKey || altKey || ctrlKey || metaKey) return false;
+    if (key !== "Tab" && key !== "Escape") return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === "Tab") acceptSuggestion();
+    else dismiss();
+    return true;
+  };
   useEffect(() => {
     onFiles?.(ready ? ready.split(",").length : 0);
     // Different files make a different message: it needs its own delivery key.
@@ -221,6 +255,7 @@ export default function AssistantComposer({
           maxLength={65536}
           rows={1}
           enterKeyHint={enterKeyHint(touchInput)}
+          aria-describedby={offered && !touchInput ? suggestionHint : undefined}
           {...(mention.enabled && {
             "aria-autocomplete": "list",
             "aria-expanded": mention.open,
@@ -242,7 +277,7 @@ export default function AssistantComposer({
             attachments.add(files);
           }}
           onKeyDown={(event) => {
-            if (mention.onKeyDown(event)) return;
+            if (mention.onKeyDown(event) || suggestionKey(event)) return;
             if (!shouldSubmitOnEnter(event, touchInput)) return;
             event.preventDefault();
             if (!event.repeat) event.currentTarget.form.requestSubmit();
@@ -264,7 +299,16 @@ export default function AssistantComposer({
               {copy.team.allowedChip}
             </button>
           )}
-          {!mobile && <span className="assistant-composer-hint">{hint}</span>}
+          {offered ? (
+            <ComposerSuggestion
+              text={offered}
+              hintId={touchInput ? undefined : suggestionHint}
+              onAccept={acceptSuggestion}
+              onDismiss={dismissSuggestion}
+            />
+          ) : (
+            !mobile && <span className="assistant-composer-hint">{hint}</span>
+          )}
           <div className="assistant-composer-actions">
             {mic}
             {later}

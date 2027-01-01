@@ -36,7 +36,7 @@ function usersAgent(service, conversation) {
 
 // A person's own message (the owner's, a user's or one through Telegram), not a
 // delivery AgentPier sends on its own (results, follow-ups, goal turns).
-const personsMessage = (context) =>
+export const personsMessage = (context) =>
   ["owner", "user", "telegram"].includes(context?.kind) &&
   !context.goal &&
   !context.result &&

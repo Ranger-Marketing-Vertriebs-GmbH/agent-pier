@@ -280,6 +280,7 @@ export default function UserChat({
             touchInput={touchInput}
             onSubmit={send}
             queued={chat.queued}
+            suggestion={history.compacting ? null : chat.feed.suggestion}
             available={chat.available}
             onTakeBack={() => chat.takeBackQueued(attachments)}
             onFiles={setFiles}

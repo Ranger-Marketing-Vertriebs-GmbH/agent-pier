@@ -12,6 +12,7 @@ import { stateOf } from "./hermes-connection.js";
  * other. `reply` is the run's reply so far (hermes-run-state.js HermesRuns.reply) and
  * `step` its activity (hermesStep); a waiting approval of a running turn adds a
  * `progress` event of the lifecycle phases `waiting-approval` and `approval-resolved`.
+ * `prompt.suggestion` → suggestion (HermesRuns.suggested).
  * `event` and `payload` are Hermes's own (the payload with `sessionKey` and `runId`
  * added).
  */

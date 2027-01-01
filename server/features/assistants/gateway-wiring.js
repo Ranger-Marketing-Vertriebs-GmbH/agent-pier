@@ -97,6 +97,10 @@ export function chatEventListener(service) {
     const conversation = service.store.conversationOfSession(event.sessionKey);
     // A routine's own run session may leave images too (generated-images.js).
     if (!conversation) return service.generatedImages.observeRun(event);
+    // The runtime's guess at the next message, for the composers (chat-suggestions.js).
+    if (event.kind === "suggestion")
+      return service.suggestions?.offer(conversation, event.suggestion);
+    if (runId) service.suggestions?.follow(conversation.id, runId);
     // Any frame of the turn's run proves a send whose acknowledgement was lost.
     confirmFromEvent(service, conversation, event);
     // A run no attempt knows may be OpenClaw's resume of an interrupted turn; each

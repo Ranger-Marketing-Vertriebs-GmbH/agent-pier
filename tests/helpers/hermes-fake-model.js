@@ -18,6 +18,8 @@ import http from "node:http";
 // - a request that offers no tools (a one-shot call such as the nightly dream) whose
 //   last user message has a line "DREAM_REPLY: <json>" is answered with the last
 //   such <json>;
+// - Hermes's request to guess the person's next message (agent/prompt_suggestion.py
+//   PROMPT) is answered with `suggestion`, when one is given;
 // - "SLOW" streams the echo one word every `slowMs`, then 40 more ticks;
 // - anything else is answered "ECHO: <message>".
 const text = (content) =>
@@ -25,7 +27,7 @@ const text = (content) =>
     ? content
     : (content || []).map((part) => part?.text || "").join("");
 
-function answer(body) {
+function answer(body, suggestion) {
   const messages = body.messages || [];
   const last = messages[messages.length - 1] || {};
   if (last.role === "tool") {
@@ -43,6 +45,8 @@ function answer(body) {
     };
   }
   const said = text(last.content);
+  if (suggestion && said.startsWith("Predict the next message the user will type"))
+    return { reply: suggestion };
   const dream = [...said.matchAll(/DREAM_REPLY: (.*)$/gm)].at(-1);
   if (dream && !(body.tools || []).length) return { reply: dream[1] };
   const call = said.match(/CALL: (\S+) (.*)$/m);
@@ -93,13 +97,15 @@ function answer(body) {
 /**
  * Starts the model; resolves `{ baseUrl, requests, close() }`. Each request records
  * its `url`, `body` and `headers`; each answer reports `promptTokens` prompt tokens
- * (default 10). `rejectStreamOptions` refuses a streamed request that asks for usage
+ * (default 10), `cachedTokens` of them read from the prompt cache. `rejectStreamOptions` refuses a streamed request that asks for usage
  * (`stream_options`) with a 400 naming the field, as strict endpoints do (an endpoint
  * whose Chat Completions options turn streamUsage off).
  */
 export async function startFakeModel({
   slowMs = 500,
   promptTokens = 10,
+  cachedTokens = 0,
+  suggestion = null,
   rejectStreamOptions = false,
 } = {}) {
   const requests = [];
@@ -128,12 +134,13 @@ export async function startFakeModel({
           }),
         );
       }
-      const { reply, tool, slow } = answer(body);
+      const { reply, tool, slow } = answer(body, suggestion);
       const model = body.model || "fake-1";
       const usage = {
         prompt_tokens: promptTokens,
         completion_tokens: 5,
         total_tokens: promptTokens + 5,
+        ...(cachedTokens && { prompt_tokens_details: { cached_tokens: cachedTokens } }),
       };
       if (!body.stream) {
         res.setHeader("content-type", "application/json");

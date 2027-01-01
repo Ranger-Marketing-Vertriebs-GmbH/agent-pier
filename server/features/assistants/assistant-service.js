@@ -68,6 +68,7 @@ import { validateRuntimeOptions } from "./runtimes/runtime-options.js";
 import { logoutAccount } from "./account-logout.js";
 import { followOwnProcesses, refuseEveryCommand } from "./own-process-agents.js";
 import { learningView } from "./skill-learning.js";
+import { ChatSuggestions } from "./chat-suggestions.js";
 
 const pick = (value, keys) => Object.fromEntries(keys.map((k) => [k, value[k]]));
 export class AssistantService {
@@ -113,6 +114,7 @@ export class AssistantService {
     this.chatStreams = new ChatStreams();
     // What each running turn is doing, for its chat (run-steps.js).
     this.runSteps = new RunSteps({ now: () => this.now() });
+    this.suggestions = new ChatSuggestions(this);
     // The open chats' live feeds (conversation-feeds.js).
     this.feeds = conversationFeeds(this);
     // Several chats per agent, each its own native session (agent-chats.js).

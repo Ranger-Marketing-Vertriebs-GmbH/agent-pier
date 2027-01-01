@@ -719,6 +719,15 @@ export const assistantCopy = {
     failed: (reason) => `Nicht gesendet: ${reason}`,
     unknownError: "Der Agent hat sie nicht angenommen.",
   },
+  // The next message the agent's runtime suggests, offered in the empty composer.
+  suggestion: {
+    label: "Vorgeschlagene Nachricht",
+    accept: (text) => `Vorschlag übernehmen: ${text}`,
+    dismiss: "Vorschlag ausblenden",
+    hint: (text) =>
+      `Vorgeschlagene Nachricht: ${text}. Tab übernimmt sie ins Feld, Escape blendet sie aus.`,
+    key: "Tab",
+  },
   showApprovals: "Anzeigen",
   memberCount: (count) => (count === 1 ? "1 Mitglied" : `${count} Mitglieder`),
   options: "Optionen",
