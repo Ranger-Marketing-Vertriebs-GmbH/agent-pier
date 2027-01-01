@@ -575,6 +575,20 @@ test(
   },
 );
 
+test(
+  "a start outlives one slow answer of a WDA that already said it is ready",
+  { timeout },
+  async (t) => {
+    const mac = await iphoneMac(t);
+    fs.writeFileSync(
+      path.join(mac.fake.state, "wda-behaviour.json"),
+      JSON.stringify({ slowStatus: { nth: 2, ms: 3000 } }),
+    );
+    assert.equal((await mac.ask("ios.ui.screen")).scale, 3);
+    assert.equal(mac.sessions().length, 1);
+  },
+);
+
 for (const phase of ["build", "session"])
   test(
     `forget during a start (${phase}) ends it and leaves no runner installed or running`,

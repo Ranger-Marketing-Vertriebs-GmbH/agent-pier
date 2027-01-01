@@ -480,7 +480,8 @@ export class IphoneRunners {
         throw Object.assign(new Error("no /status"), { reason: "starting" });
       await sleep(250);
     }
-    const status = await runner.status();
+    // It answered already: one slow answer now, as on a busy Mac, must not end the start.
+    const status = await runner.status({ timeoutMs: this.callMs });
     if (status?.build?.productBundleIdentifier !== runnerId)
       throw bridgeError("DEVICE_IPHONE_DRIVER_IN_USE");
     await runner.open();
