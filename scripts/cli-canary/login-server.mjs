@@ -9,6 +9,7 @@ import net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { WebSocket } from "ws";
 import { tmuxSocketPath } from "../../server/features/sessions/tmux-naming.js";
 import { sweepRun } from "../test-process-sweep.mjs";
 
@@ -32,7 +33,11 @@ export class RequestFailed extends Error {
   }
 }
 
-/** Starts AgentPier with `env`; resolves `{ request, stop, exited }`. */
+/**
+ * Starts AgentPier with `env`; resolves `{ request, live, stop }`. A `body` that is a
+ * Buffer is sent as it is. `live(route, onFrame)` opens a live stream and resolves the
+ * function that closes it.
+ */
 export async function startServer({ env, checkout, log, signal }) {
   const port = await freePort();
   signal?.throwIfAborted();
@@ -55,20 +60,34 @@ export async function startServer({ env, checkout, log, signal }) {
   let cookie = "";
   async function request(method, route, body, { timeout = 30_000, stopping } = {}) {
     const limit = AbortSignal.timeout(timeout);
+    const raw = Buffer.isBuffer(body);
+    const type = raw ? "application/octet-stream" : "application/json";
     const response = await fetch(`${origin}${route}`, {
       method,
       signal: signal && !stopping ? AbortSignal.any([signal, limit]) : limit,
       headers: {
         origin,
         ...(cookie ? { cookie } : {}),
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
+        ...(body === undefined ? {} : { "content-type": type }),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
     });
     const text = await response.text();
     if (!response.ok) throw new RequestFailed(method, route, response.status, text);
     cookie ||= (response.headers.get("set-cookie") ?? "").split(";")[0];
     return text ? JSON.parse(text) : null;
+  }
+
+  async function live(route, onFrame) {
+    const socket = new WebSocket(`${origin.replace("http", "ws")}${route}`, {
+      headers: { origin, cookie },
+      handshakeTimeout: 10_000,
+    });
+    socket.on("message", (data) => onFrame(JSON.parse(data)));
+    await once(socket, "open");
+    // It may also end with the server.
+    socket.on("error", (error) => log(`Live stream: ${error.message}\n`));
+    return () => socket.terminate();
   }
 
   async function stop() {
@@ -105,7 +124,7 @@ export async function startServer({ env, checkout, log, signal }) {
     await stop();
     throw error;
   }
-  return { request, stop };
+  return { request, live, stop };
 }
 
 /** The socket folders of the AgentPier on `data` in /tmp, named after hashed folders. */

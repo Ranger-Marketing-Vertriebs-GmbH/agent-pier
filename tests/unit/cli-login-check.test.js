@@ -22,16 +22,20 @@ import {
   prune,
   rememberPassed,
 } from "../../scripts/cli-canary/login-folder.mjs";
+import { MAX_MESSAGES } from "../../scripts/cli-canary/login-chat.mjs";
+import { reachable, runChecks } from "../../scripts/cli-canary/login-steps.mjs";
 import {
-  MAX_MESSAGES,
-  reachable,
-  runChecks,
-} from "../../scripts/cli-canary/login-steps.mjs";
+  limitProblems,
+  sameModel,
+  showsChoice,
+} from "../../scripts/cli-canary/login-usage.mjs";
+import { agentPier } from "../helpers/login-check-agentpier.mjs";
 import {
   CHECKS,
   REASONS,
   describe,
   exitCode,
+  namesLimitWarning,
   reasonIn,
   resultOf,
   usedUp,
@@ -46,7 +50,7 @@ function temporary(t) {
 }
 
 test("the arguments name one CLI and one thing to do", () => {
-  const plain = { version: undefined, ifNew: false, folder: undefined };
+  const plain = { version: undefined, ifNew: false, only: null, folder: undefined };
   assert.deepEqual(readArguments(["--login", "claude"]), {
     ...plain,
     mode: "login",
@@ -54,8 +58,10 @@ test("the arguments name one CLI and one thing to do", () => {
   });
   assert.deepEqual(
     readArguments(["--cli", "codex", "--version", "0.180.0", "--if-new"]),
-    { mode: "check", cli: "codex", version: "0.180.0", ifNew: true, folder: undefined },
+    { ...plain, mode: "check", cli: "codex", version: "0.180.0", ifNew: true },
   );
+  const { only } = readArguments(["--cli", "claude", "--only", "answer,image"]);
+  assert.deepEqual(only, ["answer", "image"]);
   assert.equal(readArguments(["--cli", "claude", "--folder", "/x"]).folder, "/x");
   for (const wrong of [
     [],
@@ -69,6 +75,10 @@ test("the arguments name one CLI and one thing to do", () => {
     ["--cli", "claude", "--folder", ""],
     ["--cli", "claude", "more"],
     ["--token", "x"],
+    ["--cli", "claude", "--only", "answer,unknown"],
+    ["--cli", "claude", "--only", ""],
+    ["--cli", "claude", "--only", "limit-notice"],
+    ["--login", "claude", "--only", "answer"],
   ])
     assert.throws(() => readArguments(wrong), /Usage: login-check/, wrong.join(" "));
 });
@@ -237,6 +247,13 @@ test("what a CLI says is sorted into login, limit, network and provider", () => 
     [undefined, null],
   ])
     assert.equal(reasonIn(text), reason, text);
+  for (const [text, warns] of [
+    ["You've used 91% of your weekly limit · resets Jan 8", true],
+    ["Approaching usage limit", true],
+    ["⚠ Heads up, you have less than 10% of your 5h limit left.", true],
+    ["12% used · 88% context left", false],
+  ])
+    assert.equal(namesLimitWarning(text), warns, text);
   assert.equal(usedUp([{ model: null, usedPercent: 100 }]), true);
   assert.equal(usedUp([{ model: "Fable", usedPercent: 100 }]), false);
   assert.equal(usedUp([{ model: null, usedPercent: 99 }]), false);
@@ -252,8 +269,19 @@ test("the result names checks and versions, a finding outweighs a later obstacle
   assert.equal(code({ models: "failed" }, "plan-limit"), 1);
   for (const reason of Object.keys(REASONS)) assert.equal(code({}, reason), 2);
 
+  // A model that did something else: neither a finding nor a pass.
+  const ignored = { ...all, image: "not-followed" };
+  assert.equal(code(ignored), 3);
+  assert.equal(code(ignored, "plan-limit"), 2);
+  assert.equal(code({ ...ignored, answer: "failed" }), 1);
+  const part = resultOf({ ...base, checks: { answer: "passed" }, only: ["answer"] });
+  assert.equal(part.partial, true);
+  assert.equal(part.checks.find(({ check }) => check === "image").status, "not-selected");
+  assert.match(describe(part, "Claude Code"), /chosen part of the login check passed/);
+  assert.doesNotMatch(describe(part, "Claude Code"), /picture/);
+
   const flaky = resultOf({ ...base, checks: { ...all, models: "flaky" } });
-  assert.match(describe(flaky, "Claude Code"), /model list: passed the second time/);
+  assert.match(describe(flaky, "Claude Code"), /model list: passed after a failure/);
   const signedOut = resultOf({ ...base, checks: {}, reason: "login-expired" });
   assert.match(describe(signedOut, "Claude Code"), /login-check\.mjs --login claude/);
   // A field nobody planned for never gets out.
@@ -285,74 +313,39 @@ test("no workflow runs the login check", () => {
     }
 });
 
-/**
- * An AgentPier that answers as a healthy one. `change` maps "METHOD /route" (without the
- * session) to a function of the healthy answer and how often it was asked.
- */
-function agentPier(cli, change = {}) {
-  const asked = [];
-  let chat = [];
-  let word;
-  let picker = null;
-  const healthy = {
-    "GET auth-status": () => ({ state: "authenticated" }),
-    "POST limits/refresh": () => ({}),
-    "GET limits": () => ({
-      refreshing: false,
-      accounts: [
-        {
-          id: `login-check-${cli}`,
-          state: "ok",
-          limits: [{ model: null, usedPercent: 5 }],
-        },
-      ],
-    }),
-    "POST sessions": () => ({ id: "s", accountId: "a", tool: cli }),
-    "GET requests": () => ({ requests: [] }),
-    "GET reload": () => ({ state: "completed", activity: { state: "idle" } }),
-    "POST reload": () => ({}),
-    "POST stop": () => ({}),
-    "GET screen": () => ({ text: "" }),
-    "GET models": () => ({ picker }),
-    "POST models/open": () => ({
-      picker: (picker = { token: "t", options: [{ id: "0", label: "GPT-6 Luna" }] }),
-    }),
-    "POST models/select": () => ({ picker: (picker = null) }),
-    "POST models/cancel": () => ({ picker: (picker = null) }),
-    "POST input": (body) => {
-      word ??= body.text.match(/harbor\d+/)[0];
-      chat = [...chat, { id: `a${chat.length}`, role: "assistant", text: word }];
-      return { status: "handed-off" };
-    },
-    "GET chat": () => ({ messages: chat }),
-  };
-  const request = async (method, route, body) => {
-    const name = `${method} ${route
-      .replace(/^\/api\/(?:accounts\/login-check-\w+\/|accounts\/|sessions\/s\/|)/, "")
-      .replace(/requests\/.*/, "answer")}`;
-    asked.push(name);
-    const answer = () => healthy[name](body);
-    const times = asked.filter((entry) => entry === name).length;
-    return change[name] ? change[name](answer, times, body) : answer();
-  };
-  return { request, asked, count: (name) => asked.filter((x) => x === name).length };
-}
-async function judge(cli, change, options = {}) {
-  const server = agentPier(cli, change);
+const shared = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "login-judge-")));
+test.after(() => fs.rmSync(shared, { recursive: true, force: true }));
+/** The checks against a stand-in AgentPier; `acts` changes what its model does. */
+async function judge(cli, change, { acts, ...options } = {}) {
+  const project = fs.mkdtempSync(path.join(shared, "run-"));
+  fs.mkdirSync(path.join(project, "project"));
+  const server = agentPier(cli, { change, acts, project: path.join(project, "project") });
   const checks = {};
   const logged = [];
   const reason = await runChecks({
     cli,
     request: server.request,
-    project: "/work",
+    live: server.live,
+    rawLimits: server.rawLimits,
+    project: path.join(project, "project"),
     checks,
     deadline: Date.now() + 20_000,
     log: (text) => logged.push(text),
     probe: async () => true,
-    answerMs: 30,
+    // Long enough for a busy computer, as the stand-in runs real commands.
+    answerMs: 500,
+    quietMs: 20,
     pollMs: 1,
     againMs: 0,
-    limits: { limits: 30, start: 30, picker: 30, reload: 30 },
+    limits: {
+      command: 0,
+      settle: 0,
+      ...Object.fromEntries(
+        "limits start picker reload subagent compact pipeline warning"
+          .split(" ")
+          .map((name) => [name, 500]),
+      ),
+    },
     ...options,
   });
   return { reason, checks, logged: logged.join(""), ...server };
@@ -364,15 +357,19 @@ const answers = (message) => () => ({
   messages: [{ id: "x", role: "assistant", status: "failed", text: message }],
 });
 
-test("a healthy release passes with two messages and ends its session", async () => {
+test("a healthy release passes every check and ends its session", async () => {
   for (const cli of ["claude", "codex"]) {
-    const { reason, checks, count } = await judge(cli);
-    assert.equal(reason, null);
-    assert.deepEqual(new Set(Object.values(checks)), new Set(["passed"]));
-    assert.deepEqual(Object.keys(checks), Object.keys(CHECKS));
-    assert.equal(count("POST input"), 2);
-    assert.equal(count("POST stop"), 1);
-    assert.equal(count("POST models/select"), cli === "codex" ? 1 : 0);
+    const run = await judge(cli);
+    assert.equal(run.reason, null, run.logged);
+    const expected = Object.keys(CHECKS).filter((name) => name !== "limit-notice");
+    assert.deepEqual(
+      run.checks,
+      Object.fromEntries(expected.map((name) => [name, "passed"])),
+      run.logged,
+    );
+    assert.equal(run.sessions(), 1);
+    assert.equal(run.count("POST stop"), 1);
+    assert.ok(run.count("POST input") < MAX_MESSAGES / 2);
   }
 });
 
@@ -385,7 +382,9 @@ test("a check that fails once is flaky, one that fails twice a finding", async (
 
   const twice = await judge("claude", { "POST models/open": () => ({ picker: null }) });
   assert.equal(twice.checks.models, "failed");
+  assert.equal(twice.checks.switch, "failed");
   assert.equal(twice.checks.answer, "passed");
+  assert.equal(twice.checks.pipeline, "passed");
   assert.equal(twice.reason, null);
 
   const noStart = await judge("claude", { "POST sessions": broken("cannot start") });
@@ -397,18 +396,369 @@ test("a check that fails once is flaky, one that fails twice a finding", async (
 });
 
 test("the messages of a run are bounded whatever fails", async () => {
-  const silent = await judge("codex", { "GET chat": () => ({ messages: [] }) });
+  const silent = await judge("codex", {}, { acts: { tell: () => {} } });
   assert.equal(silent.checks.answer, "failed");
+  // Nothing more can be seen in a chat without answers.
   assert.equal(silent.checks.reload, undefined);
-  assert.equal(silent.count("POST input"), 2);
+  assert.equal(silent.checks.queue, undefined);
+  assert.ok(silent.count("POST input") <= 4);
 
-  // Each of the two messages needs its second try, and the last one fails for good.
-  const worst = await judge("codex", {
-    "POST input": (answer, times) => (times === 2 ? answer() : { status: "handed-off" }),
+  const worst = await judge(
+    "claude",
+    {},
+    {
+      acts: Object.fromEntries(
+        "recall run create write also question image subagent list echo"
+          .split(" ")
+          .map((name) => [name, ({}, times, { say }) => say("no")]),
+      ),
+    },
+  );
+  assert.ok(worst.count("POST input") <= MAX_MESSAGES);
+  for (const check of ["approval", "queue", "question", "image", "subagent", "compact"])
+    assert.notEqual(worst.checks[check], "passed", check);
+});
+
+/** The state of `check` alone, for a model or an AgentPier that differs. */
+async function verdict(cli, check, { change = {}, acts = {} }) {
+  const run = await judge(cli, change, { acts, only: [check] });
+  assert.equal(run.reason, null, run.logged);
+  return run.checks[check];
+}
+
+test("a model that does not do what it is asked is no finding and no pass", async () => {
+  const refuses = (normal, times, { say }) => say("I would rather not.");
+  for (const [cli, check, act] of [
+    ["claude", "approval", "run"],
+    ["codex", "approval", "run"],
+    ["claude", "approval", "create"],
+    ["claude", "question", "question"],
+    ["codex", "question", "question"],
+    ["claude", "subagent", "subagent"],
+    ["claude", "live", "write"],
+  ]) {
+    const name = `${cli} ${check}`;
+    const state = (acts) => verdict(cli, check, { acts: { [act]: acts } });
+    assert.equal(await state(refuses), "not-followed", name);
+    // Once is not enough to judge anything.
+    const second = (normal, times, chat) =>
+      times === 1 ? refuses(normal, times, chat) : normal();
+    assert.equal(await state(second), "passed", name);
+  }
+  // Codex ran the command without asking: the model chose not to.
+  const unasked = (normal, times, { tool, say, found, project }) => {
+    execFileSync("/bin/sh", ["-c", found[0]], { cwd: project });
+    tool("Command", found[0]);
+    say("done");
+  };
+  assert.equal(
+    await verdict("codex", "approval", { acts: { run: unasked } }),
+    "not-followed",
+  );
+  // Claude Code never runs it without asking.
+  assert.equal(await verdict("claude", "approval", { acts: { run: unasked } }), "failed");
+  // One of each: the third try decides.
+  const mixed = (normal, times, chat) => {
+    if (times === 1) return refuses(normal, times, chat);
+    return times === 2 ? chat.tool("AskUserQuestion", "{}") && chat.say("?") : normal();
+  };
+  assert.equal(
+    await verdict("claude", "question", { acts: { question: mixed } }),
+    "flaky",
+  );
+});
+
+test("what the chat loses or doubles is a finding", async () => {
+  const without = (drop) => (answer) => {
+    const value = answer();
+    return { ...value, messages: value.messages.filter((row) => !drop(row)) };
+  };
+  const numbers = (alter) => (answer) => {
+    const value = answer();
+    alter(value.observability);
+    return value;
+  };
+  for (const [check, options] of [
+    ["switch", { change: { "POST models/select": () => ({ picker: null }) } }],
+    [
+      "approval",
+      { change: { "GET chat": without(({ toolName }) => toolName === "Bash") } },
+    ],
+    [
+      "approval",
+      {
+        change: {
+          "GET chat": (answer) => ({
+            ...answer(),
+            messages: answer().messages.map(({ fileChanges: _, ...row }) => row),
+          }),
+        },
+      },
+    ],
+    [
+      // The denied command runs all the same.
+      "approval",
+      {
+        acts: {
+          run: (normal, times, { found, project }) => {
+            if (times % 2 === 0)
+              execFileSync("/bin/sh", ["-c", found[0]], { cwd: project });
+            normal();
+          },
+        },
+      },
+    ],
+    [
+      "queue",
+      {
+        acts: {
+          also: (normal, times, { row, found }) => {
+            row({ role: "user", text: `also the word ${found[0]}.` });
+            normal();
+          },
+        },
+      },
+    ],
+    [
+      "queue",
+      {
+        change: {
+          "GET chat": without(
+            ({ role, text }) => role === "user" && text.includes("One more thing"),
+          ),
+        },
+      },
+    ],
+    ["queue", { change: { "GET input": () => ({ status: "uncertain" }) } }],
+    [
+      "live",
+      {
+        acts: {
+          write: (normal, times, { chat, say, found }) =>
+            chat.steps.push(() => say(found[0])),
+        },
+      },
+    ],
+    [
+      "question",
+      {
+        acts: {
+          question: (normal, times, { tool, say }) => {
+            tool("AskUserQuestion", "{}");
+            say("?");
+          },
+        },
+      },
+    ],
+    ["image", { acts: { image: (normal, times, { say }) => say("I see no picture.") } }],
+    ["subagent", { change: { "GET chat": numbers((value) => (value.subagents = [])) } }],
+    [
+      "subagent",
+      {
+        change: {
+          "GET chat": numbers((value) =>
+            value.subagents.forEach((agent) => (agent.status = "running")),
+          ),
+        },
+      },
+    ],
+    ["usage", { change: { "GET chat": numbers((value) => (value.totals = null)) } }],
+    [
+      "usage",
+      { change: { "GET chat": numbers((value) => (value.context.usedTokens = 700)) } },
+    ],
+    [
+      "usage",
+      { change: { "GET chat": numbers((value) => (value.context.modelId = "x")) } },
+    ],
+    [
+      "compact",
+      {
+        acts: {
+          compact: (normal, times, { chat }) => {
+            normal();
+            chat.word = null;
+          },
+        },
+      },
+    ],
+    ["compact", { acts: { compact: () => {} } }],
+    [
+      "pipeline",
+      {
+        change: {
+          "GET run": (answer) => ({ run: { ...answer().run, usage: null } }),
+        },
+      },
+    ],
+    [
+      "pipeline",
+      {
+        change: {
+          "GET run": (answer) => ({ run: { ...answer().run, status: "failed" } }),
+        },
+      },
+    ],
+  ]) {
+    const cli = "claude";
+    assert.equal(await verdict(cli, check, options), "failed", JSON.stringify(check));
+  }
+  assert.equal(
+    await verdict("codex", "pipeline", {
+      change: { "GET diff": () => ({ diff: "+else" }) },
+    }),
+    "not-followed",
+  );
+});
+
+test("a broken check leaves the next one a fresh session", async () => {
+  const run = await judge(
+    "claude",
+    {},
+    {
+      acts: {
+        question: (normal, times, { tool, say }) =>
+          tool("AskUserQuestion", "") && say("?"),
+      },
+      only: ["switch", "question", "image", "compact"],
+    },
+  );
+  assert.deepEqual(run.checks, {
+    "sign-in": "passed",
+    session: "passed",
+    switch: "passed",
+    question: "failed",
+    image: "passed",
+    compact: "passed",
   });
-  assert.equal(worst.checks.answer, "flaky");
-  assert.equal(worst.checks.reload, "failed");
-  assert.equal(worst.count("POST input"), MAX_MESSAGES);
+  assert.equal(run.sessions(), 3);
+});
+
+test("the plan limits must be those the CLI itself names", () => {
+  const now = Date.UTC(2027, 0, 1);
+  const hour = 3_600_000;
+  const week = (fields) => ({
+    ...{ id: "week", kind: "week", model: null, windowMinutes: 10_080 },
+    ...{ usedPercent: 5, resetsAt: now + 24 * hour },
+    ...fields,
+  });
+  const session = week({
+    ...{ id: "session", kind: "session", windowMinutes: 300 },
+    resetsAt: now + 2 * hour,
+  });
+  const fable = week({ id: "week:fable", model: "Fable" });
+  const lines = [
+    "You are currently using your subscription",
+    "",
+    "Current session: 5% used · resets 2am (UTC)",
+    "Current week (all models): 5% used · resets Jan 2 at 12am (UTC)",
+    "Current week (Fable): 5% used · resets Jan 2 at 12am (UTC)",
+  ];
+  const claude = (shown, text = lines.join("\n")) =>
+    limitProblems("claude", shown, text, now);
+  assert.deepEqual(claude([session, week(), fable]), []);
+  // Plans differ: one window alone is complete when the CLI names no other.
+  assert.deepEqual(claude([week()], lines[3]), []);
+  const missing = "a window of the CLI that AgentPier does not show";
+  assert.deepEqual(claude([session, week()]), [missing]);
+  const added = `${lines.join("\n")}\nCurrent month (all models): 7% used`;
+  assert.deepEqual(claude([session, week(), fable], added), [missing]);
+  const unread = claude([session, week({ resetsAt: null }), fable]);
+  assert.deepEqual(unread, ["a reset time AgentPier does not read"]);
+  for (const [fields, problem] of [
+    [{ usedPercent: 50 }, "another percentage than the CLI's"],
+    [{ usedPercent: 140 }, "a percentage out of range"],
+    [{ resetsAt: now - hour }, "a reset in the past"],
+    [{ resetsAt: now + 200 * hour }, "a reset beyond its window"],
+    [{ windowMinutes: null }, "a window without a length"],
+  ])
+    assert.ok(claude([session, week(fields), fable]).includes(problem), problem);
+  assert.ok(claude([fable], lines[4]).includes("no window of the plan"));
+
+  const window = (minutes, hours) => ({
+    usedPercent: 5,
+    windowDurationMins: minutes,
+    resetsAt: (now + hours * hour) / 1000,
+  });
+  const bucket = { limitId: "codex", primary: window(10_080, 24), secondary: null };
+  const codex = (shown, limits = bucket) =>
+    limitProblems("codex", shown, { rateLimitsByLimitId: { codex: limits } }, now);
+  const shown = week({ id: "codex:10080" });
+  assert.deepEqual(codex([shown]), []);
+  assert.deepEqual(codex([shown], { ...bucket, tertiary: window(43_200, 24) }), [
+    missing,
+  ]);
+  assert.deepEqual(codex([shown], { ...bucket, primary: null }), [
+    "no window in the CLI's answer",
+    "a window the CLI does not name",
+  ]);
+});
+
+test("a model id is matched with the name the chat shows", () => {
+  for (const [label, id, same] of [
+    ["Haiku 5.5", "claude-haiku-5-5", true],
+    ["Haiku 5.5", "claude-haiku-5-5-20261001", true],
+    ["Sonnet 5.6 (1M context)", "claude-sonnet-5-6", true],
+    ["GPT-6 Luna low", "gpt-6-luna", true],
+    ["Opus 5", "claude-opus-5-5", false],
+    ["Haiku 5.5", "claude-sonnet-5-5", false],
+    [null, "gpt-6-luna", false],
+  ])
+    assert.equal(sameModel(label, id), same, `${label} ${id}`);
+  const sol = { model: "GPT-6.2 Sol", effort: "Medium" };
+  assert.equal(showsChoice("GPT-6.2 Sol medium", sol), true);
+  assert.equal(showsChoice("GPT-6.2 Sol low", sol), false);
+  assert.equal(showsChoice(null, sol), false);
+});
+
+test("a limit met in a run tells whether AgentPier recognized it", async () => {
+  const text = "You've hit your session limit · resets 4pm";
+  const limited = (fields, limit) => ({
+    "GET chat": () => ({
+      messages: [{ id: "x", role: "assistant", status: "failed", text, ...fields }],
+    }),
+    "GET reload": () => ({
+      state: "completed",
+      activity: { state: "idle", ...(limit && { limit }) },
+    }),
+  });
+  const notice = { notice: "usage-limit" };
+  for (const [change, state] of [
+    [limited(notice, { detail: text }), "passed"],
+    // No reset time beside the message, no mark on the session, or neither.
+    [limited(notice, { detail: null }), "failed"],
+    [limited(notice), "failed"],
+    [limited({}), "failed"],
+  ]) {
+    const run = await judge("claude", change);
+    assert.equal(run.reason, "plan-limit");
+    assert.equal(run.checks["limit-notice"], state);
+    assert.equal(run.checks.answer, undefined);
+  }
+
+  const screen = {
+    "GET screen": () => ({ text: "You've used 91% of your weekly limit" }),
+  };
+  const only = { only: ["answer"] };
+  const missed = await judge("claude", screen, only);
+  assert.deepEqual(missed.checks["limit-notice"], "failed");
+  assert.equal(missed.checks.answer, "passed");
+  const seen = await judge("claude", { ...screen, warnings: ["91%"] }, only);
+  assert.equal(seen.checks["limit-notice"], "passed");
+
+  for (const [usageResumeAt, state] of [
+    [Date.now(), "passed"],
+    [null, "failed"],
+  ]) {
+    const nodes = [{ id: "work", failReason: "usage-limit-exceeded" }];
+    const run = await judge(
+      "claude",
+      { "GET run": () => ({ run: { status: "awaiting-human", nodes, usageResumeAt } }) },
+      { only: ["pipeline"] },
+    );
+    assert.equal(run.reason, "plan-limit");
+    assert.equal(run.checks["limit-notice"], state);
+  }
 });
 
 test("what is not the release's fault ends the run without a finding", async () => {
@@ -450,6 +800,7 @@ test("what is not the release's fault ends the run without a finding", async () 
         "GET chat": () => ({
           messages: [{ id: "x", role: "assistant", notice: "usage-limit" }],
         }),
+        "GET reload": () => ({ activity: { state: "idle", limit: { detail: null } } }),
       },
       "plan-limit",
     ],
@@ -510,11 +861,21 @@ test("a start question is answered, an unknown one is a finding", async () => {
     requests: [{ id: "q", revision: 3, status: "pending", subject: { dialog } }],
   });
   const given = [];
-  const known = await judge("claude", {
-    "GET requests": (answer, times) => (times === 1 ? question("trust") : answer()),
-    "POST answer": (answer, times, body) => given.push(body),
-  });
-  assert.deepEqual(given, [{ choice: "trust", expectedRevision: 3 }]);
+  // The question about the folder names no dialog.
+  const trust = { requests: [{ ...question().requests[0], options: [{ id: "trust" }] }] };
+  const known = await judge(
+    "claude",
+    {
+      "GET requests": (answer, times) =>
+        [trust, question("autoModeDefault")][times - 1] ?? answer(),
+      "POST answer": (answer, times, body) => given.push(body),
+    },
+    { only: ["models"] },
+  );
+  assert.deepEqual(given, [
+    { choice: "trust", expectedRevision: 3 },
+    { choice: "decline", expectedRevision: 3 },
+  ]);
   assert.equal(known.checks.session, "passed");
   const unknown = await judge("claude", { "GET requests": () => question("new") });
   assert.equal(unknown.checks.session, "failed");

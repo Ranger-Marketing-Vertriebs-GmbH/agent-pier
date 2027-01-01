@@ -13,10 +13,13 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { runLoginCheck } from "../../scripts/cli-canary/login-check.mjs";
 import { openFolder, places } from "../../scripts/cli-canary/login-folder.mjs";
+import { CHECKS } from "../../scripts/cli-canary/login-verdict.mjs";
 import { tmuxSocketPath } from "../../server/features/sessions/tmux-naming.js";
 import { markedProcesses } from "../../scripts/test-process-sweep.mjs";
 import { npmRegistryFixture } from "../helpers/npm-registry-fixture.js";
 
+const BASIC = ["limits", "models", "answer", "reload"];
+const quick = { probe: async () => true, pollMs: 100, againMs: 0, quietMs: 500 };
 const npmPackage = "agentpier-login-stand-in";
 const version = "99.0.1";
 const commit = "a".repeat(40);
@@ -88,7 +91,9 @@ async function world(t, { signedIn = true } = {}) {
         env: { ...owner, PATH: process.env.PATH },
         say: (text) => said.push(text),
         ...options,
-        steps: { probe: async () => true, pollMs: 100, againMs: 0, ...options.steps },
+        // What the stand-in can do; the other checks are in cli-login-check.test.js.
+        only: options.only === undefined ? BASIC : options.only,
+        steps: { ...quick, ...options.steps },
       }),
     result: () => JSON.parse(fs.readFileSync(place.result, "utf8")),
     states: () =>
@@ -138,14 +143,21 @@ function assertClean({ place, started }) {
   );
 }
 
-test("a signed-in release passes every check and leaves only the login", async (t) => {
+test("a signed-in release passes the chosen checks and leaves only the login", async (t) => {
   const check = await world(t);
   const code = await check.run();
   assert.equal(code, 0, fs.readFileSync(check.place.log, "utf8"));
   const result = check.result();
   assert.equal(result.status, "passed");
   assert.equal(result.version, version);
-  assert.deepEqual(new Set(Object.values(check.states())), new Set(["passed"]));
+  const { "limit-notice": notice, ...states } = check.states();
+  assert.equal(notice, "not-met");
+  for (const [name, state] of Object.entries(states))
+    assert.equal(
+      state,
+      ["sign-in", "session", ...BASIC].includes(name) ? "passed" : "not-selected",
+      name,
+    );
   assertClean(check);
   assert.equal(fs.readFileSync(check.place.login, "utf8"), secret);
 
@@ -167,12 +179,18 @@ test("a signed-in release passes every check and leaves only the login", async (
   assert.equal(fs.statSync(check.place.log).mode & 0o777, 0o600);
   assert.equal(fs.statSync(check.place.result).mode & 0o777, 0o600);
 
-  // The same version with the same checkout needs no second run.
-  assert.equal(
-    await check.run({ ifNew: true, version: undefined, latest: async () => version }),
-    0,
-  );
-  assert.equal(check.started().length, runs.length);
+  // A part of the checks says nothing about the whole release; all of them do.
+  assert.equal(JSON.parse(fs.readFileSync(check.place.state)).passed.claude, undefined);
+  const latest = { version: undefined, latest: async () => version };
+  const all = async ({ checks, only }) => {
+    assert.equal(only, null);
+    for (const name of Object.keys(CHECKS)) checks[name] = "passed";
+    return null;
+  };
+  assert.equal(await check.run({ only: null, runChecks: all }), 0);
+  const before = check.started().length;
+  assert.equal(await check.run({ ifNew: true, ...latest }), 0);
+  assert.equal(check.started().length, before);
   assert.match(check.said.at(-1), /already passed/);
 });
 

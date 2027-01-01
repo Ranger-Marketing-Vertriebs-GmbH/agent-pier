@@ -2,8 +2,10 @@
 // a person who signed in for it (docs/testing.md, "Login check"); never in CI:
 //   node scripts/cli-canary/login-check.mjs --login <claude|codex>
 //   node scripts/cli-canary/login-check.mjs --cli <claude|codex> [--version <x.y.z>] [--if-new]
+//     [--only <check,...>]
 // Exit code 0: passed, 1: the release or AgentPier failed, 2: the check could not run
-// (not signed in, login expired, no network, plan limit, this script). The result file
+// (not signed in, login expired, no network, plan limit, this script), 3: nothing failed,
+// but a model did not do what a check asked of it. The result file
 // and the terminal hold only our own names and the version; what the CLI says goes to a
 // private log file in the check's folder.
 import { execFileSync, spawn } from "node:child_process";
@@ -37,7 +39,15 @@ import {
 } from "./login-folder.mjs";
 import { cleanUp, startServer } from "./login-server.mjs";
 import { runChecks } from "./login-steps.mjs";
-import { CannotRun, REASONS, describe, exitCode, resultOf } from "./login-verdict.mjs";
+import { readRawLimits } from "./login-usage.mjs";
+import {
+  CHECKS,
+  CannotRun,
+  REASONS,
+  describe,
+  exitCode,
+  resultOf,
+} from "./login-verdict.mjs";
 import { isRelease } from "./result-schema.mjs";
 import {
   CheckError,
@@ -50,9 +60,12 @@ import {
 import { CLIS, resolveVersions } from "./targets.mjs";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
+const SELECTABLE = Object.keys(CHECKS).filter((name) => name !== "limit-notice");
 const USAGE =
   "Usage: login-check.mjs --login <claude|codex> [--version <x.y.z>] [--folder <path>]\n" +
-  "       login-check.mjs --cli <claude|codex> [--version <x.y.z>] [--if-new] [--folder <path>]";
+  "       login-check.mjs --cli <claude|codex> [--version <x.y.z>] [--if-new]\n" +
+  "                       [--only <check,...>] [--folder <path>]\n" +
+  `Checks: ${SELECTABLE.join(", ")}`;
 const THROWAWAY = /^\/tmp\/apl-[A-Za-z0-9]{6}$/;
 // The way to the network, and nothing that could sign a CLI in.
 const NETWORK = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"]
@@ -69,7 +82,7 @@ const DESKTOP = [
 const pick = (env, names) =>
   Object.fromEntries(names.filter((name) => env[name]).map((name) => [name, env[name]]));
 
-/** The arguments as `{ mode, cli, version, ifNew, folder }`; throws the usage. */
+/** The arguments as `{ mode, cli, version, ifNew, only, folder }`; throws the usage. */
 export function readArguments(args) {
   const text = { type: "string" };
   let values;
@@ -81,6 +94,7 @@ export function readArguments(args) {
         cli: text,
         version: text,
         folder: text,
+        only: text,
         "if-new": { type: "boolean" },
       },
     }));
@@ -89,8 +103,10 @@ export function readArguments(args) {
   }
   const { login, cli, version, folder, "if-new": ifNew = false } = values;
   const chosen = login ?? cli;
+  const only = values.only?.split(",") ?? null;
   const wrong =
-    (login !== undefined && (cli !== undefined || ifNew)) ||
+    (login !== undefined && (cli !== undefined || ifNew || only)) ||
+    only?.some((name) => !SELECTABLE.includes(name)) ||
     !CHECKED_CLIS.includes(chosen) ||
     (version !== undefined && !isRelease(version)) ||
     folder === "";
@@ -100,6 +116,7 @@ export function readArguments(args) {
     cli: chosen,
     version,
     ifNew,
+    only,
     folder,
   };
 }
@@ -289,6 +306,19 @@ async function signIn(options) {
   });
 }
 
+/** The plan limits as the CLI itself tells them, asked the way AgentPier asks. */
+function rawLimits({ cli, place, signal }, { runner, prefix, env }) {
+  const command = path.join(prefix, "bin", cli);
+  return readRawLimits({
+    cli,
+    command,
+    args: cli === "codex" ? codexCredentialStoreArgs() : [],
+    env: { ...env, ...loginEnvironment(cli, place.config) },
+    cwd: runner.environment(prefix).HOME,
+    signal,
+  });
+}
+
 /** The checks of one release; resolves the reason the rest could not run, or null. */
 async function checkRelease(options, checks) {
   const { cli, place, log, signal } = options;
@@ -318,13 +348,16 @@ async function checkRelease(options, checks) {
     }
     let reason;
     try {
-      reason = await runChecks({
+      reason = await (options.runChecks ?? runChecks)({
         cli,
         project,
         checks,
         log,
         signal,
         request: server.request,
+        live: server.live,
+        rawLimits: () => rawLimits(options, { runner, prefix, env }),
+        only: options.only,
         deadline: options.started + options.budgetMs,
         ...options.steps,
       });
@@ -354,12 +387,13 @@ export async function runLoginCheck({
   cli,
   version,
   ifNew = false,
+  only = null,
   folder = path.join(os.homedir(), DEFAULT_FOLDER),
   env = process.env,
   signal,
   say = (text) => console.log(text),
   // A person signs in at their own pace.
-  budgetMs = mode === "login" ? Infinity : 15 * MINUTE,
+  budgetMs = mode === "login" ? Infinity : 45 * MINUTE,
   latest = latestOf,
   commit = checkoutCommit(),
   ...seams
@@ -383,7 +417,7 @@ export async function runLoginCheck({
   const checks = {};
   let reason;
   let busy = false;
-  const options = { ...seams, cli, version, place, env, signal, say, budgetMs };
+  const options = { ...seams, cli, version, only, place, env, signal, say, budgetMs };
   Object.assign(options, { started: Date.now(), log, openLog });
   try {
     if (!version) throw new CannotRun("no-network");
@@ -403,9 +437,19 @@ export async function runLoginCheck({
     if (reason && !busy) say(logNote);
     return reason ? 2 : 0;
   }
-  const result = resultOf({ cli, version, commit, system: thisSystem, checks, reason });
+  const result = resultOf({
+    cli,
+    version,
+    commit,
+    system: thisSystem,
+    checks,
+    reason,
+    only,
+  });
   if (!busy) writePrivate(place.result, result);
-  if (result.status === "passed" && commit) rememberPassed(place, cli, version, commit);
+  // A part of the checks says nothing about the others.
+  if (result.status === "passed" && !result.partial && commit)
+    rememberPassed(place, cli, version, commit);
   say(describe(result, name));
   if (!busy) say(`Result: ${place.result}\n${logNote}`);
   return exitCode(result);
