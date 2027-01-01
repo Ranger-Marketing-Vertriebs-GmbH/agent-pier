@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { applicationFixture } from "../helpers/application.js";
+import { alive } from "../helpers/background-exec.js";
 
 // What an OpenCode session gets from AgentPier: its tools as MCP servers in the inline
 // configuration (no plugin), instructions, and no permission rule.
@@ -58,5 +59,12 @@ setInterval(() => {}, 1000);
   assert.deepEqual(config.permissions, user.permissions);
   assert.equal(config.instructions.length, 1);
   assert.match(config.instructions[0], /\/secrets\/sessions\/[^/]+\/hint\.md$/);
+  // The launch ends a moment after the session's terminal: nothing may outlive the test.
+  const pane = ["display-message", "-p", "-t", `${app.sessions.target(session.id)}:0.0`];
+  const launcher = Number(await app.sessions.tmux([...pane, "#{pane_pid}"]));
+  assert.ok(alive(launcher));
   await app.sessions.stop(session.id);
+  for (const end = Date.now() + 15000; alive(launcher) && Date.now() < end;)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(alive(launcher), false);
 });
