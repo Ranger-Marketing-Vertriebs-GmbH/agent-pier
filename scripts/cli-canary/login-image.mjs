@@ -1,15 +1,15 @@
 // A picture of broad stripes in plain colours, as a PNG. Written here byte by byte: the
-// check adds no package for it. Small models misread even large digits, never these.
+// check adds no package for it. Small models misread even large digits. Black and white
+// are left out: at the picture's edge they take such a stripe for its border.
 import { randomInt } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 
-const COLOURS = {
+export const COLOURS = {
   red: [220, 0, 0],
   green: [0, 150, 0],
   blue: [0, 0, 230],
   yellow: [255, 225, 0],
-  black: [0, 0, 0],
-  white: [255, 255, 255],
+  purple: [140, 0, 180],
 };
 const STRIPES = 4;
 const WIDTH = 100;
@@ -24,7 +24,7 @@ function chunk(type, data) {
   return bytes;
 }
 
-/** Some of the colours in any order, each once: 360 ways. */
+/** Some of the colours in any order, each once: 120 ways. */
 export function anyColours() {
   const left = Object.keys(COLOURS);
   return Array.from({ length: STRIPES }, () => left.splice(randomInt(left.length), 1)[0]);
@@ -35,6 +35,11 @@ export const coloursIn = (text) =>
   text
     .toLowerCase()
     .match(new RegExp(`\\b(?:${Object.keys(COLOURS).join("|")})\\b`, "g")) ?? [];
+
+/** Whether `named` is `colours` in their order but for a single one it lacks. */
+export const missesOne = (named, colours) =>
+  named.length === colours.length - 1 &&
+  named.join() === colours.filter((name) => named.includes(name)).join();
 
 /** Upright stripes of `colours` from left to right. */
 export function stripes(colours) {
