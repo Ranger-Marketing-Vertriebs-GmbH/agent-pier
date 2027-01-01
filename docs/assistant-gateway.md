@@ -6726,6 +6726,12 @@ channel's `agent.list` topic keeps the agent list and the sidebar current (see
 - `steps` frames (`{type: "steps", runId, steps, omitted, phase, retry, quietMs}`)
   carry what the running turn does now, and `steps-end` (`{type: "steps-end", runId}`)
   drops them when the run ends. See [Live steps and stalled turns](#live-steps-and-stalled-turns).
+- `suggestion` frames (`{type: "suggestion", runId, text}`) carry the message the
+  agent's runtime suggests after run `runId`; both are `null` once it is over
+  (`chat-suggestions.js`). A new socket gets the current one before its first `sync`.
+  It is in no history and no HTTP answer, and never goes to the owner while she reads a
+  user's chat. Only Hermes sends one
+  ([Suggested next message](hermes-runtime.md#suggested-next-message)).
 - A socket that falls more than 2 MiB behind is closed with 1013; the client
   reconnects with its cursor. Stopping the agent feature closes every feed socket
   (1001).
