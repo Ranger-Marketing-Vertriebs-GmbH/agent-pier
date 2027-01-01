@@ -169,6 +169,8 @@ export function prepareAccount(cli, place, { project, settings = {} } = {}) {
     trimClaude(place.config);
     writePrivate(path.join(place.config, "settings.json"), {
       env: { DISABLE_AUTOUPDATER: "1", ...settings },
+      // A plan may start in auto mode, which asks for no approval.
+      permissions: { defaultMode: "default" },
     });
     return;
   }

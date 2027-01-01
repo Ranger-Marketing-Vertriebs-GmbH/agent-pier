@@ -803,7 +803,7 @@ node scripts/cli-canary/check.mjs --cli codex --version 0.180.0 --out test-resul
 
 Its exit code is 0 when the release passed, 1 for a finding and 2 when the check could not run.
 
-The canary has no login, so it does not see screens that need one, such as usage limit notices and the model list of a subscription; the [login check](#login-check) covers a part of these. A text found in the binary is no proof that the CLI still draws it in the same place. GitHub stops schedules after 60 days without activity in the repository.
+The canary has no login, so it does not see screens that need one, such as usage limit notices and the model list of a subscription; the [login check](#login-check) covers a part of these. Of the usage limit detection it finds the texts that are whole in the binaries: parts of Claude Code's notices, the `StopFailure` hook and the `billing_error` it names, and Codex's warning, error codes and limit request. Not covered are the notices Claude Code assembles at run time ("Approaching ...", the rows of `/usage`, the reset times) and everything the provider's server words: the text and the reset time of a reached limit (which the chat shows as they come), the limit names, and the fields of Codex's limit answer. A text found in the binary is no proof that the CLI still draws it in the same place. GitHub stops schedules after 60 days without activity in the repository.
 
 ### Login check
 
@@ -823,17 +823,51 @@ node scripts/cli-canary/login-check.mjs --cli claude
 node scripts/cli-canary/login-check.mjs --cli codex --version 0.180.0
 ```
 
-A run installs the release into a throwaway folder, starts a temporary AgentPier from the checkout with its own data, port and tmux server, and asks it over HTTP like the browser: the sign-in status, the plan limits, a session start, the model list, an answer in the chat, and whether the reloaded session still knows the first message. It sends two short messages, four at most when checks are repeated, and ends after 15 minutes. Claude Code runs on Haiku, Codex on a mini, nano or Luna model when its list has one, at low effort. Claude Code makes a few small requests of its own beside each message.
+A run installs the release into a throwaway folder, starts a temporary AgentPier from the checkout with its own data, port and tmux server, and uses it over HTTP and the live stream like the browser. What counts is what the chat would show and what is on the disk, never how the model words an answer:
 
-| Exit code | Meaning                                                                                                                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | Every check passed. One that failed first and passed when repeated is marked flaky.                                                                                                                                                               |
-| 1         | A finding: a check failed twice.                                                                                                                                                                                                                  |
-| 2         | The check could not run, with the reason in one sentence: not signed in, login expired or without a plan, plan limit reached, no network, a fault of the provider, another run in progress, a release that cannot be installed, time up, stopped. |
+| Check (`--only`) | Passes when                                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sign-in`        | The account is shown as signed in.                                                                                                                                                                                                |
+| `limits`         | The plan limits hold every window the CLI itself names, with the same percentage, and a reset time that fits the window. A window or reset time AgentPier does not read is a finding. No plan's windows are assumed.              |
+| `session`        | A session starts and waits for a prompt; questions at the start are answered as cards.                                                                                                                                            |
+| `models`         | The model list opens with choices and closes again.                                                                                                                                                                               |
+| `answer`         | The answer in the chat holds a random code word.                                                                                                                                                                                  |
+| `reload`         | The reloaded session still knows it.                                                                                                                                                                                              |
+| `switch`         | Another model, and for Codex another effort, is chosen in the list and named by the model control; then the cheap ones again. Claude Code's list asks for no effort.                                                              |
+| `approval`       | A command and a file change that were allowed happened and stand in the chat with output and change; a denied command did not happen. Codex changes files in the project without a card.                                          |
+| `live`           | The answer grows in the live stream before it is complete.                                                                                                                                                                        |
+| `queue`          | A message sent during a turn and the one before it both arrive, stand in the chat once each, and both are answered.                                                                                                               |
+| `question`       | Claude Code's question appears as a card and the chosen answer comes back. Codex asks without waiting (`request_user_input_async`): the question is a message that names the choices, and the answer is an ordinary next message. |
+| `image`          | The answer names the colours of an uploaded picture in their order.                                                                                                                                                               |
+| `subagent`       | A subagent is listed as running, then as completed, and the word only it was sent to read comes back.                                                                                                                             |
+| `usage`          | Context and token numbers are there, belong to the chosen model and grow with the next answer.                                                                                                                                    |
+| `compact`        | `/compact` makes the context smaller, and the conversation still knows the code word.                                                                                                                                             |
+| `pipeline`       | A pipeline with one stage, which runs the CLI without a terminal, completes with a readable result, its change and its token usage.                                                                                               |
+
+A usage limit cannot be caused on purpose. When a run meets one, or a warning of one, the line "usage limit or its warning recognized" says whether AgentPier noticed it: the notice in the chat, the mark on the session with the reset the CLI names, the warning above the composer, and a pipeline run that waits for the reset. A limit the CLI names and AgentPier missed is a finding.
+
+A run sends about 15 to 20 messages, 50 at most when checks are repeated, and takes about 2 to 3 minutes; it ends after 45. Claude Code runs on Haiku, Codex on a mini, nano or Luna model when its list has one, at low effort. Claude Code makes a few small requests of its own beside each message. Claude Code is set to ask for approvals, because some plans start it in auto mode.
+
+A check is repeated until it passes once, fails twice, or the model twice does not do what it was asked (another file, no question, no subagent). A check after one that did not pass gets a new session, so that one fault does not become several. Without an answer in the chat only the pipeline is still checked.
+
+| Exit code | Meaning                                                                                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0         | Every check passed. One that failed first and passed when repeated is marked flaky.                                                                                                                                                                                |
+| 1         | A finding: a check failed twice.                                                                                                                                                                                                                                   |
+| 2         | The check could not run, with the reason in one sentence: not signed in, login expired or without a plan, plan limit reached, no network, a fault of the provider, another run in progress, a release that cannot be installed, time or messages used up, stopped. |
+| 3         | No finding, but a check could not be judged, because the model did not do what it was asked. It is named in the output; run it again with `--only`.                                                                                                                |
+
+`--only` runs a part, for example to verify a fix; the sign-in status and, where needed, the session start always belong to it:
+
+```sh
+node scripts/cli-canary/login-check.mjs --cli codex --only answer,image
+```
 
 Errors of a CLI are sorted by their wording (`login-verdict.mjs`). One in new words counts as a finding, so read the log before you trust a finding. Plan limits that the provider refuses to give twice in a row are a finding too, although the release may be fine.
 
-`--if-new` returns 0 at once when this version already passed with the same commit of the checkout. A checkout with changes or untracked files has no such commit: nothing is remembered for it or skipped.
+`--if-new` returns 0 at once when this version already passed with the same commit of the checkout. A checkout with changes or untracked files has no such commit: nothing is remembered for it or skipped. A run with `--only` or with exit code 3 never counts as passed.
+
+Not checked: stopping a running answer, Codex's plan mode with its waiting questions, Claude Code's effort levels, and the limit notices as long as no run meets one.
 
 **What it keeps.** Everything lies in `~/.agentpier-login-check` (mode 0700; another place with `--folder` or `AGENTPIER_LOGIN_CHECK_DIR`): per CLI the login, the last result, the last raw log and the last version that passed. Result and terminal output name only checks, versions and the reasons above. **The log (`claude.log`, `codex.log`, mode 0600) holds the chat and the screen and may hold private data, such as the account's e-mail address: do not attach it to an issue.** To sign out, delete the folder; the provider's account settings end the login itself.
 
@@ -841,7 +875,7 @@ Errors of a CLI are sorted by their wording (`login-verdict.mjs`). One in new wo
 
 A run that is stopped cleans up. One that was killed is cleaned up by the next run of the same CLI; the login survives both, since the CLI renews it in place.
 
-`tests/unit/cli-login-check.test.js` and `tests/integration/cli-login-check.test.js` test the check with a stand-in Claude Code and no login.
+`tests/unit/cli-login-check.test.js` tests how each check judges, against a stand-in AgentPier; `tests/integration/cli-login-check.test.js` runs the first ones through a real AgentPier with a stand-in Claude Code. Neither needs a login.
 
 ### Affected-test selection
 

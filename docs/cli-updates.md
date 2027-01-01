@@ -88,8 +88,8 @@ After the merge, leave the issue open: the next daily run closes it when both sy
 The canary is signed out. Before you raise a minimum version, or when a release changes something only a subscription shows, run the [login check](testing.md#login-check) for Claude Code or Codex on your own computer:
 
 1. Sign in once, with a login made only for this check: `node scripts/cli-canary/login-check.mjs --login <claude|codex>`.
-2. Check the release: `node scripts/cli-canary/login-check.mjs --cli <claude|codex> [--version <x.y.z>]`. It sends two short messages, at most four, on that plan.
-3. Exit code 2 says nothing about the release; do what the printed sentence says and run it again. Exit code 1 is a finding: read the log it names, which may hold private data, reproduce the fault in AgentPier and adapt it as above.
+2. Check the release: `node scripts/cli-canary/login-check.mjs --cli <claude|codex> [--version <x.y.z>]`. It tries the chat's main features in a few minutes, with about 20 short messages on that plan. After a fix, `--only <check,...>` repeats single checks.
+3. Exit code 2 says nothing about the release; do what the printed sentence says and run it again. Nor does 3: the model did not do what a check asked; repeat that check. Exit code 1 is a finding: read the log it names, which may hold private data, reproduce the fault in AgentPier and adapt it as above.
 
 <a id="opencode-2"></a>
 

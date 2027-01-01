@@ -9,6 +9,18 @@ export const CHECKS = {
   models: "model list",
   answer: "answer in the chat",
   reload: "reload and memory of the conversation",
+  switch: "switching model and effort",
+  approval: "commands and file changes with approval",
+  live: "running answer shown live",
+  queue: "message sent during an answer",
+  question: "question with choices",
+  image: "uploaded picture",
+  subagent: "subagent in the task list",
+  usage: "token and context numbers",
+  compact: "/compact and memory after it",
+  pipeline: "pipeline run with one stage",
+  // Only a plan that runs low shows one.
+  "limit-notice": "usage limit or its warning recognized",
 };
 
 const signIn = (cli) => `node scripts/cli-canary/login-check.mjs --login ${cli}`;
@@ -31,6 +43,7 @@ export const REASONS = {
   server: () => "The temporary AgentPier did not start.",
   version: (name) => `${name} changed its version during the check.`,
   login: (name) => `The sign-in of ${name} was not completed.`,
+  messages: () => "The check used up the messages one run may send.",
   time: () => "The time for the check was up.",
   stopped: () => "The check was stopped.",
   internal: () => "The check failed by itself.",
@@ -43,6 +56,9 @@ export class CannotRun extends Error {
     this.reason = reason;
   }
 }
+
+/** The model did something else than it was asked: says nothing about the release. */
+export class NotFollowed extends Error {}
 
 const SIGNS = [
   [
@@ -69,48 +85,75 @@ export function reasonIn(text) {
   return SIGNS.find(([, sign]) => sign.test(plain))?.[0] ?? null;
 }
 
+/**
+ * Whether a screen warns of a limit that is near, read more loosely than AgentPier does:
+ * it must recognize what this finds.
+ */
+export const namesLimitWarning = (screen) =>
+  /\d+% (?:of your [^\n·]{0,30}(?:limit|usage)|left[^\n]{0,30}limit)|approaching (?:your )?[^\n·]{0,20}(?:limit|usage)|less than \d+% of your/i.test(
+    stripVTControlCharacters(screen),
+  );
+
 /** Whether a limit of the whole plan is used up; one of a single model is not that. */
 export const usedUp = (limits) =>
   limits.some(({ model, usedPercent }) => model === null && usedPercent >= 100);
 
-const SCHEMA = 1;
-/** The result, built from our own names and the version alone. */
-export function resultOf({ cli, version, commit, system, checks, reason }) {
-  const failed = Object.values(checks).includes("failed");
+const SCHEMA = 2;
+/**
+ * The result, built from our own names and the version alone. With `only`, the checks
+ * left out are named as such. A model that did not do what was asked is no finding, and
+ * no pass either.
+ */
+export function resultOf({ cli, version, commit, system, checks, reason, only = null }) {
+  const states = Object.values(checks);
+  const incomplete = states.includes("not-followed") && "incomplete";
+  const failed = states.includes("failed") && "failed";
+  const rest = (check) => {
+    if (check === "limit-notice") return "not-met";
+    return !only || only.includes(check) ? "not-run" : "not-selected";
+  };
   return {
     schema: SCHEMA,
     cli,
     version,
     commit,
     system,
-    status: failed ? "failed" : reason ? "error" : "passed",
+    status: failed || (reason && "error") || incomplete || "passed",
+    partial: only !== null,
     // With a finding too: why the checks after it did not run.
     reason: reason ?? null,
     checks: Object.keys(CHECKS).map((check) => ({
       check,
-      status: checks[check] ?? "not-run",
+      status: checks[check] ?? rest(check),
     })),
   };
 }
 
-export const exitCode = ({ status }) => ({ passed: 0, failed: 1, error: 2 })[status];
+export const exitCode = ({ status }) =>
+  ({ passed: 0, failed: 1, error: 2, incomplete: 3 })[status];
 
 /** The result as lines for the terminal. */
-export function describe({ cli, version, status, reason, checks }, name) {
+export function describe({ cli, version, status, partial, reason, checks }, name) {
   const words = {
     passed: "passed",
-    flaky: "passed the second time (flaky)",
+    flaky: "passed after a failure (flaky)",
     failed: "FAILED twice",
+    "not-followed": "not judged, the model did not do what was asked",
     "not-run": "not run",
+    "not-met": "no limit was met",
   };
+  const what = partial ? "The chosen part of the login check" : "The login check";
   const head = {
-    passed: "The login check passed.",
-    failed: "The login check found a fault.",
-    error: "The login check could not run.",
+    passed: `${what} passed.`,
+    failed: `${what} found a fault.`,
+    error: `${what} could not run.`,
+    incomplete: `${what} found no fault but did not judge everything.`,
   }[status];
   return [
     `${name} ${version ?? "(version unknown)"}`,
-    ...checks.map(({ check, status: state }) => `  ${CHECKS[check]}: ${words[state]}`),
+    ...checks
+      .filter(({ status: state }) => state !== "not-selected")
+      .map(({ check, status: state }) => `  ${CHECKS[check]}: ${words[state]}`),
     [head, reason && REASONS[reason](name, cli)].filter(Boolean).join(" "),
   ].join("\n");
 }
