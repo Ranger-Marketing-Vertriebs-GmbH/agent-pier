@@ -60,6 +60,7 @@ plugins:
   enabled:
     - agentpier-team
   auto_update_check_hours: 0
+  auto_apply: false
 skills:
   external_dirs: []
 delegation:
@@ -80,6 +81,13 @@ telemetry:
   shared_metrics:
     enabled: false
     send: false
+    offer_version: 2
+display:
+  prompt_suggestions: false
+cron:
+  proactive: false
+goals:
+  max_turns: 20
 ==> plugins/agentpier-team/__init__.py <==
 """AgentPier team tools and tool guard for this agent.
 

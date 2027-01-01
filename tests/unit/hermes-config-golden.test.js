@@ -149,7 +149,15 @@ test("subagents stay on and the practical defaults hold for every home", () => {
     assert.equal(c.auth.adopt_external_logins, false);
     assert.equal(c.onboarding.profile_build, "off");
     assert.equal(c.updates.check, false);
-    assert.equal(c.telemetry.shared_metrics.send, false);
+    assert.deepEqual(c.telemetry.shared_metrics, {
+      enabled: false,
+      send: false,
+      offer_version: 2,
+    });
+    assert.equal(c.plugins.auto_apply, false);
+    assert.equal(c.display.prompt_suggestions, false);
+    assert.equal(c.cron.proactive, false);
+    assert.equal(c.goals.max_turns, 20);
   }
 });
 
