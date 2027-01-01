@@ -565,7 +565,7 @@ export function connectAssistantServices(graph) {
         },
         // Read at each start; tokens and the speech key reach only openclaw.json.
         telegram: telegramSenders.inputs(),
-        dreaming: graph.assistantDreaming.compiled(),
+        dreaming: graph.assistantDreaming.compiled(installed.version),
       });
     },
     maintenance: () => assistants.maintenance,

@@ -1,6 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
 
 /**
+ * The last OpenClaw AgentPier runs that dreams: the rollback target, whose memory-core
+ * sweeps every agent and dreams by default, so a start there always compiles the
+ * section. OpenClaw removed dreaming in 2026.12.21: a later runtime ignores the section
+ * and its Doctor asks to remove it, so none is compiled. Goes with that target.
+ */
+const lastDreamingRuntime = "2026.12.18";
+/** Whether OpenClaw `version` still runs the nightly sweep. */
+export const dreams = (version) => version === lastDreamingRuntime;
+
+/**
  * memory-core's `dreaming` config for the owner's setting. On, the nightly sweep runs
  * at `hour` in `timeZone` for every agent in the runtime, with every phase at
  * memory-core's defaults (deep included). No `model` key: dreaming uses each agent's

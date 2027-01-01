@@ -35,7 +35,9 @@ function fixture(t, { enabled = true, hour = 3, timeZone = "Europe/Berlin" } = {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   settings.save({ enabled, hour, timeZone }, settings.get().revision);
-  const assistants = { store, runtime: { paths }, admit: (fn) => fn() };
+  // An OpenClaw that still dreams; `hostDreams` false is one without the sweep.
+  const dreaming = { hostDreams: () => true, converge: async () => {} };
+  const assistants = { store, runtime: { paths }, admit: (fn) => fn(), dreaming };
   const workspace = (agent) => path.join(paths.workspaces, agent.id);
   // The runtime's compiled roster, as agents.create persists it.
   const compile = (...agents) =>
@@ -265,6 +267,17 @@ test("no backup while dreaming is off or outside the window, and an hour change 
   save({ enabled: true, hour: 5, timeZone: "UTC" });
   await backups.run(night(1, 4, 57));
   assert.equal(f.backups(orchid).length, 2);
+});
+
+test("an OpenClaw without dreaming takes no backup and keeps the earlier ones", async (t) => {
+  const f = fixture(t);
+  const orchid = f.agent("Orchid");
+  f.compile(orchid);
+  const backups = new DreamingBackups({ settings: f.settings, assistants: f.assistants });
+  await backups.run(night(0));
+  f.assistants.dreaming.hostDreams = () => false;
+  await backups.run(night(1));
+  assert.deepEqual(f.backups(orchid), ["MEMORY-20261101T015700000Z.md"]);
 });
 
 test("the sweep counts as near in the 15 minutes before its hour, while dreaming is on", () => {

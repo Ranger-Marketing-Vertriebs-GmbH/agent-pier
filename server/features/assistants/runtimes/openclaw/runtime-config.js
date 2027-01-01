@@ -319,7 +319,8 @@ export function compileOpenClawConfig({
     config.plugins.allow.push("memory-core");
     config.plugins.entries["memory-core"] = {
       enabled: true,
-      config: { dreaming: dreamingSection(host.dreaming) },
+      // Only for a runtime that still dreams (openclaw-config/dreaming.js).
+      ...(host.dreaming && { config: { dreaming: dreamingSection(host.dreaming) } }),
     };
     config.memory = {
       search: {

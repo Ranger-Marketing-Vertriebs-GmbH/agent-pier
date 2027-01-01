@@ -4,8 +4,8 @@ import { assistantProblem } from "./assistant-validation.js";
 import { validTimeZone } from "./heartbeat-schedule.js";
 
 /**
- * The owner's switch for dreaming, covering both runtimes (OpenClaw's memory-core
- * sweep and the nightly Hermes dream): on or off, the hour it starts and the time zone
+ * The owner's switch for dreaming, covering the nightly Hermes dream and, on a runtime
+ * that still has it, OpenClaw's memory-core sweep: on or off, the hour it starts and the time zone
  * of that hour. One global row; the OpenClaw compiler reads it at each start
  * (openclaw-config/dreaming.js), the Hermes dream at each night.
  */

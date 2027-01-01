@@ -24,8 +24,8 @@ export const wikiTools = Object.freeze([
 /**
  * The plugin's configuration as AgentPier compiles it. Unknown keys are refused by
  * the plugin's schema. Bridge: at each wiki tool call the plugin imports the agent's
- * own memory notes (MEMORY.md, its day notes under memory/ and dream reports, which
- * memory-core exports with search off) as source pages of the agent's vault, so the
+ * own memory notes (MEMORY.md and its day notes under memory/, which memory-core
+ * exports with search off) as source pages of the agent's vault, so the
  * wiki fills by itself and `wiki_apply` has sources to cite (a synthesis needs one;
  * isolated, nothing could be cited). Memory event logs stay out. Obsidian, the
  * shared memory search and the compiled digest in the prompt stay off. OpenClaw
@@ -41,7 +41,6 @@ export const wikiConfig = () => ({
     readMemoryArtifacts: true,
     indexMemoryRoot: true,
     indexDailyNotes: true,
-    indexDreamReports: true,
     followMemoryEvents: false,
   },
   ingest: { autoCompile: true },

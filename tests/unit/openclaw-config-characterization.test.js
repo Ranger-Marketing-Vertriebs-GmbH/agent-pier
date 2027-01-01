@@ -178,10 +178,7 @@ test("native teams wire the plugin, memory, tools, cron and skills", (t) => {
     llm: { allowAgentIdOverride: true },
   });
   assert.equal(config.plugins.slots.memory, "memory-core");
-  assert.deepEqual(config.plugins.entries["memory-core"], {
-    enabled: true,
-    config: { dreaming: { enabled: false } },
-  });
+  assert.deepEqual(config.plugins.entries["memory-core"], { enabled: true });
   assert.deepEqual(config.memory.search, {
     enabled: false,
     provider: "none",

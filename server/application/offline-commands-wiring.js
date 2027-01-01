@@ -56,7 +56,9 @@ export function restartWiring(assistants, synchronization, runtime) {
       pending?.request("memoryForget", affected());
       return pending?.restartNow();
     },
-    urgent: () => sweepNear(new Date(), assistants.dreaming?.settings?.get()),
+    urgent: () =>
+      !!assistants.dreaming?.hostDreams() &&
+      sweepNear(new Date(), assistants.dreaming.settings.get()),
     busy: () =>
       !!(
         assistants.maintenance ||

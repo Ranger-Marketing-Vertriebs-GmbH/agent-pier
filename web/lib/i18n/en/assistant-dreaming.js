@@ -2,7 +2,7 @@ export const assistantDreamingCopy = {
   title: "Dreaming",
   enable: "Dream at night",
   description:
-    "Once a night every permanent agent reviews its own conversations with its own model. An OpenClaw agent writes dream notes and a dream diary into its memory and may tidy MEMORY.md; a Hermes agent consolidates MEMORY.md and USER.md, keeps pinned entries word for word and notes each night in its dream diary. The last 7 versions are kept. A shared agent reviews all its users' chats into its shared memory, and its notes can quote them word for word. Temporary team members dream too.",
+    "Once a night every Hermes agent reviews its own conversations with its own model, consolidates MEMORY.md and USER.md, keeps pinned entries word for word and notes the night in its dream diary. OpenClaw agents stop dreaming with the update to OpenClaw 2026.12.26, which removed it; their notes and dream diaries stay. The last 7 versions are kept. A shared agent reviews all its users' chats into its shared memory, and its notes can quote them word for word. Temporary team members dream too.",
   hour: "Time",
   timeZone: (zone) => `Time in ${zone}.`,
   adoptZone: (zone) => `Use my time zone (${zone})`,

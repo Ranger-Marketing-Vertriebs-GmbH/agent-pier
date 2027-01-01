@@ -339,7 +339,7 @@ export class AssistantService {
       // Check-ins need memory, and so does a permanent agent while dreaming is on;
       // refused before any change. Check-ins run in the main chat, which the job
       // opens when the agent has none yet.
-      const dreaming = this.dreaming?.enabled();
+      const dreaming = this.dreaming?.holds(current);
       const memoryKey = memoryRequirement(current, patch, { dreaming });
       if (memoryKey) throw assistantProblem(memoryKey, 409);
       const plan = planSwitch(this, current, { ...current, ...patch }, input);
