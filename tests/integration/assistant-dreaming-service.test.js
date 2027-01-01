@@ -8,16 +8,21 @@ import {
   DreamingService,
 } from "../../server/features/assistants/dreaming-service.js";
 import { DreamingBackups } from "../../server/features/assistants/dreaming-backups.js";
+import { runtimeManifest } from "../../server/features/assistants/runtimes/openclaw/runtime-manifest.js";
 import { shellService } from "../helpers/assistant-shell-service.js";
 
 const night = { enabled: true, hour: 3, timeZone: "Europe/Berlin" };
 const dreamingPatches = (f) =>
   f.client.patches.filter((p) => p.patch.plugins?.entries?.["memory-core"]);
 
+// The OpenClaw that still dreams (the rollback target), and the pin, which does not.
+const dreamingVersion = "2026.12.18";
+
 // A has memory, B (and D, when named) has none, T is a temporary member of A without
 // memory of its own, C is archived without memory. Agents are raised in `names` order.
-function dreaming(t, names = ["A", "B", "C"]) {
+function dreaming(t, names = ["A", "B", "C"], version = dreamingVersion) {
   const f = shellService(t, names);
+  f.service.runtime.status = () => ({ version });
   const by = Object.fromEntries(
     f.agents.map((agent) => [agent.name.toLowerCase(), agent]),
   );
@@ -68,6 +73,32 @@ test("switching on asks first and names the agents without memory", async (t) =>
   assert.equal(f.settings.get().enabled, false);
   assert.equal(f.dreaming.enabled(), false);
   assert.equal(f.store.getAssistant(f.b.id).capabilities?.memory ?? false, false);
+  assert.deepEqual(dreamingPatches(f), []);
+});
+
+test("on an OpenClaw without dreaming the switch covers Hermes agents only", async (t) => {
+  const f = dreaming(t, ["A", "B", "C", "H"], runtimeManifest.version);
+  const stored = f.store.getAssistant(f.h.id);
+  f.store.db
+    .prepare("UPDATE assistants SET body=? WHERE id=?")
+    .run(JSON.stringify({ ...stored, runtime: "hermes" }), f.h.id);
+  const view = f.dreaming.get();
+  assert.equal(view.hostDreams, false);
+  assert.deepEqual(
+    view.withoutMemory.map(({ name }) => name),
+    ["H"],
+  );
+  const saved = await f.dreaming.save({ ...night, confirmMemory: true }, 1);
+  assert.equal(saved.enabled, true);
+  assert.equal(saved.pending, undefined, "there is nothing to apply");
+  assert.deepEqual(dreamingPatches(f), []);
+  assert.equal(hasMemory(f, f.h), true);
+  assert.equal(hasMemory(f, f.b), false, "an OpenClaw agent's memory is left alone");
+  assert.equal(f.dreaming.holds(f.store.getAssistant(f.h.id)), true);
+  assert.equal(f.dreaming.holds(f.store.getAssistant(f.a.id)), false);
+  assert.equal(f.dreaming.holds({ name: "New", capabilities: {} }), false);
+  assert.equal(f.dreaming.compiled(runtimeManifest.version), null);
+  await ticking(f).run();
   assert.deepEqual(dreamingPatches(f), []);
 });
 
@@ -294,7 +325,7 @@ test("a pending change the Gateway already holds is not patched again", async (t
   f.client.ready = false;
   await f.dreaming.save({ ...night, hour: 5 }, on.revision);
   // A Gateway start compiles the saved setting: nothing is left pending.
-  assert.deepEqual(f.dreaming.compiled(), { ...night, hour: 5 });
+  assert.deepEqual(f.dreaming.compiled(dreamingVersion), { ...night, hour: 5 });
   assert.equal(f.dreaming.pending, false);
   f.client.ready = true;
   await backups.run();

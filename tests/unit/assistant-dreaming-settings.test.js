@@ -4,7 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DreamingSettings } from "../../server/features/assistants/dreaming-settings.js";
-import { dreamingSection } from "../../server/features/assistants/runtimes/openclaw/openclaw-config/dreaming.js";
+import {
+  dreamingSection,
+  dreams,
+} from "../../server/features/assistants/runtimes/openclaw/openclaw-config/dreaming.js";
+import { runtimeManifest } from "../../server/features/assistants/runtimes/openclaw/runtime-manifest.js";
 
 function settings(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "dreaming-settings-"));
@@ -38,6 +42,12 @@ test("a save checks revision, hour and zone", (t) => {
   ])
     assert.throws(() => store.save(bad, 2), { status: 400 });
   assert.equal(store.get().revision, 2);
+});
+
+test("only the rollback target still dreams", () => {
+  assert.equal(dreams(runtimeManifest.version), false);
+  assert.deepEqual(runtimeManifest.rollbackTargets.filter(dreams), ["2026.12.18"]);
+  assert.equal(dreams(undefined), false);
 });
 
 test("the section moves the sweep hour, keeps deep on and names no model", () => {

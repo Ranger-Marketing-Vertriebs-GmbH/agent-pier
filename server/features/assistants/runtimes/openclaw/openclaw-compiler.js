@@ -22,7 +22,7 @@ import {
   browserProfilesPatch,
   nextBrowserProfiles,
 } from "./openclaw-config/browser-profiles.js";
-import { dreamingPatch } from "./openclaw-config/dreaming.js";
+import { dreamingPatch, dreams } from "./openclaw-config/dreaming.js";
 import {
   advancedSetting,
   advancedSettingById,
@@ -130,7 +130,9 @@ export const openClawCompiler = Object.freeze({
   nextBrowserProfiles,
   browserProfilesPatch,
   browserLivePatch,
-  // Dreaming: the live config.patch for the owner's setting, or null.
+  // Dreaming: whether a runtime version has it, and the live config.patch for the
+  // owner's setting there, or null.
+  dreams,
   dreamingPatch,
   advancedSettings: openClawAdvancedSettings,
 });

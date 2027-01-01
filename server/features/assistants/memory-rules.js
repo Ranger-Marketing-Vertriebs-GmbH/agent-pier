@@ -5,7 +5,7 @@ import { lacksMemory } from "./proactivity-changes.js";
 
 /**
  * Why a save may not leave the agent without memory, as a message key, or null. While
- * dreaming is on every permanent agent keeps its memory (dreaming-service.js); one whose
+ * the agent dreams (`dreaming`, DreamingService.holds) it keeps its memory; one whose
  * memory is still off (restored from the archive) may save other changes. Check-ins
  * need it as well (proactivity-changes.js).
  */
@@ -30,7 +30,7 @@ export function withDefaultMemory(input) {
 
 /**
  * The capabilities a new agent starts with: memory on by default, and refused off while
- * dreaming is on. Web capabilities need the Gateway sections an update can apply with
+ * it would dream (`dreaming`). Web capabilities need the Gateway sections an update can apply with
  * the owner's confirmation; a new agent starts with them off.
  */
 export function newCapabilities(input, dreaming) {

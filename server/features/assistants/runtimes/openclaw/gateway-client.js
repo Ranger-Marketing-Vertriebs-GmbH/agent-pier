@@ -70,7 +70,7 @@ export const agentCreateTimeoutMs = 60000;
 // on in the Gateway and stays pending in AgentPier. Only an archived agent is deleted,
 // so no turn of it can hold the answer. config.patch keeps the default: one that
 // reloads a plugin is answered only after the turns using it, and a save during a
-// turn times out and is converged later (assistant-dreaming-contract.test.js).
+// turn times out and is converged later (assistant-dreaming-rollback-cross-version.test.js).
 export const agentDeleteTimeoutMs = 30000;
 // OpenClaw 2026.10.7 refuses a session of an agent whose database it has not
 // admitted with UNAVAILABLE and the refusal as `details` (agent-admission.js).

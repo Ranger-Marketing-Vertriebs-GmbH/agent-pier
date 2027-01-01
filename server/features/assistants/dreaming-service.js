@@ -5,16 +5,15 @@ import {
   memoryEnabled,
   personalEligible,
 } from "./native-capabilities.js";
-import { hostReady, runtimeFor } from "./runtimes/runtime-for.js";
+import { compilerFor, hostReady, runtimeFor, traitOf } from "./runtimes/runtime-for.js";
 
 export const DREAMING_MEMORY_CONFIRMATION_REQUIRED =
   "ASSISTANT_DREAMING_MEMORY_CONFIRMATION_REQUIRED";
 export const DREAMING_AGENTS_BUSY = "ASSISTANT_DREAMING_AGENTS_BUSY";
 /**
- * The permanent agents whose memory AgentPier switches on and keeps on while dreaming
- * is on, on either runtime: OpenClaw's memory-core sweeps them, and a Hermes agent
- * dreams from its own chats (hermes-dream). Temporary members follow their lead's
- * memory and are never raised.
+ * The permanent agents dreaming can cover, on either runtime; whether one dreams also
+ * depends on its runtime (DreamingService.dreams). Temporary members follow their
+ * lead's memory and are never raised.
  */
 export const dreamingCovered = (agent) => personalEligible(agent);
 const named = ({ id, name }) => ({ id, name });
@@ -25,18 +24,45 @@ const named = ({ id, name }) => ({ id, name });
  * running Gateway live. A change the Gateway did not take (not ready, or the patch
  * refused) stays pending until the one-minute backup tick applies it (`converge`), or a
  * start compiles it (`compiled`).
+ *
+ * An agent that dreams by itself (Hermes, trait `agentFiles.dreaming: "agent"`) always
+ * follows the switch. An OpenClaw agent does only on a runtime whose memory-core still
+ * sweeps (openclaw-config/dreaming.js `dreams`): on a later one the switch neither
+ * reaches the Gateway nor keeps the agent's memory on.
  */
 export class DreamingService {
   constructor({ settings, assistants, warn = console.warn }) {
     Object.assign(this, { settings, assistants, warn });
   }
+  /** Whether the shared host's OpenClaw (running, or else selected) still dreams. */
+  hostDreams() {
+    const { runtime } = this.assistants;
+    const version = runtime?.status?.().version ?? runtime?.runtime?.version;
+    return compilerFor(null).dreams(version);
+  }
+  /** Whether permanent agent `agent` dreams once the switch is on. */
+  dreams(agent) {
+    return (
+      dreamingCovered(agent) &&
+      (traitOf(agent, "agentFiles", "dreaming") === "agent" || this.hostDreams())
+    );
+  }
+  /** Whether `agent` (a record or a new agent's input) must keep its memory now. */
+  holds(agent) {
+    return this.enabled() && this.dreams(agent);
+  }
   uncovered() {
     return this.assistants.store
       .listAssistants()
-      .filter((agent) => dreamingCovered(agent) && !memoryEnabled(agent));
+      .filter((agent) => this.dreams(agent) && !memoryEnabled(agent));
   }
+  /** `hostDreams`: whether OpenClaw agents dream too (the memory switch's lock). */
   get() {
-    return { ...this.settings.get(), withoutMemory: this.uncovered().map(named) };
+    return {
+      ...this.settings.get(),
+      hostDreams: this.hostDreams(),
+      withoutMemory: this.uncovered().map(named),
+    };
   }
   enabled() {
     return this.settings.get().enabled;
@@ -74,7 +100,8 @@ export class DreamingService {
         agents: busy,
       });
     this.settings.save(next, revision);
-    this.pending = true;
+    // Nothing to apply on a runtime without dreaming.
+    this.pending = this.hostDreams();
     await this.assistants
       .admit(() => this.converge())
       .catch((error) => {
@@ -87,10 +114,13 @@ export class DreamingService {
       });
     return { ...this.get(), ...(this.pending ? { pending: true } : {}) };
   }
-  /** The compiler's view at a Gateway start, which then holds every saved change. */
-  compiled() {
+  /**
+   * The compiler's view at a Gateway start of OpenClaw `version`, which then holds
+   * every saved change; null for a version without dreaming.
+   */
+  compiled(version) {
     this.pending = false;
-    return this.settings.compiled();
+    return compilerFor(null).dreams(version) ? this.settings.compiled() : null;
   }
   /**
    * Applies a pending change to the ready Gateway, under admission (the save, or the

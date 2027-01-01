@@ -17,7 +17,7 @@ const refusedForDreaming = (error) => {
 function lock(t) {
   const f = shellService(t, ["A"]);
   const switchState = { on: false };
-  f.service.dreaming = { enabled: () => switchState.on };
+  f.service.dreaming = { holds: () => switchState.on };
   const [a] = f.agents;
   const raised = f.store.updateAssistant(
     a.id,

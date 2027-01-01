@@ -171,7 +171,8 @@ export const leadOf = (profiles, profile) =>
  *   readMcpInputs); `stdio`: ids bound to a local command server, else from `mcp`.
  * - `telegram`: the agents' bots and the speech key (telegram-inputs.js).
  * - `webTools`: the web search, browser, image, PDF settings and what the runtime
- *   bundles for them; `dreaming`: the owner's dreaming setting.
+ *   bundles for them; `dreaming`: the owner's dreaming setting, null
+ *   for a runtime without dreaming.
  * - `directory`, `connection`: the team plugin and its bridge; `native`: the native
  *   tools' webhook; `hostMaxConcurrent`: the host's member slots.
  * Returns `{ agents, host }`, frozen; host inputs are the stores' own objects.
@@ -218,7 +219,7 @@ export function desiredState(inputs = {}) {
         native: native || null,
         maxConcurrent: hostMaxConcurrent,
       }),
-      dreaming: dreaming || {},
+      dreaming: dreaming || null,
       webTools,
       mcp: mcp ? servers : undefined,
       telegram,

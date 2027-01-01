@@ -15,7 +15,11 @@ const fern = (memory) =>
   home({ name: "Fern", capabilities: { memory, reminders: false } });
 
 // The dreaming route as the server answers it (assistant-dreaming.js).
-async function setup(page, { enabled = false, memoryOn = false, ...options } = {}) {
+// `hostDreams`: OpenClaw still dreams (2026.12.18, before the runtime update).
+async function setup(
+  page,
+  { enabled = false, memoryOn = false, hostDreams = true, ...options } = {},
+) {
   const state = await setupAssistantSettings(page, {
     assistants: [fern(memoryOn)],
     ...options,
@@ -24,6 +28,7 @@ async function setup(page, { enabled = false, memoryOn = false, ...options } = {
   state.dreamingPuts = [];
   const view = () => ({
     ...state.dreaming,
+    hostDreams,
     withoutMemory: state.assistants
       .filter((agent) => agent.capabilities.memory !== true)
       .map(({ id, name }) => ({ id, name })),
@@ -105,6 +110,14 @@ test("switching dreaming on confirms the agents without memory", async ({ page }
     page.getByText("Dreaming is on: every permanent agent keeps"),
   ).toBeVisible();
   await shoot(page, "memory-locked");
+});
+
+test("an OpenClaw without dreaming leaves the memory switch free", async ({ page }) => {
+  await setup(page, { enabled: true, memoryOn: true, hostDreams: false });
+  await page.goto(baseURL + settingsPath("capabilities"));
+  const memory = page.getByRole("switch", { name: "Remember information" });
+  await expect(memory).toBeChecked();
+  await expect(memory).toBeEnabled();
 });
 
 test("busy agents are named once and dreaming stays off", async ({ page }) => {

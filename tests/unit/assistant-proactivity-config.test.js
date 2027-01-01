@@ -49,7 +49,12 @@ test("native Gateways compile the owner's dreaming setting", (t) => {
   const dreaming = config.plugins.entries["memory-core"].config.dreaming;
   assert.equal(dreaming.frequency, "0 3 * * *");
   assert.equal(dreaming.timezone, "Europe/Berlin");
-  const off = compile(t, teams([profile({ memory: true }, { model: "m1" })]));
+  // A runtime without dreaming (DreamingService.compiled answers null) gets no section.
+  const off = compile(t, {
+    ...teams([profile({ memory: true }, { model: "m1" })]),
+    dreaming: null,
+  });
+  assert.deepEqual(off.plugins.entries["memory-core"], { enabled: true });
   assert.ok(Object.keys(config.agents.entries).length);
   assert.deepEqual(config.agents.entries, off.agents.entries);
 });
@@ -61,7 +66,6 @@ test("native Gateways keep proactive defaults off and recall unconfigured", (t) 
   assert.equal(config.memory.search.rememberAcrossConversations, false);
   // OpenClaw's heartbeat monitor is retired (2026.11.6); none is configured.
   assert.equal("heartbeat" in config.agents.defaults, false);
-  assert.equal(config.plugins.entries["memory-core"].config.dreaming.enabled, false);
   assert.equal(compile(t).plugins.allow, undefined);
 });
 

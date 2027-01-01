@@ -67,7 +67,7 @@ export async function createAgent(service, body, { userAccess = null } = {}) {
       service.webTools.confirm(confirmRestart === true, "runtimeOptionsRestartRequired");
     restart = needs && !queued;
     // Memory on by default, web capabilities off (memory-rules.js).
-    const capabilities = newCapabilities(input, service.dreaming?.enabled());
+    const capabilities = newCapabilities(input, service.dreaming?.holds(input));
     // Check-ins are switched on in the saved agent (its settings), not at creation.
     const heartbeat = input.heartbeat && { ...input.heartbeat, enabled: false };
     const record = service.agentGroups.transaction(() => {

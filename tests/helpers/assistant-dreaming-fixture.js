@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { GuardedRuntimeSupervisor as RuntimeSupervisor } from "./process-guard.js";
+import { openClawCompiler } from "../../server/features/assistants/runtimes/openclaw/openclaw-compiler.js";
 import { runtimeEnvironment } from "../../server/features/assistants/runtimes/openclaw/runtime-config.js";
 import { runtimeManifest } from "../../server/features/assistants/runtimes/openclaw/runtime-manifest.js";
 import { provisionTeamPlugin } from "../../server/features/assistants/team-plugin-install.js";
@@ -50,25 +50,15 @@ export function snapshot(dir) {
   return files;
 }
 
-/** The files `after` adds or changes compared with `before`. */
-export const changed = (before, after) =>
-  Object.fromEntries(
-    Object.entries(after).filter(([name, text]) => before[name] !== text),
-  );
-
 /**
  * A compiled native team Gateway (memory-core) with fixture agents on one model
  * double; each agent may run on its own model id so a dreaming call is attributable.
- * The data directory is resolved; `resolve: false` reaches it through a symbolic link
- * of its own, on every platform (as macOS's /var -> /private/var would).
  */
-export async function nativeFixture(t, { resolve = true, root = installed } = {}) {
+export async function nativeFixture(t, { root = installed } = {}) {
   assert.ok(path.isAbsolute(root));
-  const real = fs.mkdtempSync(
+  const dataDir = fs.mkdtempSync(
     path.join(fs.realpathSync(os.tmpdir()), "assistant-dreaming-contract-"),
   );
-  const dataDir = resolve ? real : `${real}-link`;
-  if (!resolve) fs.symlinkSync(real, dataDir, "dir");
   const descriptor = {
     version: root === installed ? runtimeManifest.version : openClawVersion(root),
     nodePath: path.join(root, "node/bin/node"),
@@ -97,8 +87,7 @@ export async function nativeFixture(t, { resolve = true, root = installed } = {}
       await model.close();
       await bridge.close();
     } finally {
-      if (!resolve) fs.rmSync(dataDir, { force: true });
-      fs.rmSync(real, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
   const plugin = provisionTeamPlugin({
@@ -111,6 +100,9 @@ export async function nativeFixture(t, { resolve = true, root = installed } = {}
     hostMaxConcurrent: 4,
     native: { token: "dreaming-fixture" },
     profiles: store.listAssistants(),
+    // Switched off, as a start compiles it (DreamingService.compiled): only the
+    // rollback target dreams, and it does by default.
+    dreaming: openClawCompiler.dreams(descriptor.version) ? { enabled: false } : null,
   });
   await runtime.start();
   const config = new AssistantConfig({
@@ -228,31 +220,6 @@ export async function nativeFixture(t, { resolve = true, root = installed } = {}
   const diary = (agent) => path.join(workspace(agent), "DREAMS.md");
   const corpus = (agent) =>
     Object.values(snapshot(path.join(workspace(agent), "memory", ".dreams"))).join("\n");
-  // memory-core keeps its dreaming state in the Gateway's SQLite plugin state, keyed
-  // by sha256(workspace path); `value.key` is the logical key (state of 2026.10.7).
-  function pluginState(namespace, agent) {
-    const db = new DatabaseSync(
-      path.join(runtime.paths.state, "state", "openclaw.sqlite"),
-      {
-        readOnly: true,
-      },
-    );
-    try {
-      return db
-        .prepare(
-          "SELECT value_json FROM plugin_state_entries WHERE plugin_id='memory-core' AND namespace=?",
-        )
-        .all(namespace)
-        .map((row) => JSON.parse(row.value_json))
-        .filter((v) => !agent || v.workspaceDir === workspace(agent));
-    } finally {
-      db.close();
-    }
-  }
-  const ingestion = (agent) => ({
-    files: pluginState("dreaming-session-ingestion-files", agent).map((v) => v.key),
-    seen: pluginState("dreaming-session-ingestion-seen", agent).map((v) => v.key),
-  });
   // The runtime's own CLI against this Gateway's state (as `openclaw` would run).
   const cli = async (args) =>
     (
@@ -310,8 +277,6 @@ export async function nativeFixture(t, { resolve = true, root = installed } = {}
     diary,
     corpus,
     sessions,
-    pluginState,
-    ingestion,
     cli,
     offline,
     restore,

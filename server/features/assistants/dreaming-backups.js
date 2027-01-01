@@ -153,8 +153,8 @@ export const sweepNear = (now, settings, minutes = 15) =>
 
 /**
  * A one-minute tick. It first applies a dreaming change the running Gateway has not
- * taken yet (DreamingService.converge). While dreaming is on and the night's run is at
- * most five minutes away, it backs up MEMORY.md of every agent compiled into the
+ * taken yet (DreamingService.converge). While dreaming is on, on an OpenClaw that still
+ * dreams (DreamingService.hostDreams), and the night's run is at most five minutes away, it backs up MEMORY.md of every agent compiled into the
  * runtime (all of them dream) that has no copy from the last six hours. Each tick also removes the copies
  * of agents whose workspace is gone (a deleted agent, an ended temporary member), and
  * a Hermes agent's copies and dream records once the agent is gone. After the admitted
@@ -214,7 +214,9 @@ export class DreamingBackups {
     }
     this.agentDreams?.store.prune(new Set([...agents.values()].map((agent) => agent.id)));
     const { enabled, hour, timeZone } = this.settings.get();
-    if (!enabled || !inWindow(now, hour, timeZone)) return [];
+    // Only OpenClaw's sweep needs these copies; a runtime without it takes none.
+    if (!enabled || !this.assistants.dreaming?.hostDreams()) return [];
+    if (!inWindow(now, hour, timeZone)) return [];
     const taken = [];
     for (const id of compilerFor(null).configuredAgents(readJSON(paths.config, null))) {
       const agent = agents.get(id);

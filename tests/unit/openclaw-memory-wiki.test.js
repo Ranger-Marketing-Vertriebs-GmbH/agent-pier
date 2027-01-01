@@ -147,7 +147,6 @@ test("a start loads the plugin with one vault per agent while an agent keeps a w
     readMemoryArtifacts: true,
     indexMemoryRoot: true,
     indexDailyNotes: true,
-    indexDreamReports: true,
     followMemoryEvents: false,
   });
   // Without the settings OpenClaw 2026.12.6 retired and refuses.

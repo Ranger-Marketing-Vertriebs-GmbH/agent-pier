@@ -2,7 +2,7 @@ export const assistantDreamingCopy = {
   title: "Träumen",
   enable: "Nachts träumen",
   description:
-    "Einmal pro Nacht geht jeder dauerhafte Agent mit seinem eigenen Modell seine eigenen Unterhaltungen durch. Ein OpenClaw-Agent schreibt Traumnotizen und ein Traumtagebuch in sein Gedächtnis und darf MEMORY.md aufräumen; ein Hermes-Agent führt MEMORY.md und USER.md zusammen, behält angeheftete Einträge wörtlich und hält jede Nacht in seinem Traumtagebuch fest. Die letzten 7 Fassungen bleiben erhalten. Ein geteilter Agent geht die Chats all seiner Nutzer in sein geteiltes Gedächtnis durch, und seine Notizen können sie wörtlich zitieren. Temporäre Teammitglieder träumen auch.",
+    "Einmal pro Nacht geht jeder Hermes-Agent mit seinem eigenen Modell seine eigenen Unterhaltungen durch, führt MEMORY.md und USER.md zusammen, behält angeheftete Einträge wörtlich und hält die Nacht in seinem Traumtagebuch fest. OpenClaw-Agenten träumen ab dem Update auf OpenClaw 2026.12.26 nicht mehr, weil OpenClaw das Träumen entfernt hat; ihre Notizen und Traumtagebücher bleiben. Die letzten 7 Fassungen bleiben erhalten. Ein geteilter Agent geht die Chats all seiner Nutzer in sein geteiltes Gedächtnis durch, und seine Notizen können sie wörtlich zitieren. Temporäre Teammitglieder träumen auch.",
   hour: "Uhrzeit",
   timeZone: (zone) => `Uhrzeit in ${zone}.`,
   adoptZone: (zone) => `Meine Zeitzone verwenden (${zone})`,
