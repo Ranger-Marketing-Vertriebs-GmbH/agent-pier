@@ -134,3 +134,30 @@ test("an unchanged question is judged once more, then left alone", async (t) => 
   assert.equal(attempts, 2);
   assert.equal(await x.queue.cancel("s", job.file), true);
 });
+
+test("messages the CLI gave back go first, and one that was overtaken waits", async (t) => {
+  let release;
+  const free = new Promise((resolve) => (release = resolve));
+  const x = fixture(t, async (job, log) => {
+    if (job.name === "new" && !job.waited) {
+      job.waited = true;
+      // It waits for the session, which the stop of the answer holds.
+      await free;
+      try {
+        x.queue.requireTurn(job);
+      } catch (error) {
+        log.push(error.code ?? error.message);
+        job.receipt.waiting = "queue";
+        return "deferred";
+      }
+    }
+    log.push(job.name);
+    return "handed-off";
+  });
+  void x.queue.submit(x.job("new"));
+  await sleep(5);
+  x.queue.front("s", [x.job("back 1"), x.job("back 2")]);
+  release();
+  while (x.log.at(-1) !== "new") await sleep(5);
+  assert.deepEqual(x.log.slice(1), ["back 1", "back 2", "new"]);
+});

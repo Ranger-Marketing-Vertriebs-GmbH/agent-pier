@@ -26,8 +26,8 @@ const reply = (res, status, body) => {
  * `authenticate(sessionId, token)` resolves the owner or `{status}` (401: not this
  * launch, 410: the session no longer runs); `deliver(owner, {events, prompts})`
  * returns what the mod should know (`{resync: true}` when text offsets no longer fit).
- * `poll(owner, closed, instance, cli)` answers a command poll of mod copy `instance`
- * that names Claude Code version `cli` (null: the request closed first); a server
+ * `poll(owner, closed, instance, cli, turn)` answers a command poll of mod copy `instance`
+ * that names Claude Code version `cli` and the running turn (null: the request closed first); a server
  * without it answers the route 404, and the mod stops polling.
  */
 export async function listenClaudeMod({ socketPath, authenticate, deliver, poll }) {
@@ -68,6 +68,7 @@ export async function listenClaudeMod({ socketPath, authenticate, deliver, poll 
             closed,
             instance,
             req.headers["x-agentpier-cli"],
+            req.headers["x-agentpier-turn"],
           );
           return answer ? reply(res, 200, answer) : undefined;
         }

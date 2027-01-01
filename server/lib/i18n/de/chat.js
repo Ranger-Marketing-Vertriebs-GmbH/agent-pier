@@ -66,6 +66,13 @@ export const chat = Object.freeze({
   taskStopRefused: "Die CLI hat das Beenden der Aufgabe abgelehnt.",
   taskStopTimeout:
     "Die CLI hat auf das Beenden der Aufgabe nicht rechtzeitig geantwortet.",
+  answerStopInvalid: "Unbekannte Antwort.",
+  answerStopUnsupported: "Antworten lassen sich in dieser Session nicht stoppen.",
+  answerStopDialog:
+    "Die Antwort läuft weiter: Im Terminal ist ein Dialog offen. Beantworte oder schließe ihn und stoppe dann noch einmal.",
+  answerStopRefused: "Die Antwort konnte nicht gestoppt werden. Versuche es noch einmal.",
+  answerStopTimeout:
+    "Die CLI hat den Stopp nicht rechtzeitig bestätigt. Läuft die Antwort weiter, versuche es noch einmal.",
 });
 export const chatAttachmentCopy = {
   invalidSession: "Ungültige Session für den Datei-Upload.",

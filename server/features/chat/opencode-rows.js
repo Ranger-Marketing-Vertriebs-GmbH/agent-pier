@@ -13,6 +13,7 @@ import {
 } from "./history-parsers.js";
 import { openCodeErrorMessage } from "./opencode-error-message.js";
 import { shellOutput } from "./shell-output.js";
+import { stoppedRow } from "./stopped-row.js";
 import { toolFileChanges } from "./tool-file-changes.js";
 import { attachmentPlaceholders } from "./tool-images.js";
 
@@ -125,6 +126,8 @@ export function normalizeOpenCode(content) {
       found.push(...replyRows(message));
       tasks = todos(message) ?? tasks;
     }
+    if (message.type === "idle" && message.outcome === "interrupted")
+      found.push(stoppedRow(message.id, stamp(message.time?.created)));
     const failure = openCodeErrorMessage(message);
     if (failure && !(message.type === "idle" && refused)) found.push(failure);
     if (message.type === "assistant") refused = Boolean(failure);

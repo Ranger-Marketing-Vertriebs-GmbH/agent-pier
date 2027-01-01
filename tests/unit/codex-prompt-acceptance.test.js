@@ -156,3 +156,31 @@ test("Codex prompt acceptance remembers at most 64 prompts", () => {
   tracker.incoming(userMessage(64));
   assert.equal(events.length, 2);
 });
+
+test("Codex prompts that waited for an interrupted turn come back once, in order", () => {
+  const events = [];
+  const tracker = codexPromptAcceptance((event) => events.push(event));
+  const steer = (id, text, { threadId = "t1", turnId = "u1" } = {}) =>
+    tracker.outgoing({
+      id,
+      method: "turn/steer",
+      params: {
+        threadId,
+        expectedTurnId: turnId,
+        clientUserMessageId: `c${id}`,
+        input: [{ type: "text", text }],
+      },
+    });
+  steer(1, "first");
+  steer(2, "second");
+  steer(3, "refused");
+  steer(4, "another turn", { turnId: "u2" });
+  steer(5, "a subagent", { threadId: "t2" });
+  tracker.incoming({ id: 3, error: { code: -1, message: "turn mismatch" } });
+  assert.deepEqual(
+    tracker.takeWaiting("t1", "u1"),
+    ["first", "second"].map(promptTextHash),
+  );
+  assert.deepEqual(tracker.takeWaiting("t1", "u1"), []);
+  assert.deepEqual(events, []);
+});

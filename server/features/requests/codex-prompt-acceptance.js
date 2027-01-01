@@ -25,6 +25,8 @@ export function codexPromptAcceptance(onEvent) {
   const prompts = new Map();
   // A turn/start's RPC id → its clientUserMessageId, until the response names the turn.
   const starts = new Map();
+  // A turn/steer's RPC id → its clientUserMessageId, until Codex took or refused it.
+  const steers = new Map();
   const pendingStart = (turnId) =>
     typeof turnId === "string"
       ? [...prompts.values()].find((prompt) => prompt.start && prompt.turnId === turnId)
@@ -39,6 +41,21 @@ export function codexPromptAcceptance(onEvent) {
       ...extra,
     });
   return {
+    /**
+     * The prompts sent into the running turn `turnId` that Codex has not taken, oldest
+     * first, by text hash. Once that turn is interrupted Codex drops them and the TUI
+     * puts their text back into its prompt box; they are forgotten here.
+     */
+    takeWaiting(threadId, turnId) {
+      const waiting = [...prompts].filter(
+        ([, prompt]) =>
+          !prompt.start &&
+          prompt.threadId === threadId &&
+          prompt.expectedTurnId === turnId,
+      );
+      for (const [clientId] of waiting) prompts.delete(clientId);
+      return waiting.map(([, prompt]) => prompt.textHash);
+    },
     /** A TUI → app-server message. */
     outgoing(message) {
       const { method, params } = message ?? {};
@@ -57,9 +74,10 @@ export function codexPromptAcceptance(onEvent) {
             .join("\n"),
         ),
         start,
+        ...(start ? {} : { expectedTurnId: params.expectedTurnId }),
       });
-      if (start && message.id !== undefined)
-        remember(starts, JSON.stringify(message.id), clientId);
+      if (message.id !== undefined)
+        remember(start ? starts : steers, JSON.stringify(message.id), clientId);
     },
     /** An app-server → TUI message. */
     incoming(message) {
@@ -69,6 +87,9 @@ export function codexPromptAcceptance(onEvent) {
         const key = JSON.stringify(message.id);
         const prompt = prompts.get(starts.get(key));
         starts.delete(key);
+        // A refused steer waits for no turn: the TUI sends it again under a new id.
+        if (message.error) prompts.delete(steers.get(key));
+        steers.delete(key);
         const turnId = message.result?.turn?.id;
         if (prompt && typeof turnId === "string") prompt.turnId = turnId;
         return;

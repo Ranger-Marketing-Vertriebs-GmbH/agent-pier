@@ -1,3 +1,5 @@
+import { isLabel } from "./claude-mod-events.js";
+
 // What the `agentpier-bridge` mod reports about a Claude Code session, held in
 // memory only: the turn running now, its reply text (token by token, into the
 // provider-neutral reply streams), the tool call the model is writing (`preparing`),
@@ -56,6 +58,20 @@ export class ClaudeModBridge {
     } catch {
       /* The delivery falls back to its timeout. */
     }
+  }
+  /** The id of the main loop's turn running now, or null. */
+  turn(sessionId) {
+    return this.sessions.get(sessionId)?.turn?.id ?? null;
+  }
+  /** A command poll names a running turn: a restarted server heard no start of it. */
+  resume(sessionId, turn) {
+    if (!this.active(sessionId) && isLabel(turn))
+      this.receive(sessionId, [{ type: "turn.start", turn }]);
+  }
+  /** How turn `turn` ended, if it was the last to end: `{ aborted }`, or null. */
+  turnEnd(sessionId, turn) {
+    const ended = this.sessions.get(sessionId)?.ended;
+    return ended?.id === turn ? { aborted: ended.aborted } : null;
   }
   /** Whether the mod reports for this launch of the session. */
   active(sessionId) {
@@ -141,7 +157,7 @@ export class ClaudeModBridge {
       }
       if (event.type === "compact.end" && state.phase === "compacting")
         state.phase = null;
-      if (event.type === "turn.complete") this.endTurn(sessionId, state, event.turn);
+      if (event.type === "turn.complete") this.endTurn(sessionId, state, event);
     }
     this.publish(sessionId, state);
     return resync ? { resync: true } : {};
@@ -183,11 +199,14 @@ export class ClaudeModBridge {
       this.streams.endStream(sessionId, undefined, { turn: state.turn.id });
     state.turn = { id: turn, runs: new Map(), ended: new Set() };
     state.turnAt = this.now();
+    // The chat offers to stop this answer now.
+    this.onActivity(sessionId);
     state.phase = null;
     state.preparing = null;
     state.tools.clear();
   }
-  endTurn(sessionId, state, turn) {
+  endTurn(sessionId, state, { turn, aborted }) {
+    state.ended = { id: turn, aborted: aborted === true };
     // The turn's text gives way to its transcript (an interrupted one too).
     this.streams.endStream(sessionId, undefined, { turn });
     if (state.turn && state.turn.id !== turn) return;

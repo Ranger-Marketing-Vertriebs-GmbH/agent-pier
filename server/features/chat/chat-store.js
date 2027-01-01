@@ -25,6 +25,8 @@ export class ChatStore {
     this.sessions = sessions;
     // (session, snapshot) => snapshot, set by the task control; see read().
     this.overlay = null;
+    // (session, messages) => messages, set by the answer control; see older().
+    this.overlayRows = (_session, messages) => messages;
     this.history = history;
     this.bindings = bindings;
     this.events = events;
@@ -206,7 +208,7 @@ export class ChatStore {
     await this.currentNative(session, entry.nativeId, entry.generation);
     return {
       providerSessionId: entry.nativeId,
-      messages: content.messages,
+      messages: this.overlayRows(session, content.messages),
       history: {
         cursor: this.cursor(session, entry.nativeId, content.next),
         generation: entry.generation,

@@ -18,7 +18,6 @@ import { commandCleared, unconfirmedCommand } from "./delivery-commands.js";
 import { sendDirect } from "./chat-delivery-direct.js";
 import { DeliveryQueue } from "./chat-delivery-queue.js";
 import { clearBlockedPrompt, rejectBlocked } from "./chat-delivery-blocked.js";
-import { composerProblem } from "../sessions/claude-composer.js";
 import { claudeImageMessage } from "../sessions/claude-image-paste.js";
 import { isNativeSlashCommand } from "../sessions/session-slash-command.js";
 import path from "node:path";
@@ -243,6 +242,8 @@ export class ChatDelivery {
           }
         : {}),
       ...(status === "pending" && receipt.waiting ? { waiting: receipt.waiting } : {}),
+      // An interrupt gave a handed-off message back: it is on its way again.
+      ...(status === "pending" && receipt.returned ? { returned: true } : {}),
       ...(status === "rejected" ? { error: copy.rejected } : {}),
       // A hook-blocked message: its text is back in the composer when released.
       ...(status === "rejected" && receipt.released !== undefined
@@ -385,9 +386,7 @@ export class ChatDelivery {
     let cleared = false;
     try {
       if (!mayHaveWritten) await requireChatInput(this.requests, id);
-      const refuseCancelled = () => {
-        if (job.cancelled) throw composerProblem("CHAT_CANCELLED");
-      };
+      const refuseCancelled = () => this.held.requireTurn(job);
       await this.sessions.withChatInput(id, async (tx) => {
         this.checkScope(tx.session, scope);
         // A cancel is checked under the session lock, before any key or paste.

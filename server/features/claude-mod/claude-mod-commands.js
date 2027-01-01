@@ -37,6 +37,8 @@ export class ClaudeModCommands {
   } = {}) {
     Object.assign(this, { holdMs, graceMs, onChange, now });
     this.sessions = new Map();
+    // (sessionId, turn) => void: a poll named the turn its copy sees running.
+    this.onTurn = null;
   }
   session(sessionId) {
     let state = this.sessions.get(sessionId);
@@ -86,10 +88,12 @@ export class ClaudeModCommands {
    * comes from another copy) or `holdMs` passed (empty). `closed` resolves when the
    * request's connection closed; an unanswered poll then ends. A copy older than the
    * newest one this server has seen is answered `superseded` at once and leaves the
-   * open poll alone. `cli` is the Claude Code version the copy named, if valid.
+   * open poll alone. `cli` is the Claude Code version the copy named, if valid, `turn`
+   * the turn it saw running.
    */
-  poll(owner, closed, instance = "", cli = undefined) {
+  poll(owner, closed, instance = "", cli = undefined, turn = undefined) {
     const sessionId = owner.id;
+    if (turn) this.onTurn?.(sessionId, turn);
     const state = this.session(sessionId);
     const wasConnected = this.connected(sessionId);
     const version = cliVersion(cli);

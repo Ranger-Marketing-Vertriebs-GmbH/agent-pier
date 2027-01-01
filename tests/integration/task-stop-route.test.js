@@ -71,3 +71,42 @@ test("a task of another session is unknown and no driver is unsupported", async 
     [409, "TASK_STOP_UNSUPPORTED", undefined],
   );
 });
+
+test("the answer route names the turn and passes the stop's answer on", async (t) => {
+  const calls = [];
+  const answerControl = {
+    async stop(id, turn) {
+      calls.push([id, turn]);
+      if (turn === "busy")
+        throw Object.assign(new Error("A dialog is open."), {
+          status: 409,
+          code: "ANSWER_STOP_DIALOG",
+        });
+      return { stopped: turn === "t1" };
+    },
+  };
+  const server = express();
+  server.use(express.json());
+  server.use("/api", chatTaskRoutes({ taskReads: {}, taskControl: {}, answerControl }));
+  registerResponses(server);
+  const listener = await new Promise((resolve) => {
+    const started = server.listen(0, "127.0.0.1", () => resolve(started));
+  });
+  t.after(() => listener.close());
+  const post = async (body) => {
+    const response = await fetch(
+      `http://127.0.0.1:${listener.address().port}/api/sessions/s1/answer/stop`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    return [response.status, await response.json()];
+  };
+  assert.deepEqual(await post({ turn: "t1" }), [200, { stopped: true }]);
+  assert.deepEqual(await post({ turn: "gone" }), [200, { stopped: false }]);
+  const [status, body] = await post({ turn: "busy" });
+  assert.deepEqual([status, body.code], [409, "ANSWER_STOP_DIALOG"]);
+  assert.deepEqual(calls.at(0), ["s1", "t1"]);
+});

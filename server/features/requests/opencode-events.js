@@ -3,6 +3,7 @@
 // (codex-activity.js, codex-tasks.js): activity, the live reply, the tool call being
 // written and the subagents that can be stopped.
 import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 import { sendChatPrompt } from "./opencode-chat-prompt.js";
 import { promptTextHash } from "../chat/delivery-acceptance.js";
 import { SESSION_ID } from "../clis/opencode/server-state.js";
@@ -118,6 +119,8 @@ export function followOpenCode({
   // Prompts AgentPier sent over the API: no one typed them.
   const own = new Map();
   let running = new Set();
+  // OpenCode names no turn: the followed session's running execution gets an id here.
+  let execution = null;
   let current = sessionId;
   let state = null;
   // Every session followed so far, and how the current one's last turn failed.
@@ -189,13 +192,23 @@ export function followOpenCode({
     }
     channel.activity(event, update);
   }
-  // OpenCode names no turn, so a subagent's session stands for its turn too.
+  /** The id of the answer running now, or null; one not seen starting gets a new id. */
+  function answer() {
+    if (!running.has(current)) execution = null;
+    else if (execution?.session !== current)
+      execution = { session: current, id: randomUUID() };
+    return execution?.id ?? null;
+  }
+  // A subagent's session stands for its turn.
   const reportTasks = () =>
     channel.tasks({
-      turns: [...running]
-        .filter(isSubagent)
-        .slice(-MAX_TASKS)
-        .map((id) => ({ threadId: id, turnId: id })),
+      turns: [
+        ...[...running]
+          .filter(isSubagent)
+          .slice(1 - MAX_TASKS)
+          .map((id) => ({ threadId: id, turnId: id })),
+        ...(answer() ? [{ threadId: current, turnId: answer() }] : []),
+      ],
       terminals: [],
       terminalMethods: false,
     });
@@ -213,6 +226,8 @@ export function followOpenCode({
       client.get("/api/session/active", { signal }),
       lookup(current),
     ]);
+    // Events were lost, so it may be another execution by now.
+    execution = null;
     running = new Set(Object.keys(active).filter((id) => SESSION_ID.test(id)));
     for (const id of running) await trace(id);
     reportState();
@@ -260,11 +275,13 @@ export function followOpenCode({
   }
   async function started(id) {
     running.add(id);
-    if (id === current) failure = undefined;
-    else await trace(id);
+    if (id === current) {
+      failure = undefined;
+      execution = null;
+    } else await trace(id);
     if (working()) release();
     if (state !== "working" && working()) reportActivity("turn/started");
-    if (isSubagent(id)) reportTasks();
+    if (id === current || isSubagent(id)) reportTasks();
   }
   function ended(id, failed) {
     running.delete(id);
@@ -275,7 +292,7 @@ export function followOpenCode({
     const over = state !== "idle" && !held && !working();
     if (over && !followed.has(id)) holdCompletion();
     else if (over || (id === current && failed)) reportActivity("turn/completed");
-    if (isSubagent(id)) reportTasks();
+    if (id === current || isSubagent(id)) reportTasks();
   }
   function holdCompletion() {
     const timer = setTimeout(() => {
@@ -337,12 +354,21 @@ export function followOpenCode({
 
   /** The commands AgentPier may send (native-commands.js), a closed set. */
   const commands = {
-    /** Stops a subagent below the followed session. */
-    async "session.abort"({ sessionID }) {
-      await trace(sessionID);
-      if (!isSubagent(sessionID)) throw Error("not a child");
+    /**
+     * Stops a subagent below the followed session, or the followed session's own answer
+     * `turnId` (`answer`), never a later one. Prompts that wait in the session's inbox
+     * stay there after an interrupt; `resume` goes on with them.
+     */
+    async "session.abort"({ sessionID, turnId }) {
+      const own = turnId !== undefined;
+      // What the events before this command say about the running answer.
+      if (own) await inOrder(() => {});
+      else await trace(sessionID);
+      if (own && (sessionID !== current || answer() !== turnId))
+        throw Error("session not running");
+      if (!own && !isSubagent(sessionID)) throw Error("not a child");
       const { data } = await client.post(
-        `/api/session/${sessionID}/interrupt`,
+        `/api/session/${sessionID}/interrupt${own ? "?resume=true" : ""}`,
         undefined,
         { signal, timeoutMs: COMMAND_TIMEOUT_MS },
       );

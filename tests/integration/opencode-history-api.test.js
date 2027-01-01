@@ -42,9 +42,10 @@ test("a recorded session gives its rows one by one", () => {
     ["user", "TOOL:read"],
     ["tool", "read", "completed"],
     ["assistant", "SPIKE-OK"],
-    // Declined by the owner: the tool failed, the turn ends quietly.
+    // Declined by the owner: the tool failed and OpenCode stopped the turn.
     ["user", "TOOL:shell"],
     ["tool", "shell", "failed"],
+    ["note", ""],
     ["user", "TOOL:question"],
     ["tool", "question", "completed"],
     ["assistant", "TOOL-DONE"],
@@ -58,6 +59,7 @@ test("a recorded session gives its rows one by one", () => {
     ["assistant", "TOOL-DONE"],
     ["assistant", "SPIKE-OK"],
     ["user", "SLOW interrupted"],
+    ["note", ""],
     ["user", "read the attachment\n\n[note.txt]"],
     ["assistant", "SPIKE-OK"],
     ["user", "TOOL:patch"],
@@ -196,7 +198,7 @@ test("a stopped session is read from the database, without starting a program", 
   const stopped = await f.history.readPage(f.session, NATIVE);
   // The same page as from the server; only nobody writes what it would watch.
   assert.deepEqual(stopped, { ...running, sources: [] });
-  assert.deepEqual((await f.pages(stopped)).flat().length, 39);
+  assert.deepEqual((await f.pages(stopped)).flat().length, 41);
   assert.deepEqual(f.calls(), []);
   assert.equal(fs.statSync(f.database).mtimeMs, before.mtimeMs);
   assert.deepEqual(fs.readdirSync(path.dirname(f.database)), ["opencode.db"]);

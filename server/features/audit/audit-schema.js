@@ -180,6 +180,8 @@ export function auditEvent(input) {
       "ssh",
       "sftp",
       "ssh-grants",
+      // The running answer of a session's chat stopped by the owner (audit-http.js).
+      "answer-stop",
       "secret-grants",
       "device-grants", // A session's grants changed by the owner (audit-http.js).
       "browser-grants",

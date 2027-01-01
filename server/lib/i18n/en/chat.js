@@ -62,6 +62,13 @@ export const chat = Object.freeze({
   taskStopChannelDown: "The connection to the CLI is down right now. Try again shortly.",
   taskStopRefused: "The CLI refused to stop the task.",
   taskStopTimeout: "The CLI did not answer the request to stop the task in time.",
+  answerStopInvalid: "Unknown answer.",
+  answerStopUnsupported: "Answers cannot be stopped in this session.",
+  answerStopDialog:
+    "The answer is still running: a dialog is open in the terminal. Answer or close it, then stop again.",
+  answerStopRefused: "The answer could not be stopped. Try again.",
+  answerStopTimeout:
+    "The CLI did not confirm the stop in time. If the answer is still running, try again.",
 });
 export const chatAttachmentCopy = {
   invalidSession: "Invalid session for file upload.",

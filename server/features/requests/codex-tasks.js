@@ -161,13 +161,17 @@ export function codexTasksValue(message) {
  * Each names a turn or terminal the tracker sees running, and the proxy builds the
  * request from those ids alone:
  * - `turn.interrupt { threadId, turnId }`: `turn/interrupt`. A turn that ended by
- *   itself before Codex answered is no stop.
+ *   itself before Codex answered is no stop. Answers `{ waiting }`: the text hashes of
+ *   the prompts that waited for that turn, which the TUI now has back in its prompt box.
  * - `terminal.terminate { threadId, processId }`: needs the terminal methods; Codex
  *   answers `{ terminated: false }` for a terminal that is not there (any more).
- * `proxy` is `{ request, tracker }` from createCodexProxy; `timeoutMs` bounds each
+ * `proxy` is `{ request, tracker, takeWaiting }` from createCodexProxy; `timeoutMs` bounds each
  * request (the proxy's default, 8 s, ends before the stop service's 10 s).
  */
-export function codexTaskCommands({ request: send, tracker }, { timeoutMs } = {}) {
+export function codexTaskCommands(
+  { request: send, tracker, takeWaiting = () => [] },
+  { timeoutMs } = {},
+) {
   const request = (method, params) =>
     send(method, params, timeoutMs === undefined ? {} : { timeoutMs });
   return async (name, params) => {
@@ -179,7 +183,7 @@ export function codexTaskCommands({ request: send, tracker }, { timeoutMs } = {}
       await request("turn/interrupt", { threadId: thread, turnId });
       const end = tracker.turnEnd(thread, turnId);
       if (end !== undefined && end !== "interrupted") throw Error("turn not running");
-      return;
+      return { waiting: takeWaiting(thread, turnId) };
     }
     if (name === "terminal.terminate") {
       const process = params?.processId;
