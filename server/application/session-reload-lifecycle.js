@@ -53,7 +53,9 @@ export function createReloadLifecycle(services) {
     const live = session.status === "running" ? await models?.read(session.id) : null;
     if (live?.pending)
       throw problem(serverMessages.sessionReload.modelSelectionPending, 409);
-    const displayedModel = live?.currentModel;
+    // The CLI's default is nobody's choice and may still change: the reload does not pin it.
+    const defaultModel = live?.isDefault === true;
+    const displayedModel = defaultModel ? undefined : live?.currentModel;
     // The CLI's own model list, when it names the models its picker displays.
     const pickerModels = isCodingCli(session.tool)
       ? cliDriver(session.tool).history.models
@@ -80,7 +82,7 @@ export function createReloadLifecycle(services) {
           ? launchModel(session, displayedModel)
           : displayedModel,
       models: listed,
-      observedModel: content.observability?.context?.modelId,
+      observedModel: defaultModel ? undefined : content.observability?.context?.modelId,
       fallbackModel:
         session.nativeModelId ||
         session.provider?.requestedModelId ||
@@ -150,6 +152,7 @@ export function createReloadLifecycle(services) {
       launch,
       nativeId,
       displayedModel,
+      defaultModel,
       // The displayed name could not be mapped: what the reload launches instead
       // (null: the CLI's default), for the reload dialog.
       modelFallback: unresolved
@@ -336,7 +339,11 @@ export function createReloadLifecycle(services) {
           const latestModel = services.models?.shown
             ? await services.models.shown(current, raw)
             : currentModel(session.tool, raw);
-          if (plan.displayedModel && latestModel && plan.displayedModel !== latestModel)
+          if (
+            (plan.displayedModel || plan.defaultModel) &&
+            latestModel &&
+            plan.displayedModel !== latestModel
+          )
             throw problem(serverMessages.sessionReload.modelChangedBeforeReload, 409);
           // Recheck under the manager lock, after earlier queued input/model operations,
           // with the same combined reading (CLI report and terminal) that started it.

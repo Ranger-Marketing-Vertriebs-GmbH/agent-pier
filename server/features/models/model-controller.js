@@ -79,16 +79,15 @@ export class ModelController {
     };
   }
   /**
-   * The model `session` shows right now, or null when the CLI does not say. For a caller
-   * that holds the session lock, with the screen `raw`: a server gets a short limit.
+   * The model `session` shows right now, or null when the CLI does not say or only names
+   * its default. For a caller that holds the session lock, with the screen `raw`: a
+   * server gets a short limit.
    */
   async shown(session, raw) {
     const api = this.apis[session.tool];
     if (!api) return currentModel(session.tool, raw);
-    const { currentModel: model, currentSource } = await api.state(session, {
-      timeoutMs: LOCKED_READ_TIMEOUT_MS,
-    });
-    return currentSource === "cli" ? model : null;
+    const state = await api.state(session, { timeoutMs: LOCKED_READ_TIMEOUT_MS });
+    return state.currentSource === "cli" && !state.isDefault ? state.currentModel : null;
   }
   assertModelChangeAllowed(session) {
     if (session.provider?.modelChangeRequiresRestart) {

@@ -66,12 +66,14 @@ test("shows the default model, then the session's own", async (t) => {
   assert.deepEqual(await f.models.read("s1"), {
     currentModel: "spike/one",
     currentSource: "cli",
+    isDefault: true,
     picker: null,
     pending: false,
     notice: null,
   });
   f.server.sessions.get(SESSION).info.model = { providerID: "spike", id: "two" };
-  assert.equal((await f.models.read("s1")).currentModel, "spike/two");
+  const own = await f.models.read("s1");
+  assert.deepEqual([own.currentModel, own.isDefault], ["spike/two", false]);
   // Without the server the last one stays.
   f.state.value = null;
   const stale = await f.models.read("s1");
@@ -158,7 +160,10 @@ test("the variant in use is listed beyond the first twenty", async (t) => {
 
 test("a caller with the session lock gets the model the server says now", async (t) => {
   const f = await setup(t);
-  assert.equal(await f.models.shown(f.record, ""), "spike/one");
+  // The default is no choice, and another while OpenCode still loads its models.
+  assert.equal(await f.models.shown(f.record, ""), null);
+  f.server.sessions.get(SESSION).info.model = { providerID: "spike", id: "two" };
+  assert.equal(await f.models.shown(f.record, ""), "spike/two");
   f.state.value = null;
   // Remembered only: no proof of what is shown.
   assert.equal(await f.models.shown(f.record, ""), null);
