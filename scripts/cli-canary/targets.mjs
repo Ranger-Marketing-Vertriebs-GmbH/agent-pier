@@ -32,6 +32,7 @@ const files = {
     ...everyCli,
     integration("claude-activity-hooks-contract", hooks),
     integration("claude-plan-approval-contract", hooks),
+    integration("answer-stop-claude", hooks),
     matrix("claude-real-reads"),
     matrix("nono-cli-needs"),
   ],
@@ -44,11 +45,12 @@ const files = {
     integration("codex-remote-reload-native", codexBin),
     integration("codex-account-transfer-native", codexBin),
     integration("codex-question-native", codexBin),
+    integration("answer-stop-codex", codexBin),
     matrix("nono-cli-needs"),
   ],
   opencode: [
     ...everyCli,
-    ...["contract", "history", "launch", "pipeline", "reads"].map((name) =>
+    ...["answer-stop", "contract", "history", "launch", "pipeline", "reads"].map((name) =>
       matrix(`opencode-real-${name}`, openCodeBin),
     ),
     matrix("nono-opencode-needs", openCodeBin),
