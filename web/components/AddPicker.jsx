@@ -4,6 +4,7 @@ import ErrorMessage from "./ErrorMessage.jsx";
 import Icon from "./Icon.jsx";
 import {
   defaultRowLimit,
+  enterRow,
   filterCandidates,
   initialPickerState,
   isSelectable,
@@ -13,6 +14,7 @@ import {
   pickerReducer,
   searchDelay,
   visibleRows,
+  withTyped,
 } from "./add-picker.js";
 import { addPickerCopy as copy } from "../lib/i18n/messages/components.js";
 import { commonCopy } from "../lib/i18n/messages/common.js";
@@ -38,6 +40,9 @@ const asResult = (result) =>
  * With `direct` a click, Space or Enter adds the row at once, the typed text is
  * cleared and the list stays open: no checking first and no footer, for a caller
  * whose own Save confirms the change.
+ * `custom(text)` lets the owner add what the list does not hold: it returns the
+ * candidate the typed text stands for, or null while it is not a valid one. `onQuery`
+ * tells the caller what is typed, so its Save can refuse text that was never added.
  */
 export default function AddPicker({
   typeLabel,
@@ -51,6 +56,8 @@ export default function AddPicker({
   limit = defaultRowLimit,
   disabled = false,
   direct = false,
+  custom,
+  onQuery,
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -69,8 +76,10 @@ export default function AddPicker({
     granted,
   );
   const total = search ? Math.max(remote.total, matches.length) : matches.length;
-  const { rows } = visibleRows(matches, limit);
-  const hidden = Math.max(0, total - rows.length);
+  const shown = visibleRows(matches, limit).rows;
+  const hidden = Math.max(0, total - shown.length);
+  const typed = (state.query.trim() && custom?.(state.query.trim())) || null;
+  const rows = withTyped(shown, matches, typed);
   const selectedIds = new Set(state.selected.map((item) => item.id));
   const activeRow = state.open ? rows[state.active] : undefined;
 
@@ -92,6 +101,8 @@ export default function AddPicker({
       controller.abort();
     };
   }, [search, state.query, state.open]);
+
+  useEffect(() => onQuery?.(state.query), [onQuery, state.query]);
 
   useEffect(() => {
     if (activeRow)
@@ -171,12 +182,14 @@ export default function AddPicker({
     } else if (intent === "close") {
       dispatch({ type: "close" });
     } else if (direct && (intent === "toggle" || intent === "add")) {
-      addNow(rows[state.active]);
+      addNow(intent === "add" ? enterRow(state, rows, typed) : rows[state.active]);
     } else if (intent === "toggle") {
       dispatch({ type: "toggleActive", rows });
     } else if (intent === "add") {
       const items = itemsToAdd(state, rows);
+      const row = enterRow(state, rows, typed);
       if (items.length) finish(items);
+      else if (isSelectable(row)) finish([row]);
     } else {
       dispatch({ type: "move", intent, rows });
     }
@@ -265,7 +278,9 @@ export default function AddPicker({
                 >
                   <span className="add-picker-check" data-checked={checked} />
                   <span className="add-picker-text">
-                    <span className="add-picker-name">{row.name}</span>
+                    <span className="add-picker-name">
+                      {row.typed ? copy.addTyped(row.name) : row.name}
+                    </span>
                     {row.sub && <span className="add-picker-sub">{row.sub}</span>}
                   </span>
                   {row.granted ? (

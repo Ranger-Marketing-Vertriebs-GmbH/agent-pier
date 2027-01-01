@@ -188,6 +188,8 @@ export const galleryCopy = {
     sshType: "SSH-Zugang",
     mcpCard: "MCP-Server des Beispielagenten",
     mcpType: "MCP-Server",
+    customCard: "GitHub-Namen der Beispielregel",
+    customType: "GitHub-Konto",
     global: "Global",
     approval: "Mit Freigabe",
     trusted: "Vertraut",

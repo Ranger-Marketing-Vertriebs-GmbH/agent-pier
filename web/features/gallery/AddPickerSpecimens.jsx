@@ -7,7 +7,8 @@ import { galleryCopy as copy } from "../../lib/i18n/messages/gallery.js";
 import { Specimen } from "./GallerySection.jsx";
 import { mcpServers, sshHosts } from "./gallery-fixtures.js";
 
-// AddPicker on 600 synthetic SSH accesses with a mode, and on a simulated server search.
+// AddPicker on 600 synthetic SSH accesses with a mode, on a simulated server search, and with
+// free entry of names the list does not hold.
 export default function AddPickerSpecimens() {
   const p = copy.addPicker;
   const modes = [
@@ -31,6 +32,7 @@ export default function AddPickerSpecimens() {
       }),
     [],
   );
+  const [people, setPeople] = useState(["octocat"]);
   const modeLabel = (value) => modes.find((mode) => mode.value === value)?.label;
   return (
     <>
@@ -64,6 +66,25 @@ export default function AddPickerSpecimens() {
             granted={servers}
             onAdd={(items) =>
               setServers((current) => [...current, ...items.map((item) => item.id)])
+            }
+          />
+        </ListCard>
+      </Specimen>
+      <Specimen label="AddPicker · direct · custom" wide>
+        <ListCard label={p.customCard}>
+          {people.map((name) => (
+            <ListRow key={name} label={name} />
+          ))}
+          <AddPicker
+            typeLabel={p.customType}
+            candidates={["hubot", "monalisa", "octocat"].map((id) => ({ id, name: id }))}
+            granted={people}
+            custom={(text) =>
+              /^[a-z0-9-]+$/.test(text) ? { id: text, name: text } : null
+            }
+            direct
+            onAdd={(items) =>
+              setPeople((current) => [...current, ...items.map((item) => item.id)])
             }
           />
         </ListCard>

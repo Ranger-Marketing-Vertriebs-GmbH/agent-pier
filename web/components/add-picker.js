@@ -124,6 +124,20 @@ export function keyIntent(key, { open, active }) {
   return null;
 }
 
+/**
+ * The rendered rows with the typed entry (AddPicker `custom`) last, marked `typed`,
+ * unless the list already holds it.
+ */
+export function withTyped(rows, matches, typed) {
+  if (!typed || matches.some((row) => row.id === typed.id)) return rows;
+  return [...rows, { ...typed, typed: true }];
+}
+
+/** The row Enter means: the active option, else the one that is exactly what was typed. */
+export function enterRow(state, rows, typed) {
+  return rows[state.active] ?? (typed && rows.find((row) => row.id === typed.id));
+}
+
 /** What Enter adds: the checked items, else the active option alone. */
 export function itemsToAdd(state, rows) {
   if (state.selected.length) return state.selected;

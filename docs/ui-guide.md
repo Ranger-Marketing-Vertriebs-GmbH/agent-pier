@@ -184,6 +184,11 @@ identity stable; it returns items or `{ items, total }`). The field shows "n Tre
   through `onAdd`, the text typed to find it is cleared and the list stays open on
   every candidate, where the row shows as granted from then on; there is no footer. For a picker whose surrounding dialog confirms with its own button
   (`GrantPicker` with `stacked`); not together with `modes`.
+- `custom(text)` allows entries the list does not hold: it returns the candidate the
+  typed text stands for, or `null` while that is not valid. The list then ends in
+  "„name“ hinzufügen" / "Add “name”", and Enter adds it without choosing the row first.
+  `onQuery(text)` reports what is typed, so the dialog can refuse to save while a name
+  is typed but not added (the creators of a label rule, `LabelRuleAuthors`).
 - With the on-screen keyboard open the list is as high as the space it leaves (at
   least three rows), and the field and the top of its list scroll into view.
 
