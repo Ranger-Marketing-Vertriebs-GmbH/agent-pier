@@ -2051,6 +2051,11 @@ result that also went to the paired Telegram chat sends no push notification unl
 device turned on **Also what Telegram delivered**. An agent waiting for an approval
 or proposing a team sends an **Agent approval** push notification as well.
 
+After a task whose result changes each time, such as a news brief or a weekly report, a
+Hermes agent may offer once to repeat it as a routine, with a schedule. It sets the
+routine up only after you say yes
+([details](hermes-runtime.md#offered-routines)).
+
 - **Reminders** send a one-time or daily text, shown in the chat marked
   "Scheduled · <name>". You can also ask for one in the chat; one asked for in
   Telegram is sent there too.
@@ -2277,6 +2282,18 @@ deleted." and leads to the main chat. The sidebar lists the open agent's recent 
 chat first. In a main chat the header's status line shows the chat's title instead of
 the model's id, also on a computer. Server details:
 [Several chats per agent](assistant-gateway.md#several-chats-per-agent).
+
+## Suggested next message
+
+After a reply, a Hermes agent may suggest what you could write next. The suggestion
+shows below the empty message field. Tap it, or press Tab in the field, to take it into
+the field; you can change it there, and nothing is sent until you send it. Press
+Escape or its **×** to put it away until the next one. It disappears when you write
+something of your own, when a message is sent or when the agent starts working.
+Suggestions start with the second reply of a chat and work in users' chats with their
+own agents too. Each costs one more small model request after the turn
+([details, and models without suggestions](hermes-runtime.md#suggested-next-message)).
+OpenClaw agents make none.
 
 ## Messages while the agent works
 

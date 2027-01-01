@@ -338,24 +338,20 @@ of the run. Auxiliary tasks (titles, compression) run on the aggregator.
 ### Practical defaults
 
 AgentPier changes only what touches credentials, sends data off the host without the
-owner's choice, changes the installation, rewrites the first turn or makes an agent
-offer or do something nobody asked for:
+owner's choice, changes the installation or rewrites the first turn:
 
-| Key                                                | Value   | Why                                                                                                   |
-| -------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
-| `auth.adopt_external_logins`                       | `false` | Never borrow the host's Codex or Claude Code logins                                                   |
-| `web.keyless_fallback`                             | `false` | No searches through free tiers the owner did not choose                                               |
-| `onboarding.profile_build`                         | `"off"` | No onboarding offer appended to the first message                                                     |
-| `delegation.subagent_auto_approve`                 | `false` | A subagent's dangerous command is never approved silently                                             |
-| `updates.check`, `plugins.auto_update_check_hours` | off     | AgentPier installs and updates Hermes                                                                 |
-| `plugins.auto_apply`                               | `false` | No plugin update is applied on its own                                                                |
-| `security.allow_lazy_installs`                     | `false` | No packages installed from PyPI at run time                                                           |
-| `file_tools.hosted_ocr`                            | `false` | PDFs never go to Firecrawl's hosted OCR                                                               |
-| `telemetry.shared_metrics.enabled`, `.send`        | `false` | No shared metrics                                                                                     |
-| `telemetry.shared_metrics.offer_version`           | `2`     | The "no" counts as answered: no later question, no feature test (the offer to repeat a finished task) |
-| `display.prompt_suggestions`                       | `false` | No model call for a suggested next message, which AgentPier does not show                             |
-| `cron.proactive`                                   | `false` | Hermes suggests no routines of its own                                                                |
-| `agent.clarify_timeout`                            | `3600`  | A question waits an hour (Hermes's own default: 90 s)                                                 |
+| Key                                         | Value   | Why                                                                                                   |
+| ------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `auth.adopt_external_logins`                | `false` | Never borrow the host's Codex or Claude Code logins                                                   |
+| `web.keyless_fallback`                      | `false` | No searches through free tiers the owner did not choose                                               |
+| `onboarding.profile_build`                  | `"off"` | No onboarding offer appended to the first message                                                     |
+| `delegation.subagent_auto_approve`          | `false` | A subagent's dangerous command is never approved silently                                             |
+| `updates.check`                             | `false` | AgentPier installs and updates Hermes                                                                 |
+| `security.allow_lazy_installs`              | `false` | No packages installed from PyPI at run time                                                           |
+| `file_tools.hosted_ocr`                     | `false` | PDFs never go to Firecrawl's hosted OCR                                                               |
+| `telemetry.shared_metrics.enabled`, `.send` | `false` | No shared metrics                                                                                     |
+| `telemetry.shared_metrics.offer_version`    | `2`     | The "no" counts as answered: no later question, no feature test (the offer to repeat a finished task) |
+| `agent.clarify_timeout`                     | `3600`  | A question waits an hour (Hermes's own default: 90 s)                                                 |
 
 Invisible subagents (`delegate_task`) stay on. In a session of the messaging gateway,
 their dangerous commands reach the owner through the session's approval queue.
@@ -364,6 +360,70 @@ Hermes runs an agent's commands, Python runs and cron scripts at a lower CPU pri
 than its own processes (`nice`), so a long build does not hold up its chats.
 `hermes-config-check-contract.test.js` reads these defaults back through the pinned
 Hermes's own code.
+
+Three things Hermes does on its own stay as Hermes ships them. AgentPier writes none of
+their keys, so an owner's own value in `config.yaml` holds:
+
+| Key                                                     | Hermes's default | In AgentPier                                                                              |
+| ------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+| `display.prompt_suggestions`                            | on               | The chat offers a [suggested next message](#suggested-next-message)                       |
+| `cron.proactive`                                        | on               | No effect, since `cronjob` is off; the agent [offers routines](#offered-routines) instead |
+| `plugins.auto_update_check_hours`, `plugins.auto_apply` | 24, on           | [Plugin updates](#plugin-updates)                                                         |
+
+AgentPier wrote `plugins.auto_update_check_hours: 0` from v2.15 to v2.26.0-rc.2. The next
+apply removes exactly that value from a home; any other number is the owner's and stays.
+A `0` set by hand goes the same way: switch updates off with `plugins.auto_apply: false`
+instead.
+
+### Suggested next message
+
+After a turn Hermes guesses what the person writes next (`agent/prompt_suggestion.py`)
+and sends it as `prompt.suggestion`. The chat offers it in the empty composer
+([Suggested next message](agents.md#suggested-next-message)); nothing is ever sent by
+itself. On its way:
+
+- `hermes-run-state.js` passes on only a suggestion for the newest finished turn of its
+  session, as the port's `suggestion` event (`agent-runtime.js`; OpenClaw sends none).
+- `chat-suggestions.js` takes one short line of plain text (at most 120 characters),
+  only after a turn a person wrote, and keeps it in memory alone: it is in no history,
+  log or notification and is gone after a restart.
+- The [chat feed](assistant-gateway.md#live-agent-chat-feed) hands it to every open
+  page and to one opened or reconnected later, until a message is sent or queued, a new
+  turn starts or the chat is reset, replaced or archived.
+
+Cost: one more model request after a turn, on the prompt the provider has just cached,
+with a one-line answer. Hermes asks only from the second reply of a chat on, when the
+provider reported cached tokens and the reply was not longer than 8,000 tokens. After 20
+suggestions in a row nobody took it asks only after every tenth turn. It asks whether
+or not a page shows the chat, and also after turns AgentPier itself started in it, whose
+suggestion AgentPier drops. `display.prompt_suggestions: false` in the agent's
+`config.yaml` switches it off.
+
+Hermes makes no suggestion for a model on a local or private address, which it takes
+for a local model server with a single slot. AgentPier's own loopback addresses are not
+always one: the team plugin tells Hermes so for a ChatGPT login behind the model proxy
+and for OpenRouter behind the model door (`hostedProvider` in `tools.json`, `model.js`
+`hostedBehindLoopback`) by declaring the provider's cache rules
+(`prompt_cache_spec`). Hermes then also treats that provider's prompt cache as gone
+after about 30 minutes without a turn, as it does when it calls the provider directly.
+Without suggestions stay: local models, a custom endpoint whose key is in the key vault
+(its door address says nothing about what is behind it) and agents with
+[Mixture of Agents](#mixture-of-agents).
+
+### Plugin updates
+
+Hermes's gateway looks for plugin updates soon after its start and then once a day, and
+applies them (`hermes_cli/plugins_cadence.py`). In a home as AgentPier compiles it this
+does nothing: Hermes knows no source for the `agentpier-*` plugins (class `manual`), so
+it neither compares nor changes them, contacts nobody and tells nobody
+(`hermes-config-check-contract.test.js` runs the check with every connection refused).
+Only a plugin somebody installed with `hermes plugins install` is looked up at its own
+source (GitHub or the Hermes plugin catalog) and updated.
+
+Such a plugin normally does not run: AgentPier writes `plugins.enabled` as exactly its
+own list at each apply, so an entry added by hand lasts until the next one. Its files stay in the home
+and are still updated. The exception is a model provider plugin, which Hermes loads
+without that list. AgentPier has no plugin management of its own.
 
 ### Toolsets
 
@@ -374,7 +434,7 @@ Hermes's own code.
 a ChatGPT login AgentPier holds ([images](#images)), never on a FAL or Nous key AgentPier
 does not hold (`tools/image_generation_tool.py`). `computer_use` stays off until AgentPier serves it on Hermes; `cronjob`, the
 agent's own Hermes jobs, stays off because AgentPier sets up routines on the same
-scheduler ([Routines](#routines)). `connections` (`manage_connections`,
+scheduler ([Routines](#routines)), so Hermes's `cron.proactive` changes nothing. `connections` (`manage_connections`,
 `tools/connectors/tool.py`) stays off for every agent: it connects app accounts of the
 Nous Portal and installs MCP servers into the agent's own home, past the servers
 AgentPier assigns ([MCP servers](#mcp-servers)); Hermes v1.0 offers it to every agent, where earlier
@@ -1495,6 +1555,19 @@ AgentPier-tracked run, so it shows no `waiting-approval` phase.
 The agent's own reminder and routine tools (`agentpier_reminder`, `agentpier_routine`)
 come with the team plugin ([teams](#teams)) and schedule on the same Hermes cron.
 
+### Offered routines
+
+Hermes tells an agent with its `cronjob` tools to offer a repeat of a finished task
+(`agent/prompt_builder.py` `CRON_PROACTIVE_GUIDANCE`). AgentPier's agents do the same
+through AgentPier's routines: the description of `agentpier_routine` in the Hermes team
+plugin ends with that guidance (`team-plugin.js` `routineOffer`). When the same request
+would give a new, useful answer each time, the agent may offer once, in one sentence and
+with a concrete schedule, to repeat it. It creates the routine only after the person
+said yes in the chat, does not repeat a declined offer and offers nothing in a routine,
+hook, reminder or check-in. This is an instruction to the model, not a lock. The
+description belongs to the cached start of every prompt and never changes within a chat.
+OpenClaw agents and Hermes agents without the tool do not get it.
+
 ## Gateway protocol
 
 AgentPier writes the home before each start (`runtimes/hermes/hermes-runtime.js`), then
@@ -1517,6 +1590,7 @@ relies on these:
 | Title a chat      | `llm.oneshot` with the `title_generation` task                                                                     |
 | Review memory     | `llm.oneshot` with the `memory_review` task, no `session_id`                                                       |
 | Turn frames       | `message.start`, `message.delta`, `tool.*`, `message.complete`, each with `admission_id`                           |
+| Next message      | `prompt.suggestion { text, turn_id }`, after the turn whose `message.start` named `turn_id`                        |
 | Approvals         | `approval.request` → `approval.respond`; `approval.settled`, `approval.cancelled`                                  |
 | Routines          | `agentpier.http` (the bridge) → `/api/cron/jobs…`; the event `cron.changed`                                        |
 | Routine results   | `agentpier.note` (the bridge): a note row in the target chat's history                                             |
@@ -1624,6 +1698,8 @@ AGENTPIER-344, logins from AGENTPIER-340).
 | Work goals, coding sessions, mail, previews                | Team plugin                         | Hermes team plugin                                  |                                                              |
 | Teams, lead requests, member grants, lead shares, mentions | Team plugin                         | Hermes team plugin                                  | Members run on the lead's runtime                            |
 | Invisible subagents                                        | `sessions_spawn`                    | `delegate_task`                                     |                                                              |
+| Suggested next message                                     | —                                   | Hermes's own guess                                  | [Suggested next message](#suggested-next-message)            |
+| Offers a routine for a repeatable task                     | —                                   | In the routine tool's description                   | [Offered routines](#offered-routines)                        |
 | Questions to the owner                                     | `ask_user` (one to three questions) | `clarify` (one question)                            | OpenClaw: own agents only; waits 15 minutes, Hermes an hour  |
 | Restricted users' locked tools                             | Refused at run time                 | Toolsets compiled off                               |                                                              |
 | Telegram (owner's chat)                                    | AgentPier channel layer             | The same                                            |                                                              |
@@ -1677,7 +1753,9 @@ skill the agent writes is reported as its own; a bound stdio MCP server's tool i
 offered and called, and its secret never reaches the agent's shell.
 `hermes-chatgpt-contract.test.js` runs turns on a ChatGPT login AgentPier holds through
 the model proxy against a fake Codex backend and issuer (no token in the home, one
-renewal by AgentPier after a 401), and `hermes-mcp-proxy-contract.test.js` calls an
+renewal by AgentPier after a 401, a suggested next message after the second turn),
+`hermes-suggestions-contract.test.js` checks the suggested next message of a chat on a
+keyed endpoint, and `hermes-mcp-proxy-contract.test.js` calls an
 AgentPier-held OAuth MCP server's tool through the MCP proxy.
 `hermes-update-contract.test.js` installs the
 previous release (`tests/fixtures/hermes-previous-manifest.json`, made with

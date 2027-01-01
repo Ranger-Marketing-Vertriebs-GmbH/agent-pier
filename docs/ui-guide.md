@@ -647,7 +647,8 @@ accent. Never encode a state by colour alone: add text or an icon.
   click. Spread `useTouchTap` (`web/lib/useTouchTap.js`) onto such a button: when no
   click follows a tap within 350 ms it runs the action itself, and where clicks work
   nothing changes. The session and agent composers use it for send, send later and
-  stop.
+  stop, the agent composer also for a suggested message and its dismiss button
+  (`ComposerSuggestion`), which sits in the button row so that it moves nothing.
 - Search and filter fields set `autoComplete="off"` and `autoCorrect="off"` (with
   `autoCapitalize="none"` and `spellCheck={false}`), so iOS does not offer contact
   autofill (`SearchSelect`, `AnchoredSelect`, `AddPicker`, `CommandPalette`, and every
