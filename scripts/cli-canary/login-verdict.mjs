@@ -13,6 +13,7 @@ export const CHECKS = {
   approval: "commands and file changes with approval",
   live: "running answer shown live",
   queue: "message sent during an answer",
+  stop: "stopping a running answer",
   question: "question with choices",
   image: "uploaded picture",
   subagent: "subagent in the task list",

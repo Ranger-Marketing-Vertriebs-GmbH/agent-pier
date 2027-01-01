@@ -632,6 +632,60 @@ test("what the chat loses or doubles is a finding", async () => {
   );
 });
 
+test("an interrupted answer must keep its text, its note and the message behind it", async () => {
+  const chatWith = (alter) => ({
+    change: {
+      "GET chat": (answer) => {
+        const value = answer();
+        return { ...value, messages: alter(value.messages) };
+      },
+    },
+  });
+  const drop = (match) => chatWith((rows) => rows.filter((row) => !match(row)));
+  const double = (match) =>
+    chatWith((rows) =>
+      rows.flatMap((row) => (match(row) ? [row, { ...row, id: `${row.id}-2` }] : [row])),
+    );
+  const unfinished = ({ role, text }) =>
+    role === "assistant" &&
+    text.startsWith("one\n") &&
+    !/(?:last|cut|late)\d+$/.test(text);
+  const note = ({ notice }) => notice === "stopped";
+  const behind = ({ role, text }) => role === "user" && /behind\d/.test(text);
+  for (const cli of ["claude", "codex"]) {
+    const state = (options) => verdict(cli, "stop", options);
+    for (const [name, broken] of [
+      ["text lost", drop(unfinished)],
+      ["text twice", double(unfinished)],
+      ["no note", drop(note)],
+      ["two notes", double(note)],
+      ["nobody's note", chatWith((rows) => rows.map(({ by: _, ...row }) => row))],
+      ["message lost", drop(behind)],
+      ["message twice", double(behind)],
+      ["not stopped", { change: { "POST answer/stop": () => ({ stopped: false }) } }],
+      ["no Stop", chatWith((rows) => rows)],
+    ]) {
+      if (name === "no Stop")
+        broken.change["GET chat"] = (answer) => ({ ...answer(), answer: null });
+      assert.equal(await state(broken), "failed", `${cli}: ${name}`);
+    }
+    // The model was done before anyone could stop it.
+    const quick = { write: (normal, times, { say, found }) => say(found[0]) };
+    assert.equal(await state({ acts: quick }), "not-followed", cli);
+  }
+  // Codex cuts its text short for a message; nobody stopped it.
+  assert.equal(await verdict("codex", "queue", drop(unfinished)), "failed");
+  assert.equal(await verdict("codex", "queue", double(unfinished)), "failed");
+  const stopped = chatWith((rows) =>
+    rows.flatMap((row) =>
+      unfinished(row)
+        ? [row, { id: "n", role: "note", notice: "stopped", text: "" }]
+        : [row],
+    ),
+  );
+  assert.equal(await verdict("codex", "queue", stopped), "failed");
+});
+
 test("a broken check leaves the next one a fresh session", async () => {
   const run = await judge(
     "claude",

@@ -217,6 +217,7 @@ export async function runChecks({
 
   const features = featureChecks({
     ...{ cli, chat, request, project, until, limits, log, word, remember, noticed },
+    answerMs,
   });
   // In this order: what most others need first, what changes the conversation last.
   const inChat = {
