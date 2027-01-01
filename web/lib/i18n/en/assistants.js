@@ -690,6 +690,15 @@ export const assistantCopy = {
     failed: (reason) => `Not sent: ${reason}`,
     unknownError: "The agent did not accept it.",
   },
+  // The next message the agent's runtime suggests, offered in the empty composer.
+  suggestion: {
+    label: "Suggested message",
+    accept: (text) => `Use suggestion: ${text}`,
+    dismiss: "Dismiss suggestion",
+    hint: (text) =>
+      `Suggested message: ${text}. Tab puts it into the field, Escape dismisses it.`,
+    key: "Tab",
+  },
   showApprovals: "Show",
   memberCount: (count) => (count === 1 ? "1 member" : `${count} members`),
   options: "Options",

@@ -577,6 +577,7 @@ export default function AssistantChat({
               touchInput={touchInput}
               onSubmit={send}
               queued={queued}
+              suggestion={compacting ? null : feed.suggestion}
               available={available}
               onTakeBack={takeBackQueued}
               onFiles={setFiles}

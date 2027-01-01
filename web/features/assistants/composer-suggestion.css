@@ -1,0 +1,61 @@
+/* The suggested next message (ComposerSuggestion): exactly as high as the row's other
+   controls and as wide as they leave it, so its coming and going moves nothing. */
+.composer-suggestion {
+  display: flex;
+  flex: 1 1 0;
+  align-items: stretch;
+  min-width: 0;
+  height: 36px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-accent);
+}
+.composer-suggestion button {
+  position: relative;
+  color: var(--accent-text);
+}
+.composer-suggestion-accept {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 0 0 10px;
+  font-size: var(--font-size-md);
+  line-height: 16px;
+  text-align: left;
+}
+.composer-suggestion-text {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.composer-suggestion kbd {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--font-size-xs);
+}
+.composer-suggestion-dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+}
+@media (max-width: 700px) {
+  .composer-suggestion-dismiss {
+    width: var(--touch-target);
+  }
+  /* A full touch target without a higher row: it reaches into the gaps around it. */
+  .composer-suggestion button::after {
+    position: absolute;
+    inset: -5px 0;
+    content: "";
+  }
+}

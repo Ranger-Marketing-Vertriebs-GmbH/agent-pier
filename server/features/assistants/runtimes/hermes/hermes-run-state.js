@@ -269,6 +269,8 @@ export class HermesRuns {
           generation: 0,
           revision: 0,
           subscription: null,
+          // The newest turn (`{ id, runId, done }`), which a suggestion must follow.
+          latest: null,
         }),
       );
     return turn;
@@ -388,6 +390,10 @@ export class HermesRuns {
     const runId = turn?.current ?? null;
     const kind = hermesEventKind(type, payload, !!runId);
     const sessionKey = typeof sid === "string" ? this.keyOf(sid) : null;
+    if (type === "prompt.suggestion") return this.suggested(turn, sessionKey, payload);
+    if (type === "message.start")
+      turn.latest = { id: text(payload.turn_id) || null, runId, done: false };
+    if (type === "message.complete" && turn.latest) turn.latest.done = true;
     const reason = kind === "failed" ? failureReason(payload) : null;
     this.emit({
       kind,
@@ -409,6 +415,30 @@ export class HermesRuns {
       turn.open.delete(runId);
       this.ended(runId, kind, reason, kind === "failed" ? failureDetails(payload) : {});
     }
+  }
+
+  /**
+   * Hermes's guess at the person's next message (gateway/session_prompt_suggestion.py
+   * `{ text, turn_id }`, published after the turn's `message.complete`), as the port's
+   * "suggestion" of the run it follows. One for another turn than the newest finished
+   * one is late and dropped, as Hermes's own clients do (hermes_cli/prompt_suggestion.py
+   * track_prompt_suggestion). Its text travels only in `suggestion`.
+   */
+  suggested(turn, sessionKey, payload) {
+    const latest = turn?.latest;
+    if (!latest?.done || !latest.id || latest.id !== payload.turn_id || turn.current)
+      return;
+    this.emit({
+      kind: "suggestion",
+      sessionKey,
+      runId: null,
+      reason: null,
+      reply: null,
+      step: null,
+      suggestion: { runId: latest.runId, text: payload.text },
+      event: "prompt.suggestion",
+      payload: { sessionKey, runId: null },
+    });
   }
 
   /**

@@ -4,6 +4,7 @@ import { assistantApi } from "./assistant-api.js";
 import { connectionLost } from "./agent-offline.js";
 import { nextStream } from "./stream-reply.js";
 import { nextSteps } from "./run-steps.js";
+import { nextSuggestion } from "./useChatSuggestion.js";
 
 const settled = new Set(["completed", "failed", "cancelled"]);
 
@@ -13,7 +14,8 @@ const settled = new Set(["completed", "failed", "cancelled"]);
  * resumes from the cursor of `initial` (the last known window), reconnects when the
  * page becomes visible or the device comes back online, and falls back to a few HTTP
  * reads (`?cursor=`) while it cannot connect. `steps` holds the running turns' live
- * steps by run (run-steps.js). `refresh()` reads once over HTTP when
+ * steps by run (run-steps.js). `suggestion` is the suggested next message, `{ runId,
+ * text }`, or null (useChatSuggestion.js). `refresh()` reads once over HTTP when
  * no socket delivers, so a sent message shows even then. `onReachable(false)` reports
  * a read that failed for want of a connection. `feed(id, cursor, signal)` replaces the
  * owner's HTTP read: a user's app reads her chat through /api/me (user-api.js).
@@ -24,6 +26,7 @@ export default function useAgentConversationStream(
 ) {
   const [stream, setStream] = useState(null);
   const [steps, setSteps] = useState(() => new Map());
+  const [suggestion, setSuggestion] = useState(null);
   const [connection, setConnection] = useState("disconnected");
   const [error, setError] = useState("");
   const control = useRef(null);
@@ -35,6 +38,7 @@ export default function useAgentConversationStream(
     let held = new Map();
     setStream(null);
     setSteps(held);
+    setSuggestion(null);
     const dispose = createChatStream({
       initial: seed.current,
       url: `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/assistant-conversations/${encodeURIComponent(conversationId)}/stream`,
@@ -65,6 +69,8 @@ export default function useAgentConversationStream(
         callbacks.current.onLive(live);
       },
       onFrame: (frame) => {
+        const suggested = nextSuggestion(frame);
+        if (suggested !== undefined) return setSuggestion(suggested);
         const stepped = nextSteps(held, frame);
         if (stepped) {
           if (stepped !== held) setSteps((held = stepped));
@@ -77,7 +83,11 @@ export default function useAgentConversationStream(
         runs.set(frame.runId, next);
         setStream(next);
       },
-      onConnection: setConnection,
+      onConnection: (state) => {
+        setConnection(state);
+        // What happened meanwhile is unknown: a new socket says whether it still holds.
+        if (["disconnected", "ended"].includes(state)) setSuggestion(null);
+      },
       onError: setError,
       // A socket that fell behind resumes from its cursor at once.
       retryNow: (code) => code === 1013,
@@ -94,5 +104,5 @@ export default function useAgentConversationStream(
     };
   }, [conversationId]);
   const refresh = useCallback(() => control.current?.refresh() ?? Promise.resolve(), []);
-  return { stream, steps, connection, error, refresh };
+  return { stream, steps, suggestion, connection, error, refresh };
 }

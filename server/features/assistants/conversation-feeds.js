@@ -31,13 +31,15 @@ export class ConversationFeeds {
    * replies streaming right now as [runId, text] pairs. `owner(id)` names the agent
    * whose chat the conversation is (invalidateOwners), `request(id, runId)` the request
    * a run answers (with `writtenAt`), or null. `steps(id)` returns the live steps of
-   * its running turns as [runId, view] pairs (run-steps.js).
+   * its running turns as [runId, view] pairs (run-steps.js), `suggestion(id)` the
+   * suggested next message as `{ runId, text }`, or null (chat-suggestions.js).
    */
   constructor({
     read,
     scope,
     runs = () => [],
     steps = () => [],
+    suggestion = () => null,
     owner = () => null,
     request = () => null,
     sync = new ChatSync({}),
@@ -49,6 +51,7 @@ export class ConversationFeeds {
       scope,
       runs,
       stepsOf: steps,
+      suggestionOf: suggestion,
       owner,
       request,
       sync,
@@ -63,7 +66,8 @@ export class ConversationFeeds {
    * Watches conversation `id`; `send` receives `{type: "sync", data}`, `{type:
    * "stream", runId, from, text}`, `{type: "steps", runId, steps, omitted, phase,
    * retry, quietMs}` and `{type: "steps-end", runId}` (the running turn's live steps),
-   * `{type: "error", error}` and `{type: "end"}`.
+   * `{type: "suggestion", runId, text}` (the suggested next message, both null once it
+   * is over), `{type: "error", error}` and `{type: "end"}`.
    * `cursor` is the subscriber's resume baseline; `since` (the owner reading a user's
    * chat under her opt-in) leaves out everything before it. Returns the unsubscribe
    * function.
@@ -78,6 +82,7 @@ export class ConversationFeeds {
         waiting: new Set(),
         runs: new Map(),
         steps: new Map(),
+        suggestion: null,
         dirty: false,
         disposed: false,
       };
@@ -93,6 +98,7 @@ export class ConversationFeeds {
       }, this.recoveryMs);
       entry.recovery.unref?.();
     }
+    this.suggest(id);
     const subscriber = {
       send,
       since,
@@ -107,6 +113,7 @@ export class ConversationFeeds {
     for (const [runId, run] of entry.runs) this.streamTo(entry, subscriber, runId, run);
     for (const [runId, record] of entry.steps)
       this.stepsTo(entry, subscriber, runId, record);
+    if (entry.suggestion) this.suggestTo(entry, subscriber);
     // Another tab keeps this feed alive: its settled value answers at once, and
     // the read below still observes the current history for the newcomer.
     const cached = !entry.dirty && !entry.pending ? entry.value : null;
@@ -176,6 +183,8 @@ export class ConversationFeeds {
     try {
       const snapshot = await this.read(entry.id);
       if (entry.disposed || this.closed) return;
+      // A message sent or queued meanwhile ends the suggestion.
+      this.suggest(entry.id);
       const scope = this.scope(entry.id);
       entry.active = turnActive(snapshot) || entry.runs.size > 0;
       const value = { scope, snapshot };
@@ -255,6 +264,22 @@ export class ConversationFeeds {
     // The quiet time as of now: a late subscriber counts on from here.
     const quietMs = record.view.quietMs + Math.max(0, Date.now() - record.at);
     subscriber.send({ type: "steps", runId, ...record.view, quietMs });
+  }
+  /** The chat's suggested next message may have changed: its viewers get the news. */
+  suggest(id) {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    const next = this.suggestionOf(id);
+    const { runId, text } = entry.suggestion || {};
+    if (next?.runId === runId && next?.text === text) return;
+    entry.suggestion = next;
+    for (const subscriber of [...entry.subscribers]) this.suggestTo(entry, subscriber);
+  }
+  // Never to the owner reading under her opt-in: he writes nothing there.
+  suggestTo({ suggestion }, subscriber) {
+    if (subscriber.since) return;
+    const { runId = null, text = null } = suggestion || {};
+    subscriber.send({ type: "suggestion", runId, text });
   }
   // Whether a run answers a request written after `since`; an unknown run
   // shows in the history once it ends.
@@ -359,6 +384,7 @@ export function conversationFeeds(service, options = {}) {
       const steps = service.runSteps;
       return steps ? steps.ofSession(key).map((runId) => [runId, steps.view(runId)]) : [];
     },
+    suggestion: (id) => service.suggestions?.of(id) ?? null,
     ...options,
   });
 }

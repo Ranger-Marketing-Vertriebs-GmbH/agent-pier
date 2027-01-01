@@ -14,8 +14,8 @@ const backlog = 2 * 1024 * 1024;
  * An agent chat's live feed (conversation-feeds.js):
  * /api/assistant-conversations/:id/stream?cursor=…, behind the login and the origin
  * check like the session chat stream. The server sends `sync` frames (history
- * diffs against the client's cursor) and `stream` frames (the reply streaming now);
- * the client sends nothing.
+ * diffs against the client's cursor), `stream` frames (the reply streaming now), its
+ * live steps and the suggested next message; the client sends nothing.
  */
 export function attachAssistantChatWebSocket(
   server,

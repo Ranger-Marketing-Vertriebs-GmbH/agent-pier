@@ -149,6 +149,11 @@ export { RUNTIME_SLOTS } from "./runtime-surfaces.js";
  *     `{ type: "lifecycle", phase }` ("start", "model", "waiting-approval" while an
  *     approval of the run waits, "approval-resolved") and `{ type: "compaction",
  *     phase }` ("start", "end").
+ *   - suggestion: only on an event of kind "suggestion" (runId null): `{ runId, text }`,
+ *     the runtime's guess at the person's next message after the finished run `runId`,
+ *     the newest of its session. The adapter drops a late one; the text is unchecked
+ *     (chat-suggestions.js checks it) and is nowhere else in the event. A runtime
+ *     without such guesses never sends one.
  *   - Approvals: an "approval.requested" event's payload is the normalized request
  *     `{ id, request: { command, cwd, agentId, sessionKey, runId, allowedDecisions,
  *     warningText? }, createdAtMs, expiresAtMs }` (`cwd` the folder the command runs
@@ -387,7 +392,8 @@ export const HOST_AVAILABILITY = Object.freeze([
 ]);
 
 // The kinds of run events (events.subscribe). Approvals pass through; "progress" is any
-// other frame of a run (a sign of life), "other" a frame of no run.
+// other frame of a run (a sign of life), "suggestion" a guess at the person's next
+// message after a run, "other" a frame of no run.
 export const RUN_EVENT_KINDS = Object.freeze([
   "started",
   "text",
@@ -398,6 +404,7 @@ export const RUN_EVENT_KINDS = Object.freeze([
   "failed",
   "approval.requested",
   "approval.resolved",
+  "suggestion",
   "other",
 ]);
 
