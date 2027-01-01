@@ -174,6 +174,18 @@ The question check asks the installed Codex questions it does not wait for (`req
 AGENTPIER_TEST_CODEX_BIN=/absolute/path/to/codex node --test tests/integration/codex-question-native.test.js
 ```
 
+The answer stop contract sends chat messages through AgentPier's own launch and delivery
+to each installed CLI, signed out against a local mock provider, and stops the answer: in
+mid-text, before the first word, with messages waiting, and with an open approval or
+question card. The turn must end, its text and the note must stay in the chat, and each
+waiting message must reach the model once, as a message of its own:
+
+```sh
+AGENTPIER_CLI_HOOK_CONTRACT=1 node --test tests/integration/answer-stop-claude.test.js
+AGENTPIER_TEST_CODEX_BIN=/absolute/path/to/codex node --test tests/integration/answer-stop-codex.test.js
+AGENTPIER_TEST_OPENCODE=/absolute/path/to/opencode node --test tests/matrix/opencode-real-answer-stop.test.js
+```
+
 Reading plan limits is checked against the installed CLIs with the signed-in account of
 the shell that runs the test, so only the owner of that account runs it, never the CLI
 canary, which only looks for the fixed texts of these answers in the binaries. It takes no

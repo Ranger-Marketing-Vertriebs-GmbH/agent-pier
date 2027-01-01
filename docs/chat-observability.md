@@ -147,6 +147,10 @@ The label is an agent's task description (else its name, else its id) or a shell
 
 The chat composer appends the pending lines to the owner's next message, after a blank line, and names their ids in `stopNoteIds`; the owner sees the lines as part of the sent message. The server forgets a note only when the delivery that carried it is accepted by the CLI, or handed off for a CLI whose acceptance is confirmed by text alone (OpenCode), so a rejected or failed delivery keeps it for the next message. Slash commands and `!` lines never carry a note, and neither do messages from the terminal, Telegram or agents. See [native chat delivery](native-chat-delivery.md#stop-notes).
 
+### Stopping the answer itself
+
+**Stop** beside Send ends the answer being written, with one click and no question. The text so far stays, with "Stopped by you" below it; an Esc in the terminal reads "Stopped". Messages already sent follow at once, so you can send the correction first and then stop. Subagents and background commands are not stopped; what the CLI ends with its turn (a command it waited for) ends. An open AgentPier question or approval card closes unanswered. While Claude Code shows a dialog of its own in the terminal the stop is refused: close the dialog there and try again. Stopping the answer adds no note for the model. How each CLI does it is in [architecture](architecture.md#stopping-the-answer).
+
 ## Tool output size
 
 Images in tool output (png, jpeg, gif, webp) are taken out of the tool text, which
