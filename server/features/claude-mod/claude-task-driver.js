@@ -8,10 +8,12 @@ const STOP_TIMEOUT_MS = 15000;
  * bridge mod's `task.stop` command (`$.tool.call` TaskStop inside Claude Code). It
  * needs this launch's mod polling for commands and a read Claude Code version (the
  * one its polls name, else its hello's); every supported release has TaskStop.
- * `commands` is ClaudeModCommands, `mod` the ClaudeModBridge that holds the hello's.
+ * `commands` is ClaudeModCommands, `mod` the ClaudeModBridge that holds the hello's,
+ * `answer` the stop of the main answer (claude-answer-stop.js).
  */
-export function claudeTaskDriver({ commands, mod }) {
+export function claudeTaskDriver({ commands, mod, answer }) {
   return {
+    answer,
     connected: (session) =>
       commands.connected(session.id) &&
       isCliVersion(commands.cli(session.id) ?? mod.cli(session.id)),

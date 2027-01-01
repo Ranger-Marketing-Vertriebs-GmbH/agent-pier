@@ -141,7 +141,9 @@ export const waitingFor = (code) =>
       ? "dialog"
       : code === "CHAT_CLI_STARTING"
         ? "starting"
-        : null;
+        : code === "CHAT_QUEUED"
+          ? "queue"
+          : null;
 
 /** Informational, non-blocking notes on how a message reached the TUI. */
 export const noticeRecorder = (receipt) => async (code) => {

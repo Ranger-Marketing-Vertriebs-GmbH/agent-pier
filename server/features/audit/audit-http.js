@@ -65,7 +65,11 @@ export function requestAudit(req) {
     sessionId = resourceId;
     if (operation === "input") return null;
     if (operation === "stop") action = "stopped";
-    else if (
+    else if (operation === "answer") {
+      // The owner ended the running answer; the session goes on.
+      action = "updated";
+      kind = "answer-stop";
+    } else if (
       operation === "models" ||
       operation === "chat" ||
       operation === "ssh-accesses"

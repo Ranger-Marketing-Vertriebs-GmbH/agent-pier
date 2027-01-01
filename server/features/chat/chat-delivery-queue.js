@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { composerProblem } from "../sessions/claude-composer.js";
 import { problem } from "../../lib/storage.js";
 import { chatDeliveryCopy as copy } from "../../lib/i18n/de/chat-delivery.js";
 
@@ -59,6 +60,18 @@ export class DeliveryQueue {
     job.started = true;
     this.queue(job.id).push(job);
     this.run(job.id);
+  }
+
+  /** Messages the CLI gave back come first again, in their order. */
+  front(id, jobs) {
+    this.queue(id).unshift(...jobs);
+    this.run(id);
+  }
+
+  /** Refuses a job that was cancelled, or overtaken while it waited for the session. */
+  requireTurn(job) {
+    if (job.cancelled) throw composerProblem("CHAT_CANCELLED");
+    if (this.queues.get(job.id)?.[0] !== job) throw composerProblem("CHAT_QUEUED");
   }
 
   queue(id) {

@@ -154,6 +154,8 @@ export class Bridge {
           "x-agentpier-session": config.session,
           "x-agentpier-instance": this.instance,
           ...(version ? { "x-agentpier-cli": version } : {}),
+          // A restarted AgentPier learns from it that a turn is running.
+          ...(this.turn ? { "x-agentpier-turn": this.turn.id } : {}),
         },
       });
       // No command channel here (an older AgentPier, another launch): stop asking.

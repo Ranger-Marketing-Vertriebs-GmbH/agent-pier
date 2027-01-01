@@ -1,5 +1,7 @@
 import { taskStopError } from "./task-control.js";
 import { NO_ANSWER } from "../requests/codex-tasks.js";
+import { takeBack } from "./chat-delivery-return.js";
+import { hasFollowUps } from "../clis/codex/tui.js";
 
 // Longer than the stop service's own 10 s, so a late answer still settles the stop.
 const STOP_TIMEOUT_MS = 15000;
@@ -31,10 +33,14 @@ const gone = { ok: false, gone: true };
  * ("<threadId>:<processId>"), stopped only where the connection has the terminal
  * methods. Both go as commands to the launch's proxy (codex-tasks.js) over
  * NativeCommands (`commands`); `state` is CodexTaskState, which also lists the shells.
+ * `sessions` and `delivery()` (ChatDelivery) bring the messages that waited behind a
+ * stopped answer back from the terminal (chat-delivery-return.js).
  */
 export function codexTaskDriver({
   commands,
   state,
+  sessions,
+  delivery,
   terminateBoundMs = TERMINATE_BOUND_MS,
 }) {
   const send = (session, name, params) =>
@@ -43,7 +49,42 @@ export function codexTaskDriver({
     Promise.resolve()
       .then(() => send(session, "terminal.terminate", { threadId, processId }))
       .catch(() => {});
+  // The main conversation's own answer (answer-control.js).
+  const answer = {
+    // Codex keeps no record of a message it had not finished.
+    losesText: true,
+    turn: (session, conversation) =>
+      conversation ? state.turn(session.id, conversation) : null,
+    async stop({ session, turn, conversation, tx }) {
+      // Inputs queued with Tab come back too, and only the screen tells of them.
+      const own = !hasFollowUps(tx.raw);
+      const result = await send(session, "turn.interrupt", {
+        threadId: conversation,
+        turnId: turn,
+      });
+      const waiting = result.ok ? result.data?.waiting : null;
+      if (own && waiting?.length)
+        await takeBack(delivery(), {
+          id: session.id,
+          tx,
+          waiting,
+          // One Ctrl-C empties a filled prompt box of any length; it ends nothing.
+          clear: () =>
+            sessions.tmux([
+              "send-keys",
+              "-t",
+              `${sessions.target(session.id)}:0.0`,
+              "C-c",
+            ]),
+        }).catch((error) =>
+          // The answer is stopped all the same; the messages then ask the owner.
+          console.error("AgentPier could not take messages back from Codex.", error),
+        );
+      return outcome(result);
+    },
+  };
   return {
+    answer,
     connected: (session) => commands.connected(session.id),
     canStop: (session, task) =>
       task.kind === "agent"

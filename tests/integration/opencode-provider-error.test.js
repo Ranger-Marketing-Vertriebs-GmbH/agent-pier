@@ -67,7 +67,7 @@ test("a turn that failed without a reply shows its error from its end", () => {
   );
 });
 
-test("a turn the owner stopped and an error without a type stay quiet", () => {
+test("a stopped turn is a note and no refusal; an error without a type stays quiet", () => {
   const aborted = { type: "aborted", message: "Step interrupted" };
   const { messages } = normalizeOpenCode({
     messages: [
@@ -77,7 +77,10 @@ test("a turn the owner stopped and an error without a type stay quiet", () => {
       idle("odd-end", { error: null }),
     ],
   });
-  assert.deepEqual(messages, []);
+  assert.deepEqual(
+    messages.map(({ role, notice, text }) => [role, notice, text]),
+    [["note", "stopped", ""]],
+  );
 });
 
 test("a page boundary between a refused reply and its end does not repeat it", async (t) => {

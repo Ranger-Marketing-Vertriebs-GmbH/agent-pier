@@ -95,7 +95,7 @@ test("missing anchor cannot append older turns after the latest API history", as
   const result = await readHistoryPage(x.history, x.session, "thread");
   assert.deepEqual(
     result.messages.map((m) => m.id),
-    ["old"],
+    ["old", "codex-turn-stopped:indexed"],
   );
   assert.equal(result.observability.stale, true);
   assert.deepEqual(result.next, { cursor: "10" });
@@ -115,7 +115,7 @@ for (const failure of ["missing", "oversized", "replaced"])
     const result = await readHistoryPage(x.history, x.session, "thread");
     assert.deepEqual(
       result.messages.map((m) => m.id),
-      ["old"],
+      ["old", "codex-turn-stopped:indexed"],
     );
     assert.equal(result.observability.stale, true);
   });
@@ -234,10 +234,10 @@ test("resumed answers in the rollout extend a stale paginated API and retain can
   const result = await readHistoryPage(x.history, x.session, "thread");
   assert.deepEqual(
     result.messages.map((m) => m.id),
-    ["old", "user", "command", "answer"],
+    ["old", "codex-turn-stopped:indexed", "user", "command", "answer"],
   );
   assert.equal(result.messages.at(-1).text, "latest answer");
-  assert.equal(result.messages[2].status, "completed");
+  assert.equal(result.messages[3].status, "completed");
   assert.deepEqual(result.next, { cursor: "10" });
 });
 

@@ -15,6 +15,8 @@ import { createSubagentTracker, isSubagentTool } from "./claude-subagents.js";
 import { claudeNarrationText } from "./claude-narration.js";
 import { extractToolImages, imagePlaceholders } from "./tool-images.js";
 import { claudeNotice, codexErrorMessage } from "./limit-notice.js";
+import { claudeInterruptRow } from "../sessions/claude-interrupt.js";
+import { stoppedRow } from "./stopped-row.js";
 import { createHash } from "node:crypto";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -179,6 +181,10 @@ export function normalizeClaude(records) {
     const content = record.message.content;
     const baseId = record.normalizedId;
     const timestamp = stamp(record.timestamp);
+    if (claudeInterruptRow(record)) {
+      messages.set(baseId, stoppedRow(baseId, timestamp));
+      continue;
+    }
     if (typeof content === "string") {
       if (content)
         messages.set(baseId, {
@@ -400,6 +406,14 @@ export function normalizeCodex(thread) {
     if (error) {
       const id = `codex-turn-error:${identifier(turn.id) || turnIndex}`;
       messages.set(id, codexErrorMessage(id, turn.error));
+    }
+    if (turn?.status === "interrupted" && identifier(turn.id)) {
+      const id = `codex-turn-stopped:${turn.id}`;
+      const ended = Number(turn.completedAt) * 1000;
+      messages.set(
+        id,
+        stoppedRow(id, { turn: turn.id, ...(ended ? { timestamp: ended } : {}) }),
+      );
     }
     // Optional reader enrichment from a captured turn/plan/updated notification.
     if (Array.isArray(turn?.plan)) tasks = taskList(turn.plan, "codex-plan");

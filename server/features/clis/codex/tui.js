@@ -319,6 +319,10 @@ export function queuedInputs({ styled: rows, row, pane, hashes }) {
   return hashes(values, pane);
 }
 
+/** Whether the screen lists inputs the user queued with Tab for after the turn. */
+export const hasFollowUps = (raw) =>
+  raw.split("\n").some((row) => /^• Queued follow-up inputs/.test(clean(row)));
+
 /**
  * `{ raw, pane }`: the native prompt box Codex draws (`empty` or `draft` with its
  * `rows`), `dialog` for a native selector, or undefined when neither shows.

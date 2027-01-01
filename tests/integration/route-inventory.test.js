@@ -20,6 +20,7 @@ test("inventory lists every registered API route once", async (t) => {
     "GET /api/connections/problems",
     "GET /api/sessions/:id/tasks/:taskId/transcript",
     "GET /api/sessions/:id/tasks/:taskId/output",
+    "POST /api/sessions/:id/answer/stop",
   ])
     assert.ok(keys.includes(expected), expected);
   assert.deepEqual(

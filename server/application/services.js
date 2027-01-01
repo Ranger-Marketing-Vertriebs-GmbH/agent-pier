@@ -296,7 +296,7 @@ export async function createServices(config) {
     onActivity: (id) => chatEvents.publish(id, "native-activity"),
     ...claudeModAcceptance(() => chatDelivery), // Its prompts confirm chat deliveries.
   });
-  tasks.useClaudeMod(claudeMod); // Background task stops through its command poll.
+  tasks.useChat({ mod: claudeMod, streams: chatStreams, delivery: () => chatDelivery });
   const sharedProfiles = new SharedCliProfiles({ accounts });
   const extensions = new ExtensionsStore({ accounts, home: config.home, sharedProfiles });
   const agency = new AgencyStore({ accounts, sharedProfiles });

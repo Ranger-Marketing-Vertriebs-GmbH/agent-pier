@@ -220,6 +220,7 @@ export async function createCodexProxy({
     authToken: capability,
     request,
     tracker: tasks,
+    takeWaiting: prompts.takeWaiting,
     async close() {
       if (closed) return;
       closed = true;

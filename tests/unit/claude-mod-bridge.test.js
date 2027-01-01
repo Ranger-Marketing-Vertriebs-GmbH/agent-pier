@@ -143,7 +143,13 @@ test("the live status follows turns, thinking, tools, subagents and compaction",
     { type: "turn.complete", turn: TURN, aborted: true },
   ]);
   assert.deepEqual(b.status(), { state: "idle", agents: 1, at: 1000 });
-  assert.deepEqual(b.activity, ["s"], "the chat reads its transcript at the turn's end");
+  assert.deepEqual(
+    b.activity,
+    ["s", "s"],
+    "the chat reads at the turn's start (Stop) and its transcript at the end",
+  );
+  assert.deepEqual(b.mod.turnEnd("s", TURN), { aborted: true });
+  assert.equal(b.mod.turnEnd("s", "another"), null);
   assert.equal(b.frames.filter((f) => f.type === "stream-end").length, 1);
 });
 
@@ -421,4 +427,17 @@ test("the report body declares prompt reports as an optional boolean", () => {
   assert.equal(claudeModReport({ ...old, prompts: false }).prompts, false);
   for (const prompts of ["yes", 1, null])
     assert.throws(() => claudeModReport({ ...old, prompts }), /Invalid Claude mod/);
+});
+
+test("the running turn is known to a server that heard no start of it", (t) => {
+  const b = bridge(t);
+  assert.equal(b.mod.turn("s"), null);
+  b.mod.resume("s", "../not a turn");
+  assert.equal(b.mod.turn("s"), null);
+  b.mod.resume("s", TURN);
+  assert.equal(b.mod.turn("s"), TURN);
+  // The mod's own reports decide from then on.
+  b.mod.receive("s", [{ type: "turn.complete", turn: TURN, aborted: false }]);
+  b.mod.resume("s", TURN);
+  assert.equal(b.mod.turn("s"), null);
 });

@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { takeBack } from "../../server/features/chat/chat-delivery-return.js";
+import { promptTextHash } from "../../server/features/chat/delivery-acceptance.js";
+
+const pane = { width: 60, height: 6, cursorX: 2, cursorY: 2 };
+const shown = (text) =>
+  [
+    "• Ran ls",
+    "",
+    `\x1b[1m›\x1b[0m ${text || "\x1b[2mAsk Codex to do anything\x1b[0m"}`,
+    "",
+    "  gpt-5.5 default · /tmp",
+    "",
+  ].join("\n");
+
+// The receipts of two messages Codex holds behind its turn, and one it has taken.
+function setup({ box = "first", clears = true } = {}) {
+  const folder = "/data/s1";
+  const receipts = new Map(
+    [
+      ["first", "handed-off"],
+      ["second", "handed-off"],
+      ["taken", "accepted"],
+    ].map(([name, status]) => [
+      path.join(folder, name),
+      { status, confirmation: "events", submittedAt: 1, hash: name, scope: "x" },
+    ]),
+  );
+  const world = { raw: shown(box), cleared: 0, queued: [], withdrawn: [] };
+  const delivery = {
+    folder: () => folder,
+    blockable: new Map([...receipts.keys()].map((file) => [file, path.basename(file)])),
+    active: new Set(),
+    read: (file) => receipts.get(file),
+    write: () => {},
+    withdrawAcceptance: (_id, file) => world.withdrawn.push(path.basename(file)),
+    held: { front: (_id, jobs) => world.queued.push(...jobs) },
+  };
+  const take = (waiting) =>
+    takeBack(delivery, {
+      id: "s1",
+      tx: {
+        session: { id: "s1", tool: "codex" },
+        screen: async () => ({ raw: world.raw, pane }),
+      },
+      waiting: waiting.map(promptTextHash),
+      clear: async () => {
+        world.cleared += 1;
+        if (clears) world.raw = shown("");
+      },
+      waitMs: 30,
+      stepMs: 5,
+    });
+  return { world, take, receipts };
+}
+
+test("messages the CLI gave back are queued again, once, under their own ids", async () => {
+  const { world, take } = setup();
+  assert.equal(await take(["first", "second"]), true);
+  assert.equal(world.cleared, 1);
+  assert.deepEqual(
+    world.queued.map(({ text, receipt }) => [text, receipt.status, receipt.returned]),
+    [
+      ["first", "pending", true],
+      ["second", "pending", true],
+    ],
+  );
+  assert.deepEqual(world.withdrawn, ["first", "second"]);
+  // They are on their way: a second look finds nothing to take.
+  assert.equal(await take(["first"]), false);
+  assert.equal(world.queued.length, 2);
+});
+
+test("text that is not this chat's stays in the box, and nothing is sent", async () => {
+  for (const waiting of [[], ["first", "typed in the terminal"], ["taken"]]) {
+    const { world, take } = setup();
+    assert.equal(await take(waiting), false);
+    assert.deepEqual([world.cleared, world.queued], [0, []]);
+  }
+});
+
+test("without proof that the box was filled and then emptied nothing is resent", async () => {
+  const empty = setup({ box: "" });
+  assert.equal(await empty.take(["first"]), false);
+  assert.equal(empty.world.cleared, 0);
+  const stuck = setup({ clears: false });
+  assert.equal(await stuck.take(["first"]), false);
+  assert.deepEqual(stuck.world.queued, []);
+  assert.equal(stuck.receipts.get("/data/s1/first").status, "handed-off");
+});

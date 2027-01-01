@@ -526,7 +526,12 @@ test("a reconnect reads the state again and ends open runs", async (t) => {
   await until(() => f.count("tasks"), "the report after the reconnect");
   assert.deepEqual(states(f.updates), [["working", "thread/status/changed"]]);
   assert.deepEqual(f.last("streamEnd"), ["streamEnd", "msg_1:0"]);
-  assert.deepEqual(f.last("tasks")[1], [{ threadId: CHILD, turnId: CHILD }]);
+  const own = () => f.last("tasks")[1].find(({ threadId }) => threadId === OWN)?.turnId;
+  const answer = own();
+  assert.deepEqual(f.last("tasks")[1], [
+    { threadId: CHILD, turnId: CHILD },
+    { threadId: OWN, turnId: answer },
+  ]);
   // What was lost would leave a gap: only the whole text shows again.
   f.text("delta", { delta: "ld" });
   f.text("ended", { text: "Hello world" });
@@ -540,6 +545,8 @@ test("a reconnect reads the state again and ends open runs", async (t) => {
   f.server.dropEvents();
   await until(() => f.updates.length, "the second report");
   assert.equal(f.updates[0].state, "working");
+  // It may be a later answer by now, so a stop of the one shown before finds none.
+  assert.notEqual(own(), answer);
 });
 
 test("session.abort interrupts a child and nothing else", async (t) => {
@@ -574,6 +581,38 @@ test("session.abort interrupts a child and nothing else", async (t) => {
   await assert.rejects(onCommand("session.abort", { sessionID: CHILD }), {
     message: "session not running",
   });
+});
+
+test("session.abort ends the followed session's own answer, never a later one", async (t) => {
+  const f = await follow(t);
+  const { onCommand } = f.channel;
+  const own = () => f.last("tasks")[1].find(({ threadId }) => threadId === OWN)?.turnId;
+  const abort = (turnId, sessionID = OWN) =>
+    onCommand("session.abort", { sessionID, turnId });
+  const posts = () =>
+    f.server.requests
+      .filter(({ method }) => method === "POST")
+      .map(({ path, search }) => path + search);
+  f.server.sessions.get(OWN).running = true;
+  f.run(OWN, "started");
+  await until(own, "the first answer");
+  const first = own();
+  // Another session's answer, or a turn it never had, is not stopped.
+  for (const [turnId, sessionID] of [
+    [first, OTHER],
+    ["made-up", OWN],
+    [null, OWN],
+  ])
+    await assert.rejects(abort(turnId, sessionID), { message: "session not running" });
+  // The answer ended and the next one began before the command arrived.
+  f.run(OWN, "succeeded");
+  f.run(OWN, "started");
+  await until(() => own() && own() !== first, "the second answer");
+  await assert.rejects(abort(first), { message: "session not running" });
+  assert.deepEqual(posts(), []);
+  await abort(own());
+  // With `resume`, prompts that waited in the inbox are answered next.
+  assert.deepEqual(posts(), [`/api/session/${OWN}/interrupt?resume=true`]);
 });
 
 test("a child that ended before a reconnect is not running, not foreign", async (t) => {

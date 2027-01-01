@@ -5,7 +5,8 @@ import { maxReplyText } from "../requests/native-push.js";
 export const claudeModProtocol = 1;
 export const maxModEvents = 256;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
-const label = (value) => typeof value === "string" && LABEL.test(value);
+/** A turn, tool or agent id as Claude Code names it. */
+export const isLabel = (value) => typeof value === "string" && LABEL.test(value);
 const count = (value, limit) => Number.isInteger(value) && value >= 0 && value <= limit;
 // Tool and agent type names as Claude Code reports them (`Bash`, `mcp__x__y`, `Explore`).
 const name = (value) =>
@@ -34,12 +35,12 @@ function event(value) {
         : {}),
     };
   if (type === "turn.start") {
-    if (!label(value.turn)) invalid();
+    if (!isLabel(value.turn)) invalid();
     return { type, turn: value.turn };
   }
   if (type === "text") {
     if (
-      !label(value.turn) ||
+      !isLabel(value.turn) ||
       !count(value.step, 10000) ||
       !count(value.block, 10000) ||
       !count(value.order, 10000) ||
@@ -53,17 +54,17 @@ function event(value) {
     return { type, turn, step, block, order, from, text };
   }
   if (type === "phase") {
-    if (!label(value.turn) || value.phase !== "thinking") invalid();
+    if (!isLabel(value.turn) || value.phase !== "thinking") invalid();
     return { type, turn: value.turn, phase: value.phase };
   }
   // The model began a tool call in block `block` of step `step`; its input streams.
   if (type === "tool.prepare") {
     const tool = name(value.name);
     if (
-      !label(value.turn) ||
+      !isLabel(value.turn) ||
       !count(value.step, 10000) ||
       !count(value.block, 10000) ||
-      !label(value.id) ||
+      !isLabel(value.id) ||
       tool === null
     )
       invalid();
@@ -72,17 +73,17 @@ function event(value) {
   }
   if (type === "tool.start" || type === "agent.start") {
     const kind = name(type === "tool.start" ? value.name : value.kind);
-    if (!label(value.id) || kind === null) invalid();
+    if (!isLabel(value.id) || kind === null) invalid();
     return type === "tool.start"
       ? { type, id: value.id, name: kind }
       : { type, id: value.id, kind };
   }
   if (type === "tool.end" || type === "agent.end") {
-    if (!label(value.id)) invalid();
+    if (!isLabel(value.id)) invalid();
     return { type, id: value.id };
   }
   if (type === "turn.complete") {
-    if (!label(value.turn) || typeof value.aborted !== "boolean") invalid();
+    if (!isLabel(value.turn) || typeof value.aborted !== "boolean") invalid();
     return {
       type,
       turn: value.turn,
@@ -121,7 +122,7 @@ function event(value) {
   // The answer to a command of the long-poll (claude-mod-commands.js).
   if (type === "command.result") {
     if (
-      !label(value.id) ||
+      !isLabel(value.id) ||
       typeof value.ok !== "boolean" ||
       (value.gone !== undefined && typeof value.gone !== "boolean") ||
       (value.reason !== undefined &&
