@@ -7,14 +7,13 @@ import {
 } from "../helpers/assistant-model-server.js";
 
 // The scripted model servers of the native contracts call a tool only when the
-// request offers it. OpenClaw names most tools in a directory of the system prompt,
-// whose form changed with 2026.12.18; the rollback target keeps the older one.
+// request offers it. OpenClaw names most tools in a directory of the system prompt.
 const schemas = [
   { type: "function", function: { name: "tool_search" } },
   { type: "function", function: { name: "dispatch_action" } },
 ];
 
-test("reads the one-line tool directory of OpenClaw 2026.12.18", () => {
+test("reads OpenClaw's one-line tool directory", () => {
   const input = {
     tools: schemas,
     messages: [
@@ -71,17 +70,6 @@ test("adds the tools a run was granted later, from any message", () => {
     ],
   };
   assert.deepEqual(deferredToolNames(input), ["session_status", "write", "edit"]);
-});
-
-test("still reads the listed directory of the rollback target 2026.11.13", () => {
-  const input = {
-    instructions:
-      "### Deferred Tool Schemas\nAvailable deferred-schema tools:\n" +
-      "- session_status (core): Show the session.\n- agentpier_card (agentpier): Cards.\n" +
-      "\nPolicy-approved MCP and client tools may also be discoverable through search.",
-    input: [{ role: "user", content: "Hello" }],
-  };
-  assert.deepEqual(deferredToolNames(input), ["session_status", "agentpier_card"]);
 });
 
 test("tool schemas are never read as a directory", () => {

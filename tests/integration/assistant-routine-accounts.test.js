@@ -1,15 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { routineFixture } from "../helpers/native-routines-fixture.js";
 
-// The rollback target, OpenClaw 2026.11.13, runs an agent-turn job on a stored account
-// (an AgentPier-held ChatGPT login) only with that account recorded on the job. The
-// Gateway's start and an agent's model change adopt it for a job without one
-// (openclaw-routine-accounts.js), every agent's jobs, AgentPier's routines or not.
-// The fixture's cron store is unreadable, so on that version every job adopts; on
-// 2026.12.18, which needs no recorded account, none does.
+// A job created on OpenClaw 2026.11.13 or before records the account it runs on (an
+// AgentPier-held ChatGPT login). The Gateway's start and an agent's model change move
+// one that records another login to its agent's (openclaw-routine-accounts.js), every
+// agent's jobs, AgentPier's routines or not; a job without a record is left alone.
 const profileId = "openai:owner@example.invalid";
-const onVersion = (f, version) => (f.assistants.runtime.status = () => ({ version }));
+// OpenClaw's cron store with `ids` recorded on a login that is gone.
+function recorded(t, f, ids) {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-cron-"));
+  t.after(() => fs.rmSync(state, { recursive: true, force: true }));
+  f.assistants.runtime.paths = { ...f.assistants.runtime.paths, state };
+  fs.mkdirSync(path.join(state, "state"));
+  const db = new DatabaseSync(path.join(state, "state", "openclaw.sqlite"));
+  db.exec("CREATE TABLE cron_jobs (job_id TEXT, job_json TEXT)");
+  const inferenceBinding = { provider: "openai", profileId: "openai:gone" };
+  for (const id of ids)
+    db.prepare("INSERT INTO cron_jobs VALUES (?, ?)").run(
+      id,
+      JSON.stringify({ inferenceBinding }),
+    );
+  db.close();
+}
 
 function withAgentModel(f, model) {
   const call = f.assistants.runtime.client.call;
@@ -24,20 +41,19 @@ function withAgentModel(f, model) {
 const updates = (f) =>
   f.calls.filter((c) => c.method === "cron.update").map((c) => c.input.patch.payload);
 
-test("the Gateway's start records the agent's ChatGPT account on its routines", async (t) => {
+test("the Gateway's start moves recorded jobs to the agent's ChatGPT account", async (t) => {
   const f = routineFixture(t);
   withAgentModel(f, `openai/gpt-6-astra@${profileId}`);
   await f.routines.create(f.id, f.input);
   const agent = f.store.getAssistant(f.id);
-  // The pinned runtime selects the account itself: nothing is written.
-  onVersion(f, "2026.12.18");
+  // Without a recorded account nothing is written.
   f.calls.length = 0;
   await f.routines.reconcile();
   assert.deepEqual(
     updates(f).filter((p) => p.model !== undefined),
     [],
   );
-  onVersion(f, "2026.11.13");
+  recorded(t, f, ["job-0", "own-job"]);
   // A job the agent scheduled itself, outside AgentPier's routines.
   f.jobs.set("own-job", {
     id: "own-job",
@@ -66,9 +82,9 @@ test("the Gateway's start records the agent's ChatGPT account on its routines", 
 
 test("an agent on a configured key records nothing; a refused account is reported", async (t) => {
   const f = routineFixture(t);
-  onVersion(f, "2026.11.13");
   withAgentModel(f, { primary: "fixture/fixture-model" });
   await f.routines.create(f.id, f.input);
+  recorded(t, f, ["job-0"]);
   f.calls.length = 0;
   await f.routines.adoptAccounts(f.store.getAssistant(f.id));
   assert.deepEqual(updates(f), []);

@@ -6,7 +6,6 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   accountAdoptions,
-  accountRequired,
   adoptRoutineAccounts,
   modelAccount,
   readAccountBindings,
@@ -22,7 +21,7 @@ const routine = (id, extra = {}) => ({
   ...extra,
 });
 
-// OpenClaw 2026.11.3's cron store: the job's JSON carries its recorded account.
+// OpenClaw's cron store: the job's JSON carries its recorded account.
 function cronStore(t, jobs) {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-cron-"));
   t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
@@ -53,79 +52,48 @@ test("a model reference names its provider, model and account", () => {
   assert.equal(modelAccount(undefined), null);
 });
 
-test("only the rollback target requires a recorded account", () => {
-  assert.equal(accountRequired("2026.11.13"), true);
-  assert.equal(accountRequired("2026.12.18"), false);
-  assert.equal(accountRequired("2026.12.19"), false);
-  // No Gateway has run yet: nothing is adopted for a missing account.
-  assert.equal(accountRequired(undefined), false);
-  assert.equal(accountRequired(null), false);
-});
-
-test("jobs without the agent's account adopt it and keep their own model choice", () => {
+test("jobs that record another account adopt their agent's and keep their own model", () => {
   const jobs = [
-    routine("inherits"),
-    routine("own-model", { prompt: { text: "x", model: "openai/gpt-6-mini" } }),
+    routine("unrecorded"),
     routine("bound"),
-    routine("bound-elsewhere"),
+    routine("moved"),
+    routine("moved-own-model", { prompt: { text: "x", model: "openai/gpt-6-mini" } }),
     routine("explicit", { prompt: { text: "x", model: `openai/gpt-6@openai:other` } }),
     routine("other-provider", { prompt: { text: "x", model: "fixture/model" } }),
     routine("main-session", { target: { kind: "main" } }),
     routine("system-event", { prompt: null }),
     routine("other-agent", { agentId: "ap-2" }),
   ];
-  const bindings = new Map([
-    ["bound", { provider: "openai", profileId: profile }],
-    ["bound-elsewhere", { provider: "openai", profileId: "openai:gone" }],
+  const gone = { provider: "openai", profileId: "openai:gone" };
+  const bindings = new Map(
+    jobs.filter((job) => job.id !== "unrecorded").map((job) => [job.id, gone]),
+  );
+  bindings.set("bound", { provider: "openai", profileId: profile });
+  const agents = new Map([["ap-1", agentRef]]);
+  // A job without a recorded account runs on its agent's: it is left alone.
+  assert.deepEqual(accountAdoptions({ jobs, agents, bindings }), [
+    { id: "moved", agentId: "ap-1", adopt: agentRef, restore: null },
+    {
+      id: "moved-own-model",
+      agentId: "ap-1",
+      adopt: `openai/gpt-6-mini@${profile}`,
+      restore: "openai/gpt-6-mini",
+    },
+    {
+      id: "explicit",
+      agentId: "ap-1",
+      adopt: "openai/gpt-6@openai:other",
+      restore: undefined,
+    },
   ]);
-  const required = true;
-  // OpenClaw 2026.12.18 runs a job without a recorded account on its agent's: only a
-  // job that records another account adopts.
-  assert.deepEqual(
-    accountAdoptions({ jobs, agents: new Map([["ap-1", agentRef]]), bindings }),
-    [{ id: "bound-elsewhere", agentId: "ap-1", adopt: agentRef, restore: null }],
-  );
-  assert.deepEqual(
-    accountAdoptions({ jobs, agents: new Map([["ap-1", agentRef]]), bindings: null }),
-    [],
-  );
-  // The rollback target refuses a job without one: those adopt too.
-  assert.deepEqual(
-    accountAdoptions({ jobs, agents: new Map([["ap-1", agentRef]]), bindings, required }),
-    [
-      { id: "inherits", agentId: "ap-1", adopt: agentRef, restore: null },
-      {
-        id: "own-model",
-        agentId: "ap-1",
-        adopt: `openai/gpt-6-mini@${profile}`,
-        restore: "openai/gpt-6-mini",
-      },
-      { id: "bound-elsewhere", agentId: "ap-1", adopt: agentRef, restore: null },
-      {
-        id: "explicit",
-        agentId: "ap-1",
-        adopt: "openai/gpt-6@openai:other",
-        restore: undefined,
-      },
-    ],
-  );
-  // Unknown bindings (an unreadable store): every candidate adopts again.
-  assert.equal(
-    accountAdoptions({
-      jobs,
-      agents: new Map([["ap-1", agentRef]]),
-      bindings: null,
-      required,
-    }).length,
-    5,
-  );
-  // An agent on a configured key records nothing.
+  // Unknown bindings (an unreadable store): nothing adopts.
+  assert.deepEqual(accountAdoptions({ jobs, agents, bindings: null }), []);
+  // An agent on a configured key has no account to adopt.
   assert.deepEqual(
     accountAdoptions({
       jobs,
       agents: new Map([["ap-1", "fixture/model"]]),
-      bindings: new Map(),
-      required,
+      bindings,
     }).map((a) => a.id),
     ["explicit"],
   );
@@ -153,7 +121,12 @@ test("the recorded accounts are read from OpenClaw's cron store, never written",
 });
 
 test("adoption selects the account, restores the job's model and reports refusals", async (t) => {
-  const stateDir = cronStore(t, {});
+  const inferenceBinding = { provider: "openai", profileId: "openai:gone" };
+  const stateDir = cronStore(t, {
+    moved: { inferenceBinding },
+    "own-model": { inferenceBinding },
+    refused: { inferenceBinding },
+  });
   const calls = [];
   const call = async (method, params) => {
     calls.push([method, params]);
@@ -173,23 +146,14 @@ test("adoption selects the account, restores the job's model and reports refusal
     return {};
   };
   const list = async () => [
-    routine("inherits"),
+    routine("unrecorded"),
+    routine("moved"),
     routine("own-model", { prompt: { text: "x", model: "openai/gpt-6-mini" } }),
     routine("refused", { agentId: "ap-2" }),
   ];
-  // 2026.12.18 with nothing recorded: no job adopts.
-  assert.deepEqual(
-    await adoptRoutineAccounts({ call, list, stateDir, version: "2026.12.18" }),
-    { adopted: [], failed: [] },
-  );
-  assert.deepEqual(
-    calls.filter(([m]) => m === "cron.update"),
-    [],
-  );
-  const version = "2026.11.13";
-  const result = await adoptRoutineAccounts({ call, list, stateDir, version });
+  const result = await adoptRoutineAccounts({ call, list, stateDir });
   assert.deepEqual(result, {
-    adopted: ["inherits", "own-model"],
+    adopted: ["moved", "own-model"],
     failed: [
       {
         id: "refused",
@@ -200,8 +164,8 @@ test("adoption selects the account, restores the job's model and reports refusal
   });
   const updates = calls.filter(([m]) => m === "cron.update").map(([, p]) => p);
   assert.deepEqual(updates, [
-    { id: "inherits", patch: { payload: { kind: "agentTurn", model: agentRef } } },
-    { id: "inherits", patch: { payload: { kind: "agentTurn", model: null } } },
+    { id: "moved", patch: { payload: { kind: "agentTurn", model: agentRef } } },
+    { id: "moved", patch: { payload: { kind: "agentTurn", model: null } } },
     {
       id: "own-model",
       patch: { payload: { kind: "agentTurn", model: `openai/gpt-6-mini@${profile}` } },
@@ -225,7 +189,6 @@ test("adoption selects the account, restores the job's model and reports refusal
     list,
     stateDir,
     agentId: "ap-2",
-    version,
   });
   assert.deepEqual(one.adopted, []);
   assert.deepEqual(

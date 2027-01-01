@@ -501,8 +501,7 @@ export class NativeRoutines extends NativeReminders {
   }
   /**
    * Every agent-turn job on the shared OpenClaw host (of `agent` alone when given)
-   * runs on its agent's model account: a job that records another one adopts it, and
-   * on the rollback target, which refuses a run without one, a job that records none
+   * runs on its agent's model account: a job that records another one adopts it
    * (openclaw-routine-accounts.js). A job OpenClaw refuses is logged; its runs show
    * the account reason (routine-failures.js) until the account is usable again.
    */
