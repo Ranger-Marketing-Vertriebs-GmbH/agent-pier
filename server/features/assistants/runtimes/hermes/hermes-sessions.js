@@ -525,7 +525,7 @@ function sessionsOver(
     // outside any session. Without a session Hermes runs a task it has no
     // `auxiliary.<task>` route for on the agent's main model (agent/auxiliary_client.py
     // `_resolve_task_provider_model`, `_resolve_auto_route`), so on its new model.
-    // The nightly dream (hermes-dream.js) asks the same way with more room.
+    // The nightly dream (dreams/dream-once.js) asks the same way with more room.
     async reviewMemory({ instructions, input, maxTokens = 4000 }) {
       const link = await reach();
       const answer = await link.client.call(

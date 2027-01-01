@@ -1,6 +1,6 @@
 // The Dream diary as the memory pages show it (web/features/assistants/settings/
-// dream-diary.js): a Hermes agent's structured entries in the reader's language, an
-// OpenClaw agent's DREAMS.md as it is.
+// dream-diary.js): AgentPier's structured entries in the reader's language, and what
+// OpenClaw wrote into an agent's DREAMS.md as it is.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { diaryText } from "../../web/features/assistants/settings/dream-diary.js";
@@ -98,4 +98,33 @@ test("OpenClaw content passes through", () => {
   );
   assert.equal(diaryText({ name: "USER.md", missing: true }, en), "");
   assert.equal(diaryText(null, en), "");
+});
+
+test("what OpenClaw wrote earlier follows AgentPier's entries", () => {
+  const content = "# Dream Diary\n\nA calm night of sorting notes.";
+  const text = diaryText({ name: "DREAMS.md", content, entries: [entries[0]] }, en);
+  assert.ok(text.startsWith("2026-11-08\n"));
+  assert.ok(text.endsWith(`\n\nEarlier diary, written by OpenClaw:\n\n${content}`));
+  assert.ok(diaryText({ content, entries: [] }, de).endsWith(content));
+});
+
+test("an OpenClaw agent's nights name their own reasons and what was left out", () => {
+  const entry = (extra) => diaryText({ entries: [{ ...entries[0], ...extra }] }, en);
+  assert.equal(
+    entry({
+      counts: { "MEMORY.md": { ...counts(1, 0, 0, 0), withheld: 2 } },
+      summary: "",
+    }),
+    [
+      "2026-11-08",
+      en.nightApplied,
+      "MEMORY.md: 1 added, 0 merged, 0 replaced, 0 dropped",
+      en.nightWithheld(2),
+    ].join("\n"),
+  );
+  for (const reason of ["tooMuchLost", "notText"])
+    assert.equal(
+      entry({ outcome: "discarded", reason, file: "MEMORY.md" }),
+      `2026-11-08\n${en.nightDiscarded[reason]("MEMORY.md")}`,
+    );
 });

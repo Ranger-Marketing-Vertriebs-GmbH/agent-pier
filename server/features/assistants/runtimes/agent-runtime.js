@@ -115,8 +115,9 @@ export { RUNTIME_SLOTS } from "./runtime-surfaces.js";
  *   - reviewMemory({ agentId, instructions, input, maxTokens = 4000 }): `{ text }`,
  *     one answer of the agent's own (just switched) model to `instructions` as the
  *     system prompt and `input` as the only user message, outside any session and
- *     chat history, with no tools (memory-review.js, and Hermes's nightly dream,
- *     hermes-dream.js). `maxTokens` bounds the answer; OpenClaw ignores it.
+ *     chat history, with no tools (memory-review.js, and the nightly dream,
+ *     dreams/dream-once.js). `maxTokens` bounds the answer, and more of it allows more
+ *     time; an answer cut short is answered as it is.
  *   - on(connection): the same methods (without `on`) bound to a handle of
  *     host.connection(): while it is current they act as above; once the runtime
  *     replaced that connection they reject (code "UNAVAILABLE", status 503) and the

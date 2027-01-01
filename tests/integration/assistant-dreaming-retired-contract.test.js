@@ -11,7 +11,8 @@ import {
   snapshot,
 } from "../helpers/assistant-dreaming-fixture.js";
 
-// The pinned OpenClaw no longer dreams (upstream removed it in 2026.12.21): what an
+// OpenClaw's side only: the pinned OpenClaw no longer dreams itself (upstream removed it
+// in 2026.12.21), AgentPier does (assistant-dream-contract.test.js). What an
 // install that dreamed on 2026.12.18 keeps after the update, and that AgentPier's start
 // neither compiles the section nor trips over an earlier one. The sweep itself is
 // pinned on the rollback target (assistant-dreaming-rollback-cross-version.test.js).
@@ -27,7 +28,7 @@ const machine = {
 };
 
 test(
-  "pinned runtime: no dreaming job, and an earlier sweep's notes stay",
+  "pinned runtime: OpenClaw has no dreaming job, and an earlier sweep's notes stay",
   { skip: !installed, timeout: contractTimeout(300000) },
   async (t) => {
     const f = await nativeFixture(t);

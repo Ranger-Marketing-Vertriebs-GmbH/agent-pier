@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { dreamOnce } from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream.js";
+import { dreamOnce as dreamOver } from "../../server/features/assistants/dreams/dream-once.js";
+import { hermesDreamFormat } from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream-format.js";
+
+const dreamOnce = (input) => dreamOver({ format: hermesDreamFormat, ...input });
 
 const agentId = "hermes-agent";
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");

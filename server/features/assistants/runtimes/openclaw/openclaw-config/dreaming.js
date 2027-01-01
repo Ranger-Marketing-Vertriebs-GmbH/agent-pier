@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from "node:util";
  * The last OpenClaw AgentPier runs that dreams: the rollback target, whose memory-core
  * sweeps every agent and dreams by default, so a start there always compiles the
  * section. OpenClaw removed dreaming in 2026.12.21: a later runtime ignores the section
- * and its Doctor asks to remove it, so none is compiled. Goes with that target.
+ * and its Doctor asks to remove it, so none is compiled, and AgentPier dreams for its
+ * agents (dreams/agent-dreams.js). Goes with that target.
  */
 const lastDreamingRuntime = "2026.12.18";
 /** Whether OpenClaw `version` still runs the nightly sweep. */

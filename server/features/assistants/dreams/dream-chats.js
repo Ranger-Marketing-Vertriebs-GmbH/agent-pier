@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { publicMessages } from "../../../conversations.js";
-import { turnKind } from "../../../goal-turns.js";
-import { dreamBudget, dreamMessageLimit } from "./hermes-dream-prompt.js";
+import { publicMessages } from "../conversations.js";
+import { turnKind } from "../goal-turns.js";
+import { dreamBudget, dreamMessageLimit } from "./dream-prompt.js";
 
 /*
- * The chats a Hermes agent's nightly dream reads (hermes-dreams.js): every chat of the
+ * The chats an agent's nightly dream reads (agent-dreams.js): every chat of the
  * agent, a shared agent's users' chats included, that is not deleted and was active
  * since the cursor, read through the runtime's sessions.history. Only the people's and
  * the agent's own turns go in: never a turn the runtime made itself, nor one AgentPier
@@ -15,7 +15,7 @@ import { dreamBudget, dreamMessageLimit } from "./hermes-dream-prompt.js";
 /**
  * What the chats of one night may take, in code points: a message goes in while less
  * went in before it, so the whole stays within dreamBudget and the dream's input
- * (hermes-dream-prompt.js chatsInput) never cuts a message chosen here.
+ * (dream-prompt.js chatsInput) never cuts a message chosen here.
  */
 export const dreamChatBudget = dreamBudget - dreamMessageLimit;
 
@@ -91,22 +91,41 @@ async function messagesSince(sessions, conversation, since, isPerson) {
         (m) => m.timestamp > since && (m.role !== "user" || isPerson(m)),
       ),
     );
-    if (!page?.hasMore || !rows.length || messages.some((m) => m.timestamp <= since))
+    // OpenClaw names the next offset: it counts rows of its own a page leaves out.
+    const next = page?.nextOffset > offset ? page.nextOffset : offset + rows.length;
+    if (!page?.hasMore || next === offset || messages.some((m) => m.timestamp <= since))
       return found;
-    offset += rows.length;
+    offset = next;
   }
 }
 
 /**
- * The agent's chats since `since` (ms) as the dream's `Chat`s (hermes-dream-prompt.js):
+ * How many of `items` (`{ at, size }`, sorted by `at`) go in: while fewer than `budget`
+ * went in before, cut between two times, never inside a group with the same `at` (a
+ * first group larger than the budget goes in whole).
+ */
+export function withinBudget(items, budget) {
+  let end = 0;
+  for (let used = 0; end < items.length && used < budget; end++) used += items[end].size;
+  if (end === items.length) return end;
+  const at = (i) => items[i].at;
+  // Back to the start of a group of equal times the budget cut through.
+  let start = end;
+  while (start > 0 && at(start - 1) === at(end)) start--;
+  if (start > 0) return start;
+  while (end < items.length && at(end) === at(0)) end++;
+  return end;
+}
+
+/**
+ * The agent's chats since `since` (ms) as the dream's `Chat`s (dream-prompt.js):
  * `{ chats: [{ channel, person, messages: [{ role, text, at }] }], until }`, `person`
  * as dreamPerson names it. `ledger` and `contextOf(requestId)` (the trusted context of
  * a request, team-store.js) leave out the turns AgentPier submitted. Messages go in
  * oldest first across all chats, each clipped to dreamMessageLimit, while fewer than
  * `budget` code points went in before them, and are then grouped by chat in the
- * order of their first message. The cut falls between two times, never inside a
- * group of messages with the same `at` (a first group larger than the budget goes in
- * whole). `until` is the `at` of the newest message that went in (null with none),
+ * order of their first message (withinBudget); `overhead` counts for each message on
+ * top of its text. `until` is the `at` of the newest message that went in (null with none),
  * so what did not fit is read the next night (`at > until`).
  */
 export async function dreamChats({
@@ -117,6 +136,7 @@ export async function dreamChats({
   assistantId,
   since,
   budget,
+  overhead = 0,
 }) {
   const read = [];
   for (const conversation of store.listConversations()) {
@@ -137,9 +157,11 @@ export async function dreamChats({
         personTurns(conversation, { ledger, contextOf }),
       );
     } catch (error) {
-      // A session the runtime no longer knows has nothing to read; anything else
-      // fails the night, so no chat is skipped behind the cursor.
-      if (error?.answered) continue;
+      // A session the runtime no longer knows has nothing to read; anything else, also
+      // a refusal that only says "not now", fails the night, so no chat is skipped
+      // behind the cursor.
+      if (error?.answered && error.code !== "UNAVAILABLE" && error.retryable !== true)
+        continue;
       throw error;
     }
     for (const m of messages)
@@ -154,17 +176,10 @@ export async function dreamChats({
   }
   // Stable: equal times keep their chat's and their own order.
   read.sort((a, b) => a.message.at - b.message.at);
-  let end = 0;
-  for (let used = 0; end < read.length && used < budget; end++)
-    used += size(read[end].message.text);
-  const at = (i) => read[i].message.at;
-  if (end < read.length) {
-    // Back to the start of a group of equal times the budget cut through.
-    let start = end;
-    while (start > 0 && at(start - 1) === at(end)) start--;
-    if (start > 0) end = start;
-    else while (end < read.length && at(end) === at(0)) end++;
-  }
+  const end = withinBudget(
+    read.map(({ message }) => ({ at: message.at, size: size(message.text) + overhead })),
+    budget,
+  );
   const groups = new Map();
   for (const { chat, message } of read.slice(0, end)) {
     if (!groups.has(chat.id))
@@ -175,5 +190,5 @@ export async function dreamChats({
       });
     groups.get(chat.id).messages.push(message);
   }
-  return { chats: [...groups.values()], until: end ? at(end - 1) : null };
+  return { chats: [...groups.values()], until: end ? read[end - 1].message.at : null };
 }

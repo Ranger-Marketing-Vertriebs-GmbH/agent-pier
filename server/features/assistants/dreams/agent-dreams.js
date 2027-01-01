@@ -1,16 +1,23 @@
-import { backupMemoryFiles, localTime } from "../../../dreaming-backups.js";
-import { dreamOnce } from "./hermes-dream.js";
-import { dreamChatBudget, dreamChats } from "./hermes-dream-chats.js";
-import { memoryEnabled } from "../../../native-capabilities.js";
-import { NativeMemory } from "../../../native-memory.js";
-import { hostReady, runtimeFor, runtimeIdOf } from "../../runtime-for.js";
+import { backupMemoryFiles, localTime } from "../dreaming-backups.js";
+import { dreamOnce } from "./dream-once.js";
+import { dreamChatBudget, dreamChats } from "./dream-chats.js";
+import { memoryEnabled } from "../native-capabilities.js";
+import { NativeMemory } from "../native-memory.js";
+import { hostReady, runtimeFor, traitOf } from "../runtimes/runtime-for.js";
+import { dreamFormat } from "../runtimes/runtime-services.js";
 
 /*
- * Hermes's nightly dream, once a night per agent at the owner's dreaming hour
- * (DreamingSettings): every non-archived Hermes agent with memory, users' own agents
- * and temporary members included, dreams over its chats since its last applied night
- * (hermes-dream-chats.js) with one call on its own model (hermes-dream.js), beside any
- * turn it runs. Each night with chats leaves one diary entry (hermes-dream-store.js).
+ * The agents' nightly dreams, once a night per agent at the owner's dreaming hour
+ * (DreamingSettings): every non-archived agent with memory, users' own agents and
+ * temporary members included, dreams over its chats (dream-chats.js) and, where its
+ * runtime keeps any, its day notes since its last applied night, with one call on its
+ * own model (dream-once.js), beside any turn it runs. Each night with something new
+ * leaves one diary entry (dream-store.js). How a runtime's memory files are read,
+ * rewritten and guarded is its dream format (runtime-services.js dreamFormat).
+ *
+ * An agent never dreams twice: while the shared host still sweeps memory itself
+ * (DreamingService.hostDreams), its agents (trait `agentFiles.dreaming: "host"`) are
+ * left to it, and the night counts as dreamed, also when the host is updated in it.
  */
 
 const hourMs = 3600000;
@@ -63,7 +70,7 @@ const failed = {
   summary: "",
 };
 
-export class HermesDreams {
+export class AgentDreams {
   constructor({ settings, assistants, store, clock = () => new Date(), keep = 7 }) {
     Object.assign(this, { settings, assistants, store, clock, keep });
     // Hears each recorded night (the memory page's live topic).
@@ -75,10 +82,17 @@ export class HermesDreams {
   }
   /**
    * The agents to dream now: dreaming is on, `now` is in a night none of them dreamed
-   * yet, and each is a Hermes agent with memory, not archived or being deleted, whose
-   * host is ready. One whose host is not ready stays due for a later minute.
+   * yet, and each has memory, is not archived or being deleted, is not left to its
+   * host, and its host is ready. One whose host is not ready stays due for a later
+   * minute.
    */
   due(now) {
+    return this.waiting(now).filter(
+      (agent) => !this.leftToHost(agent) && this.ready(agent),
+    );
+  }
+  // The agents that have not dreamed in the night `now` lies in, whoever dreams for them.
+  waiting(now) {
     const { enabled, hour, timeZone } = this.settings.get();
     if (!enabled || !this.assistants.runtime?.paths) return [];
     const night = dreamNight(now, { hour, timeZone });
@@ -87,13 +101,19 @@ export class HermesDreams {
       .listAssistants()
       .filter(
         (agent) =>
-          runtimeIdOf(agent) === "hermes" &&
+          dreamFormat(agent) &&
           !agent.archivedAt &&
           !agent.deletingAt &&
           memoryEnabled(agent) &&
-          this.store.night(agent.id) !== night &&
-          this.ready(agent),
+          this.store.night(agent.id) !== night,
       );
+  }
+  /** Whether the shared host itself dreams for `agent` now; unknown counts as yes. */
+  leftToHost(agent) {
+    return (
+      traitOf(agent, "agentFiles", "dreaming") === "host" &&
+      (this.assistants.dreaming?.hostDreams() ?? true)
+    );
   }
   ready(agent) {
     try {
@@ -110,6 +130,11 @@ export class HermesDreams {
     if (this.running) return [];
     this.running = true;
     try {
+      // The host's sweep is these agents' dream of the night.
+      const { hour, timeZone } = this.settings.get();
+      for (const agent of this.waiting(now))
+        if (this.leftToHost(agent))
+          this.store.markNight(agent.id, dreamNight(now, { hour, timeZone }));
       const entries = [];
       const done = new Set();
       // Read again before each agent: one archived meanwhile is left out.
@@ -125,41 +150,63 @@ export class HermesDreams {
     }
   }
   /**
-   * One night of `agent`: its diary entry, or null when no chat is new. The night is
-   * marked first, so a crash never repeats it. The cursor moves only on an applied
-   * night; a first night that applied nothing keeps the start of its window, so the
-   * next one reads the same chats again.
+   * One night of `agent`: its diary entry, or null when no chat and no day note is new.
+   * The night is marked first, so a crash never repeats it. The cursors move only on an
+   * applied night; a first night that applied nothing keeps the start of its window, so
+   * the next one reads the same chats and notes again.
    */
   async dream(agent, now) {
     const { hour, timeZone } = this.settings.get();
     const night =
       dreamNight(now, { hour, timeZone }) ?? isoDate(wall(now.getTime(), timeZone));
     this.store.markNight(agent.id, night);
+    const format = dreamFormat(agent);
     const cursor = this.store.cursor(agent.id);
-    const since = cursor ?? now.getTime() - dayMs;
+    const dayAgo = now.getTime() - dayMs;
+    const since = cursor ?? dayAgo;
+    const noteSince = this.store.noteCursor(agent.id) ?? dayAgo;
+    const budget = format.budget?.({
+      contextTokens: this.contextTokens(agent),
+      misses: this.misses(agent.id),
+    });
     let result;
-    let until = null;
+    let chats = { chats: [], until: null };
+    let notes = { notes: [], until: null };
     try {
       const runtime = runtimeFor(agent, this.assistants.runtime);
-      const read = await dreamChats({
+      chats = await dreamChats({
         store: this.assistants.store,
         sessions: runtime.sessions,
-        // The turns AgentPier submitted stay out (hermes-dream-chats.js personTurns).
+        // The turns AgentPier submitted stay out (dream-chats.js personTurns).
         ledger: this.assistants.ledger,
         contextOf: (id) => this.assistants.teams?.store?.context(id) ?? null,
         assistantId: agent.id,
         since,
-        budget: dreamChatBudget,
+        budget: budget?.chats ?? dreamChatBudget,
+        overhead: budget?.overhead ?? 0,
       });
-      if (!read.chats.length) return null;
-      until = read.until;
+      if (format.notes)
+        notes = await this.assistants.admit(() =>
+          format.notes({
+            root: this.memory.root(agent.id),
+            since: noteSince,
+            budget: budget.notes,
+          }),
+        );
+      if (!chats.chats.length && !notes.notes.length) {
+        if (format.notes) this.windowFrom(agent.id, since, notes.until || noteSince);
+        return null;
+      }
       await this.assistants.admit(() => this.memory.prepare(agent.id));
       const once = () =>
         dreamOnce({
+          format,
           files: runtime.agentFiles,
           sessions: runtime.sessions,
           agentId: agent.runtimeAgentId,
-          chats: read.chats,
+          chats: chats.chats,
+          notes: notes.notes,
+          budget,
           admit: (fn) => this.assistants.admit(fn),
           backup: (contents) =>
             backupMemoryFiles(this.assistants.runtime.paths, agent, contents, {
@@ -173,11 +220,18 @@ export class HermesDreams {
       if (result.outcome === "conflict") result = { ...result, outcome: "postponed" };
     } catch (error) {
       // Codes only: never memory or chat text.
-      console.warn("Hermes dream failed:", error?.code || error?.key || "UNAVAILABLE");
+      console.warn(
+        `${format.product} dream failed:`,
+        error?.code || error?.key || "UNAVAILABLE",
+      );
       result = failed;
     }
-    if (result.outcome === "applied") this.store.applied(agent.id, until);
-    else if (cursor === null) this.store.applied(agent.id, since);
+    const applied = result.outcome === "applied";
+    this.windowFrom(
+      agent.id,
+      (applied && chats.until) || since,
+      format.notes && ((applied && notes.until) || noteSince),
+    );
     const { outcome, reason, file, counts, chars, summary } = result;
     const entry = {
       // When this agent's night ended; the night itself is the tick's.
@@ -197,5 +251,30 @@ export class HermesDreams {
       /* A listener's failure never undoes the night. */
     }
     return entry;
+  }
+  // The next night reads from `chats` on and, for an agent with day notes, from `notes`.
+  windowFrom(id, chats, notes) {
+    if (this.store.cursor(id) !== chats) this.store.applied(id, chats);
+    if (notes && this.store.noteCursor(id) !== notes) this.store.notesApplied(id, notes);
+  }
+  // The agent's nights in a row, up to now, whose answer could not be had or used.
+  misses(id) {
+    const { entries } = this.store.diary(id);
+    const end = entries.findIndex((e) => !["failed", "discarded"].includes(e.outcome));
+    return end < 0 ? entries.length : end;
+  }
+  // The context window of the agent's own model where its connection states it (an
+  // endpoint, local models above all), else null.
+  contextTokens({ model }) {
+    try {
+      return (
+        this.assistants.models
+          .listCapabilities()
+          .find((connection) => connection.id === model?.connectionId)
+          ?.models?.find((m) => m.modelId === model.modelId)?.contextTokens ?? null
+      );
+    } catch {
+      return null;
+    }
   }
 }

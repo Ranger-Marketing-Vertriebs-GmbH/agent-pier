@@ -314,7 +314,7 @@ export function agentDetailTopics(services) {
       name: "agent.memory",
       content: true,
       read: (id) => running(services).nativeMemory.files(id),
-      // A recorded Hermes night signals it (agentMemoryChanged).
+      // A recorded night signals it (agentMemoryChanged).
       watch: switched,
     }),
     detailTopic(services, {
@@ -339,7 +339,7 @@ export function agentDetailTopics(services) {
 }
 
 /**
- * Agent `id`'s memory view changed (HermesDreams' onChange, a night recorded):
+ * Agent `id`'s memory view changed (AgentDreams' onChange, a night recorded):
  * signals its `agent.memory` topic on `hub` (services.live). A failing hub is logged.
  */
 export function agentMemoryChanged(hub, id) {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DreamingSettings } from "../../server/features/assistants/dreaming-settings.js";
-import { HermesDreamStore } from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream-store.js";
+import { DreamStore as HermesDreamStore } from "../../server/features/assistants/dreams/dream-store.js";
 
 function opened(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-dream-store-"));
@@ -103,4 +103,26 @@ test("prune forgets removed agents", (t) => {
     truncated: false,
     modifiedAt: null,
   });
+});
+
+test("an older database gains the note cursors and keeps what it holds", (t) => {
+  const f = opened(t);
+  let store = f.reopen();
+  // As a version without day notes left it.
+  store.db.exec("DROP TABLE dream_note_cursors");
+  store.applied("a", 5);
+  store.append("a", entry(1));
+  f.close();
+  store = f.reopen();
+  assert.equal(store.noteCursor("a"), null);
+  assert.equal(store.cursor("a"), 5);
+  assert.equal(store.diary("a").entries.length, 1);
+  store.notesApplied("a", 1762560000000.25);
+  store.notesApplied("b", 7);
+  f.close();
+  store = f.reopen();
+  assert.equal(store.noteCursor("a"), 1762560000000.25);
+  store.prune(["a"]);
+  assert.equal(store.noteCursor("b"), null);
+  assert.equal(store.noteCursor("a"), 1762560000000.25);
 });

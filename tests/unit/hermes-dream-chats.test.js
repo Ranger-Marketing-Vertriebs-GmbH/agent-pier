@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   dreamChatBudget,
   dreamChats,
-} from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream-chats.js";
+} from "../../server/features/assistants/dreams/dream-chats.js";
 import { dreamInput } from "../../server/features/assistants/runtimes/hermes/dreams/hermes-dream-prompt.js";
 
 const day = Date.UTC(2026, 10, 8);

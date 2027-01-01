@@ -17,7 +17,6 @@ import { assistantDreamingCopy as dreamingCopy } from "../../../lib/i18n/message
 import { assistantApi } from "../assistant-api.js";
 import useDreaming from "../useDreaming.js";
 import { shellChoices, shellEligible } from "../shell-level.js";
-import { traitOf } from "../runtime-traits.js";
 import { agentRoute, isPersonal, webCapabilityKeys } from "./agent-settings-fields.js";
 import useCount from "./useCount.js";
 
@@ -33,8 +32,7 @@ const names = {
 /**
  * Memory and reminders switches; the saved-notes row opens the memory editor. It shows
  * no count: MEMORY.md and USER.md are not files of the `memory/` listing. While
- * dreaming is on and OpenClaw still dreams, a permanent OpenClaw agent (and a new one)
- * keeps its memory on.
+ * dreaming is on, a permanent agent (and a new one) keeps its memory on.
  */
 // `notes` false hides the notes link (a user's own agent before her opt-in).
 export function MemoryGroup({ assistant, draft, go, notes = true }) {
@@ -43,16 +41,7 @@ export function MemoryGroup({ assistant, draft, go, notes = true }) {
   const saved = Boolean(assistant) && assistant.capabilities?.memory === true;
   const { dreaming } = useDreaming();
   const permanent = !assistant || (isPersonal(assistant) && !assistant.archivedAt);
-  // Dreaming is the host's (OpenClaw's) where the runtime says so; on a runtime whose
-  // agents dream by themselves (Hermes) the memory stays its own switch.
-  const dreams = traitOf(assistant?.runtimeInfo, "agentFiles", "dreaming") === "host";
-  // An OpenClaw without dreaming (`hostDreams` false) holds no agent's memory either.
-  const locked =
-    dreaming?.enabled === true &&
-    dreaming.hostDreams === true &&
-    permanent &&
-    dreams &&
-    draft.values.memory === true;
+  const locked = dreaming?.enabled === true && permanent && draft.values.memory === true;
   return (
     <section aria-labelledby={id}>
       <GroupLabel id={id} hint={`${copy.capabilityHint} ${copy.memoryHint}`}>

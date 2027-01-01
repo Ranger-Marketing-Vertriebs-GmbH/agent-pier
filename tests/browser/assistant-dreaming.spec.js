@@ -15,11 +15,7 @@ const fern = (memory) =>
   home({ name: "Fern", capabilities: { memory, reminders: false } });
 
 // The dreaming route as the server answers it (assistant-dreaming.js).
-// `hostDreams`: OpenClaw still dreams (2026.12.18, before the runtime update).
-async function setup(
-  page,
-  { enabled = false, memoryOn = false, hostDreams = true, ...options } = {},
-) {
+async function setup(page, { enabled = false, memoryOn = false, ...options } = {}) {
   const state = await setupAssistantSettings(page, {
     assistants: [fern(memoryOn)],
     ...options,
@@ -28,7 +24,6 @@ async function setup(
   state.dreamingPuts = [];
   const view = () => ({
     ...state.dreaming,
-    hostDreams,
     withoutMemory: state.assistants
       .filter((agent) => agent.capabilities.memory !== true)
       .map(({ id, name }) => ({ id, name })),
@@ -110,14 +105,6 @@ test("switching dreaming on confirms the agents without memory", async ({ page }
     page.getByText("Dreaming is on: every permanent agent keeps"),
   ).toBeVisible();
   await shoot(page, "memory-locked");
-});
-
-test("an OpenClaw without dreaming leaves the memory switch free", async ({ page }) => {
-  await setup(page, { enabled: true, memoryOn: true, hostDreams: false });
-  await page.goto(baseURL + settingsPath("capabilities"));
-  const memory = page.getByRole("switch", { name: "Remember information" });
-  await expect(memory).toBeChecked();
-  await expect(memory).toBeEnabled();
 });
 
 test("busy agents are named once and dreaming stays off", async ({ page }) => {
@@ -284,7 +271,7 @@ test("a dream diary past the read limit says that older entries are cut off", as
   ).toBeVisible();
 });
 
-// A Hermes agent's diary as the server reads it (hermes-dream-store.js diaryNote).
+// A dream diary as the server reads it (dream-store.js diaryNote).
 const night = (day, extra = {}) => ({
   at: `2026-11-0${day}T03:05:00.000Z`,
   night: `2026-11-0${day}`,
@@ -356,4 +343,63 @@ test("a Hermes dream diary opens read only and follows a new night", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await notes.evaluate((element) => element.scrollIntoView({ block: "center" }));
   await shoot(page, "hermes-dream-diary-phone");
+});
+
+test("an OpenClaw agent's nights stand above the diary OpenClaw wrote", async ({
+  page,
+}) => {
+  await setup(page, {
+    enabled: true,
+    memoryOn: true,
+    memory: {
+      "DREAMS.md": {
+        ...hermesDiary(
+          [
+            night(8, {
+              counts: {
+                "MEMORY.md": {
+                  kept: 4,
+                  added: 1,
+                  merged: 0,
+                  replaced: 0,
+                  dropped: 0,
+                  withheld: 1,
+                },
+              },
+              summary: "Added the kettle.",
+            }),
+            night(7, { outcome: "discarded", reason: "tooMuchLost", file: "MEMORY.md" }),
+          ],
+          "d1",
+        ),
+        content: "# Dream Diary\n\nI dreamed of orchids.",
+      },
+    },
+  });
+  await page.route("**/api/assistants/home/memory/files*", (route) =>
+    route.fulfill({ json: diaryListing("2026-11-08T03:05:00Z") }),
+  );
+  await page.goto(baseURL + settingsPath("capabilities", "memory"));
+  await page.getByRole("combobox", { name: "Note type" }).selectOption({
+    label: "Dream diary",
+  });
+  await expect(page.getByRole("textbox", { name: "Notes" })).toHaveValue(
+    [
+      "2026-11-08",
+      "Memory consolidated.",
+      "MEMORY.md: 1 added, 0 merged, 0 replaced, 0 dropped",
+      "1 change was left out because it looked like a password or key.",
+      "Added the kettle.",
+      "",
+      "2026-11-07",
+      "Discarded: too much of MEMORY.md would have been lost in one night. Nothing was changed.",
+      "",
+      "Earlier diary, written by OpenClaw:",
+      "",
+      "# Dream Diary",
+      "",
+      "I dreamed of orchids.",
+    ].join("\n"),
+  );
+  await shoot(page, "openclaw-dream-diary");
 });

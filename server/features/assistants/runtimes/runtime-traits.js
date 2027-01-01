@@ -36,8 +36,9 @@ const subsetOf = (all, value) => ({
  *   only the `exactCommands` AgentPier remembers (exec-remembered.js).
  * - agentFiles.memoryFormat: the memory file as `markdown` notes, or as separated
  *   `entries` with character limits.
- * - agentFiles.dreaming: who consolidates memory at night: the `host` for all its
- *   agents (the owner's dreaming switch), or each `agent` by itself.
+ * - agentFiles.dreaming: who may consolidate memory at night (the owner's dreaming
+ *   switch): the `host` for all its agents on a version that still does (the compiler's
+ *   `dreams`) and AgentPier on any other, or always AgentPier, `agent` by agent.
  * - models.chatgptLogin: the ChatGPT logins an agent may use: `any`, or only one
  *   AgentPier holds (`agentpierHeld`), which reaches the runtime through its proxy.
  * - channelBots.peopleApply: how a change of the people an agent's own bot admits

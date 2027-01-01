@@ -127,7 +127,7 @@ export const assistants = {
   dreamingMemoryConfirm:
     "Träumen braucht Gedächtnis: Diese Agenten merken sich noch nichts. Bestätige, um es für alle einzuschalten.",
   dreamingMemoryRequired:
-    "Solange Träumen eingeschaltet ist, behält ein dauerhafter Agent, der träumt, sein Gedächtnis. Schalte Träumen unter Agenten › Laufzeit aus, um es hier auszuschalten.",
+    "Solange Träumen eingeschaltet ist, behalten alle dauerhaften Agenten ihr Gedächtnis. Schalte Träumen unter Agenten › Laufzeit aus, um es hier auszuschalten.",
   dreamingAgentsBusy:
     "Diese Agenten arbeiten gerade. Versuche es erneut, wenn sie fertig sind.",
   heartbeatPrefix: "Check-in:",

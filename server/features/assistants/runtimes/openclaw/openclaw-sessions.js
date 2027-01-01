@@ -4,6 +4,7 @@ import { backgroundMethod } from "../../team-plugin/background-commands.js";
 import { chatTitleMethod, titleTimeoutMs } from "../../team-plugin/chat-title.js";
 import {
   memoryReviewMethod,
+  dreamTimeoutMs,
   memoryReviewTimeoutMs,
 } from "../../team-plugin/memory-review.js";
 import { openClawUsage } from "./openclaw-usage.js";
@@ -165,12 +166,12 @@ function sessionsOver(current) {
         { timeoutMs: titleTimeoutMs + 5000 },
       ),
     // The team plugin's memory review on the agent's own model: `{ text }`, outside
-    // any session (team-plugin/memory-review.js).
-    reviewMemory: ({ agentId, instructions, input }) =>
+    // any session (team-plugin/memory-review.js); with `maxTokens` a nightly dream.
+    reviewMemory: ({ agentId, instructions, input, maxTokens }) =>
       call(
         memoryReviewMethod,
-        { agentId, instructions, input },
-        { timeoutMs: memoryReviewTimeoutMs + 5000 },
+        { agentId, instructions, input, ...(maxTokens && { maxTokens }) },
+        { timeoutMs: (maxTokens ? dreamTimeoutMs : memoryReviewTimeoutMs) + 5000 },
       ),
     async downloadArtifact({ sessionKey, artifactId, maxBytes, timeoutMs }) {
       // One connection for both steps: a location names a file of that Gateway.
