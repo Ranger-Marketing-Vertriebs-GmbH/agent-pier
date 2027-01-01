@@ -661,7 +661,7 @@ Sandbox design stays deferred as agreed. Remaining release checks are tracked in
 
 ## Implemented foundation
 
-The foundation now provisions OpenClaw 2026.12.18 with Node 26.15.1 in private
+The foundation now provisions OpenClaw 2026.12.26 with Node 26.15.1 in private
 application data, starts one owned foreground Gateway, and waits for authenticated
 protocol readiness. It is optional: enabling it under Agents › Runtime provisions
 the runtime; enabled installations provision the selected version at startup after
@@ -776,9 +776,8 @@ grows with the number and size of the agent databases.
 OpenClaw answers each of these writes only once the active Gateway applied it. A
 `config.patch` that reloads a plugin keeps the client's default 10 s: up to 2026.11.6
 it was answered only after the running turns that use it, so a save during a turn
-timed out and was converged later; 2026.11.13 answers it while the turn runs. The
-dreaming contract (`assistant-dreaming-contract.test.js`) accepts both and checks that
-the change applies without interrupting the turn. `agents.delete` gets 30 s
+timed out and was converged later; since 2026.11.13 it is answered while the turn runs.
+`agents.delete` gets 30 s
 (`agentDeleteTimeoutMs` in `runtimes/openclaw/gateway-client.js`; `agents.create` has
 its own 60 s): only an archived agent is deleted, so no turn of it holds the answer,
 and on 2026.11.3 the journaled delete took more than 10 s on slow macOS runners. A
@@ -968,7 +967,7 @@ user and refuses the agent's own OAuth profiles with `FORBIDDEN`.
 
 Live discovery asks `chatgpt.com/backend-api/codex/models` with a `client_version`,
 and the backend lists newer models only for a recent enough client. OpenClaw sends
-its OpenAI attribution version, which is its own calendar version (`2026.12.18`, or
+its OpenAI attribution version, which is its own calendar version (`2026.12.26`, or
 `99.0.0` for a version without one), so current models such as GPT-6.2-Astra
 (minimal client 0.166.0) and GPT-6.3-Astra (0.177.0) are listed (see
 `assistant-runtime-updates.md` "Package patches"). The installation check fails a
@@ -2272,7 +2271,6 @@ for every agent, so AgentPier (`openclaw-config/memory-wiki.js`):
         "readMemoryArtifacts": true,
         "indexMemoryRoot": true,
         "indexDailyNotes": true,
-        "indexDreamReports": true,
         "followMemoryEvents": false
       },
       "ingest": { "autoCompile": true },
@@ -5428,12 +5426,22 @@ its own `tools.allow`, because a global `deny` alone still offers the tool.
   stopped, restarted or updated. The next Gateway adopts it, and its chat gets the
   result when it exits. It ends when it exits or reaches the timeout of its call,
   when its chat is reset or deleted, when its agent's shell level is switched to
-  Off, or when the agent is archived or deleted. While the agent service or
+  Off, when the agent is archived or deleted, or when the routine or check-in whose run
+  started it is deleted. While the agent service or
   AgentPier is stopped, nothing of AgentPier ends it; a level switched to Off in
   that time takes effect on the command at the next start of the agent service.
   AgentPier never looks for the units or jobs themselves: their names are hashes
   that OpenClaw keeps, and another OpenClaw installation of the same user has units
   of the same form.
+
+  Since 2026.12.22 OpenClaw ends the commands of an automation's runs when a job with
+  sessions of its own (`isolated`, `current`) is removed. AgentPier keeps that for a
+  routine or check-in somebody deletes. A hook event, however, is one job that
+  AgentPier removes as soon as the event is settled, which ended every command the run
+  had left in the background. `agent-hook-runs.js` therefore removes it with
+  `keepCommands`: the adapter (`openclaw-routines.js`) first binds the job to a named
+  session it never runs in, and removing such a job ends nothing. The command's
+  completion still reaches the hook's run (`assistant-hook-contract.test.js`).
 
   A stop is confirmed by OpenClaw's process list, not by the stop's answer:
   `sessions.processes.stop` answers at once, the command ends some tens of
@@ -6097,8 +6105,29 @@ content with its source, not a `{ tool, result }` envelope).
 
 ### Dreaming
 
-This section describes OpenClaw's dreaming; [Hermes agents](#dreaming-of-hermes-agents)
-dream by AgentPier's own one-shot call.
+OpenClaw 2026.12.21 removed dreaming, so **the pinned OpenClaw (2026.12.26) has none**:
+no sweep, no diary, no promotion into `MEMORY.md`. This section describes the dreaming
+of the rollback target 2026.12.18, which an installation keeps until the owner activates
+the pin; [Hermes agents](#dreaming-of-hermes-agents) dream by AgentPier's own one-shot
+call and go on.
+
+- **What AgentPier does.** `dreams(version)` (`openclaw-config/dreaming.js`) says which
+  runtime dreams; the compiler, the desired state and `DreamingService.hostDreams()`
+  follow the version that runs, so a rollback dreams again. On the pin no `dreaming`
+  section is compiled, a saved change waits for no Gateway, the nightly `MEMORY.md`
+  copies of OpenClaw agents end (the last seven stay), and **Remember information** is no
+  longer locked on for them. `GET /api/assistant-dreaming` carries `hostDreams`. The
+  owner's switch and hour stay, for Hermes agents and a rollback.
+- **What OpenClaw does.** The Doctor run of the activation removes the managed cron job
+  `memory-core:memory-dreaming-promotion`, the sweep's files in each workspace's
+  `memory/.dreams/` and its records in the agent databases; a plain start leaves the
+  files. `MEMORY.md`, `DREAMS.md` and
+  `memory/dreaming/` stay and remain readable in the memory view. The memory wiki plugin
+  dropped `bridge.indexDreamReports`; AgentPier no longer writes it.
+- **Contracts.** `assistant-dreaming-retired-contract.test.js` (the pin: nothing
+  scheduled, an earlier section and the working data gone, the notes kept) and
+  `assistant-runtime-cross-version.test.js` (after the update the job is gone and the
+  notes stay; after a rejected candidate the job and the working data are back).
 
 OpenClaw's dreaming (memory-core's nightly sweep,
 `plugins.entries.memory-core.config.dreaming`) is one owner switch under **Agents › Runtime › Dreaming**: **Dream at night**, the hour (default
@@ -6215,15 +6244,9 @@ setting and clears what was pending.
   must therefore not sit behind a symbolic link; `runtime-paths.js` does not resolve
   it. Default data directories have no linked ancestor.
 
-The contracts pin this on 2026.10.7: `assistant-dreaming-contract.test.js` (each
-agent's own chats into its own memory only, ingestion state rewritten wholesale, a
-deleted or forgotten chat stays out, a live hour change during a turn) and
-`assistant-dreaming-scope-contract.test.js` (a temporary member is swept, a shared
-agent dreams over every chat while memory search returns no raw corpus, a sweep during
-a running turn, the managed schedule without a heartbeat monitor, no corpus under a
-symlinked data directory). On the rollback target (2026.11.6), which runs this
-release's compiled configuration after a failed activation,
-`assistant-dreaming-rollback-cross-version.test.js` pins in the cross-version job that
+Contracts pinned all of this while the pin still dreamed (2026.10.7 to 2026.12.18). On
+the rollback target (2026.12.18), which runs this release's compiled configuration after
+a failed activation, `assistant-dreaming-rollback-cross-version.test.js` still pins in the cross-version job that
 the section is accepted, the managed job follows the switch and a live hour change
 without a restart, a sweep keeps each agent to its own chats, and a deleted chat leaves
 dreaming through a queued maintenance window (the live `memory forget` is refused there

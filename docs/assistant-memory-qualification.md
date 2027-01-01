@@ -82,7 +82,7 @@ service and no model account; nothing leaves the machine. It drives the producti
 stop and start instead of the provider synchronization's.
 
 ```sh
-AGENTPIER_SEMANTIC_MEMORY_CONTRACT_RUNTIME=/absolute/path/to/2026.12.18-node26.15.1-… \
+AGENTPIER_SEMANTIC_MEMORY_CONTRACT_RUNTIME=/absolute/path/to/2026.12.26-node26.15.1-… \
 AGENTPIER_EMBEDDING_ASSETS=/absolute/path/to/a/data/assistants \
   node --test --test-force-exit tests/integration/assistant-semantic-memory-contract.test.js
 ```
@@ -127,7 +127,7 @@ through the installer's step; the measurements are in the
 [gateway guide](assistant-gateway.md#semantic-memory-search). Linux x64 runs in CI.
 Those runs used OpenClaw 2026.11.6 and llama.cpp `b10809`. On 2026-12-23 both tests
 passed again on macOS arm64 (Apple silicon, 134 s) on OpenClaw 2026.12.18 with
-llama.cpp `b12774`; Linux runs in CI.
+llama.cpp `b12774`, and on 2027-01-01 on OpenClaw 2026.12.26 (131 s); Linux runs in CI.
 
 Where CI runs it:
 
@@ -167,23 +167,15 @@ had local embeddings, so its snapshot holds keyword indexes).
 
 ## Dreaming
 
-Two contracts (variable `AGENTPIER_PROACTIVITY_CONTRACT_RUNTIME`) pin memory-core's
-dreaming on OpenClaw 2026.10.7 with the compiled native configuration and the
-owner's switch on, and a third pins it on the rollback targets (see the
-[gateway guide](assistant-gateway.md#dreaming)):
+OpenClaw 2026.12.21 removed memory-core's dreaming. One contract (variable
+`AGENTPIER_PROACTIVITY_CONTRACT_RUNTIME`) pins that on the pinned runtime, and one pins
+the sweep on the rollback target, which still dreams (see the
+[gateway guide](assistant-gateway.md#dreaming)). Up to 2026.12.18 two more contracts
+pinned the sweep on the pin itself; they left with it.
 
-- `tests/integration/assistant-dreaming-contract.test.js`: the compiled default
-  schedules no sweep; switched on, a forced sweep takes each agent's own chats into
-  its own `memory/.dreams/` corpus and dream notes only; a run rewrites its ingestion
-  state wholesale, and a deleted chat, or one removed with `openclaw memory forget`
-  (in a maintenance window since 2026.10.10), stays out of later runs; an hour change applies live during a running turn without
-  a Gateway restart.
-- `tests/integration/assistant-dreaming-scope-contract.test.js`: no per-agent lever
-  keeps a temporary member out of the sweep; a shared agent dreams over every chat
-  while `memory_search` returns no raw corpus; a sweep during a running turn neither
-  blocks it nor opens agent sessions; the managed schedule fires without `cron.run`
-  under the hardened heartbeat; under a symlinked data directory the sweep writes no
-  corpus (macOS only).
+- `tests/integration/assistant-dreaming-retired-contract.test.js`: no sweep is
+  scheduled, an earlier `dreaming` section leaves the configuration, nothing calls a
+  model on its own, and the notes, the diary and `MEMORY.md` of earlier nights stay.
 - `tests/integration/assistant-dreaming-rollback-cross-version.test.js`
   (`AGENTPIER_ASSISTANT_PREVIOUS_RUNTIME`, run by the cross-version job for each
   rollback target): on the predecessor runtime the compiled section is accepted, the
