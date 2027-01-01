@@ -2,6 +2,7 @@
 // that somebody else controls, and nothing runs without it.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,19 +39,26 @@ function planted(t) {
 /**
  * Fake coding CLIs, each noting the BUN_TMPDIR it got: in one folder on an otherwise
  * bare PATH, or outside PATH in the folder `folderOf(id)`. The host's own stay hidden.
+ * All are one file that ran before: macOS checks a new executable at its first start, one
+ * after the other for the whole computer, which takes half a second on an idle one and
+ * many under load. Diagnostics give a version check 3 s and would call the CLI missing.
  */
 function fakeClis(t, root, folderOf) {
   const bin = path.join(root, "bin");
   const seen = path.join(root, "seen");
   t.after(hideHostClis(root));
+  const program = path.join(root, "fake-cli");
+  fs.writeFileSync(
+    program,
+    `#!/bin/sh\necho "\${0##*/}=$BUN_TMPDIR" >>'${seen}'\necho 2.7.0\n`,
+    { mode: 0o755 },
+  );
+  execFileSync(program);
+  fs.rmSync(seen);
   for (const id of codingCliIds()) {
     const folder = folderOf?.(id) ?? bin;
     fs.mkdirSync(folder, { recursive: true });
-    fs.writeFileSync(
-      path.join(folder, id),
-      `#!/bin/sh\necho "${id}=$BUN_TMPDIR" >>'${seen}'\necho 2.7.0\n`,
-      { mode: 0o755 },
-    );
+    fs.linkSync(program, path.join(folder, id));
   }
   const before = process.env.PATH;
   process.env.PATH = `${folderOf ? "" : `${bin}:`}/usr/bin:/bin`;
