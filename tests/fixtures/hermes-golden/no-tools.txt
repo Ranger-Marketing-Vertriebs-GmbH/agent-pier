@@ -25,6 +25,7 @@ memory:
 plugins:
   enabled: []
   auto_update_check_hours: 0
+  auto_apply: false
 skills:
   external_dirs: []
 delegation:
@@ -45,6 +46,13 @@ telemetry:
   shared_metrics:
     enabled: false
     send: false
+    offer_version: 2
+display:
+  prompt_suggestions: false
+cron:
+  proactive: false
+goals:
+  max_turns: 20
 ==> (remove) <==
 plugins/agentpier-guard
 plugins/agentpier-team

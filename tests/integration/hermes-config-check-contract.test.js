@@ -87,6 +87,20 @@ from hermes_time import get_timezone_name
 out["reasoning"] = parse_reasoning_effort(config["agent"].get("reasoning_effort"))
 out["timezone"] = get_timezone_name()
 out["timezoneKey"] = config.get("timezone") or None
+from agent.prompt_suggestion import enabled as suggests_prompts
+from cron.suggestions import suggestion_policy
+from gateway.run_goals import GatewayGoalsMixin
+from hermes_cli.experiments import experiment_group
+from hermes_cli.plugins_cadence import auto_apply_enabled, check_interval_hours
+out["unasked"] = {
+  "promptSuggestions": suggests_prompts(),
+  "cronSuggestions": suggestion_policy(),
+  "routineOffer": experiment_group("routine_offer"),
+  "pluginUpdates": [auto_apply_enabled(), check_interval_hours()],
+  "languageServers": config["lsp"]["enabled"],
+  "toolRules": config["approvals"]["tools"],
+  "goalTurns": GatewayGoalsMixin._goal_max_turns_from_config(type("Runner", (), {"config": None})()),
+}
 child = _sanitize_subprocess_env(dict(os.environ))
 out["leaked"] = sorted(k for k in child if k in sys.argv[1:])
 print(json.dumps(out))
@@ -181,6 +195,17 @@ for (const name of Object.keys(hermesGoldenScenarios))
     );
     assert.equal(seen.adopt, false);
     assert.equal(seen.keyless, false);
+    // What Hermes would do on its own (docs/hermes-runtime.md, practical defaults), as
+    // its own readers take the home: nothing the owner did not choose.
+    assert.deepEqual(seen.unasked, {
+      promptSuggestions: false,
+      cronSuggestions: "off",
+      routineOffer: null,
+      pluginUpdates: [false, 0],
+      languageServers: false,
+      toolRules: {},
+      goalTurns: 20,
+    });
     if (provider) {
       assert.deepEqual(seen.route.slice(0, 2), [
         keyEnv === openRouterKeyEnv ? "openrouter" : "custom",

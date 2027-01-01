@@ -338,25 +338,33 @@ of the run. Auxiliary tasks (titles, compression) run on the aggregator.
 ### Practical defaults
 
 AgentPier changes only what touches credentials, sends data off the host without the
-owner's choice, changes the installation or rewrites the first turn:
+owner's choice, changes the installation, rewrites the first turn or makes an agent
+offer or do something nobody asked for:
 
-| Key                                                | Value   | Why                                                       |
-| -------------------------------------------------- | ------- | --------------------------------------------------------- |
-| `auth.adopt_external_logins`                       | `false` | Never borrow the host's Codex or Claude Code logins       |
-| `web.keyless_fallback`                             | `false` | No searches through free tiers the owner did not choose   |
-| `onboarding.profile_build`                         | `"off"` | No onboarding offer appended to the first message         |
-| `delegation.subagent_auto_approve`                 | `false` | A subagent's dangerous command is never approved silently |
-| `updates.check`, `plugins.auto_update_check_hours` | off     | AgentPier installs and updates Hermes                     |
-| `security.allow_lazy_installs`                     | `false` | No packages installed from PyPI at run time               |
-| `file_tools.hosted_ocr`                            | `false` | PDFs never go to Firecrawl's hosted OCR                   |
-| `telemetry.shared_metrics.enabled`, `.send`        | `false` | No shared metrics                                         |
-| `agent.clarify_timeout`                            | `3600`  | A question waits an hour (Hermes's own default: 90 s)     |
+| Key                                                | Value   | Why                                                                                                   |
+| -------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `auth.adopt_external_logins`                       | `false` | Never borrow the host's Codex or Claude Code logins                                                   |
+| `web.keyless_fallback`                             | `false` | No searches through free tiers the owner did not choose                                               |
+| `onboarding.profile_build`                         | `"off"` | No onboarding offer appended to the first message                                                     |
+| `delegation.subagent_auto_approve`                 | `false` | A subagent's dangerous command is never approved silently                                             |
+| `updates.check`, `plugins.auto_update_check_hours` | off     | AgentPier installs and updates Hermes                                                                 |
+| `plugins.auto_apply`                               | `false` | No plugin update is applied on its own                                                                |
+| `security.allow_lazy_installs`                     | `false` | No packages installed from PyPI at run time                                                           |
+| `file_tools.hosted_ocr`                            | `false` | PDFs never go to Firecrawl's hosted OCR                                                               |
+| `telemetry.shared_metrics.enabled`, `.send`        | `false` | No shared metrics                                                                                     |
+| `telemetry.shared_metrics.offer_version`           | `2`     | The "no" counts as answered: no later question, no feature test (the offer to repeat a finished task) |
+| `display.prompt_suggestions`                       | `false` | No model call for a suggested next message, which AgentPier does not show                             |
+| `cron.proactive`                                   | `false` | Hermes suggests no routines of its own                                                                |
+| `goals.max_turns`                                  | `20`    | A `/goal` stops after 20 turns (Hermes's own default: 250)                                            |
+| `agent.clarify_timeout`                            | `3600`  | A question waits an hour (Hermes's own default: 90 s)                                                 |
 
 Invisible subagents (`delegate_task`) stay on. In a session of the messaging gateway,
 their dangerous commands reach the owner through the session's approval queue.
 `terminal.backend` is `local` and `terminal.cwd` is the agent's folder. Since `v1.1.0`
 Hermes runs an agent's commands, Python runs and cron scripts at a lower CPU priority
 than its own processes (`nice`), so a long build does not hold up its chats.
+`hermes-config-check-contract.test.js` reads these defaults back through the pinned
+Hermes's own code.
 
 ### Toolsets
 

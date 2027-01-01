@@ -71,9 +71,11 @@ const practicalDefaults = [
   // No profile-building offer appended to the first message.
   [["onboarding", "profile_build"], "off"],
   // AgentPier provisions and updates the installation: no update checks, plugin
-  // update checks or packages installed from PyPI at run time.
+  // update checks, plugins that update themselves (hermes_cli/plugins_cadence.py) or
+  // packages installed from PyPI at run time.
   [["updates", "check"], false],
   [["plugins", "auto_update_check_hours"], 0],
+  [["plugins", "auto_apply"], false],
   [["security", "allow_lazy_installs"], false],
   // PDFs never go to Firecrawl's hosted OCR (tools/builtin/files/extract.py, used with a
   // FIRECRAWL_API_KEY): AgentPier's pdf tool reads scanned pages with the model the
@@ -84,9 +86,21 @@ const practicalDefaults = [
   // (approval/clarify_gateway.py resolve_clarify_timeout).
   [["agent", "clarify_timeout"], 3600],
   // Shared metrics stay off (they are off by default; a consent prompt would turn
-  // them on).
+  // them on). Hermes takes the "no" as answered only with the version of its offer
+  // (hermes_cli/observability/shared_metrics_consent.py OFFER_VERSION); an unanswered
+  // one would be asked again and could still join a feature test such as the offer to
+  // repeat a finished task (hermes_cli/experiments.py).
   [["telemetry", "shared_metrics", "enabled"], false],
   [["telemetry", "shared_metrics", "send"], false],
+  [["telemetry", "shared_metrics", "offer_version"], 2],
+  // No extra model request guessing the owner's next message, which AgentPier never
+  // shows (agent/prompt_suggestion.py).
+  [["display", "prompt_suggestions"], false],
+  // Hermes proposes no scheduled jobs of its own (cron/suggestions.py
+  // suggestion_policy): routines are AgentPier's.
+  [["cron", "proactive"], false],
+  // A /goal stops after 20 turns, Hermes's limit before v1.0.8, instead of 250.
+  [["goals", "max_turns"], 20],
 ];
 
 // What Hermes cannot take from the desired state yet, by reason id. `placed`: the
