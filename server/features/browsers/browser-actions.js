@@ -11,6 +11,7 @@ import {
   pagesOf,
   quietClick,
   refusal,
+  tabsWithin,
 } from "./browser-page.js";
 import { SCROLL_LIMITS, scrollActions } from "./browser-scroll.js";
 import { SNAPSHOT_LIMITS } from "./browser-snapshot.js";
@@ -46,7 +47,8 @@ export { BROWSER_ACTIONS };
  * after `callTimeoutMs` with BROWSER_CALL_TIMEOUT. `list` and `request_takeover`
  * neither take the lease nor start the browser; a start that fails frees a lease the
  * call took. Once a call ended (its deadline, its caller gone), it sends nothing more
- * to the browser, but for the cleanup of a `drag`: cancelling an HTML5 drag it did not
+ * to the browser (no command to a page waits past the deadline either), but for giving
+ * back the page's objects it held and for the cleanup of a `drag`: cancelling an HTML5 drag it did not
  * drop, releasing the mouse button it still holds and turning off the drag
  * interception it turned on. Drags in one browser run one at a time. While the owner holds a
  * browser, `list` names no tab of it.
@@ -181,13 +183,13 @@ export class BrowserActions {
   }
 
   // The tab and node of element `n` of the caller's last snapshot on this run.
-  async #element(caller, browserId, pipe, n) {
+  async #element(caller, browserId, pipe, n, scope) {
     const saved = this.snapshots.get(this.#key(caller, browserId));
     const backendNodeId = saved?.pipe === pipe ? saved.targets.get(n) : undefined;
     if (!Number.isInteger(backendNodeId)) throw refusal("BROWSER_ELEMENT_STALE");
     let page;
     try {
-      page = await pagesOf(pipe).page(saved.targetId);
+      page = await pagesOf(pipe).page(saved.targetId, scope);
     } catch (error) {
       // The tab of that snapshot was closed.
       if (error?.code === "BROWSER_CDP_FAILED") throw refusal("BROWSER_ELEMENT_STALE");
@@ -233,7 +235,7 @@ export class BrowserActions {
     return { browsers };
   }
 
-  async #perform(action, input, caller, context, signal) {
+  async #perform(action, input, caller, context, signal, until) {
     if (action === "list") return this.#list(caller);
     const browser = await this.#browser(caller, input.browser);
     if (action === "request_takeover") {
@@ -255,7 +257,10 @@ export class BrowserActions {
     this.store.touch(browser.id);
     if (signal.aborted) throw refusal("BROWSER_CALL_CANCELLED");
     pagesOf(pipe).limits = this.limits.tab ?? TAB_LIMITS;
-    const tabs = guarded(pagesOf(pipe), signal);
+    pagesOf(pipe).tabOf = (sessionId) => process.guard?.tabOf(sessionId) ?? null;
+    // No command to a page waits past the call's deadline.
+    const scope = { signal, until };
+    const tabs = guarded(tabsWithin(pagesOf(pipe), scope), signal);
     const call = {
       browser,
       pipe: guarded(pipe, signal),
@@ -279,7 +284,7 @@ export class BrowserActions {
       tab: () => tabs.currentTab(),
       page: async (tab) => guarded(await tabs.page(tab.targetId), signal),
       element: async (n) => {
-        const found = await this.#element(caller, browser.id, pipe, n);
+        const found = await this.#element(caller, browser.id, pipe, n, scope);
         return { ...found, page: guarded(found.page, signal) };
       },
       remember: (targetId, targets) =>
@@ -309,6 +314,7 @@ export class BrowserActions {
     const abort = () => controller.abort(refusal("BROWSER_CALL_CANCELLED"));
     context.signal?.addEventListener("abort", abort, { once: true });
     let timer;
+    const until = Date.now() + this.callTimeoutMs;
     const late = new Promise((_, reject) => {
       timer = setTimeout(() => {
         reject(refusal("BROWSER_CALL_TIMEOUT"));
@@ -323,7 +329,7 @@ export class BrowserActions {
       ),
     );
     const work = Promise.resolve().then(() =>
-      this.#perform(action, parsed.data, caller, context, controller.signal),
+      this.#perform(action, parsed.data, caller, context, controller.signal, until),
     );
     // Its end after the deadline is nobody's to hear.
     work.catch(() => {});

@@ -962,6 +962,102 @@ test("a crashed tab answers BROWSER_TAB_CRASHED at once and reloads in place", a
   await run("snapshot");
 });
 
+test("a tab marked crashed is free again once it was reloaded by someone else", async (t) => {
+  // The guard's session G1 is on tab T1; the tools hold no session that hears of it.
+  const { fake, run } = fixture(t, { pages: dialogPage({}) });
+  await run("snapshot");
+  const child = fake.launches[0].child;
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  for (const [method, params] of [
+    // The owner reloads the crashed tab in the live view.
+    ["Inspector.targetReloadedAfterCrash", {}],
+    // Or it loads a document again.
+    ["Page.frameNavigated", { frame: { id: "main", loaderId: "L2" } }],
+  ]) {
+    child.event("Target.targetCrashed", { targetId: "T1", status: "crashed" });
+    await tick();
+    await assert.rejects(run("snapshot"), { code: "BROWSER_TAB_CRASHED" });
+    child.event(method, params, "G1");
+    await tick();
+    assert.equal((await run("tabs")).tabs[0].state, undefined, method);
+    await run("snapshot");
+  }
+  // A frame inside the tab that navigates says nothing about the tab.
+  child.event("Target.targetCrashed", { targetId: "T1", status: "crashed" });
+  child.event("Page.frameNavigated", { frame: { id: "f", parentId: "main" } }, "G1");
+  await tick();
+  await assert.rejects(run("snapshot"), { code: "BROWSER_TAB_CRASHED" });
+});
+
+test("a heavy read ends with its call and asks the browser nothing afterwards", async (t) => {
+  const { fake, run, processFor, browser } = fixture(t, {
+    callTimeoutMs: 300,
+    limits: {
+      ...ACTION_LIMITS,
+      tab: { heavyMs: 5000, browserMs: 2000, aliveMs: 60, listedMs: 60, listed: 30 },
+    },
+    pages: {
+      override: (message) =>
+        message.method === "Accessibility.getFullAXTree" ? NO_REPLY : undefined,
+    },
+  });
+  await run("tabs");
+  const child = fake.launches[0].child;
+  await assert.rejects(run("snapshot"), { code: "BROWSER_CALL_TIMEOUT" });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  // The read's own wait ended with the call, not after its thirty seconds.
+  assert.equal(processFor(browser.id).pipe().pending.size, 0);
+  assert.deepEqual(
+    child.received.filter((message) => message.method === "Browser.getVersion"),
+    [],
+  );
+});
+
+test("objects of the page are released also when the call ended meanwhile", async (t) => {
+  // The page answers one command only after the call's deadline.
+  const late = (method, when = () => true) => {
+    const state = { done: null };
+    state.override = (message, pages, child) => {
+      if (message.method !== method || !when(message) || state.done) return undefined;
+      state.done = new Promise((resolve) =>
+        setTimeout(() => {
+          child.output.write(
+            `${JSON.stringify({ id: message.id, result: { result: { value: {} } }, sessionId: message.sessionId })}\0`,
+          );
+          resolve();
+        }, 450),
+      );
+      return NO_REPLY;
+    };
+    return state;
+  };
+  const released = (fake, method) =>
+    fake.launches[0].child.received.filter((message) => message.method === method);
+  // `select` runs a function on the element's object.
+  const select = late("Runtime.callFunctionOn");
+  const first = fixture(t, { callTimeoutMs: 300, pages: { override: select.override } });
+  await first.run("snapshot");
+  await assert.rejects(first.run("select", { element: 2, option: "Germany" }), {
+    code: "BROWSER_CALL_TIMEOUT",
+  });
+  await select.done;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(released(first.fake, "Runtime.releaseObject").length, 1);
+  // `scroll` holds the areas around its place as a group of objects.
+  const wheel = late(
+    "Input.dispatchMouseEvent",
+    (message) => message.params.type === "mouseWheel",
+  );
+  const second = fixture(t, { callTimeoutMs: 300, pages: { override: wheel.override } });
+  await second.run("tabs");
+  await assert.rejects(second.run("scroll", { direction: "down" }), {
+    code: "BROWSER_CALL_TIMEOUT",
+  });
+  await wheel.done;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(released(second.fake, "Runtime.releaseObjectGroup").length, 1);
+});
+
 test("select and scroll reach the element", async (t) => {
   const { pages, run } = fixture(t);
   await run("snapshot");
@@ -1009,6 +1105,15 @@ test("scroll sends the wheel by the amount and answers what it measured", async 
     atStart: true,
     atEnd: false,
   });
+  // Content that only grew did not move: `moved` is about the position.
+  pages.state.wheel = "grow";
+  assert.deepEqual(await run("scroll", { direction: "down" }), {
+    scrolled: "down",
+    moved: false,
+    atStart: true,
+    atEnd: false,
+  });
+  pages.state.wheel = true;
   // Sideways the area has no range: nothing moves and it is at both ends.
   assert.deepEqual(await run("scroll", { direction: "right", amount: 0.5 }), {
     scrolled: "right",

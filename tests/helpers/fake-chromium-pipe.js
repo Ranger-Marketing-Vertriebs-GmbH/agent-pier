@@ -206,7 +206,11 @@ export function fakePages({
       }
       case "Input.dispatchMouseEvent":
         // A wheel scrolls the one area, within its range.
-        if (params.type === "mouseWheel" && state.wheel !== false) {
+        // `state.wheel`: "grow" when the content only gets longer (a list that loads
+        // more) and nothing scrolls.
+        if (params.type === "mouseWheel" && state.wheel === "grow")
+          state.scroll[3] += 500;
+        else if (params.type === "mouseWheel" && state.wheel !== false) {
           const within = (value, max) => Math.max(0, Math.min(max, value));
           state.scroll[0] = within(state.scroll[0] + params.deltaX, state.scroll[2]);
           state.scroll[1] = within(state.scroll[1] + params.deltaY, state.scroll[3]);

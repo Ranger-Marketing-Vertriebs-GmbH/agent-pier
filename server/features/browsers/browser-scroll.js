@@ -77,12 +77,21 @@ const TO = `function (edge) {
 
 const invalid = (detail) => refusal("BROWSER_INPUT_INVALID", { detail });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Whether two readings of an area ([left, top, max left, max top]), or of all areas,
+// stand at the same position. How far an area can scroll may change without anything
+// moving (content that grows): that is no movement.
+const sameSpot = (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1];
+const sameSpots = (a, b) =>
+  a.length === b.length && a.every((area, at) => sameSpot(area, b[at]));
 
 // The areas around the place as an object of the page, and how to read and end it.
 async function watch(page, { backendNodeId, point }) {
   const objectGroup = `agentpier-scroll-${Date.now()}-${Math.random()}`;
+  // Also when the call ended meanwhile: the objects are given back either way.
   const release = () =>
-    page.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+    (page.after ?? page)
+      .send("Runtime.releaseObjectGroup", { objectGroup })
+      .catch(() => {});
   try {
     let objectId;
     if (backendNodeId !== undefined) {
@@ -155,7 +164,7 @@ async function settled(measure, before, limits, signal) {
 
 // What happened between two readings, along `axis` (0: sideways, 1: up and down).
 function outcome(before, after, axis) {
-  const changed = after.areas.findIndex((area, at) => !same(area, before.areas[at]));
+  const changed = after.areas.findIndex((area, at) => !sameSpot(area, before.areas[at]));
   const moved = changed >= 0;
   if (!moved && after.frame)
     return {
@@ -195,7 +204,7 @@ export const scrollActions = Object.freeze({
           const before = await around.measure();
           await onNode(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
           const after = await around.measure();
-          return { scrolled: element, moved: !same(before.areas, after.areas) };
+          return { scrolled: element, moved: !sameSpots(before.areas, after.areas) };
         } finally {
           await around.release();
         }

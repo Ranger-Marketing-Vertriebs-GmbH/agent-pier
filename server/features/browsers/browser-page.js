@@ -74,13 +74,20 @@ class PageTabs {
     // Tabs whose renderer crashed, until they are reloaded or closed.
     this.crashed = new Set();
     this.limits = TAB_LIMITS;
+    // The tab a session of somebody else is on (the navigation guard's), if known.
+    this.tabOf = null;
     const onEvent = (method, params, sessionId) => {
       if (sessionId) {
         const targetId = this.targets.get(sessionId);
-        if (!targetId) return;
-        if (method === "Inspector.targetCrashed") this.crashed.add(targetId);
-        else if (method === "Inspector.targetReloadedAfterCrash")
-          this.crashed.delete(targetId);
+        if (targetId && method === "Inspector.targetCrashed")
+          return void this.crashed.add(targetId);
+        // A crashed tab that was reloaded, or shows a document again, is back, whoever
+        // reloaded it (the owner in the live view) and whichever session hears of it.
+        if (!this.crashed.size) return;
+        const back =
+          method === "Inspector.targetReloadedAfterCrash" ||
+          (method === "Page.frameNavigated" && !params?.frame?.parentId);
+        if (back) this.crashed.delete(targetId ?? this.tabOf?.(sessionId));
         return;
       }
       // The browser-level notices about tabs and the sessions attached here.
@@ -106,8 +113,10 @@ class PageTabs {
   }
   // The refusal for a call to tab `targetId` that got no answer in its time: the tab
   // hangs when the browser process itself still answers, else the browser does.
-  async unanswered(targetId, error) {
+  async unanswered(targetId, error, scope) {
     if (this.crashed.has(targetId)) return refusal("BROWSER_TAB_CRASHED");
+    // Once the call ended, nothing more is asked of the browser.
+    if (over(scope)) return refusal("BROWSER_CALL_TIMEOUT");
     try {
       await this.pipe.send("Browser.getVersion", {}, undefined, {
         timeoutMs: this.limits.browserMs,
@@ -123,10 +132,10 @@ class PageTabs {
    * How tab `targetId` is: "crashed", "unresponsive" (no sign of life within
    * `timeoutMs`) or "ok". A tab that cannot be attached (it is gone) counts as ok.
    */
-  async health(targetId, timeoutMs = this.limits.aliveMs) {
+  async health(targetId, timeoutMs = this.limits.aliveMs, scope) {
     if (this.crashed.has(targetId)) return "crashed";
     try {
-      const page = await this.page(targetId);
+      const page = await this.page(targetId, scope);
       await page.send("Runtime.evaluate", { expression: "1" }, { timeoutMs });
       return "ok";
     } catch (error) {
@@ -170,8 +179,14 @@ class PageTabs {
   select(targetId) {
     this.current = targetId;
   }
-  /** The session of tab `targetId`: `{ targetId, sessionId, send(method, params) }`. */
-  async page(targetId) {
+  /**
+   * The session of tab `targetId`: `{ targetId, sessionId, send(method, params), after }`.
+   * `scope`: `{ signal, until }` of the call it is for: no command waits past the
+   * call's deadline (`until`, a time), and once the call ended nothing more is sent.
+   * `after.send` is the exception, for giving back what the call took from the page
+   * (its remote objects), which has to happen also when the call ended meanwhile.
+   */
+  async page(targetId, scope) {
     let attaching = this.attached.get(targetId);
     if (!attaching) {
       attaching = this.pipe
@@ -194,19 +209,46 @@ class PageTabs {
       send: async (method, params = {}, { heavy: slow, timeoutMs } = {}) => {
         if (this.crashed.has(targetId) && !browserSide.has(method))
           throw refusal("BROWSER_TAB_CRASHED");
-        const wait =
+        if (over(scope)) throw scope.signal?.reason ?? refusal("BROWSER_CALL_TIMEOUT");
+        let wait =
           timeoutMs ?? (slow || heavy.has(method) ? this.limits.heavyMs : undefined);
+        if (Number.isFinite(scope?.until))
+          wait = Math.max(
+            1,
+            Math.min(wait ?? this.pipe.timeoutMs, scope.until - Date.now()),
+          );
         try {
           return await this.pipe.send(method, params, sessionId, {
             ...(wait && { timeoutMs: wait }),
           });
         } catch (error) {
           if (error?.code !== "BROWSER_CDP_TIMEOUT") throw error;
-          throw await this.unanswered(targetId, error);
+          throw await this.unanswered(targetId, error, scope);
         }
       },
+      after: { send: (method, params = {}) => this.pipe.send(method, params, sessionId) },
     };
   }
+}
+
+// Whether the call of `scope` ended: its caller gone, or its deadline passed.
+const over = (scope) =>
+  !!scope && (scope.signal?.aborted === true || Date.now() >= (scope.until ?? Infinity));
+
+/**
+ * `tabs` (a PageTabs) for one call: its pages and health checks carry the call's
+ * `scope` (`{ signal, until }`).
+ */
+export function tabsWithin(tabs, scope) {
+  return new Proxy(tabs, {
+    get(target, name) {
+      if (name === "page") return (targetId) => target.page(targetId, scope);
+      if (name === "health")
+        return (targetId, timeoutMs) => target.health(targetId, timeoutMs, scope);
+      const value = Reflect.get(target, name);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
 }
 
 /** Whether `error` says that a tab hangs or crashed (the browser itself runs). */
@@ -245,7 +287,8 @@ async function callOn(page, objectId, fn, args, options) {
     if (exceptionDetails) throw refusal("BROWSER_CDP_FAILED");
     return result?.value;
   } finally {
-    page.send("Runtime.releaseObject", { objectId }).catch(() => {});
+    // Also when the call ended meanwhile: the object is given back either way.
+    (page.after ?? page).send("Runtime.releaseObject", { objectId }).catch(() => {});
   }
 }
 
