@@ -160,6 +160,18 @@ test(
       await run("type", { text: `Typed over ${name}` });
       assert.equal((await textOf(name)).trim(), `Typed over ${name}`, name);
     }
+    // The clipboard shortcuts are refused and nothing reaches the page: a visible
+    // browser shares its host's clipboard, which is the owner's.
+    await run("click", { element: field("Title") });
+    await run("key", { key: "a", modifiers: [primary] });
+    for (const modifier of ["Meta", "Control"])
+      for (const key of ["c", "x", "v", "V"])
+        await assert.rejects(
+          run("key", { key, modifiers: [modifier] }),
+          { code: "BROWSER_INPUT_INVALID" },
+          `${modifier}+${key}`,
+        );
+    assert.equal(await textOf("Title"), "Typed over Title");
     await run("click", { element: field("Title") });
     // Select all and Backspace empties a field.
     await run("key", { key: "a", modifiers: [primary] });

@@ -1,4 +1,8 @@
-import { editCommands, keyEvent } from "../assistants/browser-input.js";
+import {
+  clipboardShortcut,
+  editCommands,
+  keyEvent,
+} from "../assistants/browser-input.js";
 import { onElement, onNode, pause, refusal } from "./browser-page.js";
 import { MODIFIERS } from "./browser-tool-schemas.js";
 
@@ -17,11 +21,17 @@ import { MODIFIERS } from "./browser-tool-schemas.js";
  * a plain input by setting its value. A field that is still not empty is not typed
  * into, and the answer says so (`cleared: false`) instead of reporting success.
  *
- * `key` presses one key. The platform's editing shortcuts (select all, copy, cut,
- * paste, undo, redo: with Meta on macOS, Control elsewhere) are sent with the editing
- * command they stand for, without which Chromium on macOS does nothing for them
- * (`editCommands`, browser-input.js). Copy, cut and paste use the clipboard of the
- * browser's host.
+ * `key` presses one key. The platform's editing shortcuts (select all, undo, redo:
+ * with Meta on macOS, Control elsewhere) are sent with the editing command they stand
+ * for, without which Chromium on macOS does nothing for them (`editCommands`,
+ * browser-input.js).
+ *
+ * `key` never touches a clipboard. A visible browser shares the clipboard of its
+ * host, which is the owner's: a paste would put what the owner last copied (a
+ * password, perhaps) into a page, where the session reads it and the site receives
+ * it, and a copy or cut would replace it. The clipboard shortcuts are refused before
+ * anything reaches the page (`clipboardShortcut`), and no such editing command is
+ * ever sent.
  *
  * The functions below run in the page. They are AgentPier's own and take no
  * arguments; none answers what a field holds, only whether it is empty.
@@ -75,6 +85,8 @@ const SET_EMPTY = `function () {
   node.dispatchEvent(new Event("change", { bubbles: true }));
 }`;
 
+const NO_CLIPBOARD =
+  "Clipboard shortcuts (copy, cut, paste) are not available: they would use the owner's clipboard. To replace a field's text, use browser_type with clear.";
 const ENTER = { key: "Enter", code: "Enter", text: "", modifiers: 0 };
 const BACKSPACE = { key: "Backspace", code: "Backspace", text: "", modifiers: 0 };
 const DELETE = { key: "Delete", code: "Delete", text: "", modifiers: 0 };
@@ -143,12 +155,14 @@ export const editActions = Object.freeze({
   },
 
   async key(input, call) {
-    const page = await call.page(await call.tab());
     const key = input.key === "Space" ? " " : input.key;
     const modifiers = (input.modifiers ?? []).reduce(
       (sum, name) => sum | MODIFIERS[name],
       0,
     );
+    if (clipboardShortcut(key, modifiers, call.platform))
+      throw refusal("BROWSER_INPUT_INVALID", { detail: NO_CLIPBOARD });
+    const page = await call.page(await call.tab());
     const code =
       input.key === "Space"
         ? "Space"

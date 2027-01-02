@@ -114,7 +114,7 @@ export const browserTools = {
   ),
   browser_key: tool(
     "key",
-    `Press a key, optionally with modifiers held. The editing shortcuts on this browser's host are ${shortcut}+A (select all), ${shortcut}+C, ${shortcut}+X, ${shortcut}+V (copy, cut, paste, with the host's clipboard), ${shortcut}+Z (undo) and ${shortcut}+Shift+Z (redo).`,
+    `Press a key, optionally with modifiers held. The editing shortcuts on this browser's host are ${shortcut}+A (select all), ${shortcut}+Z (undo) and ${shortcut}+Shift+Z (redo). Copy, cut and paste shortcuts are refused: they would use the owner's clipboard. Replace a field's text with browser_type and clear.`,
   ),
   browser_scroll: tool(
     "scroll",

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CdpInput,
+  clipboardShortcut,
   editCommands,
   inputCalls,
   keyEvent,
@@ -135,11 +136,48 @@ test("editing shortcuts name their command on macOS, on the key's press only", (
   assert.equal(editCommands("a", 12, "darwin"), null);
   assert.equal(editCommands("a", 2, "linux"), null);
   assert.equal(editCommands("a", 4, "linux"), null);
+  // No clipboard command, and paste never: it would hand a page the host's clipboard.
+  for (const key of ["c", "x", "v", "C", "X", "V"])
+    for (const modifiers of [2, 4, 6, 10, 12])
+      for (const platform of ["darwin", "linux"])
+        assert.equal(editCommands(key, modifiers, platform), null, `${key} ${modifiers}`);
+  assert.equal(editCommands("v", 4, "darwin", { clipboard: true }), null);
   const command = { key: "a", code: "KeyA", text: "", modifiers: 4 };
   const commands = ["selectAll"];
   assert.deepEqual(keyEvent({ ...command, action: "down", commands }).commands, commands);
   assert.equal("commands" in keyEvent({ ...command, action: "up", commands }), false);
   assert.equal("commands" in keyEvent({ ...command, action: "down" }), false);
+});
+
+test("the shortcuts that use a clipboard are known on every platform", () => {
+  for (const platform of ["darwin", "linux", "win32"]) {
+    for (const key of ["c", "x", "v", "C", "X", "V"])
+      for (const modifiers of [2, 4, 6, 10, 12, 3, 5, 15])
+        assert.equal(
+          clipboardShortcut(key, modifiers, platform),
+          true,
+          `${key} ${modifiers}`,
+        );
+    for (const [key, modifiers] of [
+      ["c", 0],
+      ["v", 8],
+      ["x", 1],
+      ["a", 4],
+      ["z", 12],
+      ["Delete", 0],
+      ["Enter", 2],
+    ])
+      assert.equal(
+        clipboardShortcut(key, modifiers, platform),
+        false,
+        `${key} ${modifiers}`,
+      );
+  }
+  // Chromium's own bindings outside macOS: Shift+Delete cuts, Insert copies and pastes.
+  assert.equal(clipboardShortcut("Delete", 8, "linux"), true);
+  assert.equal(clipboardShortcut("Insert", 8, "linux"), true);
+  assert.equal(clipboardShortcut("Insert", 2, "win32"), true);
+  assert.equal(clipboardShortcut("Delete", 8, "darwin"), false);
 });
 
 test("commands become the CDP calls for the shown tab", () => {

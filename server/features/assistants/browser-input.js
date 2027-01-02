@@ -126,8 +126,9 @@ const virtualKeys = {
   Meta: 91,
 };
 // The editing commands the platform's shortcuts stand for on macOS, by key; with
-// Shift, Z is redo.
-const macEditing = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo" };
+// Shift, Z is redo. Those of `macClipboard` put text on the host's clipboard.
+const macEditing = { a: "selectAll", z: "undo" };
+const macClipboard = { c: "copy", x: "cut" };
 /**
  * The editing commands Chromium must be told with a key event for the shortcut `key`
  * with `modifiers` to do its work, or null. On macOS the system turns Command+A and
@@ -135,14 +136,39 @@ const macEditing = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo" 
  * without `commands` it selects, copies and undoes nothing. Elsewhere Chromium's own
  * key bindings act on the key (Control+A), and naming the command too would run it
  * twice.
+ *
+ * `clipboard`: copy and cut too, which write the clipboard of the browser's host: for
+ * the owner's own keys in the live view only, never for a session's (`clipboardShortcut`).
+ * Paste is never a command: it would hand a page what the host's clipboard holds. The
+ * live view brings the owner's clipboard text itself, as text.
  */
-export function editCommands(key, modifiers, platform = process.platform) {
+export function editCommands(
+  key,
+  modifiers,
+  platform = process.platform,
+  { clipboard = false } = {},
+) {
   if (platform !== "darwin" || typeof key !== "string") return null;
   const letter = key.toLowerCase();
   if (modifiers === 12 && letter === "z") return ["redo"];
-  return modifiers === 4 && Object.hasOwn(macEditing, letter)
-    ? [macEditing[letter]]
-    : null;
+  if (modifiers !== 4) return null;
+  if (Object.hasOwn(macEditing, letter)) return [macEditing[letter]];
+  return clipboard && Object.hasOwn(macClipboard, letter) ? [macClipboard[letter]] : null;
+}
+
+/**
+ * Whether `key` with `modifiers` is a shortcut that reads or writes the clipboard on
+ * some platform: copy, cut or paste with Control or Meta (whatever else is held, so
+ * paste as plain text too), and where Chromium's own key bindings act (`platform`
+ * other than macOS) Shift+Delete (cut) and Shift+Insert, Control+Insert.
+ */
+export function clipboardShortcut(key, modifiers, platform = process.platform) {
+  if (typeof key !== "string") return false;
+  if (modifiers & 6 && ["c", "x", "v"].includes(key.toLowerCase())) return true;
+  if (platform === "darwin") return false;
+  return (
+    (key === "Delete" && !!(modifiers & 8)) || (key === "Insert" && !!(modifiers & 10))
+  );
 }
 
 /**

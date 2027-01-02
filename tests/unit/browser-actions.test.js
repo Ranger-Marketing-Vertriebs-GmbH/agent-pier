@@ -1249,25 +1249,13 @@ test("key sends the editing command of the platform's shortcuts on macOS only", 
   const mac = fixture(t, { platform: "darwin" });
   for (const [key, modifiers] of [
     ["a", ["Meta"]],
-    ["c", ["Meta"]],
-    ["x", ["Meta"]],
-    ["v", ["Meta"]],
     ["z", ["Meta"]],
     ["z", ["Meta", "Shift"]],
     ["a", ["Control"]],
     ["a", []],
   ])
     await mac.run("key", { key, modifiers });
-  assert.deepEqual(keysOf(mac.pages), [
-    "a:selectAll",
-    "c:copy",
-    "x:cut",
-    "v:paste",
-    "z:undo",
-    "z:redo",
-    "a",
-    "a",
-  ]);
+  assert.deepEqual(keysOf(mac.pages), ["a:selectAll", "z:undo", "z:redo", "a", "a"]);
   // Elsewhere Chromium's own key bindings act on Control+A: no command is named.
   const linux = fixture(t, { platform: "linux" });
   await linux.run("key", { key: "a", modifiers: ["Control"] });
@@ -1275,6 +1263,61 @@ test("key sends the editing command of the platform's shortcuts on macOS only", 
   assert.deepEqual(keysOf(linux.pages), ["a", "a"]);
   const [down] = mine(linux.pages, "Input.dispatchKeyEvent");
   assert.deepEqual([down.params.type, down.params.modifiers], ["rawKeyDown", 2]);
+});
+
+test("key refuses the clipboard shortcuts on every platform and sends nothing", async (t) => {
+  // A visible browser shares its host's clipboard, which is the owner's.
+  const refused = [
+    ["c", ["Meta"]],
+    ["x", ["Meta"]],
+    ["v", ["Meta"]],
+    ["V", ["Meta"]],
+    ["C", ["Control"]],
+    ["x", ["Control"]],
+    ["v", ["Control"]],
+    ["v", ["Meta", "Shift"]],
+    ["V", ["Control", "Shift"]],
+    ["v", ["Control", "Alt"]],
+    ["c", ["Meta", "Control"]],
+  ];
+  for (const platform of ["darwin", "linux", "win32"]) {
+    const { pages, run } = fixture(t, { platform });
+    await run("tabs");
+    for (const [key, modifiers] of refused)
+      await assert.rejects(
+        run("key", { key, modifiers }),
+        (error) =>
+          error.code === "BROWSER_INPUT_INVALID" &&
+          /owner's clipboard/.test(error.detail) &&
+          /browser_type/.test(error.detail),
+        `${platform} ${modifiers.join("+")}+${key}`,
+      );
+    // Where Chromium's own bindings act, Shift+Delete cuts.
+    const cut = run("key", { key: "Delete", modifiers: ["Shift"] });
+    if (platform === "darwin") await cut;
+    else await assert.rejects(cut, { code: "BROWSER_INPUT_INVALID" });
+    // The keys themselves stay: c, x and v as characters, and with Alt or Shift alone.
+    for (const [key, modifiers] of [
+      ["c", []],
+      ["V", ["Shift"]],
+      ["x", ["Alt"]],
+      ["Delete", []],
+    ])
+      await run("key", { key, modifiers });
+    const sent = keysOf(pages);
+    assert.deepEqual(sent, [
+      ...(platform === "darwin" ? ["Delete"] : []),
+      "c",
+      "V",
+      "x",
+      "Delete",
+    ]);
+  }
+  // Insert has no key name: Shift+Insert and Control+Insert cannot be pressed at all.
+  const { run } = fixture(t);
+  await assert.rejects(run("key", { key: "Insert", modifiers: ["Shift"] }), {
+    code: "BROWSER_INPUT_INVALID",
+  });
 });
 
 test("type with clear but no element is BROWSER_INPUT_INVALID", async (t) => {

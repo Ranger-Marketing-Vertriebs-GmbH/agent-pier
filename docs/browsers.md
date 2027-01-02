@@ -176,7 +176,8 @@ short:
   checks that it is empty, so that it also replaces the text of a rich editor that
   keeps its own model; when a field cannot be emptied, the answer says so and nothing
   is typed. `browser_key` knows the editing shortcuts of the computer the browser runs
-  on (Command on macOS, Control on Linux: select all, copy, cut, paste, undo, redo).
+  on (Command on macOS, Control on Linux: select all, undo, redo), and refuses the
+  clipboard shortcuts (see Known limits).
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never
   appears in a snapshot.
@@ -337,10 +338,14 @@ pictures. Takeovers are not recorded.
   button inside a frame by its point (`x` and `y`, from a screenshot) with
   `browser_click` or `browser_upload`, which also answers a file dialog opened inside
   a frame of another site.
-- **Copy and paste use this computer's clipboard.** A visible browser shares the
-  clipboard of the computer AgentPier runs on, as any browser window does: a session
-  that pastes into a page (`browser_key` with the paste shortcut) hands the page what
-  you last copied, and a copy replaces it.
+- **A session cannot copy or paste.** A visible browser shares the clipboard of the
+  computer AgentPier runs on, as any browser window does, and that clipboard is yours.
+  `browser_key` therefore refuses the clipboard shortcuts (copy, cut and paste: `Meta`
+  or `Control` with `C`, `X` or `V`, and on Linux `Shift`+`Delete`) with
+  `BROWSER_INPUT_INVALID`, before anything reaches the page: a paste would hand a page
+  what you last copied, and a copy would replace it. A session replaces a field's text
+  with `browser_type` and `clear`. Select all, undo and redo work. In the live view
+  your own paste brings your clipboard's text, as before.
 - **Only file inputs take files, and no folders.** A folder input
   (`<input type="file" webkitdirectory>`) and the pickers a page opens from its script
   (`showOpenFilePicker`, `showDirectoryPicker`, `showSaveFilePicker`) cannot be given
