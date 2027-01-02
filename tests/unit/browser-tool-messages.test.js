@@ -26,6 +26,8 @@ const required = [
   "BROWSER_INPUT_INVALID",
   "BROWSER_CALL_TIMEOUT",
   "BROWSER_CDP_FAILED",
+  "BROWSER_TAB_UNRESPONSIVE",
+  "BROWSER_TAB_CRASHED",
 ];
 
 test("browserToolMessage has a sentence for every code", () => {
@@ -41,6 +43,13 @@ test("browserToolMessage has a sentence for every code", () => {
   assert.match(noDisplay, /Headless/);
   assert.doesNotMatch(noDisplay, /install/i);
   assert.match(browserToolMessage({ code: "BROWSER_HELD" }), /hand(s|ed)? .*back/);
+  // A tab that hangs or crashed: what it is, and the two ways on.
+  for (const code of ["BROWSER_TAB_UNRESPONSIVE", "BROWSER_TAB_CRASHED"]) {
+    const text = browserToolMessage({ code });
+    assert.match(text, /browser itself runs/);
+    assert.match(text, /browser_reload/);
+    assert.match(text, /browser_open with newTab/);
+  }
 });
 
 test("browserToolMessage adds the retry time, the detail, and names unknown codes", () => {

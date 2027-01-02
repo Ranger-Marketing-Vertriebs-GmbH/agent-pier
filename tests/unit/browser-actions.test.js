@@ -795,6 +795,103 @@ test("back, forward and reload use the tab's history", async (t) => {
   assert.equal(pages.state.navigations.length, 2);
 });
 
+// A tab whose page answers nothing (`hung`), and optionally a browser that does not
+// answer either (`dead`).
+function hungPage(state) {
+  return {
+    override(message) {
+      if (message.method === "Browser.getVersion") return state.dead ? NO_REPLY : {};
+      if (!state.hung || !message.sessionId?.endsWith(`-${state.hung}`)) return undefined;
+      // The browser process answers these itself.
+      if (["Page.getNavigationHistory", "Page.reload"].includes(message.method))
+        return undefined;
+      return NO_REPLY;
+    },
+  };
+}
+const shortWaits = (process) => {
+  process.callMs = 60;
+};
+const quickTabs = {
+  ...ACTION_LIMITS,
+  tab: { heavyMs: 200, browserMs: 60, aliveMs: 60, listedMs: 60, listed: 30 },
+};
+
+test("a tab that does not answer is told apart from a browser that does not", async (t) => {
+  const state = {};
+  const { run, processFor, browser } = fixture(t, {
+    pages: hungPage(state),
+    limits: quickTabs,
+  });
+  shortWaits(processFor(browser.id));
+  await run("snapshot");
+  state.hung = "T1";
+  await assert.rejects(run("click", { element: 5 }), {
+    code: "BROWSER_TAB_UNRESPONSIVE",
+    status: 504,
+  });
+  assert.deepEqual(
+    (await run("tabs")).tabs.map((tab) => [tab.tab, tab.state]),
+    [["T1", "unresponsive"]],
+  );
+  // Nothing answers: that is the browser, not the tab.
+  state.dead = true;
+  await assert.rejects(run("click", { element: 5 }), { code: "BROWSER_CDP_FAILED" });
+});
+
+test("reload replaces a tab that does not answer and says so", async (t) => {
+  const state = {};
+  const { pages, run, processFor, browser } = fixture(t, {
+    pages: hungPage(state),
+    limits: quickTabs,
+  });
+  shortWaits(processFor(browser.id));
+  await run("snapshot");
+  state.hung = "T1";
+  const answer = await run("reload");
+  assert.equal(answer.replaced, true);
+  assert.equal(answer.tab, "N1");
+  assert.match(answer.note, /did not answer.*new tab/);
+  assert.deepEqual(
+    pages.state.targets.map((target) => target.targetId),
+    ["N1"],
+  );
+  // The new tab opened the address the old one was at, by its history.
+  assert.deepEqual(
+    pages.state.navigations.map((n) => n.url),
+    ["https://example.com/b"],
+  );
+  assert.deepEqual(
+    (await run("tabs")).tabs.map((tab) => [tab.tab, tab.current, tab.state]),
+    [["N1", true, undefined]],
+  );
+  await assert.rejects(run("click", { element: 5 }), { code: "BROWSER_ELEMENT_STALE" });
+});
+
+test("a crashed tab answers BROWSER_TAB_CRASHED at once and reloads in place", async (t) => {
+  const { pages, fake, run } = fixture(t);
+  await run("snapshot");
+  const child = fake.launches[0].child;
+  child.event("Target.targetCrashed", { targetId: "T1", status: "crashed" });
+  await new Promise((resolve) => setImmediate(resolve));
+  const sent = child.received.length;
+  await assert.rejects(run("snapshot"), { code: "BROWSER_TAB_CRASHED", status: 502 });
+  // Nothing was sent to the tab's page.
+  assert.deepEqual(
+    child.received.slice(sent).filter((message) => message.sessionId),
+    [],
+  );
+  assert.equal((await run("tabs")).tabs[0].state, "crashed");
+  const answer = await run("reload");
+  assert.deepEqual([answer.tab, answer.replaced], ["T1", undefined]);
+  assert.deepEqual(
+    pages.state.navigations.map((n) => n.method),
+    ["Page.reload"],
+  );
+  assert.equal((await run("tabs")).tabs[0].state, undefined);
+  await run("snapshot");
+});
+
 test("select and scroll reach the element", async (t) => {
   const { pages, run } = fixture(t);
   await run("snapshot");

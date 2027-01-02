@@ -7,6 +7,14 @@
  *
  * The browser has one current tab: the one `open`, `tab_select` or the first page
  * made current, which the page actions work in.
+ *
+ * A tab may stop answering while the browser itself runs on. A call to a tab waits
+ * the pipe's few seconds for its answer, and `TAB_LIMITS.heavyMs` for the reads that
+ * take a busy page long (its accessibility tree, a screenshot, its text). A call that
+ * got no answer in that time asks the browser process something cheap: when that
+ * answers, the tab is the one that hangs (BROWSER_TAB_UNRESPONSIVE); a tab whose
+ * renderer Chromium reported as crashed answers BROWSER_TAB_CRASHED at once, before
+ * anything is sent to it.
  */
 export const refusalStatus = Object.freeze({
   BROWSER_SESSION_INELIGIBLE: 403,
@@ -17,7 +25,25 @@ export const refusalStatus = Object.freeze({
   BROWSER_FILE_NOT_FOUND: 404,
   BROWSER_CALL_TIMEOUT: 504,
   BROWSER_CDP_FAILED: 502,
+  BROWSER_TAB_UNRESPONSIVE: 504,
+  BROWSER_TAB_CRASHED: 502,
 });
+/**
+ * How long a tab gets for a heavy read, the browser for its cheap answer, a tab for
+ * its sign of life before `reload` replaces it and in `tabs`, and how many tabs
+ * `tabs` asks.
+ */
+export const TAB_LIMITS = Object.freeze({
+  heavyMs: 30000,
+  browserMs: 2000,
+  aliveMs: 5000,
+  listedMs: 1000,
+  listed: 30,
+});
+// The reads that take a busy page long.
+const heavy = new Set(["Accessibility.getFullAXTree", "Page.captureScreenshot"]);
+// What the browser process answers itself, also for a tab whose renderer is gone.
+const browserSide = new Set(["Page.reload", "Page.getNavigationHistory"]);
 /** A refusal with a stable code, its status, and only the extras given. */
 export const refusal = (code, extra = {}) =>
   Object.assign(new Error(code), { code, status: refusalStatus[code] ?? 409, ...extra });
@@ -45,10 +71,22 @@ class PageTabs {
     this.attached = new Map();
     this.targets = new Map();
     this.current = null;
+    // Tabs whose renderer crashed, until they are reloaded or closed.
+    this.crashed = new Set();
+    this.limits = TAB_LIMITS;
     const onEvent = (method, params, sessionId) => {
-      // Only the browser-level notices about the sessions attached here.
-      if (sessionId) return;
-      if (method === "Target.detachedFromTarget") {
+      if (sessionId) {
+        const targetId = this.targets.get(sessionId);
+        if (!targetId) return;
+        if (method === "Inspector.targetCrashed") this.crashed.add(targetId);
+        else if (method === "Inspector.targetReloadedAfterCrash")
+          this.crashed.delete(targetId);
+        return;
+      }
+      // The browser-level notices about tabs and the sessions attached here.
+      if (method === "Target.targetCrashed" && typeof params?.targetId === "string")
+        this.crashed.add(params.targetId);
+      else if (method === "Target.detachedFromTarget") {
         const targetId = this.targets.get(params?.sessionId);
         if (targetId) this.drop(targetId);
       } else if (method === "Target.targetDestroyed") this.drop(params?.targetId, true);
@@ -63,7 +101,44 @@ class PageTabs {
       (sessionId) => this.targets.delete(sessionId),
       () => {},
     );
+    if (gone) this.crashed.delete(targetId);
     if (gone && this.current === targetId) this.current = null;
+  }
+  // The refusal for a call to tab `targetId` that got no answer in its time: the tab
+  // hangs when the browser process itself still answers, else the browser does.
+  async unanswered(targetId, error) {
+    if (this.crashed.has(targetId)) return refusal("BROWSER_TAB_CRASHED");
+    try {
+      await this.pipe.send("Browser.getVersion", {}, undefined, {
+        timeoutMs: this.limits.browserMs,
+      });
+    } catch (failed) {
+      return failed?.code === "BROWSER_CLOSED" ? failed : error;
+    }
+    return refusal(
+      this.crashed.has(targetId) ? "BROWSER_TAB_CRASHED" : "BROWSER_TAB_UNRESPONSIVE",
+    );
+  }
+  /**
+   * How tab `targetId` is: "crashed", "unresponsive" (no sign of life within
+   * `timeoutMs`) or "ok". A tab that cannot be attached (it is gone) counts as ok.
+   */
+  async health(targetId, timeoutMs = this.limits.aliveMs) {
+    if (this.crashed.has(targetId)) return "crashed";
+    try {
+      const page = await this.page(targetId);
+      await page.send("Runtime.evaluate", { expression: "1" }, { timeoutMs });
+      return "ok";
+    } catch (error) {
+      if (error?.code === "BROWSER_TAB_CRASHED") return "crashed";
+      if (error?.code === "BROWSER_TAB_UNRESPONSIVE") return "unresponsive";
+      if (error?.code === "BROWSER_CLOSED") throw error;
+      return "ok";
+    }
+  }
+  /** Tab `targetId` was reloaded after a crash: it answers again. */
+  revived(targetId) {
+    this.crashed.delete(targetId);
   }
   /** The browser's page tabs, `[{ targetId, title, url }]`, in Chromium's order. */
   async tabs() {
@@ -115,10 +190,28 @@ class PageTabs {
     return {
       targetId,
       sessionId,
-      send: (method, params = {}) => this.pipe.send(method, params, sessionId),
+      // `heavy`: a read that takes a busy page long; `timeoutMs`: its own wait.
+      send: async (method, params = {}, { heavy: slow, timeoutMs } = {}) => {
+        if (this.crashed.has(targetId) && !browserSide.has(method))
+          throw refusal("BROWSER_TAB_CRASHED");
+        const wait =
+          timeoutMs ?? (slow || heavy.has(method) ? this.limits.heavyMs : undefined);
+        try {
+          return await this.pipe.send(method, params, sessionId, {
+            ...(wait && { timeoutMs: wait }),
+          });
+        } catch (error) {
+          if (error?.code !== "BROWSER_CDP_TIMEOUT") throw error;
+          throw await this.unanswered(targetId, error);
+        }
+      },
     };
   }
 }
+
+/** Whether `error` says that a tab hangs or crashed (the browser itself runs). */
+export const tabDown = (error) =>
+  error?.code === "BROWSER_TAB_UNRESPONSIVE" || error?.code === "BROWSER_TAB_CRASHED";
 
 /** Whether `error` is Chromium saying that a DOM node it was named no longer exists. */
 export const nodeGone = (error) =>
@@ -137,14 +230,18 @@ export async function onNode(page, method, params) {
 }
 
 // Calls `fn` (its source, AgentPier's own) on the object `objectId` with `args`.
-async function callOn(page, objectId, fn, args) {
+async function callOn(page, objectId, fn, args, options) {
   try {
-    const { result, exceptionDetails } = await page.send("Runtime.callFunctionOn", {
-      objectId,
-      functionDeclaration: fn,
-      arguments: args.map((value) => ({ value })),
-      returnByValue: true,
-    });
+    const { result, exceptionDetails } = await page.send(
+      "Runtime.callFunctionOn",
+      {
+        objectId,
+        functionDeclaration: fn,
+        arguments: args.map((value) => ({ value })),
+        returnByValue: true,
+      },
+      options,
+    );
     if (exceptionDetails) throw refusal("BROWSER_CDP_FAILED");
     return result?.value;
   } finally {
@@ -152,18 +249,25 @@ async function callOn(page, objectId, fn, args) {
   }
 }
 
-/** Runs `fn` (its source) on node `backendNodeId` with `args`; resolves its value. */
-export async function onElement(page, backendNodeId, fn, args = []) {
+/**
+ * Runs `fn` (its source) on node `backendNodeId` with `args`; resolves its value.
+ * `options`: `{ heavy }` for a read that takes a busy page long.
+ */
+export async function onElement(page, backendNodeId, fn, args = [], options) {
   const { object } = await onNode(page, "DOM.resolveNode", { backendNodeId });
   if (!object?.objectId) throw refusal("BROWSER_ELEMENT_STALE");
-  return callOn(page, object.objectId, fn, args);
+  return callOn(page, object.objectId, fn, args, options);
 }
 
 /** Runs `fn` (its source) on the page's document with `args`; resolves its value. */
-export async function onDocument(page, fn, args = []) {
-  const { result } = await page.send("Runtime.evaluate", { expression: "document" });
+export async function onDocument(page, fn, args = [], options) {
+  const { result } = await page.send(
+    "Runtime.evaluate",
+    { expression: "document" },
+    options,
+  );
   if (!result?.objectId) throw refusal("BROWSER_CDP_FAILED");
-  return callOn(page, result.objectId, fn, args);
+  return callOn(page, result.objectId, fn, args, options);
 }
 
 /**
@@ -249,7 +353,7 @@ export async function poll(page, expression, { timeoutMs, signal, everyMs = 200 
     const answer = await page
       .send("Runtime.evaluate", { expression, returnByValue: true })
       .catch((error) => {
-        if (error?.code === "BROWSER_CLOSED") throw error;
+        if (tabDown(error) || error?.code === "BROWSER_CLOSED") throw error;
         return null;
       });
     if (answer?.result?.value === true) return true;

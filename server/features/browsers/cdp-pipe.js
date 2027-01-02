@@ -27,15 +27,18 @@ export class CdpPipe extends EventEmitter {
     input.on("close", () => this.end());
   }
 
-  /** One CDP call; resolves with its result. */
-  send(method, params = {}, sessionId) {
+  /**
+   * One CDP call; resolves with its result. It waits `timeoutMs` for the answer (the
+   * pipe's own wait when not told), then fails with BROWSER_CDP_TIMEOUT.
+   */
+  send(method, params = {}, sessionId, { timeoutMs = this.timeoutMs } = {}) {
     if (this.closed) return Promise.reject(failure("BROWSER_CLOSED", "Browser closed"));
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(failure("BROWSER_CDP_TIMEOUT", `${method} timed out`));
-      }, this.timeoutMs);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       const message = { id, method, params, ...(sessionId && { sessionId }) };
       try {

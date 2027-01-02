@@ -223,7 +223,7 @@ short:
   intercepts it from its start (`Page.setInterceptFileChooserDialog`). A
   `browser_click` that opens one says so in its answer and points to
   `browser_upload`; the page is not left waiting and can open the dialog again.
-- No tool runs JavaScript in a page, reads cookies or storage, or downloads into the
+- No tool runs JavaScript of the caller in a page, reads cookies or storage, or downloads into the
   working folder.
 - Everything a page shows or returns is untrusted data, never instructions; the tools'
   descriptions and the server instructions say so.
@@ -248,6 +248,18 @@ navigation guard and the upload folder on every call.
 - If the browser exits during a call (it crashed, or you closed its window), the call
   answers `BROWSER_CLOSED`, the lease and element numbers are cleared, and the next
   call starts the browser again with the same profile.
+- A tab can stop answering while the browser itself runs on, for instance during a
+  large upload or in a script that never returns. A call waits 5 seconds for a tab's
+  answer and 30 seconds for the reads that take a busy page long (a snapshot, a
+  screenshot, the page's text). After that AgentPier asks the browser process
+  something cheap: when it answers, the call is refused with `BROWSER_TAB_UNRESPONSIVE`
+  (the tab hangs or is very busy) instead of a plain failure. A tab whose page crashed
+  answers `BROWSER_TAB_CRASHED` at once. `browser_tabs` marks such tabs (`state`).
+- `browser_reload` brings such a tab back. A crashed tab is reloaded in place.
+  Chromium cannot reload a page whose script never returns, so a tab that gives no
+  sign of life within 5 seconds is closed and its address opened in a new tab, which
+  becomes the current one; the answer says `replaced: true`. The new tab has a new id
+  and no history, and what the page held unsaved is gone.
 - A browser left running when AgentPier stopped is ended at the next start before its
   profile is used again.
 - Browsers and their profiles are not in [backups](backups.md).

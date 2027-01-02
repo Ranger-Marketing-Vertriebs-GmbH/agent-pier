@@ -104,6 +104,10 @@ export const browsersCopy = {
     BROWSER_HELD: "You control this browser at the moment.",
     BROWSER_BUSY: "A session is using this browser right now.",
     BROWSER_CLOSED: "The browser closed meanwhile.",
+    BROWSER_TAB_UNRESPONSIVE:
+      "A tab of this browser is not answering. Reload the tab or open another one.",
+    BROWSER_TAB_CRASHED:
+      "A tab of this browser crashed. Reload the tab or open another one.",
     BROWSER_PENDING:
       "A change of this browser is still running. Wait for it, then try again.",
   },

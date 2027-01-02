@@ -77,9 +77,9 @@ export function cutToBytes(text, bytes) {
 export async function onTarget(input, call, fn, args) {
   if (input.element !== undefined) {
     const { page, backendNodeId } = await call.element(input.element);
-    return onElement(page, backendNodeId, fn, args);
+    return onElement(page, backendNodeId, fn, args, { heavy: true });
   }
-  return onDocument(await call.page(await call.tab()), fn, args);
+  return onDocument(await call.page(await call.tab()), fn, args, { heavy: true });
 }
 
 export const textActions = Object.freeze({

@@ -4,6 +4,7 @@ import { FILE_DIALOG_LIMITS, pageActions } from "./browser-page-actions.js";
 import {
   dragTurn,
   fileDialogs,
+  TAB_LIMITS,
   interceptDrags,
   lastQuietClick,
   pagesOf,
@@ -63,6 +64,7 @@ export const ACTION_LIMITS = Object.freeze({
   screenshot: SCREENSHOT_LIMITS,
   text: TEXT_LIMITS,
   scroll: SCROLL_LIMITS,
+  tab: TAB_LIMITS,
   fileDialog: FILE_DIALOG_LIMITS,
   snapshots: 200,
 });
@@ -243,6 +245,7 @@ export class BrowserActions {
     process.touch();
     this.store.touch(browser.id);
     if (signal.aborted) throw refusal("BROWSER_CALL_CANCELLED");
+    pagesOf(pipe).limits = this.limits.tab ?? TAB_LIMITS;
     const tabs = guarded(pagesOf(pipe), signal);
     const call = {
       browser,

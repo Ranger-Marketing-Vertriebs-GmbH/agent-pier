@@ -40,6 +40,10 @@ const messages = Object.freeze({
   BROWSER_CALL_TIMEOUT:
     "The call took too long and was ended. The page may still be loading: take a snapshot to see where it is.",
   BROWSER_CALL_CANCELLED: "The call was cancelled.",
+  BROWSER_TAB_UNRESPONSIVE:
+    "The tab did not answer in time while the browser itself runs: its page hangs or is very busy (a long script, a large upload). What was sent may still take effect when the page answers again. Wait and try again; if it stays so, browser_reload reloads the tab (a tab that answers nothing is replaced by a new one at the same address), or browser_open with newTab opens another.",
+  BROWSER_TAB_CRASHED:
+    "The tab's page crashed (the browser itself runs): nothing can be read or done in it. Call browser_reload to load it again, or browser_open with newTab for another tab. Take a new snapshot afterwards.",
   BROWSER_CDP_FAILED:
     "The browser refused this or did not answer. Take a new snapshot and try again.",
 });
