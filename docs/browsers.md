@@ -145,6 +145,12 @@ view taking control. No push notification is sent for a request, as for
 Android devices. Requests are kept in memory and end when you hand the browser back,
 with **Dismiss requests**, or with a restart of AgentPier.
 
+Keyboard shortcuts in the live view follow your own computer: Control+A, Z, C and X
+from Windows or Linux act in a browser that runs on a Mac, where the shortcut key is
+Command, and Command from a Mac acts in a browser on Linux. Your browser tells which
+of the two keys is your computer's shortcut key; only that key is translated, so
+Control on a Mac stays Control.
+
 Uploading a file in the live view is not possible: the browser shows no file dialogs
 (see [What a session can do](#what-a-session-can-do)), so a button that opens one does
 nothing visible while you hold the browser. A native dialog would open on the parked
@@ -176,8 +182,9 @@ short:
   checks that it is empty, so that it also replaces the text of a rich editor that
   keeps its own model; when a field cannot be emptied, the answer says so and nothing
   is typed. `typed` counts what the named field took: when it does not have the focus,
-  takes no text, or the page moved the focus while typing, the answer says that. `browser_key` knows the editing shortcuts of the computer the browser runs
-  on (Command on macOS, Control on Linux: select all, undo, redo), and refuses the
+  takes no text, or the page moved the focus while typing, the answer says that.
+  `browser_key` knows the editing shortcuts of the computer the browser runs on
+  (Command on macOS, Control on Linux: select all, undo, redo), and refuses the
   clipboard shortcuts (see Known limits).
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never

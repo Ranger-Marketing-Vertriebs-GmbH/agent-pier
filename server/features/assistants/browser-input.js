@@ -75,6 +75,9 @@ export function validateInput(command) {
       code: command.code ?? "",
       text: command.text ?? "",
       modifiers,
+      // The owner held the shortcut modifier of their own computer, and only that.
+      ...(command.primary === true &&
+        [2, 4].includes(modifiers & 6) && { primary: true }),
     };
   }
   if (command.type === "text" || command.type === "paste") {
@@ -208,10 +211,14 @@ export function keyEvent({ action, key, code, text, modifiers, commands }) {
 export function inputCalls(command, metrics, platform = process.platform) {
   if (command.type === "text") return [["Input.insertText", { text: command.text }]];
   if (command.type === "key") {
-    const commands = editCommands(command.key, command.modifiers, platform, {
-      clipboard: true,
-    });
-    return [["Input.dispatchKeyEvent", keyEvent({ ...command, commands })]];
+    // The shortcut modifier of the owner's computer (Control, or Command on a Mac)
+    // becomes the one of the browser's host: Control+A from Windows selects all in a
+    // browser on a Mac, where the shortcut is Command+A.
+    const modifiers = command.primary
+      ? (command.modifiers & ~6) | (platform === "darwin" ? 4 : 2)
+      : command.modifiers;
+    const commands = editCommands(command.key, modifiers, platform, { clipboard: true });
+    return [["Input.dispatchKeyEvent", keyEvent({ ...command, modifiers, commands })]];
   }
   const point = toViewport(command, metrics);
   if (!point) return [];

@@ -275,3 +275,51 @@ test("the CDP channel connects only to its own loopback browser endpoint", async
   });
   await assert.rejects(channel.connect(), { message: "closed" });
 });
+
+test("the shortcut key of the owner's computer becomes the one of the browser's", () => {
+  // `primary`: the owner held the shortcut modifier of their own computer (Control on
+  // Windows and Linux, Command on a Mac), as their browser says.
+  const sent = (
+    modifiers,
+    platform,
+    { key = "a", primary = true, action = "down" } = {},
+  ) =>
+    inputCalls(
+      validateInput({ type: "key", action, key, code: "KeyA", modifiers, primary }),
+      metrics,
+      platform,
+    )[0][1];
+  // Control+A from Windows or Linux, in a browser on a Mac: Command+A, with its command.
+  assert.deepEqual(
+    [sent(2, "darwin").modifiers, sent(2, "darwin").commands],
+    [4, ["selectAll"]],
+  );
+  assert.deepEqual([sent(2, "darwin", { action: "up" }).modifiers], [4]);
+  assert.deepEqual(sent(10, "darwin", { key: "Z" }).commands, ["redo"]);
+  assert.equal(sent(10, "darwin", { key: "Z" }).modifiers, 12);
+  assert.deepEqual(sent(2, "darwin", { key: "c" }).commands, ["copy"]);
+  assert.deepEqual(sent(2, "darwin", { key: "x" }).commands, ["cut"]);
+  // Alt stays held.
+  assert.equal(sent(3, "darwin").modifiers, 5);
+  // Command+A from a Mac, in a browser on Linux: Control+A.
+  assert.deepEqual(
+    [sent(4, "linux").modifiers, sent(4, "linux").commands],
+    [2, undefined],
+  );
+  // The same computer on both sides: as it was.
+  assert.deepEqual(
+    [sent(4, "darwin").modifiers, sent(4, "darwin").commands],
+    [4, ["selectAll"]],
+  );
+  assert.equal(sent(2, "linux").modifiers, 2);
+  // Not the owner's shortcut modifier (Control on a Mac): the key as it was pressed.
+  const plain = sent(2, "darwin", { primary: false });
+  assert.deepEqual([plain.modifiers, plain.commands], [2, undefined]);
+  // Only a boolean, only with Control or Meta, and never both at once.
+  const kept = (command) => validateInput({ type: "key", action: "down", ...command });
+  assert.equal(kept({ key: "a", modifiers: 2, primary: true }).primary, true);
+  assert.equal("primary" in kept({ key: "a", modifiers: 2 }), false);
+  assert.equal("primary" in kept({ key: "a", modifiers: 2, primary: "yes" }), false);
+  assert.equal("primary" in kept({ key: "a", modifiers: 8, primary: true }), false);
+  assert.equal("primary" in kept({ key: "a", modifiers: 6, primary: true }), false);
+});

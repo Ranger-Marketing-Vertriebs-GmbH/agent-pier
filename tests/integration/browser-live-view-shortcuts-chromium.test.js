@@ -72,6 +72,32 @@ test(
     // A paste arrives as the owner's text, whatever the host's clipboard holds.
     await owner({ type: "paste", text: "Pasted" });
     assert.equal(await textOf(title), "Pasted");
+    // From a computer with the other shortcut modifier (Control on Windows and Linux,
+    // Command on a Mac), marked as the owner's shortcut: it acts all the same.
+    const foreign = mac ? 2 : 4;
+    const pressForeign = async (key, code, more = 0) => {
+      for (const action of ["down", "up"])
+        await owner({
+          type: "key",
+          action,
+          key,
+          code,
+          modifiers: foreign | more,
+          primary: true,
+        });
+    };
+    await pressForeign("a", "KeyA");
+    await owner({ type: "text", text: "From afar" });
+    assert.equal(await textOf(title), "From afar");
+    await pressForeign("z", "KeyZ");
+    assert.equal(await textOf(title), "Pasted");
+    await pressForeign("z", "KeyZ", 8);
+    assert.equal(await textOf(title), "From afar");
+    // Unmarked, the other modifier is the key it is: nothing is selected, and the
+    // text that follows is added.
+    await press("a", "KeyA", foreign);
+    await owner({ type: "text", text: "!" });
+    assert.match(await textOf(title), /^!?From afar!?$|^From! afar$/);
     // Cut takes the selection away. Only where a headless browser is known to keep a
     // clipboard of its own, so that the test never writes to a real one.
     if (mac) {
