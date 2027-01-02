@@ -55,6 +55,7 @@ const describe = {
   option: "The option's value or its visible label.",
   paths: "Host paths, absolute or relative to the session's working folder, inside it.",
   text: "Text to type, or for browser_wait the text to wait for.",
+  gone: "Wait until the text is no longer shown (needs text).",
   timeoutMs: "Longest wait in ms (default 5000).",
   reason: "Why the owner should take the browser over, in a few words.",
 };
@@ -89,7 +90,7 @@ export const browserTools = {
   browser_tab_close: tool("tab_close", "Close a tab."),
   browser_snapshot: tool(
     "snapshot",
-    `List what the current tab shows as numbered elements (role, name, value, state), from its accessibility tree: at most 150 per call, with a note when cut that names the offset of the next part. offset skips that many elements (numbers stay absolute: with offset 150 the first is 151); element lists only that element and what it contains, numbered from 1, with the element itself as 1. Every snapshot, a part too, replaces the numbers of the one before. Use an element's number with browser_click, browser_drag, browser_type, browser_select or browser_upload. Take a new snapshot after the page changed: numbers of an earlier one are refused. ${untrusted}`,
+    `List what the current tab shows as numbered elements (role, name, value, state), from its accessibility tree: at most 150 per call, with a note when cut that names the offset of the next part. offset skips that many elements (numbers stay absolute: with offset 150 the first is 151); element lists only that element and what it contains, numbered from 1, with the element itself as 1. Every snapshot, a part too, replaces the numbers of the one before: take a new one after the page changed. The other browser tools take an element's number. ${untrusted}`,
   ),
   browser_text: tool(
     "text",
@@ -129,7 +130,7 @@ export const browserTools = {
   ),
   browser_wait: tool(
     "wait",
-    `Wait until text appears on the page, or without text until it has settled, at most timeoutMs. ${untrusted}`,
+    `Wait, at most timeoutMs, and answer what was seen. Without text: until the page has settled (document loaded, no request for 500 ms); answers settled, loaded, quietMs, pendingRequests (streams and requests older than 10 s do not count: ignoredRequests). With text: until the page shows it (whitespace and case aside), or with gone until it no longer does; answers found, inViewport, a snippet, and covered when something lies over it. Text the page holds without showing it (screen readers only, transparent, off the page) is not found: hidden. element looks inside one element. After browser_upload the answer has uploads too. ${untrusted}`,
   ),
   browser_back: tool("back", "Go back one page in the current tab's history."),
   browser_forward: tool("forward", "Go forward one page in the current tab's history."),

@@ -238,7 +238,7 @@ test(
     ]) {
       await run("open", { url: `${base}${page}` });
       assert.equal(
-        (await run("wait", { timeoutMs: 5000 })).found,
+        (await run("wait", { timeoutMs: 5000 })).loaded,
         true,
         `${label} loaded`,
       );

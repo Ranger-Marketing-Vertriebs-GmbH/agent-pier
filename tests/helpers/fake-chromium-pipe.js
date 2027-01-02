@@ -234,6 +234,25 @@ export function fakePages({
           state.scroll[1] = params.arguments[0].value === "top" ? 0 : state.scroll[3];
           return { result: { type: "undefined" } };
         }
+        // Where the page shows a text (`wait`): `state.text` is what it shows, and
+        // `state.unseen` what it holds without showing it.
+        if (
+          params.objectId === "document" &&
+          typeof params.arguments?.[0]?.value === "string"
+        ) {
+          const flat = (value) => String(value).replace(/\s+/g, " ").trim().toLowerCase();
+          const wanted = flat(params.arguments[0].value);
+          const found = flat(state.text).includes(wanted);
+          const hidden = !found && flat(state.unseen ?? "").includes(wanted);
+          return {
+            result: {
+              type: "object",
+              value: found
+                ? { found, inViewport: true, snippet: state.text }
+                : { found, ...(hidden && { hidden }) },
+            },
+          };
+        }
         return { result: { type: "object", value: { ok: true } } };
       }
       case "Runtime.releaseObject":
@@ -245,13 +264,7 @@ export function fakePages({
           return { result: { type: "object", objectId: "document" } };
         if (expression.includes("readyState"))
           return { result: { type: "boolean", value: state.loaded !== false } };
-        const wanted = /includes\((".*")\)/.exec(expression)?.[1];
-        return {
-          result: {
-            type: "boolean",
-            value: wanted ? state.text.includes(JSON.parse(wanted)) : false,
-          },
-        };
+        return { result: { type: "boolean", value: false } };
       }
       case "Page.getLayoutMetrics": {
         const viewport = { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 800 };

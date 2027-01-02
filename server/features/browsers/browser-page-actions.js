@@ -3,7 +3,7 @@ import path from "node:path";
 import { locate } from "../devices/host-area.js";
 import { describedNode, hitAt } from "./browser-hit.js";
 import { SNAPSHOT_LIMITS, snapshotOf } from "./browser-snapshot.js";
-import { SCREENSHOT_LIMITS, WAIT_LIMITS } from "./browser-tool-schemas.js";
+import { SCREENSHOT_LIMITS } from "./browser-tool-schemas.js";
 import {
   centreOf,
   nodeGone,
@@ -11,15 +11,14 @@ import {
   onNode,
   pause,
   pointIn,
-  poll,
   refusal,
   viewportOf,
 } from "./browser-page.js";
 
 /*
  * The actions on the page of a session browser's current tab: snapshot, screenshot,
- * click, select, upload and wait (type and key: browser-edit.js; scroll:
- * browser-scroll.js; text: browser-text.js). Each is `(input, call)` with the
+ * click, select and upload (type and key: browser-edit.js; scroll:
+ * browser-scroll.js; text: browser-text.js; wait: browser-wait.js). Each is `(input, call)` with the
  * input checked against its schema (browser-tool-schemas.js) and `call` from
  * BrowserActions#run: `page()` (the current tab's session), `element(n)` (the tab and
  * node of number `n` of the caller's last snapshot), `remember(tab, targets)`,
@@ -42,7 +41,8 @@ import {
  * (`webkitdirectory`) takes no files from here and is refused too.
  *
  * `upload` answers once the files are with the page. What the page then sends is
- * counted (browser-requests.js): `uploads` in the answers of `upload` and `wait`.
+ * counted (browser-requests.js): `uploads` in the answers of `upload` and `wait`
+ * (browser-wait.js).
  */
 /** How long `upload` and `click` wait for a file dialog, and when one is ambiguous. */
 export const FILE_DIALOG_LIMITS = Object.freeze({
@@ -395,16 +395,5 @@ export const pageActions = Object.freeze({
       });
     await setFiles(send, dialog.backendNodeId, paths, call, page.targetId);
     return handedOver(answer, call, page.targetId);
-  },
-
-  async wait(input, call) {
-    const page = await call.page(await call.tab());
-    const timeoutMs = input.timeoutMs ?? WAIT_LIMITS.defaultMs;
-    const expression = input.text
-      ? `document.body ? document.body.innerText.includes(${JSON.stringify(input.text)}) : false`
-      : 'document.readyState === "complete"';
-    const found = await poll(page, expression, { timeoutMs, signal: call.signal });
-    const uploads = call.requests?.uploads(page.targetId);
-    return { found, ...(uploads && { uploads }) };
   },
 });

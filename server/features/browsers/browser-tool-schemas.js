@@ -108,6 +108,8 @@ export const browserFields = Object.freeze({
   waitText: z.string().min(1).max(200),
   // A text to look for in a page's text.
   contains: z.string().min(1).max(200),
+  // Wait until the text is no longer shown.
+  gone: z.boolean(),
   timeoutMs: z.number().int().min(100).max(WAIT_LIMITS.maxMs),
   // Why the owner should take the browser over, in a few words.
   reason: z.string().min(1).max(300),
@@ -151,7 +153,7 @@ const takes = {
     ["browser", "paths"],
     ["element", "x", "y"],
   ],
-  wait: [["browser"], ["text:waitText", "timeoutMs"]],
+  wait: [["browser"], ["text:waitText", "element", "gone", "timeoutMs"]],
   back: [["browser"], []],
   forward: [["browser"], []],
   reload: [["browser"], []],

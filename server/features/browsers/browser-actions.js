@@ -16,6 +16,7 @@ import { SCROLL_LIMITS, scrollActions } from "./browser-scroll.js";
 import { SNAPSHOT_LIMITS } from "./browser-snapshot.js";
 import { tabActions } from "./browser-tab-actions.js";
 import { TEXT_LIMITS, textActions } from "./browser-text.js";
+import { WAIT_RULES, waitActions } from "./browser-wait.js";
 import { BROWSER_CODES } from "./browser-tool-messages.js";
 import {
   BROWSER_ACTIONS,
@@ -67,6 +68,7 @@ export const ACTION_LIMITS = Object.freeze({
   scroll: SCROLL_LIMITS,
   tab: TAB_LIMITS,
   clear: CLEAR_LIMITS,
+  wait: WAIT_RULES,
   fileDialog: FILE_DIALOG_LIMITS,
   snapshots: 200,
 });
@@ -75,6 +77,7 @@ const handlers = Object.freeze({
   ...editActions,
   ...textActions,
   ...scrollActions,
+  ...waitActions,
   ...dragActions,
   ...tabActions,
 });

@@ -776,12 +776,78 @@ test("screenshot answers a JPEG of the viewport", async (t) => {
   assert.deepEqual([shot.width, shot.height], [1000, 800]);
 });
 
-test("wait finds text or answers that it did not appear", async (t) => {
+test("wait finds text the page shows, or answers that it did not appear", async (t) => {
   const { pages, run } = fixture(t, { pages: { text: "Order placed" } });
-  assert.equal((await run("wait", { text: "Order placed" })).found, true);
-  assert.equal((await run("wait", { text: "Nope", timeoutMs: 300 })).found, false);
-  assert.equal((await run("wait", {})).found, true);
-  assert.ok(pages);
+  assert.deepEqual(await run("wait", { text: "order  PLACED" }), {
+    found: true,
+    inViewport: true,
+    snippet: "Order placed",
+  });
+  assert.deepEqual(await run("wait", { text: "Nope", timeoutMs: 300 }), { found: false });
+  // Text the page holds without showing it is not found.
+  pages.state.unseen = "Saved for screen readers";
+  assert.deepEqual(await run("wait", { text: "saved", timeoutMs: 300 }), {
+    found: false,
+    hidden: true,
+  });
+  // Until a text is gone.
+  setTimeout(() => (pages.state.text = ""), 150);
+  assert.deepEqual(await run("wait", { text: "Order placed", gone: true }), {
+    gone: true,
+    found: false,
+  });
+  pages.state.text = "Order placed";
+  const still = await run("wait", { text: "Order placed", gone: true, timeoutMs: 300 });
+  assert.deepEqual([still.gone, still.found], [false, true]);
+  for (const input of [{ gone: true }, { element: 1 }, { text: " " }])
+    await assert.rejects(run("wait", input), { code: "BROWSER_INPUT_INVALID" });
+});
+
+test("wait without text answers whether the page has loaded and its requests rest", async (t) => {
+  const rules = { quietMs: 80, dwellMs: 20, longMs: 400, everyMs: 10 };
+  const { pages, fake, run } = fixture(t, {
+    pages: dialogPage({}),
+    limits: { ...ACTION_LIMITS, wait: { ...ACTION_LIMITS.wait, ...rules } },
+  });
+  await run("snapshot");
+  const child = fake.launches[0].child;
+  const event = async (method, params) => {
+    child.event(method, params, "G1");
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const settled = await run("wait", {});
+  assert.equal("found" in settled, false);
+  assert.deepEqual(
+    [settled.settled, settled.loaded, settled.pendingRequests, settled.quietMs >= 80],
+    [true, true, 0, true],
+  );
+  // A request of the tab is running: not settled, and the answer says why.
+  const request = { requestId: "r1", type: "XHR", request: {} };
+  await event("Network.requestWillBeSent", request);
+  assert.deepEqual(await run("wait", { timeoutMs: 100 }), {
+    settled: false,
+    loaded: true,
+    quietMs: 0,
+    pendingRequests: 1,
+  });
+  // It ends during the wait: settled once it has been quiet for long enough.
+  setTimeout(() => event("Network.loadingFinished", { requestId: "r1" }), 60);
+  const after = await run("wait", { timeoutMs: 2000 });
+  assert.deepEqual([after.settled, after.pendingRequests], [true, 0]);
+  // A document that has not loaded is not settled, however quiet.
+  pages.state.loaded = false;
+  assert.deepEqual(Object.entries(await run("wait", { timeoutMs: 150 })).slice(0, 2), [
+    ["settled", false],
+    ["loaded", false],
+  ]);
+  pages.state.loaded = true;
+  // A request that runs on and on stops counting, and shows as ignored.
+  await event("Network.requestWillBeSent", { ...request, requestId: "r2" });
+  const patient = await run("wait", { timeoutMs: 3000 });
+  assert.deepEqual(
+    [patient.settled, patient.pendingRequests, patient.ignoredRequests],
+    [true, 0, 1],
+  );
 });
 
 test("back, forward and reload use the tab's history", async (t) => {

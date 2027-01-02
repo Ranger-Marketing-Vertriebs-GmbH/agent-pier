@@ -220,6 +220,16 @@ short:
   and height. On a page zoomed in by a pinch that is a part of the viewport only, and
   a screenshot undoes such a zoom before it is taken, so that the picture and the page
   agree afterwards.
+- `browser_wait` answers what it saw instead of a bare yes. Without a text it waits
+  until the page has settled: its document has loaded and none of the tab's requests
+  has started or ended for half a second. A page counts as loaded long before it has
+  fetched what it shows, so the answer names both (`loaded`, `pendingRequests`) and
+  says `settled: false` while a loading skeleton is still up. Event streams, and
+  requests that have run for more than 10 seconds (long polling), do not count; they
+  show as `ignoredRequests`. With a text it finds only text the page really shows, and
+  says whether that is in the viewport and whether something covers it; text a page
+  holds for screen readers only, transparent or off the page is not found (`hidden`).
+  `gone` waits until a text is no longer shown.
 - `browser_upload` answers once the files are with the page. Whether the site then
   stored them is the page's own doing: it sends them in requests of its own. AgentPier
   counts the requests with a body that the tab starts from that moment on (its page
