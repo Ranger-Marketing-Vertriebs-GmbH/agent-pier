@@ -109,11 +109,10 @@ test(
       inViewport: false,
       snippet: "Footer imprint",
     });
-    // Shown, but something lies over it.
+    // Shown, with something lying over it: that is not judged.
     assert.deepEqual(await run("wait", { text: "Behind text" }), {
       found: true,
       inViewport: true,
-      covered: true,
       snippet: "Behind text",
     });
 
@@ -229,5 +228,66 @@ test(
       timeoutMs: 300,
     });
     assert.deepEqual(gone, { gone: false, found: false, unjudged: true });
+  },
+);
+
+// Many places hold the text unseen before the one that shows it; a text node that is
+// no rendered text beside the same words running across elements; and what lies over
+// a text, which is not judged.
+const many = `<!doctype html><html><head><title>Many</title>
+<style>body{margin:0}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+#scroller{height:60px;overflow:auto} #scroller div{height:20px} #rows p{margin:0;height:6px;font-size:5px} p{margin:2px 0} canvas{height:10px} textarea{height:16px}
+#under{position:relative;height:30px} #over{position:absolute;inset:0;background:#fff;pointer-events:none}
+#toast{position:fixed;left:300px;top:300px;pointer-events:none} #sibling{position:fixed;left:300px;top:300px;width:200px;height:40px;z-index:-1}
+</style></head><body>
+<div id="rows"></div><button>Delete</button>
+<div id="scroller"></div>
+<textarea>hello world</textarea><p><b>hel</b>lo world</p>
+<canvas>Canvas words</canvas><p>Can<i>vas</i> words</p>
+<div id="under">Under words<div id="over"></div></div>
+<div id="sibling"></div><div id="toast">Toast words</div>
+<script>
+document.getElementById("rows").innerHTML =
+  Array.from({ length: 25 }, (_, i) => '<p>Row ' + i + ' <span class="sr">Delete</span></p>').join("");
+const scroller = document.getElementById("scroller");
+scroller.innerHTML = Array.from({ length: 60 }, (_, i) => "<div>Reply " + i + "</div>").join("");
+scroller.scrollTop = 50 * 20;
+</script></body></html>`;
+
+test(
+  "wait looks past unseen places, and does not take a field's text for the page's",
+  { skip, timeout: 120000 },
+  async (t) => {
+    const { base, run } = await sessionBrowserPages(t, {
+      browser,
+      routes: { "/": many },
+    });
+    await run("open", { url: `${base}/` });
+    const shown = (text, more = {}) => run("wait", { text, timeoutMs: 300, ...more });
+    // 25 rows hold "Delete" for screen readers only; then a button shows it.
+    const button = await shown("Delete");
+    assert.deepEqual([button.found, button.inViewport], [true, true]);
+    assert.equal((await shown("Delete", { gone: true })).gone, false);
+    // 60 rows in a scroller; rows 50 to 52 show.
+    const reply = await shown("Reply");
+    assert.deepEqual([reply.found, reply.inViewport], [true, true]);
+    assert.match(reply.snippet, /^Reply 5[0-2]$/);
+    assert.equal((await shown("Reply", { gone: true })).gone, false);
+    // A row scrolled out of the scroller is not shown.
+    assert.deepEqual(await shown("Reply 3"), { found: false, hidden: true });
+    // A textarea's own text node, or a canvas's, is no text the page shows; the same
+    // words in a paragraph are.
+    for (const text of ["hello world", "Canvas words"]) {
+      const found = await shown(text);
+      assert.deepEqual([found.found, found.inViewport], [true, true], text);
+      assert.equal((await shown(text, { gone: true })).gone, false, text);
+    }
+    // What lies over a text is not judged: no answer claims it either way.
+    for (const text of ["Under words", "Toast words"]) {
+      const found = await shown(text);
+      assert.equal(found.found, true, text);
+      assert.equal("covered" in found, false, text);
+    }
   },
 );

@@ -228,8 +228,10 @@ short:
   says `settled: false` while a loading skeleton is still up. Event streams, and
   requests that have run for more than 10 seconds (long polling), do not count; they
   show as `ignoredRequests`. With a text it finds only text the page really shows, and
-  says whether that is in the viewport and whether something covers it; text a page
-  holds for screen readers only, transparent or off the page is not found (`hidden`).
+  says whether that is in the viewport; text a page holds for screen readers only,
+  transparent or off the page is not found (`hidden`). Whether something lies over a
+  text is not judged. `browser_text` and `browser_wait` read web components (open
+  shadow roots and slots) as the page shows them, but not closed shadow roots.
   `gone` waits until a text is no longer shown.
 - `browser_upload` answers once the files are with the page. Whether the site then
   stored them is the page's own doing: it sends them in requests of its own. AgentPier

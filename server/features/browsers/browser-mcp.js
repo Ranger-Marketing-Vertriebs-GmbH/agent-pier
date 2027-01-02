@@ -95,7 +95,7 @@ export const browserTools = {
   ),
   browser_text: tool(
     "text",
-    `Read the text the current tab's page shows, or of one element (its number from the last browser_snapshot): the rendered text only, nothing hidden, nothing of a frame. Answers at most 8000 bytes with total and shown in characters; when cut, the note names the next offset. With contains it answers instead whether and how often that text occurs (whitespace and case aside) and up to 5 snippets. What fields hold is no page text (an input's value, a textarea's content, a submit input's label): a text field named as element answers its value, a password field never. ${untrusted}`,
+    `Read the text the current tab's page shows, or of one element (its number from the last browser_snapshot): the rendered text only (open shadow roots included), nothing hidden, nothing of a frame. Answers at most 8000 bytes with total and shown in characters; when cut, the note names the next offset. With contains it answers instead whether and how often that text occurs (whitespace and case aside) and up to 5 snippets. What fields hold is no page text (an input's value, a textarea's content, a submit input's label): a text field named as element answers its value, a password field never. ${untrusted}`,
   ),
   browser_screenshot: tool(
     "screenshot",
@@ -131,7 +131,7 @@ export const browserTools = {
   ),
   browser_wait: tool(
     "wait",
-    `Wait, at most timeoutMs, and answer what was seen. Without text: until the page has settled (document loaded, no request for 500 ms); answers settled, loaded, quietMs, pendingRequests (streams and requests over 10 s old: ignoredRequests). With text: until the page shows it (whitespace and case aside), or with gone until it no longer does; answers found, inViewport, a snippet, and covered when something lies over it. Text the page holds unseen (screen readers only, transparent, off the page) is not found: hidden, or unjudged on a page too large to tell. element looks inside one element. After browser_upload the answer has uploads too. ${untrusted}`,
+    `Wait, at most timeoutMs, and answer what was seen. Without text: until the page has settled (document loaded, no request for 500 ms); answers settled, loaded, quietMs, pendingRequests (streams and requests over 10 s old: ignoredRequests). With text: until the page shows it (whitespace and case aside), or with gone until it no longer does; answers found, inViewport and a snippet (what lies over a text is not judged). Text the page holds unseen (screen readers only, transparent, off the page) is not found: hidden, or unjudged on a page too large to tell. element looks inside one element. After browser_upload the answer has uploads too. ${untrusted}`,
   ),
   browser_dialog: tool(
     "dialog",
