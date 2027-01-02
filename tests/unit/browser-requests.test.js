@@ -23,6 +23,8 @@ function tracker(limits) {
         {
           requestId: id,
           type: extra.type ?? "Fetch",
+          frameId: extra.frame ?? "main",
+          loaderId: extra.loader ?? "L1",
           request: { hasPostData: !!extra.body },
         },
         session,
@@ -134,4 +136,65 @@ test("a tab keeps a bounded number of requests", () => {
   const t = tracker({ longMs: 10000, perTab: 3 });
   for (const id of ["a", "b", "c", "d", "e"]) t.start(id);
   assert.equal(t.requests.pending("T1").running, 3);
+});
+
+test("a frame that shows a new document takes its open requests with it", () => {
+  const t = tracker();
+  const navigated = (frame, session = "G1") =>
+    t.send("Page.frameNavigated", { frame }, session);
+  t.requests.markUpload("T1");
+  t.send("Page.frameAttached", { frameId: "child", parentFrameId: "main" }, "G1");
+  t.send("Page.frameAttached", { frameId: "inner", parentFrameId: "child" }, "G1");
+  t.send("Page.frameAttached", { frameId: "other", parentFrameId: "main" }, "G1");
+  t.start("page", "G1");
+  t.start("upload", "G1", { body: true });
+  t.start("child", "G1", { frame: "child", loader: "C1" });
+  t.start("inner", "G1", { frame: "inner", loader: "I1", body: true });
+  t.start("other", "G1", { frame: "other", loader: "O1" });
+  t.start("far", "G2", { frame: "far", loader: "F1" });
+  t.start("elsewhere", "G9");
+  assert.equal(t.requests.pending("T1").running, 6);
+  // A frame inside the page navigates: its requests and those of the frame in it end,
+  // but not the new document's own.
+  t.start("child-document", "G1", { frame: "child", loader: "C2", type: "Document" });
+  navigated({ id: "child", parentId: "main", loaderId: "C2" });
+  assert.equal(t.requests.pending("T1").running, 5);
+  assert.deepEqual(t.requests.uploads("T1"), { running: 1, finished: 0, failed: 1 });
+  // A frame that is removed.
+  t.send("Page.frameDetached", { frameId: "other", reason: "remove" }, "G1");
+  assert.equal(t.requests.pending("T1").running, 4);
+  // The tab's own document is replaced: everything of the tab ends, in every frame
+  // and frame session, except what the new document began. An upload cut off so
+  // counts as failed.
+  t.tick(50);
+  t.start("document", "G1", { loader: "L2", type: "Document" });
+  t.start("early-script", "G1", { loader: "L2" });
+  navigated({ id: "main", loaderId: "L2" });
+  assert.deepEqual(t.requests.pending("T1"), { running: 2, ignored: 0, quietMs: 0 });
+  assert.deepEqual(t.requests.uploads("T1"), { running: 0, finished: 0, failed: 2 });
+  t.finish("document");
+  t.finish("early-script");
+  t.tick(600);
+  assert.deepEqual(t.requests.pending("T1"), { running: 0, ignored: 0, quietMs: 600 });
+  // Another tab is untouched, and a session the guard does not hold changes nothing.
+  assert.equal(t.requests.pending("T9").running, 1);
+  navigated({ id: "main", loaderId: "L3" }, "unknown");
+  assert.equal(t.requests.pending("T9").running, 1);
+});
+
+test("an upload that could not be handed over leaves the earlier counts", () => {
+  const t = tracker();
+  t.requests.markUpload("T1");
+  t.start("first", "G1", { body: true });
+  t.start("second", "G1", { body: true });
+  t.finish("first");
+  const before = { running: 1, finished: 1, failed: 0 };
+  assert.deepEqual(t.requests.uploads("T1"), before);
+  const undo = t.requests.markUpload("T1");
+  assert.deepEqual(t.requests.uploads("T1"), { running: 0, finished: 0, failed: 0 });
+  undo();
+  assert.deepEqual(t.requests.uploads("T1"), before);
+  // A tab without an earlier upload has none again.
+  t.requests.markUpload("T9")();
+  assert.equal(t.requests.uploads("T9"), null);
 });

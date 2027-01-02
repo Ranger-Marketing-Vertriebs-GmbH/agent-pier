@@ -237,7 +237,8 @@ short:
   and frames; beacons aside) as `uploads: { running, finished, failed }` in the answer
   of `browser_upload` and of every `browser_wait` after it, until the next upload in
   that tab. Only the count is kept, no address and no content. A request answered with
-  an error status counts as failed. Not every such request is the file itself (a site
+  an error status counts as failed, and so does one that was still running when the
+  page went to another document. Not every such request is the file itself (a site
   may post other things meanwhile), and a site that sends a file over a WebSocket or
   from a worker shows no request here.
 - A page may open a file dialog late, from a timer of an earlier click. A dialog that

@@ -242,10 +242,13 @@ function noDialog(input, hit) {
 // Sets `files` on the file input `backendNodeId` through `send` (a page's or frame's)
 // of tab `tab`, whose uploads count from here on.
 async function setFiles(send, backendNodeId, files, call, tab) {
-  call.requests?.markUpload(tab);
+  // Marked before, so that no request the page starts at once is missed; taken back
+  // when the page did not get the files.
+  const undo = call.requests?.markUpload(tab);
   try {
     await send("DOM.setFileInputFiles", { files, backendNodeId });
   } catch (error) {
+    undo?.();
     if (nodeGone(error)) throw refusal("BROWSER_ELEMENT_STALE");
     // Chromium refused the node as no file input; anything else is passed on.
     if (/not a file input/i.test(String(error?.cdp?.message ?? "")))

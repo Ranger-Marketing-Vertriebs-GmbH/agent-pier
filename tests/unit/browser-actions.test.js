@@ -1488,8 +1488,11 @@ test("upload answers no dialog of another tab, and none an earlier click may hav
 
 test("upload and wait report the requests with a body the tab sent since", async (t) => {
   // The page posts the file as soon as its input got it (guard session G1 of T1).
+  let refuse = false;
   const sending = {
     override(message, state, child) {
+      if (message.method === "DOM.setFileInputFiles" && refuse)
+        return { error: { code: -32000, message: "Node is not a file input element" } };
       if (message.method === "DOM.setFileInputFiles")
         setImmediate(() =>
           child.event(
@@ -1522,11 +1525,14 @@ test("upload and wait report the requests with a body the tab sent since", async
   const child = fake.launches[0].child;
   child.event("Network.loadingFinished", { requestId: "up1" }, "G1");
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual((await run("wait", { timeoutMs: 100 })).uploads, {
-    running: 0,
-    finished: 1,
-    failed: 0,
+  const stored = { running: 0, finished: 1, failed: 0 };
+  assert.deepEqual((await run("wait", { timeoutMs: 100 })).uploads, stored);
+  // Files the page did not take start no new count: the earlier one stays.
+  refuse = true;
+  await assert.rejects(run("upload", { element: 4, paths: ["report.pdf"] }), {
+    code: "BROWSER_NOT_FILE_INPUT",
   });
+  assert.deepEqual((await run("wait", { timeoutMs: 100 })).uploads, stored);
 });
 
 test("a click that opens a file dialog says so", async (t) => {

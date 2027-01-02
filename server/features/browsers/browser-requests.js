@@ -3,8 +3,8 @@
  * events of its page and frames. The navigation guard enables Network on every page
  * and frame session it holds (browser-navigation-guard.js) and `tabOf(sessionId)`
  * names the tab such a session belongs to; this only listens on the pipe and counts.
- * No address, header or body of a request is kept: its id, when it started, its kind
- * and whether it carries a body.
+ * No address, header or body of a request is kept: its id, its frame and document,
+ * when it started, its kind and whether it carries a body.
  *
  * `pending(tab)` says what runs now, for `wait`: `running` (the requests that count),
  * `ignored` (those that do not: see below) and `quietMs`, how long no request that
@@ -14,6 +14,12 @@
  * - a request that has been running for longer than `longMs` (long polling, a slow
  *   download, a large upload).
  * WebSockets are no requests here at all, and a worker's requests are not seen.
+ *
+ * A request that is still running when its document is replaced ends without an
+ * event of its own. When a frame shows a new document (`Page.frameNavigated`) or is
+ * removed (`Page.frameDetached`), the requests of that frame and of the frames inside
+ * it are over, except those of the new document itself; a tab's main frame takes all
+ * of the tab's requests with it. An upload cut off like that counts as failed.
  *
  * `markUpload(tab)` starts counting uploads for `upload`: the requests with a body
  * (a form post, an XHR or fetch with a body; no beacon) that start from then on, as
@@ -47,7 +53,15 @@ export class TabRequests {
   #tab(tab) {
     let state = this.tabs.get(tab);
     if (!state) {
-      state = { requests: new Map(), last: null, since: null, finished: 0, failed: 0 };
+      state = {
+        requests: new Map(),
+        // frame -> the frame it lies in, for the frames the tab was seen to hold.
+        parents: new Map(),
+        last: null,
+        since: null,
+        finished: 0,
+        failed: 0,
+      };
       this.tabs.set(tab, state);
     }
     return state;
@@ -62,6 +76,44 @@ export class TabRequests {
     if (!entry.upload) return;
     if (ok && !(entry.status >= 400)) state.finished++;
     else state.failed++;
+  }
+
+  // Whether frame `frame` of `state` is `ancestor` or lies inside it.
+  #inside(state, frame, ancestor) {
+    for (let at = frame, depth = 0; at && depth < 64; depth++) {
+      if (at === ancestor) return true;
+      at = state.parents.get(at);
+    }
+    return false;
+  }
+
+  // Frames of a tab, as its page and frame sessions report them.
+  #frame(method, params, sessionId) {
+    const tab = this.tabOf(sessionId);
+    if (!tab) return;
+    const state = this.#tab(tab);
+    if (method === "Page.frameAttached") {
+      if (typeof params?.frameId !== "string" || state.parents.size >= this.limits.perTab)
+        return;
+      state.parents.set(params.frameId, params.parentFrameId);
+      return;
+    }
+    const navigated = method === "Page.frameNavigated";
+    const frame = navigated ? params?.frame?.id : params?.frameId;
+    if (typeof frame !== "string") return;
+    // The document a frame shows now keeps its own requests.
+    const loader = navigated ? params.frame.loaderId : null;
+    const main = navigated && !params.frame.parentId;
+    for (const [id, entry] of [...state.requests]) {
+      if (loader && entry.loader === loader) continue;
+      if (main || this.#inside(state, entry.frame, frame)) this.#end(state, id, false);
+    }
+    if (main) state.parents.clear();
+    else if (!navigated) state.parents.delete(frame);
+    else
+      for (const child of [...state.parents.keys()])
+        if (child !== frame && this.#inside(state, child, frame))
+          state.parents.delete(child);
   }
 
   event(method, params, sessionId) {
@@ -79,7 +131,14 @@ export class TabRequests {
           if (entry.session === params?.sessionId) this.#end(state, id, false);
       return;
     }
-    if (!sessionId || !method.startsWith("Network.")) return;
+    if (!sessionId) return;
+    if (
+      method === "Page.frameNavigated" ||
+      method === "Page.frameDetached" ||
+      method === "Page.frameAttached"
+    )
+      return void this.#frame(method, params, sessionId);
+    if (!method.startsWith("Network.")) return;
     const id = params?.requestId;
     if (typeof id !== "string") return;
     if (method === "Network.requestWillBeSent") {
@@ -93,6 +152,8 @@ export class TabRequests {
       const body = params.request?.hasPostData === true;
       state.requests.set(id, {
         session: sessionId,
+        frame: params.frameId,
+        loader: params.loaderId,
         at: this.now(),
         stream,
         upload: body && !notes.has(params.type) && state.since !== null,
@@ -137,11 +198,20 @@ export class TabRequests {
     return { running, ignored, quietMs: running ? 0 : Math.max(0, now - since) };
   }
 
-  /** Uploads of tab `tab` count from now on, from zero. */
+  /**
+   * Uploads of tab `tab` count from now on, from zero. Returns a function that takes
+   * this back, for files that could not be handed to the page after all.
+   */
   markUpload(tab) {
     const state = this.#tab(tab);
+    const { since, finished, failed } = state;
+    const uploads = [...state.requests.values()].filter((entry) => entry.upload);
     Object.assign(state, { since: this.now(), finished: 0, failed: 0 });
-    for (const entry of state.requests.values()) entry.upload = false;
+    for (const entry of uploads) entry.upload = false;
+    return () => {
+      Object.assign(state, { since, finished, failed });
+      for (const entry of uploads) entry.upload = true;
+    };
   }
 
   /** `{ running, finished, failed }` since the tab's last `markUpload`, or null. */
