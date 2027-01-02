@@ -118,6 +118,7 @@ test("drives a real page by snapshot numbers", { skip, timeout: 120000 }, async 
   const file = numberOf(snapshot, /button "Receipt"/);
   assert.deepEqual(await run("upload", { element: file, paths: ["receipt.txt"] }), {
     files: ["receipt.txt"],
+    uploads: { running: 0, finished: 0, failed: 0 },
   });
   assert.equal(
     (await run("wait", { text: "File receipt.txt", timeoutMs: 5000 })).found,

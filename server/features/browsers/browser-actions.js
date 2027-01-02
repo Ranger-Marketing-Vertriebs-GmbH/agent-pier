@@ -262,6 +262,8 @@ export class BrowserActions {
       // Unguarded too: its `stop()` cleans the drag up after the call ended.
       interceptDrags: (sessionId) => interceptDrags(pipe, sessionId),
       dragTurn: () => dragTurn(pipe, signal),
+      // The requests of this run's tabs (browser-requests.js).
+      requests: process.requests ?? null,
       quietClick: (tab, at) => quietClick(pipe, tab, at),
       lastQuietClick: (tab) => lastQuietClick(pipe, tab),
       signal,

@@ -220,6 +220,15 @@ short:
   and height. On a page zoomed in by a pinch that is a part of the viewport only, and
   a screenshot undoes such a zoom before it is taken, so that the picture and the page
   agree afterwards.
+- `browser_upload` answers once the files are with the page. Whether the site then
+  stored them is the page's own doing: it sends them in requests of its own. AgentPier
+  counts the requests with a body that the tab starts from that moment on (its page
+  and frames; beacons aside) as `uploads: { running, finished, failed }` in the answer
+  of `browser_upload` and of every `browser_wait` after it, until the next upload in
+  that tab. Only the count is kept, no address and no content. A request answered with
+  an error status counts as failed. Not every such request is the file itself (a site
+  may post other things meanwhile), and a site that sends a file over a WebSocket or
+  from a worker shows no request here.
 - A page may open a file dialog late, from a timer of an earlier click. A dialog that
   opens more than 300 ms after the upload's click, less than 5 seconds after another
   click in that tab that opened none, may be that earlier click's: it gets no files,

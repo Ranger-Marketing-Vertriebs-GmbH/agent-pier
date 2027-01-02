@@ -67,6 +67,8 @@ test(
       await run("upload", { ...(await seenAt("up")), paths: ["thumb.png"] }),
       {
         files: ["thumb.png"],
+        uploads: { running: 0, finished: 0, failed: 0 },
+        uploads: { running: 0, finished: 0, failed: 0 },
       },
     );
     await becomes("got thumb.png");
@@ -80,6 +82,7 @@ test(
     assert.ok(zoomed.x > 0 && zoomed.x < 1 && zoomed.y > 0 && zoomed.y < 1);
     assert.deepEqual(await run("upload", { ...zoomed, paths: ["thumb.png"] }), {
       files: ["thumb.png"],
+      uploads: { running: 0, finished: 0, failed: 0 },
     });
     await becomes("got thumb.png");
     // A screenshot of a zoomed page undoes the zoom (Chromium's capture of a clip
@@ -90,7 +93,7 @@ test(
     assert.equal(shot.width, await evaluate("innerWidth"));
     assert.deepEqual(
       await run("upload", { ...(await seenAt("up")), paths: ["thumb.png"] }),
-      { files: ["thumb.png"] },
+      { files: ["thumb.png"], uploads: { running: 0, finished: 0, failed: 0 } },
     );
     await becomes("got thumb.png");
     await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });

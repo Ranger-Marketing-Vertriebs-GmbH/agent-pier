@@ -177,7 +177,7 @@ test(
     );
     assert.deepEqual(
       await run("upload", { element: change, paths: ["brand/logo-1600.png"] }),
-      { files: ["brand/logo-1600.png"] },
+      { files: ["brand/logo-1600.png"], uploads: { running: 0, finished: 0, failed: 0 } },
     );
     await received("Picture got logo-1600.png 4;");
 
@@ -189,7 +189,10 @@ test(
         element: banners,
         paths: ["brand/logo-1600.png", "brand/banner.png"],
       }),
-      { files: ["brand/logo-1600.png", "brand/banner.png"] },
+      {
+        files: ["brand/logo-1600.png", "brand/banner.png"],
+        uploads: { running: 0, finished: 0, failed: 0 },
+      },
     );
     await received("Banners got logo-1600.png 4, banner.png 7;");
 
@@ -246,7 +249,11 @@ test(
         y: 0.25,
         paths: ["brand/banner.png"],
       });
-      assert.deepEqual(done, { files: ["brand/banner.png"] }, label);
+      assert.deepEqual(
+        done,
+        { files: ["brand/banner.png"], uploads: { running: 0, finished: 0, failed: 0 } },
+        label,
+      );
       await received("Frame got banner.png 7;");
     }
   },

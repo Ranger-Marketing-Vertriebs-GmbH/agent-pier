@@ -6,6 +6,7 @@ import { privateFolder, readJSON, writePrivate } from "../../lib/storage.js";
 import { chromiumEnvironment, chromiumPipeArgs } from "../assistants/chromium-launch.js";
 import { BrowserWindowKeeper } from "../assistants/browser-window-keeper.js";
 import { NavigationGuard } from "../assistants/browser-navigation-guard.js";
+import { TabRequests } from "./browser-requests.js";
 import { CdpPipe, socketLike } from "./cdp-pipe.js";
 
 const stopGraceMs = 5000;
@@ -83,7 +84,9 @@ const processCommand = (pid) =>
  * `--remote-debugging-pipe` (fds 3 and 4, cdp-pipe.js) only: no TCP debugging port is
  * ever opened, so nothing in a session's shell can connect to the browser. Each
  * launch puts AgentPier's navigation guard on it (browser-navigation-guard.js) before it
- * counts as started; a browser whose guard cannot start or is lost is stopped. A
+ * counts as started; a browser whose guard cannot start or is lost is stopped. The
+ * requests of each tab are counted from the guard's sessions (`requests`,
+ * browser-requests.js), for the tools' `wait` and `upload`. A
  * visible browser's windows are parked by the window keeper, as agent browsers' are.
  *
  * Files in `directory`: `user-data` (the profile) and `pid.json` (`{ pid, startedAt }`
@@ -223,6 +226,8 @@ export class BrowserProcess extends EventEmitter {
       },
     });
     this.guard = guard;
+    // Counts each tab's requests from the guard's sessions, from the first page on.
+    this.requests = new TabRequests(cdp, (sessionId) => guard.tabOf(sessionId));
     try {
       await guard.start();
     } catch {
@@ -307,6 +312,8 @@ export class BrowserProcess extends EventEmitter {
     this.idleTimer = null;
     this.guard?.close();
     this.guard = null;
+    this.requests?.close();
+    this.requests = null;
     this.windowKeeper?.close();
     this.windowKeeper = null;
     return { started, cdp };

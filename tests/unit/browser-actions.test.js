@@ -645,7 +645,10 @@ test("upload outside the working folder is BROWSER_PATH_OUTSIDE", async (t) => {
   });
   assert.equal(pages.state.files.length, 0);
   const done = await run("upload", { element: 4, paths: ["report.pdf"] });
-  assert.deepEqual(done, { files: ["report.pdf"] });
+  assert.deepEqual(done, {
+    files: ["report.pdf"],
+    uploads: { running: 0, finished: 0, failed: 0 },
+  });
   assert.deepEqual(pages.state.files, [
     { backendNodeId: 5, files: [path.join(work, "report.pdf")] },
   ]);
@@ -1291,7 +1294,10 @@ test("upload on a button answers the file dialog its click opens", async (t) => 
   assert.equal(mine(pages, "Input.dispatchMouseEvent").length, 0);
 
   const both = ["logo.png", "banner.png"];
-  assert.deepEqual(await run("upload", { element: 5, paths: both }), { files: both });
+  assert.deepEqual(await run("upload", { element: 5, paths: both }), {
+    files: both,
+    uploads: { running: 0, finished: 0, failed: 0 },
+  });
   assert.deepEqual(pages.state.files, [
     { backendNodeId: 77, files: both.map((name) => path.join(work, name)) },
   ]);
@@ -1306,6 +1312,7 @@ test("upload on a button answers the file dialog its click opens", async (t) => 
   dialog.session = "G2";
   assert.deepEqual(await run("upload", { x: 0.5, y: 0.25, paths: ["logo.png"] }), {
     files: ["logo.png"],
+    uploads: { running: 0, finished: 0, failed: 0 },
   });
   assert.equal(set().at(-1).sessionId, "G2");
   await assert.rejects(run("upload", { x: 0.5, paths: ["logo.png"] }), {
@@ -1365,8 +1372,52 @@ test("upload answers no dialog of another tab, and none an earlier click may hav
   dialog.delayMs = 0;
   assert.deepEqual(await run("upload", { element: 5, paths: ["logo.png"] }), {
     files: ["logo.png"],
+    uploads: { running: 0, finished: 0, failed: 0 },
   });
   assert.equal(pages.state.files.length, 1);
+});
+
+test("upload and wait report the requests with a body the tab sent since", async (t) => {
+  // The page posts the file as soon as its input got it (guard session G1 of T1).
+  const sending = {
+    override(message, state, child) {
+      if (message.method === "DOM.setFileInputFiles")
+        setImmediate(() =>
+          child.event(
+            "Network.requestWillBeSent",
+            { requestId: "up1", type: "Fetch", request: { hasPostData: true } },
+            "G1",
+          ),
+        );
+      return undefined;
+    },
+  };
+  const announced = dialogPage({});
+  const { fake, work, run } = fixture(t, {
+    pages: {
+      override(message, state, child) {
+        announced.override(message, state, child);
+        return sending.override(message, state, child);
+      },
+    },
+    limits: { ...quick, fileDialog: { ...quick.fileDialog, sendMs: 500 } },
+  });
+  fs.writeFileSync(path.join(work, "report.pdf"), "pdf");
+  await run("snapshot");
+  assert.equal("uploads" in (await run("wait", { timeoutMs: 100 })), false);
+  // The answer waits a moment for the page to begin sending.
+  assert.deepEqual(await run("upload", { element: 4, paths: ["report.pdf"] }), {
+    files: ["report.pdf"],
+    uploads: { running: 1, finished: 0, failed: 0 },
+  });
+  const child = fake.launches[0].child;
+  child.event("Network.loadingFinished", { requestId: "up1" }, "G1");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual((await run("wait", { timeoutMs: 100 })).uploads, {
+    running: 0,
+    finished: 1,
+    failed: 0,
+  });
 });
 
 test("a click that opens a file dialog says so", async (t) => {

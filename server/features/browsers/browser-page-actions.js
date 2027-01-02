@@ -9,6 +9,7 @@ import {
   nodeGone,
   onElement,
   onNode,
+  pause,
   pointIn,
   poll,
   refusal,
@@ -39,6 +40,9 @@ import {
  * tab that opened no dialog lies less than `earlierMs` back, may be that click's: it is
  * refused rather than given files meant for another input. A folder input
  * (`webkitdirectory`) takes no files from here and is refused too.
+ *
+ * `upload` answers once the files are with the page. What the page then sends is
+ * counted (browser-requests.js): `uploads` in the answers of `upload` and `wait`.
  */
 /** How long `upload` and `click` wait for a file dialog, and when one is ambiguous. */
 export const FILE_DIALOG_LIMITS = Object.freeze({
@@ -46,6 +50,8 @@ export const FILE_DIALOG_LIMITS = Object.freeze({
   clickMs: 50,
   promptMs: 300,
   earlierMs: 5000,
+  // How long `upload` waits for the page to begin sending what it was handed.
+  sendMs: 300,
 });
 const DIALOG_MODES = new Set(["selectSingle", "selectMultiple"]);
 const notFileInput = (detail) => refusal("BROWSER_NOT_FILE_INPUT", { detail });
@@ -233,8 +239,10 @@ function noDialog(input, hit) {
   return `Element ${input.element} (${hit.text}) is not a file input, and clicking it opened no file dialog within 5 seconds (the click itself went through). ${NO_DIALOG_NEXT}`;
 }
 
-// Sets `files` on the file input `backendNodeId` through `send` (a page's or frame's).
-async function setFiles(send, backendNodeId, files) {
+// Sets `files` on the file input `backendNodeId` through `send` (a page's or frame's)
+// of tab `tab`, whose uploads count from here on.
+async function setFiles(send, backendNodeId, files, call, tab) {
+  call.requests?.markUpload(tab);
   try {
     await send("DOM.setFileInputFiles", { files, backendNodeId });
   } catch (error) {
@@ -243,6 +251,21 @@ async function setFiles(send, backendNodeId, files) {
     if (/not a file input/i.test(String(error?.cdp?.message ?? "")))
       throw notFileInput("Chromium did not take that element as a file input.");
     throw error;
+  }
+}
+
+// What `upload` answers: the files it handed over, and what the page has sent of
+// them so far. A page starts its request a moment after it got the files: that
+// moment is waited for, briefly.
+async function handedOver(answer, call, tab) {
+  if (!call.requests) return answer;
+  const limits = call.limits.fileDialog ?? FILE_DIALOG_LIMITS;
+  for (const end = Date.now() + (limits.sendMs ?? 0); ;) {
+    const uploads = call.requests.uploads(tab);
+    const began = uploads && uploads.running + uploads.finished + uploads.failed > 0;
+    if (began || Date.now() >= end || call.signal?.aborted)
+      return { ...answer, ...(uploads && { uploads }) };
+    await pause(25, call.signal);
   }
 }
 
@@ -326,8 +349,8 @@ export const pageActions = Object.freeze({
       const { node } = await onNode(page, "DOM.describeNode", { backendNodeId });
       if (isFileInput(node)) {
         if (isFolderInput(node)) throw notFileInput(FOLDER_INPUT);
-        await setFiles(page.send, backendNodeId, paths);
-        return answer;
+        await setFiles(page.send, backendNodeId, paths, call, page.targetId);
+        return handedOver(answer, call, page.targetId);
       }
     }
     // Not a file input: click it and answer the file dialog the click opens.
@@ -370,8 +393,8 @@ export const pageActions = Object.freeze({
       throw refusal("BROWSER_INPUT_INVALID", {
         detail: "The file dialog this click opened takes one file only. Upload one file.",
       });
-    await setFiles(send, dialog.backendNodeId, paths);
-    return answer;
+    await setFiles(send, dialog.backendNodeId, paths, call, page.targetId);
+    return handedOver(answer, call, page.targetId);
   },
 
   async wait(input, call) {
@@ -381,6 +404,7 @@ export const pageActions = Object.freeze({
       ? `document.body ? document.body.innerText.includes(${JSON.stringify(input.text)}) : false`
       : 'document.readyState === "complete"';
     const found = await poll(page, expression, { timeoutMs, signal: call.signal });
-    return { found };
+    const uploads = call.requests?.uploads(page.targetId);
+    return { found, ...(uploads && { uploads }) };
   },
 });

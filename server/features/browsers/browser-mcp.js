@@ -125,7 +125,7 @@ export const browserTools = {
   ),
   browser_upload: tool(
     "upload",
-    "Upload up to 10 files from this session's working folder to the page. Name the file input, or the button or link that opens the file dialog (most sites hide the input), by its number from the last snapshot, or a point (x, y; for a button inside a frame, which snapshots do not list). A button is clicked and its file dialog gets the files without being shown; a dialog for one file takes one file only.",
+    "Upload up to 10 files from this session's working folder to the page. Name the file input, or the button or link that opens the file dialog (most sites hide the input), by its number from the last snapshot, or a point (x, y; for a button inside a frame, which snapshots do not list). A button is clicked and its file dialog gets the files without being shown; a dialog for one file takes one file only. The answer means the files were handed to the page, not that the site stored them: uploads counts the requests with a body the tab started since (running, finished, failed), and browser_wait reports them again until the next upload.",
   ),
   browser_wait: tool(
     "wait",
