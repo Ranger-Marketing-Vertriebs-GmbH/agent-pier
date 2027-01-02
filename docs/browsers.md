@@ -286,6 +286,19 @@ navigation guard and the upload folder on every call.
   sign of life within 5 seconds is closed and its address opened in a new tab, which
   becomes the current one; the answer says `replaced: true`. The new tab has a new id
   and no history, and what the page held unsaved is gone.
+- A page can open a dialog of its own: an alert, a confirmation, a prompt, or the
+  question before it is left. Until it is answered the page does nothing, which looks
+  like a tab that hangs. AgentPier knows that a dialog is open: `browser_tabs` marks
+  the tab (`state: "dialog"`, with the dialog's kind and text), every other tool on
+  that tab answers `BROWSER_DIALOG_OPEN` at once with the same, and `browser_dialog`
+  accepts or dismisses it. `browser_reload` does not replace such a tab. When a session
+  itself navigates (`browser_open`, `browser_back`, `browser_forward`,
+  `browser_reload`), the page's question before leaving is accepted without being
+  asked, because leaving is what the session asked for; any other dialog, and a
+  leave question the page's own link caused, is the session's to answer. A dialog's
+  text is data of the page. In a visible browser you see the dialog in its window and
+  can answer it there; the live view's picture does not show it, and a headless
+  browser's dialog can only be answered by the session.
 - A browser left running when AgentPier stopped is ended at the next start before its
   profile is used again.
 - Browsers and their profiles are not in [backups](backups.md).

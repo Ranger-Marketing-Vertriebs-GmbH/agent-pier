@@ -108,6 +108,8 @@ export const browsersCopy = {
       "A tab of this browser is not answering. Reload the tab or open another one.",
     BROWSER_TAB_CRASHED:
       "A tab of this browser crashed. Reload the tab or open another one.",
+    BROWSER_DIALOG_OPEN:
+      "A page of this browser shows a dialog of its own and waits for the answer. Answer it to go on.",
     BROWSER_PENDING:
       "A change of this browser is still running. Wait for it, then try again.",
   },

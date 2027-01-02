@@ -1,4 +1,5 @@
 import path from "node:path";
+import { dialogActions } from "./browser-dialogs.js";
 import { dragActions } from "./browser-drag.js";
 import { CLEAR_LIMITS, editActions } from "./browser-edit.js";
 import { FILE_DIALOG_LIMITS, pageActions } from "./browser-page-actions.js";
@@ -80,6 +81,7 @@ const handlers = Object.freeze({
   ...textActions,
   ...scrollActions,
   ...waitActions,
+  ...dialogActions,
   ...dragActions,
   ...tabActions,
 });
@@ -258,6 +260,7 @@ export class BrowserActions {
     if (signal.aborted) throw refusal("BROWSER_CALL_CANCELLED");
     pagesOf(pipe).limits = this.limits.tab ?? TAB_LIMITS;
     pagesOf(pipe).tabOf = (sessionId) => process.guard?.tabOf(sessionId) ?? null;
+    pagesOf(pipe).dialogs = process.dialogs ?? null;
     // No command to a page waits past the call's deadline.
     const scope = { signal, until };
     const tabs = guarded(tabsWithin(pagesOf(pipe), scope), signal);
@@ -272,6 +275,8 @@ export class BrowserActions {
       dragTurn: () => dragTurn(pipe, signal),
       // The requests of this run's tabs (browser-requests.js).
       requests: process.requests ?? null,
+      // The dialogs its pages show (browser-dialogs.js).
+      dialogs: process.dialogs ?? null,
       quietClick: (tab, at) => quietClick(pipe, tab, at),
       lastQuietClick: (tab) => lastQuietClick(pipe, tab),
       signal,

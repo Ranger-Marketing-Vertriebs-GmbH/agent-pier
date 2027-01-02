@@ -1,4 +1,4 @@
-import { onDocument, onElement, pause, refusal, tabDown } from "./browser-page.js";
+import { onDocument, onElement, pageSilent, pause, refusal } from "./browser-page.js";
 import { WAIT_LIMITS } from "./browser-tool-schemas.js";
 
 /*
@@ -243,7 +243,7 @@ async function loadedNow(page) {
     });
     return answer?.result?.value === true;
   } catch (error) {
-    if (tabDown(error) || error?.code === "BROWSER_CLOSED") throw error;
+    if (pageSilent(error) || error?.code === "BROWSER_CLOSED") throw error;
     return false;
   }
 }
@@ -295,7 +295,11 @@ async function located(input, call, page, backendNodeId, rules) {
   } catch (error) {
     // A page in the middle of loading cannot be asked; an element that is gone is.
     const code = error?.code;
-    if (tabDown(error) || code === "BROWSER_CLOSED" || code === "BROWSER_ELEMENT_STALE")
+    if (
+      pageSilent(error) ||
+      code === "BROWSER_CLOSED" ||
+      code === "BROWSER_ELEMENT_STALE"
+    )
       throw error;
     return null;
   }

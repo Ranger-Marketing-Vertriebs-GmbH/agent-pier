@@ -54,7 +54,8 @@ const describe = {
   to: "Go to the top or bottom of the scroll area.",
   option: "The option's value or its visible label.",
   paths: "Host paths, absolute or relative to the session's working folder, inside it.",
-  text: "Text to type, or for browser_wait the text to wait for.",
+  text: "Text to type; for browser_wait the text to wait for; for browser_dialog a prompt's answer.",
+  accept: "true accepts the dialog (OK), false dismisses it (Cancel).",
   gone: "Wait until the text is no longer shown (needs text).",
   timeoutMs: "Longest wait in ms (default 5000).",
   reason: "Why the owner should take the browser over, in a few words.",
@@ -81,7 +82,7 @@ export const browserTools = {
   ),
   browser_tabs: tool(
     "tabs",
-    `List the browser's tabs with id, title, url and which one is current. ${untrusted}`,
+    `List the browser's tabs with id, title, url and which one is current, and a state when a tab shows a dialog (with its text), crashed or does not answer. ${untrusted}`,
   ),
   browser_tab_select: tool(
     "tab_select",
@@ -131,6 +132,10 @@ export const browserTools = {
   browser_wait: tool(
     "wait",
     `Wait, at most timeoutMs, and answer what was seen. Without text: until the page has settled (document loaded, no request for 500 ms); answers settled, loaded, quietMs, pendingRequests (streams and requests over 10 s old: ignoredRequests). With text: until the page shows it (whitespace and case aside), or with gone until it no longer does; answers found, inViewport, a snippet, and covered when something lies over it. Text the page holds unseen (screen readers only, transparent, off the page) is not found: hidden, or unjudged on a page too large to tell. element looks inside one element. After browser_upload the answer has uploads too. ${untrusted}`,
+  ),
+  browser_dialog: tool(
+    "dialog",
+    `Answer the dialog the current tab's page shows (alert, confirm, prompt, or the question before leaving a page): accept true for OK, false for Cancel; text is a prompt's answer. While a dialog is open the other tools answer BROWSER_DIALOG_OPEN with its text, and browser_tabs marks the tab. Answers the dialog's kind and message. ${untrusted}`,
   ),
   browser_back: tool("back", "Go back one page in the current tab's history."),
   browser_forward: tool("forward", "Go forward one page in the current tab's history."),

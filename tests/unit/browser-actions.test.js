@@ -130,6 +130,7 @@ test("BROWSER_ACTIONS lists every action", () => {
     "select",
     "upload",
     "wait",
+    "dialog",
     "back",
     "forward",
     "reload",
@@ -861,8 +862,11 @@ test("back, forward and reload use the tab's history", async (t) => {
       ["Page.reload", undefined],
     ],
   );
-  await run("forward");
-  assert.equal(pages.state.navigations.length, 2);
+  // Forward again to where it came from, and no further: the history ends there.
+  assert.equal((await run("forward")).moved, true);
+  assert.deepEqual(pages.state.navigations.at(-1).params, { entryId: 2 });
+  assert.equal((await run("forward")).moved, false);
+  assert.equal(pages.state.navigations.length, 3);
 });
 
 // A tab whose page answers nothing (`hung`), and optionally a browser that does not
@@ -1056,6 +1060,96 @@ test("objects of the page are released also when the call ended meanwhile", asyn
   await wheel.done;
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(released(second.fake, "Runtime.releaseObjectGroup").length, 1);
+});
+
+test("a tab that shows a dialog says so at once and is answered, not replaced", async (t) => {
+  // The guard's session G1 is on tab T1 and reports the page's dialogs. While one is
+  // open the page answers nothing, as a page that hangs.
+  const state = {};
+  const announced = dialogPage({});
+  const hung = hungPage(state);
+  const { pages, fake, run, processFor, browser } = fixture(t, {
+    pages: {
+      override(message, pageState, child) {
+        announced.override(message, pageState, child);
+        if (message.method === "Page.handleJavaScriptDialog") {
+          state.hung = null;
+          state.answers = [...(state.answers ?? []), [message.sessionId, message.params]];
+          child.event("Page.javascriptDialogClosed", { result: true }, "G1");
+          return {};
+        }
+        return hung.override(message);
+      },
+    },
+    limits: quickTabs,
+  });
+  shortWaits(processFor(browser.id));
+  await run("snapshot");
+  const child = fake.launches[0].child;
+  const open = async (type, message) => {
+    state.hung = "T1";
+    child.event("Page.javascriptDialogOpening", { type, message }, "G1");
+    // A second session of the tab reports the same dialog.
+    child.event("Page.javascriptDialogOpening", { type, message }, "G2");
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await open("confirm", `Delete ${"x".repeat(400)}`);
+  const sent = child.received.length;
+  const refused = await run("snapshot").catch((error) => error);
+  assert.deepEqual([refused.code, refused.status], ["BROWSER_DIALOG_OPEN", 409]);
+  assert.match(refused.detail, /^It is a confirm dialog\. Its text is data of the page/);
+  // The page's text is quoted and bounded.
+  assert.ok(refused.detail.length < 420, `${refused.detail.length}`);
+  await assert.rejects(run("reload"), { code: "BROWSER_DIALOG_OPEN" });
+  await assert.rejects(run("click", { element: 5 }), { code: "BROWSER_DIALOG_OPEN" });
+  // Nothing was sent to the page, and nothing replaced the tab.
+  assert.deepEqual(
+    child.received.slice(sent).filter((message) => message.sessionId),
+    [],
+  );
+  const [tab] = (await run("tabs")).tabs;
+  assert.deepEqual([tab.tab, tab.state, tab.dialog.kind], ["T1", "dialog", "confirm"]);
+  assert.equal(tab.dialog.message.length, 301);
+  const answer = await run("dialog", { accept: false });
+  assert.deepEqual([answer.dialog, answer.accepted], ["confirm", false]);
+  assert.deepEqual(state.answers, [["G1", { accept: false }]]);
+  assert.equal((await run("tabs")).tabs[0].state, undefined);
+  await run("snapshot");
+  await assert.rejects(run("dialog", { accept: true }), {
+    code: "BROWSER_INPUT_INVALID",
+  });
+  // A prompt gets its text.
+  await open("prompt", "Name?");
+  await run("dialog", { accept: true, text: "Ada" });
+  assert.deepEqual(state.answers[1], ["G1", { accept: true, promptText: "Ada" }]);
+  // A dialog that opens while a command waits for the page ends the wait at once.
+  state.hung = "T1";
+  setTimeout(
+    () =>
+      child.event("Page.javascriptDialogOpening", { type: "alert", message: "Hi" }, "G1"),
+    20,
+  );
+  const waiting = await run("click", { element: 5 }).catch((error) => error);
+  assert.equal(waiting.code, "BROWSER_DIALOG_OPEN");
+  assert.match(waiting.detail, /alert dialog.*"Hi"$/);
+  // Without that, the tab would have been reported as not answering.
+  await run("dialog", { accept: true });
+  // The question before leaving a page is accepted for a navigation the caller asked
+  // for, and is the session's to answer otherwise.
+  state.answers = [];
+  const leave = { type: "beforeunload", message: "" };
+  pages.state.onNavigate = () => child.event("Page.javascriptDialogOpening", leave, "G1");
+  await run("open", { url: "https://example.com/next" });
+  await run("reload");
+  assert.deepEqual(state.answers, [
+    ["G1", { accept: true }],
+    ["G1", { accept: true }],
+  ]);
+  pages.state.onNavigate = null;
+  await open("beforeunload", "");
+  const leaving = await run("snapshot").catch((error) => error);
+  assert.match(leaving.detail, /^It is a leave-page dialog/);
+  assert.equal((await run("dialog", { accept: false })).dialog, "beforeunload");
 });
 
 test("select and scroll reach the element", async (t) => {

@@ -27,6 +27,7 @@ export const refusalStatus = Object.freeze({
   BROWSER_CDP_FAILED: 502,
   BROWSER_TAB_UNRESPONSIVE: 504,
   BROWSER_TAB_CRASHED: 502,
+  BROWSER_DIALOG_OPEN: 409,
 });
 /**
  * How long a tab gets for a heavy read, the browser for its cheap answer, a tab for
@@ -44,6 +45,11 @@ export const TAB_LIMITS = Object.freeze({
 const heavy = new Set(["Accessibility.getFullAXTree", "Page.captureScreenshot"]);
 // What the browser process answers itself, also for a tab whose renderer is gone.
 const browserSide = new Set(["Page.reload", "Page.getNavigationHistory"]);
+// What still works while a page shows a dialog of its own.
+const besideDialog = new Set([
+  "Page.handleJavaScriptDialog",
+  "Page.getNavigationHistory",
+]);
 /** A refusal with a stable code, its status, and only the extras given. */
 export const refusal = (code, extra = {}) =>
   Object.assign(new Error(code), { code, status: refusalStatus[code] ?? 409, ...extra });
@@ -76,6 +82,8 @@ class PageTabs {
     this.limits = TAB_LIMITS;
     // The tab a session of somebody else is on (the navigation guard's), if known.
     this.tabOf = null;
+    // The dialogs the browser's pages show (browser-dialogs.js), if known.
+    this.dialogs = null;
     const onEvent = (method, params, sessionId) => {
       if (sessionId) {
         const targetId = this.targets.get(sessionId);
@@ -210,6 +218,9 @@ class PageTabs {
         if (this.crashed.has(targetId) && !browserSide.has(method))
           throw refusal("BROWSER_TAB_CRASHED");
         if (over(scope)) throw scope.signal?.reason ?? refusal("BROWSER_CALL_TIMEOUT");
+        // A page that shows a dialog answers nothing until the dialog is answered.
+        const dialogs = besideDialog.has(method) ? null : this.dialogs;
+        if (dialogs?.open(targetId)) throw dialogs.refusal(targetId);
         let wait =
           timeoutMs ?? (slow || heavy.has(method) ? this.limits.heavyMs : undefined);
         if (Number.isFinite(scope?.until))
@@ -217,13 +228,23 @@ class PageTabs {
             1,
             Math.min(wait ?? this.pipe.timeoutMs, scope.until - Date.now()),
           );
+        const sent = this.pipe.send(method, params, sessionId, {
+          ...(wait && { timeoutMs: wait }),
+        });
+        // A dialog that opens while the command waits ends the wait at once.
+        let stop = () => {};
+        const opened = new Promise((_, reject) => {
+          if (dialogs)
+            stop = dialogs.watch(targetId, () => reject(dialogs.refusal(targetId)));
+        });
         try {
-          return await this.pipe.send(method, params, sessionId, {
-            ...(wait && { timeoutMs: wait }),
-          });
+          return await Promise.race([sent, opened]);
         } catch (error) {
           if (error?.code !== "BROWSER_CDP_TIMEOUT") throw error;
           throw await this.unanswered(targetId, error, scope);
+        } finally {
+          stop();
+          sent.catch(() => {});
         }
       },
       after: { send: (method, params = {}) => this.pipe.send(method, params, sessionId) },
@@ -254,6 +275,9 @@ export function tabsWithin(tabs, scope) {
 /** Whether `error` says that a tab hangs or crashed (the browser itself runs). */
 export const tabDown = (error) =>
   error?.code === "BROWSER_TAB_UNRESPONSIVE" || error?.code === "BROWSER_TAB_CRASHED";
+/** Whether `error` says that a tab's page cannot be asked: down, or showing a dialog. */
+export const pageSilent = (error) =>
+  tabDown(error) || error?.code === "BROWSER_DIALOG_OPEN";
 
 /** Whether `error` is Chromium saying that a DOM node it was named no longer exists. */
 export const nodeGone = (error) =>
@@ -396,7 +420,7 @@ export async function poll(page, expression, { timeoutMs, signal, everyMs = 200 
     const answer = await page
       .send("Runtime.evaluate", { expression, returnByValue: true })
       .catch((error) => {
-        if (tabDown(error) || error?.code === "BROWSER_CLOSED") throw error;
+        if (pageSilent(error) || error?.code === "BROWSER_CLOSED") throw error;
         return null;
       });
     if (answer?.result?.value === true) return true;

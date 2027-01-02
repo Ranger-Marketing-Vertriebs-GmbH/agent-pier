@@ -113,6 +113,7 @@ const attr = (node, name) => {
  * tree (`axNodes`), DOM nodes by backendNodeId (`nodes`: `{ nodeName, attributes,
  * box: [x, y, width, height] }`), input, file inputs, screenshots and the page's
  * text (`text`, for waits) and one scroll area (`state.scroll`). Everything the page received is recorded in `state`.
+ * `state.onNavigate` is called when the page is told to navigate or reload.
  * `override(message, state, child)` may answer first (a result, `{ error }`,
  * NO_REPLY), else undefined.
  */
@@ -268,6 +269,9 @@ export function fakePages({
           return { result: { type: "object", objectId: "document" } };
         if (expression.includes("readyState"))
           return { result: { type: "boolean", value: state.loaded !== false } };
+        // Which document the page shows: another one after every reload.
+        if (expression.includes("timeOrigin"))
+          return { result: { type: "number", value: state.origin ?? 1 } };
         return { result: { type: "boolean", value: false } };
       }
       case "Page.getLayoutMetrics": {
@@ -283,6 +287,7 @@ export function fakePages({
         return {};
       case "Page.navigate": {
         state.navigations.push({ url: params.url, sessionId: message.sessionId });
+        state.onNavigate?.();
         const targetId = /-(\w+)$/.exec(message.sessionId || "")?.[1];
         const target = state.targets.find((t) => t.targetId === targetId);
         if (target) target.url = params.url;
@@ -290,7 +295,7 @@ export function fakePages({
       }
       case "Page.getNavigationHistory":
         return {
-          currentIndex: 1,
+          currentIndex: state.historyIndex ?? 1,
           entries: [
             { id: 1, url: "https://example.com/a" },
             { id: 2, url: "https://example.com/b" },
@@ -299,6 +304,9 @@ export function fakePages({
       case "Page.navigateToHistoryEntry":
       case "Page.reload":
         state.navigations.push({ method, params, sessionId: message.sessionId });
+        state.onNavigate?.();
+        if (method === "Page.reload") state.origin = (state.origin ?? 1) + 1;
+        else state.historyIndex = params.entryId - 1;
         return {};
       case "Page.captureScreenshot":
         state.screenshots = (state.screenshots || 0) + 1;

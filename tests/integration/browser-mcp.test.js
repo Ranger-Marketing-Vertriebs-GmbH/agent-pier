@@ -102,6 +102,7 @@ test(
         "browser_select",
         "browser_upload",
         "browser_wait",
+        "browser_dialog",
         "browser_back",
         "browser_forward",
         "browser_reload",
@@ -222,6 +223,7 @@ test(
       browser_key: { key: "Enter" },
       browser_select: { element: 1, option: "a" },
       browser_upload: { element: 1, paths: ["a.txt"] },
+      browser_dialog: { accept: true },
     };
     for (const name of names) {
       const input = {

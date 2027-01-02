@@ -6,6 +6,7 @@ import { privateFolder, readJSON, writePrivate } from "../../lib/storage.js";
 import { chromiumEnvironment, chromiumPipeArgs } from "../assistants/chromium-launch.js";
 import { BrowserWindowKeeper } from "../assistants/browser-window-keeper.js";
 import { NavigationGuard } from "../assistants/browser-navigation-guard.js";
+import { TabDialogs } from "./browser-dialogs.js";
 import { TabRequests } from "./browser-requests.js";
 import { CdpPipe, socketLike } from "./cdp-pipe.js";
 
@@ -86,7 +87,8 @@ const processCommand = (pid) =>
  * launch puts AgentPier's navigation guard on it (browser-navigation-guard.js) before it
  * counts as started; a browser whose guard cannot start or is lost is stopped. The
  * requests of each tab are counted from the guard's sessions (`requests`,
- * browser-requests.js), for the tools' `wait` and `upload`. A
+ * browser-requests.js), for the tools' `wait` and `upload`, and so are the dialogs
+ * its pages open (`dialogs`, browser-dialogs.js). A
  * visible browser's windows are parked by the window keeper, as agent browsers' are.
  *
  * Files in `directory`: `user-data` (the profile) and `pid.json` (`{ pid, startedAt }`
@@ -228,6 +230,8 @@ export class BrowserProcess extends EventEmitter {
     this.guard = guard;
     // Counts each tab's requests from the guard's sessions, from the first page on.
     this.requests = new TabRequests(cdp, (sessionId) => guard.tabOf(sessionId));
+    // And the dialogs a page opens, which the guard's sessions report.
+    this.dialogs = new TabDialogs(cdp, (sessionId) => guard.tabOf(sessionId));
     try {
       await guard.start();
     } catch {
@@ -314,6 +318,8 @@ export class BrowserProcess extends EventEmitter {
     this.guard = null;
     this.requests?.close();
     this.requests = null;
+    this.dialogs?.close();
+    this.dialogs = null;
     this.windowKeeper?.close();
     this.windowKeeper = null;
     return { started, cdp };

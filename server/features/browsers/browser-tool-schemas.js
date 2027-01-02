@@ -24,6 +24,7 @@ export const BROWSER_ACTIONS = Object.freeze([
   "select",
   "upload",
   "wait",
+  "dialog",
   "back",
   "forward",
   "reload",
@@ -108,6 +109,10 @@ export const browserFields = Object.freeze({
   waitText: z.string().min(1).max(200),
   // A text to look for in a page's text.
   contains: z.string().min(1).max(200),
+  // Accept a page's dialog (OK), or dismiss it (Cancel).
+  accept: z.boolean(),
+  // What a prompt dialog gets as its answer.
+  answer: z.string().max(1000),
   // Wait until the text is no longer shown.
   gone: z.boolean(),
   timeoutMs: z.number().int().min(100).max(WAIT_LIMITS.maxMs),
@@ -154,6 +159,7 @@ const takes = {
     ["element", "x", "y"],
   ],
   wait: [["browser"], ["text:waitText", "element", "gone", "timeoutMs"]],
+  dialog: [["browser", "accept"], ["text:answer"]],
   back: [["browser"], []],
   forward: [["browser"], []],
   reload: [["browser"], []],

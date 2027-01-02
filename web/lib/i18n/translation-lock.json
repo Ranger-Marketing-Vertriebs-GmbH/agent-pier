@@ -3164,6 +3164,7 @@
   "browsers:browsersCopy.errors.BROWSER_ASSIGNMENT_INVALID": "de:1b7448a965cd en:93ea1388d1cd",
   "browsers:browsersCopy.errors.BROWSER_BUSY": "de:c4b9b852a1dd en:d801141aad30",
   "browsers:browsersCopy.errors.BROWSER_CLOSED": "de:892de2840261 en:a214197a142e",
+  "browsers:browsersCopy.errors.BROWSER_DIALOG_OPEN": "de:c4138856b19c en:27b6c153d60c",
   "browsers:browsersCopy.errors.BROWSER_HELD": "de:031935bd3ee7 en:200d4ac36d11",
   "browsers:browsersCopy.errors.BROWSER_INVALID": "de:2bd4f73dd7ff en:daa3c6d24238",
   "browsers:browsersCopy.errors.BROWSER_NAME_TAKEN": "de:975aa0909f84 en:a7134c41348b",
