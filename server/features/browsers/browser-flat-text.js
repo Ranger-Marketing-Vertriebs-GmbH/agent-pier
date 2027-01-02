@@ -63,9 +63,12 @@ export const FLAT = `(function (bounds) {
     if (node.nodeType !== 1 || skipped.has(node.localName)) return;
     if (node.localName === "br") return void out.push("\\n");
     // A slot has no box of its own; what it shows is judged by itself.
-    const boxless = slot(node);
+    // Nor has an element with display: contents: its content is shown in its place.
+    const own = slot(node) ? null : getComputedStyle(node);
+    const boxless = !own || own.display === "contents";
     if (!boxless && !displayed(node)) return;
-    const style = boxless ? null : getComputedStyle(node);
+    if (own && own.display === "none") return;
+    const style = boxless ? null : own;
     const block = !!style && !/^(inline|contents|ruby)/.test(style.display);
     const seen = style ? style.visibility === "visible" : visible;
     if (block) out.push("\\n");

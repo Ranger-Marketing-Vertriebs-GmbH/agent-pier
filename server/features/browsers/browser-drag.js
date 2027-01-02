@@ -148,8 +148,13 @@ async function dragOnce(kind, input, call) {
       await drag(to, "drop");
       dropped = true;
     }
-    await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
-    held = null;
+    const sent = page.sent;
+    try {
+      await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
+    } finally {
+      // A release that went to the page (and opened a dialog there) is not sent twice.
+      if (page.sent > sent) held = null;
+    }
   } finally {
     // Chromium drops a release sent to a page that shows a dialog (one the press
     // opened): the button is then let go once the dialog is gone.

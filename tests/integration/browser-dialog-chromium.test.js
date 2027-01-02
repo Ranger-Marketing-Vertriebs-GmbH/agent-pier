@@ -145,6 +145,7 @@ test(
 const held = `<!doctype html><html><head><title>Held</title><style>body{margin:0}
 #pad{width:300px;height:120px;background:#ddd}</style></head><body>
 <button id="down">Down</button>
+<button id="up">Up</button>
 <label>Keys <input id="keys"></label>
 <div id="pad" role="application" aria-label="Pad"></div>
 <script>
@@ -154,15 +155,22 @@ const down = document.getElementById("down");
 down.addEventListener("mousedown", () => { note("down"); alert("On mouse down"); });
 down.addEventListener("mouseup", () => note("up"));
 down.addEventListener("click", () => note("click"));
+const up = document.getElementById("up");
+up.addEventListener("mousedown", () => note("u-down"));
+up.addEventListener("mouseup", () => { note("u-up"); alert("On mouse up"); });
+up.addEventListener("click", () => note("u-click"));
 const keys = document.getElementById("keys");
 keys.addEventListener("keydown", (event) => {
   note("keydown:" + event.key);
   if (event.key === "Enter" || event.key === "x") alert("On key down");
 });
-keys.addEventListener("keyup", (event) => note("keyup:" + event.key));
+keys.addEventListener("keyup", (event) => {
+  note("keyup:" + event.key);
+  if (event.key === "y") alert("On key up");
+});
 const pad = document.getElementById("pad");
 pad.addEventListener("mousedown", () => { note("pad-down"); alert("On pad down"); });
-addEventListener("mouseup", (event) => { if (event.target !== down) note("pad-up"); });
+pad.addEventListener("mouseup", () => note("pad-up"));
 </script></body></html>`;
 
 test(
@@ -176,15 +184,18 @@ test(
     await run("open", { url: `${base}/` });
     const snapshot = await run("snapshot");
     const title = async () => (await run("tabs")).tabs[0].title;
-    // What the page has seen once it shows `wanted`, or what it shows instead.
-    const shows = async (wanted) => {
+    // Everything the page has seen so far, in order: nothing missing, nothing twice.
+    const expected = [];
+    const sees = async (...more) => {
+      expected.push(...more);
+      const wanted = expected.join(" ");
       let now;
       for (const end = Date.now() + 5000; Date.now() < end;) {
         now = await title();
         if (now === wanted) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      return now;
+      assert.equal(now, wanted);
     };
     const opens = async (action, input, message) => {
       const error = await run(action, input).catch((thrown) => thrown);
@@ -196,24 +207,32 @@ test(
       assert.match(error.detail, new RegExp(JSON.stringify(message)));
       assert.equal((await run("dialog", { accept: true })).message, message);
     };
-
-    await opens(
-      "click",
-      { element: numberOf(snapshot, /button "Down"/) },
-      "On mouse down",
-    );
-    assert.equal(await shows("down up click"), "down up click");
-
+    const button = (name) => numberOf(snapshot, new RegExp(`button "${name}"`));
     const field = numberOf(snapshot, /textbox "Keys"/);
+
+    // The press opens it: the release follows the dialog.
+    await opens("click", { element: button("Down") }, "On mouse down");
+    await sees("down", "up", "click");
+    // The release opens it: it reached the page, and is not sent a second time.
+    await opens("click", { element: button("Up") }, "On mouse up");
+    await sees("u-down", "u-up", "u-click");
+
     assert.deepEqual(await run("type", { element: field, text: "a" }), { typed: 1 });
     await opens("key", { key: "x" }, "On key down");
-    assert.equal(
-      await shows("down up click keydown:x keyup:x"),
-      "down up click keydown:x keyup:x",
-    );
+    await sees("keydown:x", "keyup:x");
+    await opens("key", { key: "y" }, "On key up");
+    await sees("keydown:y", "keyup:y");
     await opens("type", { element: field, text: "b", submit: true }, "On key down");
-    const typed = "down up click keydown:x keyup:x keydown:Enter keyup:Enter";
-    assert.equal(await shows(typed), typed);
+    await sees("keydown:Enter", "keyup:Enter");
+
+    // A key refused because a dialog is already open was never pressed: no release
+    // of it reaches the page later.
+    const opening = await run("key", { key: "x" }).catch((error) => error);
+    assert.equal(opening.code, "BROWSER_DIALOG_OPEN");
+    const refused = await run("key", { key: "Tab" }).catch((error) => error);
+    assert.equal(refused.code, "BROWSER_DIALOG_OPEN");
+    await run("dialog", { accept: true });
+    await sees("keydown:x", "keyup:x");
 
     // A drag whose press opens a dialog lets the button go as well.
     await opens(
@@ -221,8 +240,10 @@ test(
       { element: numberOf(snapshot, /application "Pad"/), dx: 0.05, dy: 0 },
       "On pad down",
     );
-    assert.equal(await shows(`${typed} pad-down pad-up`), `${typed} pad-down pad-up`);
-    // Nothing is held any more: the next calls work as ever.
-    assert.equal((await run("text", { element: field })).text.includes("a"), true);
+    await sees("pad-down", "pad-up");
+    // Nothing is held any more, and nothing came late: the next key is one key.
+    await run("click", { element: field });
+    await run("key", { key: "ArrowLeft" });
+    await sees("keydown:ArrowLeft", "keyup:ArrowLeft");
   },
 );

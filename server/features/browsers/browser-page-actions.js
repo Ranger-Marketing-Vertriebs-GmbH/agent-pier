@@ -68,17 +68,17 @@ async function clickAt(page, { x, y }) {
       clickCount: 1,
     });
   await page.send("Input.dispatchMouseEvent", { ...base, type: "mouseMoved" });
-  let down = false;
+  const before = page.sent;
   try {
-    down = true;
     await mouse(page.send, "mousePressed", 1);
     await mouse(page.send, "mouseReleased", 0);
-    down = false;
   } finally {
     // A call that ended with the button down (a dialog the press opened, the call's
     // time): the button is let go all the same, after the dialog when there is one.
     // The page then sees the release and the click, once.
-    if (down) mouse(page.after.input, "mouseReleased", 0);
+    // Only when the press went to the page and the release did not: a press that was
+    // refused holds nothing, and a release that itself opened the dialog arrived.
+    if (page.sent - before === 1) mouse(page.after.input, "mouseReleased", 0);
   }
 }
 

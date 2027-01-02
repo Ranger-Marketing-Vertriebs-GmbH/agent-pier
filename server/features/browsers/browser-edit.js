@@ -195,16 +195,17 @@ const DELETE = { key: "Delete", code: "Delete", text: "", modifiers: 0 };
 async function press(page, command) {
   const key = (send, action) =>
     send("Input.dispatchKeyEvent", keyEvent({ ...command, action }));
-  let down = true;
+  const before = page.sent;
   try {
     await key(page.send, "down");
     await key(page.send, "up");
-    down = false;
   } finally {
     // A call that ended with the key down (a dialog the key opened, the call's time):
     // the key is let go all the same, after the dialog when there is one, so that no
-    // key stays held in the page.
-    if (down) key(page.after.input, "up");
+    // key stays held in the page. Only when the key down went to the page and the key
+    // up did not: a refused key is not held, and a key up that itself opened the
+    // dialog arrived.
+    if (page.sent - before === 1) key(page.after.input, "up");
   }
 }
 

@@ -120,9 +120,15 @@ const LOCATE = `function (wanted, around, bounds) {
     range.selectNodeContents(target);
     const boxes = [...range.getClientRects()];
     if (!boxes.length) return { rects: [], rendered: false };
+    // An element without a box of its own (display: contents, a slot) is judged by
+    // the one that shows its content.
+    let box = element;
+    for (let steps = 0; box && steps < 200 && view.getComputedStyle(box).display === "contents"; steps++)
+      box = up(box);
     if (
-      typeof element.checkVisibility === "function" &&
-      !element.checkVisibility({
+      box &&
+      typeof box.checkVisibility === "function" &&
+      !box.checkVisibility({
         opacityProperty: true,
         visibilityProperty: true,
         contentVisibilityAuto: true,

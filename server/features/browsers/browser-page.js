@@ -213,9 +213,11 @@ class PageTabs {
       });
     }
     const sessionId = await attaching;
-    return {
+    const page = {
       targetId,
       sessionId,
+      // How many commands really went to the page (a refused one does not).
+      sent: 0,
       // `heavy`: a read that takes a busy page long; `timeoutMs`: its own wait.
       send: async (method, params = {}, { heavy: slow, timeoutMs } = {}) => {
         if (this.crashed.has(targetId) && !browserSide.has(method))
@@ -231,6 +233,7 @@ class PageTabs {
         const left = Number.isFinite(scope?.until) ? scope.until - Date.now() : Infinity;
         const cut = left <= (wait ?? this.pipe.timeoutMs);
         if (cut) wait = Math.max(1, left);
+        page.sent++;
         const sent = this.pipe.send(method, params, sessionId, {
           ...(wait && { timeoutMs: wait }),
         });
@@ -260,6 +263,7 @@ class PageTabs {
         },
       },
     };
+    return page;
   }
 }
 

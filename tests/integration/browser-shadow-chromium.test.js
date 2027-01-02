@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sessionTestBrowser } from "../helpers/session-test-browser.js";
 import { numberOf, sessionBrowserPages } from "../helpers/session-browser-pages.js";
+import { ACTION_LIMITS } from "../../server/features/browsers/browser-actions.js";
+import { TEXT_LIMITS } from "../../server/features/browsers/browser-text.js";
+import { WAIT_RULES } from "../../server/features/browsers/browser-wait.js";
 
 // Pages built from web components keep their content in shadow roots. The text tools
 // read open shadow roots where the page shows them, in the order it shows them, with
@@ -15,6 +18,8 @@ const page = `<!doctype html><html><head><title>Studio</title><style>body{margin
 <studio-card id="card"><span slot="title">Slotted title</span><p>Slotted body</p><em slot="unused">Never shown</em></studio-card>
 <studio-closed></studio-closed>
 <p>After components</p>
+<div style="display:contents">Contents words</div>
+<studio-bare>Bare <b>light</b></studio-bare>
 <script>
 customElements.define("studio-inner", class extends HTMLElement {
   connectedCallback() {
@@ -28,6 +33,12 @@ customElements.define("studio-card", class extends HTMLElement {
       '<section aria-label="Card"><h2><slot name="title">Fallback title</slot></h2>' +
       '<div>Card text</div><slot></slot><div><slot name="missing">Fallback shown</slot></div>' +
       '<studio-inner></studio-inner></section>';
+  }
+});
+customElements.define("studio-bare", class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: "open" }).innerHTML =
+      "<style>:host{display:contents}</style>Host words <slot></slot>";
   }
 });
 customElements.define("studio-closed", class extends HTMLElement {
@@ -52,13 +63,15 @@ test(
     const whole = flat((await run("text")).text);
     assert.equal(
       whole,
-      "Before components Slotted title Card text Slotted body Fallback shown Save draft Changes saved After components",
+      "Before components Slotted title Card text Slotted body Fallback shown Save draft Changes saved After components Contents words Host words Bare light",
     );
     for (const [text, count] of [
       ["Card text", 1],
       ["Slotted title", 1],
       ["Slotted body", 1],
       ["Changes saved", 1],
+      ["Contents words", 1],
+      ["Host words Bare light", 1],
       ["Never shown", 0],
       ["Fallback title", 0],
       ["Inner hidden", 0],
@@ -105,5 +118,38 @@ test(
     // A click inside a shadow root says what it landed on.
     const save = numberOf(inside, /button "Save draft"/);
     assert.equal((await run("click", { element: save })).hit, 'button "Save draft"');
+  },
+);
+
+test(
+  "a page with more components than are read says so, and is not guessed at",
+  { skip, timeout: 120000 },
+  async (t) => {
+    const flat = { hosts: 1, depth: 40 };
+    const { base, run } = await sessionBrowserPages(t, {
+      browser,
+      routes: { "/": page },
+      limits: {
+        ...ACTION_LIMITS,
+        text: { ...TEXT_LIMITS, flat },
+        wait: { locate: { ...WAIT_RULES.locate, flat } },
+      },
+    });
+    await run("open", { url: `${base}/` });
+    const whole = await run("text");
+    assert.match(whole.text, /Card text/);
+    assert.doesNotMatch(whole.text, /Save draft/);
+    assert.match(whole.note, /web components/);
+    assert.match((await run("text", { contains: "Save draft" })).note, /web components/);
+    // What was read is found; what may lie in the rest is not called hidden or gone.
+    assert.equal((await run("wait", { text: "Card text" })).found, true);
+    assert.deepEqual(await run("wait", { text: "Save draft", timeoutMs: 300 }), {
+      found: false,
+      unjudged: true,
+    });
+    assert.equal(
+      (await run("wait", { text: "Save draft", gone: true, timeoutMs: 300 })).gone,
+      false,
+    );
   },
 );
