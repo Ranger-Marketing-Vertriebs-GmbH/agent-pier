@@ -125,8 +125,31 @@ const virtualKeys = {
   Delete: 46,
   Meta: 91,
 };
-/** The CDP Input.dispatchKeyEvent parameters for a key command. */
-export function keyEvent({ action, key, code, text, modifiers }) {
+// The editing commands the platform's shortcuts stand for on macOS, by key; with
+// Shift, Z is redo.
+const macEditing = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo" };
+/**
+ * The editing commands Chromium must be told with a key event for the shortcut `key`
+ * with `modifiers` to do its work, or null. On macOS the system turns Command+A and
+ * its like into commands before a page sees the key, which a key sent over CDP skips:
+ * without `commands` it selects, copies and undoes nothing. Elsewhere Chromium's own
+ * key bindings act on the key (Control+A), and naming the command too would run it
+ * twice.
+ */
+export function editCommands(key, modifiers, platform = process.platform) {
+  if (platform !== "darwin" || typeof key !== "string") return null;
+  const letter = key.toLowerCase();
+  if (modifiers === 12 && letter === "z") return ["redo"];
+  return modifiers === 4 && Object.hasOwn(macEditing, letter)
+    ? [macEditing[letter]]
+    : null;
+}
+
+/**
+ * The CDP Input.dispatchKeyEvent parameters for a key command. `commands`: editing
+ * commands to run with the key's press (`editCommands`).
+ */
+export function keyEvent({ action, key, code, text, modifiers, commands }) {
   const single = key.length === 1;
   const keyCode =
     virtualKeys[key] ??
@@ -146,6 +169,7 @@ export function keyEvent({ action, key, code, text, modifiers }) {
     modifiers,
     windowsVirtualKeyCode: keyCode,
     ...(typed ? { text: typed, unmodifiedText: typed } : {}),
+    ...(action === "down" && commands?.length ? { commands } : {}),
   };
 }
 

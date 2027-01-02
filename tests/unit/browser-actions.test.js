@@ -54,7 +54,7 @@ function temp(t, prefix) {
 
 function fixture(
   t,
-  { pages: pageOptions = {}, callTimeoutMs, limits, app = () => true } = {},
+  { pages: pageOptions = {}, callTimeoutMs, limits, platform, app = () => true } = {},
 ) {
   const pages = fakePages({ axNodes: form(), nodes: formNodes(), ...pageOptions });
   const fake = fakeChromium({ answer: pages.answer });
@@ -95,6 +95,7 @@ function fixture(
     lookup: async () => [{ address: "93.184.216.34", family: 4 }],
     ...(callTimeoutMs && { callTimeoutMs }),
     ...(limits && { limits }),
+    ...(platform && { platform }),
   });
   const work = temp(t, "browser-actions-work-");
   const area = areaOf(work);
@@ -1097,6 +1098,114 @@ test("list names no tab while the owner holds the browser", async (t) => {
   });
   lease.ownerHandBack(browser.id);
   assert.equal((await run("list")).browsers[0].tab.url, "https://example.com/");
+});
+
+// A field the page models: `state.field` is what it holds. Selecting and Backspace
+// empty it unless it is `stubborn`; only setting its value empties a stubborn one,
+// unless it is `locked`.
+function fieldPage(field) {
+  return {
+    override(message, state) {
+      const { method, params } = message;
+      if (method === "Input.dispatchKeyEvent") {
+        const deletes = params.key === "Backspace" || params.key === "Delete";
+        if (params.type !== "keyUp" && deletes && !field.stubborn) field.text = "";
+        return undefined;
+      }
+      if (method !== "Runtime.callFunctionOn" || !params.objectId?.startsWith("obj-"))
+        return undefined;
+      state.inputs.push({ method, params, sessionId: message.sessionId });
+      const source = params.functionDeclaration;
+      if (/selectAllChildren/.test(source))
+        return { result: { type: "string", value: field.kind ?? "field" } };
+      if (/getOwnPropertyDescriptor/.test(source)) {
+        if (!field.locked) field.text = "";
+        return { result: { type: "undefined" } };
+      }
+      return { result: { type: "boolean", value: field.text === "" } };
+    },
+  };
+}
+const quickClear = { ...ACTION_LIMITS, clear: { emptyMs: 30, everyMs: 10 } };
+const keysOf = (pages) =>
+  mine(pages, "Input.dispatchKeyEvent")
+    .filter((i) => i.params.type !== "keyUp")
+    .map((i) => [i.params.key, i.params.commands?.[0]].filter(Boolean).join(":"));
+
+test("type with clear empties the field by selecting and Backspace, then types", async (t) => {
+  const field = { text: "old" };
+  const { pages, run } = fixture(t, { pages: fieldPage(field), limits: quickClear });
+  await run("snapshot");
+  assert.deepEqual(await run("type", { element: 2, text: "new", clear: true }), {
+    typed: 3,
+    cleared: true,
+  });
+  assert.deepEqual(keysOf(pages), ["Backspace"]);
+  assert.deepEqual(
+    mine(pages, "Input.insertText").map((i) => i.params.text),
+    ["new"],
+  );
+});
+
+test("a field that stays full is emptied another way, or not typed into", async (t) => {
+  // A plain field that ignores the keys: its value is set.
+  const stubborn = { text: "old", stubborn: true };
+  const first = fixture(t, { pages: fieldPage(stubborn), limits: quickClear });
+  await first.run("snapshot");
+  assert.deepEqual(await first.run("type", { element: 2, text: "new", clear: true }), {
+    typed: 3,
+    cleared: true,
+  });
+  assert.deepEqual(keysOf(first.pages), ["Backspace", "a:selectAll", "Delete"]);
+  // One that nothing empties: the answer says so and nothing is typed.
+  const locked = { text: "old", stubborn: true, locked: true };
+  const second = fixture(t, { pages: fieldPage(locked), limits: quickClear });
+  await second.run("snapshot");
+  const answer = await second.run("type", { element: 2, text: "new", clear: true });
+  assert.deepEqual([answer.typed, answer.cleared], [0, false]);
+  assert.match(answer.note, /still holds text/);
+  assert.deepEqual(mine(second.pages, "Input.insertText"), []);
+  // An editor has no value to set.
+  const editor = { text: "old", stubborn: true, kind: "editor" };
+  const third = fixture(t, { pages: fieldPage(editor), limits: quickClear });
+  await third.run("snapshot");
+  assert.equal(
+    (await third.run("type", { element: 2, text: "new", clear: true })).cleared,
+    false,
+  );
+  assert.equal(editor.text, "old");
+});
+
+test("key sends the editing command of the platform's shortcuts on macOS only", async (t) => {
+  const mac = fixture(t, { platform: "darwin" });
+  for (const [key, modifiers] of [
+    ["a", ["Meta"]],
+    ["c", ["Meta"]],
+    ["x", ["Meta"]],
+    ["v", ["Meta"]],
+    ["z", ["Meta"]],
+    ["z", ["Meta", "Shift"]],
+    ["a", ["Control"]],
+    ["a", []],
+  ])
+    await mac.run("key", { key, modifiers });
+  assert.deepEqual(keysOf(mac.pages), [
+    "a:selectAll",
+    "c:copy",
+    "x:cut",
+    "v:paste",
+    "z:undo",
+    "z:redo",
+    "a",
+    "a",
+  ]);
+  // Elsewhere Chromium's own key bindings act on Control+A: no command is named.
+  const linux = fixture(t, { platform: "linux" });
+  await linux.run("key", { key: "a", modifiers: ["Control"] });
+  await linux.run("key", { key: "a", modifiers: ["Meta"] });
+  assert.deepEqual(keysOf(linux.pages), ["a", "a"]);
+  const [down] = mine(linux.pages, "Input.dispatchKeyEvent");
+  assert.deepEqual([down.params.type, down.params.modifiers], ["rawKeyDown", 2]);
 });
 
 test("type with clear but no element is BROWSER_INPUT_INVALID", async (t) => {

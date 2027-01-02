@@ -172,6 +172,11 @@ short:
   is the rendered text, so nothing hidden is in it, and what a password field holds is
   never told.
 - It clicks, types, presses keys, scrolls and chooses options by element number.
+  `browser_type` with `clear` empties a field as a user would (select all, delete) and
+  checks that it is empty, so that it also replaces the text of a rich editor that
+  keeps its own model; when a field cannot be emptied, the answer says so and nothing
+  is typed. `browser_key` knows the editing shortcuts of the computer the browser runs
+  on (Command on macOS, Control on Linux: select all, copy, cut, paste, undo, redo).
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never
   appears in a snapshot.
@@ -313,6 +318,10 @@ pictures. Takeovers are not recorded.
   button inside a frame by its point (`x` and `y`, from a screenshot) with
   `browser_click` or `browser_upload`, which also answers a file dialog opened inside
   a frame of another site.
+- **Copy and paste use this computer's clipboard.** A visible browser shares the
+  clipboard of the computer AgentPier runs on, as any browser window does: a session
+  that pastes into a page (`browser_key` with the paste shortcut) hands the page what
+  you last copied, and a copy replaces it.
 - **Only file inputs take files, and no folders.** A folder input
   (`<input type="file" webkitdirectory>`) and the pickers a page opens from its script
   (`showOpenFilePicker`, `showDirectoryPicker`, `showSaveFilePicker`) cannot be given

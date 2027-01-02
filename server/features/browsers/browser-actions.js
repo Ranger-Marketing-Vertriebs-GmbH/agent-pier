@@ -1,5 +1,6 @@
 import path from "node:path";
 import { dragActions } from "./browser-drag.js";
+import { CLEAR_LIMITS, editActions } from "./browser-edit.js";
 import { FILE_DIALOG_LIMITS, pageActions } from "./browser-page-actions.js";
 import {
   dragTurn,
@@ -65,11 +66,13 @@ export const ACTION_LIMITS = Object.freeze({
   text: TEXT_LIMITS,
   scroll: SCROLL_LIMITS,
   tab: TAB_LIMITS,
+  clear: CLEAR_LIMITS,
   fileDialog: FILE_DIALOG_LIMITS,
   snapshots: 200,
 });
 const handlers = Object.freeze({
   ...pageActions,
+  ...editActions,
   ...textActions,
   ...scrollActions,
   ...dragActions,
@@ -122,6 +125,8 @@ export class BrowserActions {
     callTimeoutMs = 60000,
     lookup,
     protectedRoots,
+    // The platform the browsers run on (they run on AgentPier's host).
+    platform = process.platform,
   }) {
     Object.assign(this, {
       store,
@@ -131,6 +136,7 @@ export class BrowserActions {
       limits,
       callTimeoutMs,
       lookup,
+      platform,
     });
     this.protectedRoots =
       protectedRoots ?? (store?.root ? [path.dirname(store.root)] : []);
@@ -261,6 +267,7 @@ export class BrowserActions {
       signal,
       limits: this.limits,
       lookup: this.lookup,
+      platform: this.platform,
       protectedRoots: this.protectedRoots,
       area: async () => (await context.area?.()) || null,
       tabs: () => tabs,

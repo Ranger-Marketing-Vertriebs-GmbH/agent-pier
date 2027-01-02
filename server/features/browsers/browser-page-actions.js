@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { keyEvent } from "../assistants/browser-input.js";
 import { locate } from "../devices/host-area.js";
 import { describedNode, hitAt } from "./browser-hit.js";
 import { SNAPSHOT_LIMITS, snapshotOf } from "./browser-snapshot.js";
-import { MODIFIERS, SCREENSHOT_LIMITS, WAIT_LIMITS } from "./browser-tool-schemas.js";
+import { SCREENSHOT_LIMITS, WAIT_LIMITS } from "./browser-tool-schemas.js";
 import {
   centreOf,
   nodeGone,
@@ -18,15 +17,14 @@ import {
 
 /*
  * The actions on the page of a session browser's current tab: snapshot, screenshot,
- * click, type, key, select, upload and wait (scroll: browser-scroll.js; text:
- * browser-text.js). Each is `(input, call)` with the
+ * click, select, upload and wait (type and key: browser-edit.js; scroll:
+ * browser-scroll.js; text: browser-text.js). Each is `(input, call)` with the
  * input checked against its schema (browser-tool-schemas.js) and `call` from
  * BrowserActions#run: `page()` (the current tab's session), `element(n)` (the tab and
  * node of number `n` of the caller's last snapshot), `remember(tab, targets)`,
  * `area()`, `protectedRoots`, `limits` and `signal`.
  *
- * Typing goes in as text (`Input.insertText`), whatever field it is, password fields
- * included. Files to upload are handed to Chromium by their real path inside the
+ * Files to upload are handed to Chromium by their real path inside the
  * session's working folder; nothing is copied and no size is checked.
  *
  * File dialogs never open natively: the navigation guard intercepts them on every page
@@ -53,13 +51,6 @@ const DIALOG_MODES = new Set(["selectSingle", "selectMultiple"]);
 const notFileInput = (detail) => refusal("BROWSER_NOT_FILE_INPUT", { detail });
 const FOLDER_INPUT =
   "That file input asks for a folder (webkitdirectory); folders cannot be uploaded.";
-const ENTER = { key: "Enter", code: "Enter", text: "", modifiers: 0 };
-
-async function press(page, command) {
-  await page.send("Input.dispatchKeyEvent", keyEvent({ ...command, action: "down" }));
-  await page.send("Input.dispatchKeyEvent", keyEvent({ ...command, action: "up" }));
-}
-
 async function clickAt(page, { x, y }) {
   const base = { x, y, modifiers: 0 };
   await page.send("Input.dispatchMouseEvent", { ...base, type: "mouseMoved" });
@@ -73,12 +64,6 @@ async function clickAt(page, { x, y }) {
     });
 }
 
-const CLEAR = `function () {
-  if ("value" in this) {
-    this.value = "";
-    this.dispatchEvent(new Event("input", { bubbles: true }));
-  } else if (this.isContentEditable) this.textContent = "";
-}`;
 const CHOOSE = `function (wanted) {
   if (!(this instanceof HTMLSelectElement)) return { ok: false, reason: "select" };
   const options = [...this.options];
@@ -315,44 +300,6 @@ export const pageActions = Object.freeze({
     } finally {
       dialogs.stop();
     }
-  },
-
-  async type(input, call) {
-    if (input.clear && input.element === undefined)
-      throw refusal("BROWSER_INPUT_INVALID", {
-        detail: "clear needs an element number: name the field to empty.",
-      });
-    let page;
-    if (input.element !== undefined) {
-      const found = await call.element(input.element);
-      page = found.page;
-      await onNode(page, "DOM.focus", { backendNodeId: found.backendNodeId });
-      if (input.clear) await onElement(page, found.backendNodeId, CLEAR);
-    } else page = await call.page(await call.tab());
-    await page.send("Input.insertText", { text: input.text });
-    if (input.submit) await press(page, ENTER);
-    return { typed: input.text.length };
-  },
-
-  async key(input, call) {
-    const page = await call.page(await call.tab());
-    const key = input.key === "Space" ? " " : input.key;
-    const modifiers = (input.modifiers ?? []).reduce(
-      (sum, name) => sum | MODIFIERS[name],
-      0,
-    );
-    const code =
-      input.key === "Space"
-        ? "Space"
-        : /^[a-z]$/i.test(key)
-          ? `Key${key.toUpperCase()}`
-          : /^[0-9]$/.test(key)
-            ? `Digit${key}`
-            : key.length > 1
-              ? key
-              : "";
-    await press(page, { key, code, text: "", modifiers });
-    return { pressed: input.key };
   },
 
   async select(input, call) {

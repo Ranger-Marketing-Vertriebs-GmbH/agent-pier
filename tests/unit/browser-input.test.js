@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CdpInput,
+  editCommands,
   inputCalls,
   keyEvent,
   toViewport,
@@ -124,6 +125,21 @@ test("keys become CDP key events: characters with text, shortcuts and special ke
       windowsVirtualKeyCode: 65,
     },
   );
+});
+
+test("editing shortcuts name their command on macOS, on the key's press only", () => {
+  assert.deepEqual(editCommands("a", 4, "darwin"), ["selectAll"]);
+  assert.deepEqual(editCommands("Z", 12, "darwin"), ["redo"]);
+  assert.deepEqual(editCommands("z", 4, "darwin"), ["undo"]);
+  assert.equal(editCommands("a", 2, "darwin"), null);
+  assert.equal(editCommands("a", 12, "darwin"), null);
+  assert.equal(editCommands("a", 2, "linux"), null);
+  assert.equal(editCommands("a", 4, "linux"), null);
+  const command = { key: "a", code: "KeyA", text: "", modifiers: 4 };
+  const commands = ["selectAll"];
+  assert.deepEqual(keyEvent({ ...command, action: "down", commands }).commands, commands);
+  assert.equal("commands" in keyEvent({ ...command, action: "up", commands }), false);
+  assert.equal("commands" in keyEvent({ ...command, action: "down" }), false);
 });
 
 test("commands become the CDP calls for the shown tab", () => {
