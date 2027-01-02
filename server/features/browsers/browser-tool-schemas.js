@@ -97,6 +97,10 @@ export const browserFields = Object.freeze({
   key,
   modifiers: z.array(z.enum(Object.keys(MODIFIERS))).max(4),
   direction: z.enum(["up", "down", "left", "right"]),
+  // How far to scroll, as a fraction of the viewport's width or height.
+  amount: z.number().min(0.05).max(10),
+  // The end of a scroll area to go to.
+  edge: z.enum(["top", "bottom"]),
   // The option's value or its visible label.
   option: z.string().min(1).max(1000),
   // Paths on the AgentPier host, inside the session's working folder.
@@ -141,7 +145,7 @@ const takes = {
     ["element", "clear", "submit"],
   ],
   key: [["browser", "key"], ["modifiers"]],
-  scroll: [["browser"], ["direction", "element"]],
+  scroll: [["browser"], ["direction", "amount", "element", "x", "y", "to:edge"]],
   select: [["browser", "element", "option"], []],
   upload: [
     ["browser", "paths"],

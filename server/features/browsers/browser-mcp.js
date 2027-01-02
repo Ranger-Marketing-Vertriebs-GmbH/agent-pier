@@ -48,6 +48,8 @@ const describe = {
   submit: "Press Enter after typing.",
   key: "A key name (Enter, Tab, Escape, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Space) or one printable character.",
   modifiers: "Keys held while pressing: Alt, Control, Meta, Shift.",
+  amount: "How far to scroll, as a fraction of the viewport (0.05 to 10, default 0.8).",
+  to: "Go to the top or bottom of the scroll area.",
   option: "The option's value or its visible label.",
   paths: "Host paths, absolute or relative to the session's working folder, inside it.",
   text: "Text to type, or for browser_wait the text to wait for.",
@@ -110,7 +112,7 @@ export const browserTools = {
   browser_key: tool("key", "Press a key, optionally with modifiers held."),
   browser_scroll: tool(
     "scroll",
-    "Scroll the page in a direction (down shows what is further down), an element into view, or inside an element in a direction.",
+    "Scroll with the mouse wheel in a direction by amount of the viewport (down shows what is further down): the page, the area under an element (its number) or under a point (x, y). Or scroll to the top or bottom of that area, or of the page when neither is named; or an element into view (element alone). Answers what happened, measured: moved (whether a scroll position changed) and atStart and atEnd of the area that moved, so a list's end shows as atEnd. A place inside a frame cannot be measured; the answer then has a note instead.",
   ),
   browser_select: tool(
     "select",

@@ -175,6 +175,12 @@ short:
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never
   appears in a snapshot.
+- `browser_scroll` scrolls by a share of the viewport (`amount`), also the area under
+  an element or a point, or straight `to` the top or bottom. Its answer says what it
+  measured: whether a scroll position changed (`moved`) and whether that area is at its
+  start or end, so the end of a long list shows as `atEnd` instead of a guess. It reads
+  the page's own scroll positions: a list that moves its content by script without
+  scrolling shows as not moved.
 - `browser_drag` drags with the left mouse button, from an element number or a point
   to another element, a point or by an offset: it presses, holds for `holdMs` (at most
   3 s, for handles that need a long press), moves in steps over `durationMs` (300 ms by

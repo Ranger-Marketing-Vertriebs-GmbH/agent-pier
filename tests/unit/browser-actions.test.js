@@ -698,8 +698,67 @@ test("select and scroll reach the element", async (t) => {
   const call = mine(pages, "Runtime.callFunctionOn")[0].params;
   assert.equal(call.objectId, "obj-3");
   assert.deepEqual(call.arguments, [{ value: "Germany" }]);
-  await run("scroll", { element: 5 });
+  assert.deepEqual(await run("scroll", { element: 5 }), { scrolled: 5, moved: false });
   await assert.rejects(run("scroll", {}), { code: "BROWSER_INPUT_INVALID" });
+});
+
+test("scroll sends the wheel by the amount and answers what it measured", async (t) => {
+  const { pages, run } = fixture(t, {
+    limits: { ...ACTION_LIMITS, scroll: { startMs: 60, restMs: 300, everyMs: 10 } },
+  });
+  const wheels = () =>
+    mine(pages, "Input.dispatchMouseEvent")
+      .map((i) => i.params)
+      .filter((p) => p.type === "mouseWheel")
+      .map(({ x, y, deltaX, deltaY }) => [x, y, deltaX, deltaY]);
+  // The fake viewport is 1000 by 800 and its one area scrolls 1600 down.
+  assert.deepEqual(await run("scroll", { direction: "down" }), {
+    scrolled: "down",
+    moved: true,
+    atStart: false,
+    atEnd: false,
+  });
+  assert.deepEqual(
+    await run("scroll", { direction: "down", amount: 2, x: 0.1, y: 0.25 }),
+    { scrolled: "down", moved: true, atStart: false, atEnd: true },
+  );
+  assert.deepEqual(wheels(), [
+    [500, 400, 0, 640],
+    [100, 200, 0, 1600],
+  ]);
+  assert.deepEqual(await run("scroll", { direction: "down" }), {
+    scrolled: "down",
+    moved: false,
+    atStart: false,
+    atEnd: true,
+  });
+  assert.deepEqual(await run("scroll", { to: "top" }), {
+    scrolled: "top",
+    moved: true,
+    atStart: true,
+    atEnd: false,
+  });
+  // Sideways the area has no range: nothing moves and it is at both ends.
+  assert.deepEqual(await run("scroll", { direction: "right", amount: 0.5 }), {
+    scrolled: "right",
+    moved: false,
+    atStart: true,
+    atEnd: true,
+  });
+  // A frame under the point that did not move the page: no guess.
+  pages.state.frame = true;
+  pages.state.wheel = false;
+  const framed = await run("scroll", { direction: "down" });
+  assert.equal("moved" in framed, false);
+  assert.match(framed.note, /frame/);
+  for (const input of [
+    { amount: 1 },
+    { direction: "up", to: "top" },
+    { direction: "up", x: 0.5 },
+    { direction: "up", amount: 11 },
+    { to: "middle" },
+  ])
+    await assert.rejects(run("scroll", input), { code: "BROWSER_INPUT_INVALID" });
 });
 
 test("request_takeover asks the owner and needs no running browser", async (t) => {

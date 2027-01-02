@@ -10,6 +10,7 @@ import {
   quietClick,
   refusal,
 } from "./browser-page.js";
+import { SCROLL_LIMITS, scrollActions } from "./browser-scroll.js";
 import { SNAPSHOT_LIMITS } from "./browser-snapshot.js";
 import { tabActions } from "./browser-tab-actions.js";
 import { TEXT_LIMITS, textActions } from "./browser-text.js";
@@ -61,12 +62,14 @@ export const ACTION_LIMITS = Object.freeze({
   snapshot: SNAPSHOT_LIMITS,
   screenshot: SCREENSHOT_LIMITS,
   text: TEXT_LIMITS,
+  scroll: SCROLL_LIMITS,
   fileDialog: FILE_DIALOG_LIMITS,
   snapshots: 200,
 });
 const handlers = Object.freeze({
   ...pageActions,
   ...textActions,
+  ...scrollActions,
   ...dragActions,
   ...tabActions,
 });

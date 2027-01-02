@@ -112,7 +112,7 @@ const attr = (node, name) => {
  * A page model for `fakeChromium({ answer })`: tabs (Target.*), the accessibility
  * tree (`axNodes`), DOM nodes by backendNodeId (`nodes`: `{ nodeName, attributes,
  * box: [x, y, width, height] }`), input, file inputs, screenshots and the page's
- * text (`text`, for waits). Everything the page received is recorded in `state`.
+ * text (`text`, for waits) and one scroll area (`state.scroll`). Everything the page received is recorded in `state`.
  * `override(message, state, child)` may answer first (a result, `{ error }`,
  * NO_REPLY), else undefined.
  */
@@ -137,6 +137,7 @@ export function fakePages({
     activated: [],
     sessions: 0,
     created: 0,
+    scroll: [0, 0, 0, 1600],
   };
   const node = (params) => state.nodes[params?.backendNodeId];
   function answer(message, child) {
@@ -203,16 +204,45 @@ export function fakePages({
         state.files.push({ backendNodeId: params.backendNodeId, files: params.files });
         return {};
       }
-      case "Input.insertText":
-      case "Input.dispatchKeyEvent":
       case "Input.dispatchMouseEvent":
+        // A wheel scrolls the one area, within its range.
+        if (params.type === "mouseWheel" && state.wheel !== false) {
+          const within = (value, max) => Math.max(0, Math.min(max, value));
+          state.scroll[0] = within(state.scroll[0] + params.deltaX, state.scroll[2]);
+          state.scroll[1] = within(state.scroll[1] + params.deltaY, state.scroll[3]);
+        }
         state.inputs.push({ method, params, sessionId: message.sessionId });
         return {};
-      case "Runtime.callFunctionOn":
+      case "Input.insertText":
+      case "Input.dispatchKeyEvent":
         state.inputs.push({ method, params, sessionId: message.sessionId });
+        return {};
+      case "Runtime.callFunctionOn": {
+        state.inputs.push({ method, params, sessionId: message.sessionId });
+        // A function that answers an object of the page (the scroll areas of a place).
+        if (!params.returnByValue)
+          return { result: { type: "object", objectId: "areas" } };
+        // Where the scroll areas stand: `state.scroll` is [left, top, max left, max top].
+        if (params.objectId === "areas" && !params.arguments?.length)
+          return {
+            result: {
+              type: "object",
+              value: { frame: state.frame === true, areas: [[...state.scroll]] },
+            },
+          };
+        if (params.objectId === "areas") {
+          state.scroll[1] = params.arguments[0].value === "top" ? 0 : state.scroll[3];
+          return { result: { type: "undefined" } };
+        }
         return { result: { type: "object", value: { ok: true } } };
+      }
+      case "Runtime.releaseObject":
+      case "Runtime.releaseObjectGroup":
+        return {};
       case "Runtime.evaluate": {
         const expression = String(params.expression || "");
+        if (expression === "document")
+          return { result: { type: "object", objectId: "document" } };
         if (expression.includes("readyState"))
           return { result: { type: "boolean", value: state.loaded !== false } };
         const wanted = /includes\((".*")\)/.exec(expression)?.[1];

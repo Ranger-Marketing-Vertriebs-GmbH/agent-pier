@@ -16,7 +16,8 @@ import {
 
 /*
  * The actions on the page of a session browser's current tab: snapshot, screenshot,
- * click, type, key, scroll, select, upload and wait. Each is `(input, call)` with the
+ * click, type, key, select, upload and wait (scroll: browser-scroll.js; text:
+ * browser-text.js). Each is `(input, call)` with the
  * input checked against its schema (browser-tool-schemas.js) and `call` from
  * BrowserActions#run: `page()` (the current tab's session), `element(n)` (the tab and
  * node of number `n` of the caller's last snapshot), `remember(tab, targets)`,
@@ -317,41 +318,6 @@ export const pageActions = Object.freeze({
               : "";
     await press(page, { key, code, text: "", modifiers });
     return { pressed: input.key };
-  },
-
-  async scroll(input, call) {
-    if (!input.direction && input.element === undefined)
-      throw refusal("BROWSER_INPUT_INVALID", {
-        detail: "Name a direction, an element number, or both.",
-      });
-    let page, point;
-    if (input.element !== undefined) {
-      const found = await call.element(input.element);
-      page = found.page;
-      await onNode(page, "DOM.scrollIntoViewIfNeeded", {
-        backendNodeId: found.backendNodeId,
-      });
-      if (!input.direction) return { scrolled: input.element };
-      point = await centreOf(page, found.backendNodeId);
-    } else page = await call.page(await call.tab());
-    const { cssWidth, cssHeight } = await viewportOf(page);
-    if (!(cssWidth > 0) || !(cssHeight > 0)) throw refusal("BROWSER_CDP_FAILED");
-    point ??= { x: Math.round(cssWidth / 2), y: Math.round(cssHeight / 2) };
-    const step = { x: Math.round(cssWidth * 0.8), y: Math.round(cssHeight * 0.8) };
-    const delta = {
-      up: [0, -step.y],
-      down: [0, step.y],
-      left: [-step.x, 0],
-      right: [step.x, 0],
-    }[input.direction];
-    await page.send("Input.dispatchMouseEvent", {
-      type: "mouseWheel",
-      ...point,
-      deltaX: delta[0],
-      deltaY: delta[1],
-      modifiers: 0,
-    });
-    return { scrolled: input.direction };
   },
 
   async select(input, call) {
