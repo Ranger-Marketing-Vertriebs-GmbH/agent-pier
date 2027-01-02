@@ -121,10 +121,11 @@ class PageTabs {
   }
   // The refusal for a call to tab `targetId` that got no answer in its time: the tab
   // hangs when the browser process itself still answers, else the browser does.
-  async unanswered(targetId, error, scope) {
+  // `cut`: the command's wait was the rest of its call, so the call ended with it.
+  async unanswered(targetId, error, scope, cut = false) {
     if (this.crashed.has(targetId)) return refusal("BROWSER_TAB_CRASHED");
     // Once the call ended, nothing more is asked of the browser.
-    if (over(scope)) return refusal("BROWSER_CALL_TIMEOUT");
+    if (cut || over(scope)) return refusal("BROWSER_CALL_TIMEOUT");
     try {
       await this.pipe.send("Browser.getVersion", {}, undefined, {
         timeoutMs: this.limits.browserMs,
@@ -225,11 +226,11 @@ class PageTabs {
         if (dialogs?.open(targetId)) throw dialogs.refusal(targetId);
         let wait =
           timeoutMs ?? (slow || heavy.has(method) ? this.limits.heavyMs : undefined);
-        if (Number.isFinite(scope?.until))
-          wait = Math.max(
-            1,
-            Math.min(wait ?? this.pipe.timeoutMs, scope.until - Date.now()),
-          );
+        // Cut short to the call's deadline: without an answer it is the call's
+        // timeout by construction, whatever the clock shows when its timer fires.
+        const left = Number.isFinite(scope?.until) ? scope.until - Date.now() : Infinity;
+        const cut = left <= (wait ?? this.pipe.timeoutMs);
+        if (cut) wait = Math.max(1, left);
         const sent = this.pipe.send(method, params, sessionId, {
           ...(wait && { timeoutMs: wait }),
         });
@@ -243,7 +244,7 @@ class PageTabs {
           return await Promise.race([sent, opened]);
         } catch (error) {
           if (error?.code !== "BROWSER_CDP_TIMEOUT") throw error;
-          throw await this.unanswered(targetId, error, scope);
+          throw await this.unanswered(targetId, error, scope, cut);
         } finally {
           stop();
           sent.catch(() => {});
