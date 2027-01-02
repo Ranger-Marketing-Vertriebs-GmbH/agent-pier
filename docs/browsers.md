@@ -162,8 +162,11 @@ short:
 
 - A session reads a page with `browser_snapshot`: its accessibility tree as numbered
   elements (role, name, value, state), at most 150 elements and 16,000 bytes, each
-  element's text cut at 120 characters, with a note when cut. Element numbers are valid until the next snapshot; an older number
-  answers `BROWSER_ELEMENT_STALE`. `browser_screenshot` returns a JPEG of the viewport.
+  element's text cut at 120 characters. A longer page is read in parts: the note of a
+  cut list names the `offset` of the next part, and the numbers stay absolute (with
+  `offset` 150 the first line is 151). `element` lists one element and what it contains
+  alone, numbered from 1, in parts too. Element numbers are valid until the next
+  snapshot, a part included; an older number answers `BROWSER_ELEMENT_STALE`. `browser_screenshot` returns a JPEG of the viewport.
 - It clicks, types, presses keys, scrolls and chooses options by element number.
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never

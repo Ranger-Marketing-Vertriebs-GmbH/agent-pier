@@ -32,6 +32,7 @@ const describe = {
   newTab: "Open in a new tab instead of the current one.",
   tab: "Tab id (browser_tabs).",
   element: "Element number from the last browser_snapshot.",
+  offset: "How many elements to skip (the next part of a list that was cut).",
   x: "Point: fraction of the viewport's width.",
   y: "Point: fraction of the viewport's height.",
   toElement: "Target element number from the same snapshot.",
@@ -82,7 +83,7 @@ export const browserTools = {
   browser_tab_close: tool("tab_close", "Close a tab."),
   browser_snapshot: tool(
     "snapshot",
-    `List what the current tab shows as numbered elements (role, name, value, state), from its accessibility tree, capped in size with a note when cut. Use an element's number with browser_click, browser_drag, browser_type, browser_select or browser_upload. Take a new snapshot after the page changed: numbers of an earlier one are refused. ${untrusted}`,
+    `List what the current tab shows as numbered elements (role, name, value, state), from its accessibility tree: at most 150 per call, with a note when cut that names the offset of the next part. offset skips that many elements (numbers stay absolute: with offset 150 the first is 151); element lists only that element and what it contains, numbered from 1, with the element itself as 1. Every snapshot, a part too, replaces the numbers of the one before. Use an element's number with browser_click, browser_drag, browser_type, browser_select or browser_upload. Take a new snapshot after the page changed: numbers of an earlier one are refused. ${untrusted}`,
   ),
   browser_screenshot: tool(
     "screenshot",

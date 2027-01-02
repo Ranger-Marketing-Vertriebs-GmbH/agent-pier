@@ -101,6 +101,8 @@ const CHOOSE = `function (wanted) {
   return { ok: true };
 }`;
 
+// How many text fields of a page are asked for their type, at most.
+const MARKED_PASSWORDS = 2000;
 // Marks the password fields among `nodes` (their DOM type tells; the tree does not).
 async function markPasswords(page, nodes, limit) {
   const boxes = nodes
@@ -237,16 +239,28 @@ async function setFiles(send, backendNodeId, files) {
 
 export const pageActions = Object.freeze({
   async snapshot(input, call) {
-    const tab = await call.tab();
-    const page = await call.page(tab);
+    // One area alone: the element of that number and what it contains, in its tab.
+    const within = input.element === undefined ? null : await call.element(input.element);
+    const tabs = within ? await call.tabs().tabs() : [];
+    const tab = within
+      ? (tabs.find((entry) => entry.targetId === within.page.targetId) ?? {
+          targetId: within.page.targetId,
+        })
+      : await call.tab();
+    const page = within ? within.page : await call.page(tab);
     const { nodes } = await page.send("Accessibility.getFullAXTree");
     const list = Array.isArray(nodes) ? nodes : [];
     const limits = call.limits.snapshot ?? SNAPSHOT_LIMITS;
-    await markPasswords(page, list, limits.entries * 2);
-    const { targets, ...snapshot } = snapshotOf(list, limits, {
-      url: tab.url,
-      ...(tab.title && { title: tab.title }),
-    });
+    await markPasswords(page, list, MARKED_PASSWORDS);
+    const listed = snapshotOf(
+      list,
+      limits,
+      { url: tab.url, ...(tab.title && { title: tab.title }) },
+      { offset: input.offset, ...(within && { within: within.backendNodeId }) },
+    );
+    // The page no longer has that element.
+    if (!listed) throw refusal("BROWSER_ELEMENT_STALE");
+    const { targets, ...snapshot } = listed;
     call.remember(tab.targetId, targets);
     return { tab: tab.targetId, ...snapshot };
   },

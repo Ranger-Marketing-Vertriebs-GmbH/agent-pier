@@ -82,6 +82,8 @@ export const browserFields = Object.freeze({
   // A point as fractions of the viewport's width and height.
   x: fraction,
   y: fraction,
+  // How many elements of a list to skip.
+  skip: z.number().int().min(0).max(1_000_000),
   // A distance as a fraction of the viewport's width or height, either way.
   offset: z.number().min(-1).max(1),
   durationMs: z.number().int().min(DRAG_LIMITS.minMs).max(DRAG_LIMITS.maxMs),
@@ -112,7 +114,7 @@ const takes = {
   tabs: [["browser"], []],
   tab_select: [["browser", "tab"], []],
   tab_close: [["browser", "tab"], []],
-  snapshot: [["browser"], []],
+  snapshot: [["browser"], ["offset:skip", "element"]],
   screenshot: [["browser"], []],
   click: [["browser"], ["element", "x", "y"]],
   drag: [
