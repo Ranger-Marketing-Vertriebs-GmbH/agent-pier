@@ -199,10 +199,20 @@ export function keyEvent({ action, key, code, text, modifiers, commands }) {
   };
 }
 
-/** The CDP calls for one validated command; empty when it cannot be placed. */
-export function inputCalls(command, metrics) {
+/**
+ * The CDP calls for one validated command; empty when it cannot be placed. The owner's
+ * editing shortcuts go with their editing command where the browser's host
+ * (`platform`) needs it (`editCommands`), copy and cut included: the clipboard there is
+ * the owner's own. A paste arrives as text (`type: "paste"`), never as a key.
+ */
+export function inputCalls(command, metrics, platform = process.platform) {
   if (command.type === "text") return [["Input.insertText", { text: command.text }]];
-  if (command.type === "key") return [["Input.dispatchKeyEvent", keyEvent(command)]];
+  if (command.type === "key") {
+    const commands = editCommands(command.key, command.modifiers, platform, {
+      clipboard: true,
+    });
+    return [["Input.dispatchKeyEvent", keyEvent({ ...command, commands })]];
+  }
   const point = toViewport(command, metrics);
   if (!point) return [];
   if (command.type === "wheel")

@@ -142,6 +142,9 @@ test("editing shortcuts name their command on macOS, on the key's press only", (
       for (const platform of ["darwin", "linux"])
         assert.equal(editCommands(key, modifiers, platform), null, `${key} ${modifiers}`);
   assert.equal(editCommands("v", 4, "darwin", { clipboard: true }), null);
+  assert.deepEqual(editCommands("c", 4, "darwin", { clipboard: true }), ["copy"]);
+  assert.deepEqual(editCommands("X", 4, "darwin", { clipboard: true }), ["cut"]);
+  assert.equal(editCommands("c", 4, "linux", { clipboard: true }), null);
   const command = { key: "a", code: "KeyA", text: "", modifiers: 4 };
   const commands = ["selectAll"];
   assert.deepEqual(keyEvent({ ...command, action: "down", commands }).commands, commands);
@@ -178,6 +181,35 @@ test("the shortcuts that use a clipboard are known on every platform", () => {
   assert.equal(clipboardShortcut("Insert", 8, "linux"), true);
   assert.equal(clipboardShortcut("Insert", 2, "win32"), true);
   assert.equal(clipboardShortcut("Delete", 8, "darwin"), false);
+});
+
+test("the owner's editing shortcuts carry their command where the host needs it", () => {
+  const commandsOf = (key, modifiers, action, platform) =>
+    inputCalls(
+      validateInput({ type: "key", action, key, code: "", modifiers }),
+      metrics,
+      platform,
+    )[0][1].commands?.[0];
+  for (const [key, modifiers, command] of [
+    ["a", 4, "selectAll"],
+    ["z", 4, "undo"],
+    ["Z", 12, "redo"],
+    // The clipboard there is the owner's own.
+    ["c", 4, "copy"],
+    ["x", 4, "cut"],
+    // A paste comes as text from the owner's browser, never as a command.
+    ["v", 4, undefined],
+    ["a", 2, undefined],
+    ["a", 0, undefined],
+  ]) {
+    assert.equal(commandsOf(key, modifiers, "down", "darwin"), command, key);
+    assert.equal(commandsOf(key, modifiers, "up", "darwin"), undefined, key);
+    // Elsewhere Chromium's own key bindings act.
+    assert.equal(commandsOf(key, modifiers, "down", "linux"), undefined, key);
+  }
+  assert.deepEqual(inputCalls(validateInput({ type: "paste", text: "p" }), metrics), [
+    ["Input.insertText", { text: "p" }],
+  ]);
 });
 
 test("commands become the CDP calls for the shown tab", () => {

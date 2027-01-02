@@ -345,7 +345,9 @@ pictures. Takeovers are not recorded.
   `BROWSER_INPUT_INVALID`, before anything reaches the page: a paste would hand a page
   what you last copied, and a copy would replace it. A session replaces a field's text
   with `browser_type` and `clear`. Select all, undo and redo work. In the live view
-  your own paste brings your clipboard's text, as before.
+  your own paste brings the text of the clipboard of the device you watch from; copy
+  and cut there go to the clipboard of the computer the browser runs on (a headless
+  browser keeps one of its own), not to that device.
 - **Only file inputs take files, and no folders.** A folder input
   (`<input type="file" webkitdirectory>`) and the pickers a page opens from its script
   (`showOpenFilePicker`, `showDirectoryPicker`, `showSaveFilePicker`) cannot be given
