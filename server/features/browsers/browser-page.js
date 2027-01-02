@@ -190,11 +190,39 @@ export async function centreOf(page, backendNodeId, { scroll = true } = {}) {
   };
 }
 
-/** The layout viewport in CSS pixels: `{ cssWidth, cssHeight }`, and the raw metrics. */
+/**
+ * The layout viewport in CSS pixels, `{ cssWidth, cssHeight }`, the part of it that is
+ * shown, `shown: { x, y, width, height }` (all of it, but for a page zoomed in by a
+ * pinch: then the visual viewport, which is what a screenshot shows), and the raw
+ * metrics.
+ */
 export async function viewportOf(page) {
   const metrics = await page.send("Page.getLayoutMetrics");
   const layout = metrics?.cssLayoutViewport ?? {};
-  return { cssWidth: layout.clientWidth, cssHeight: layout.clientHeight, metrics };
+  const visual = metrics?.cssVisualViewport ?? {};
+  const zoomed = visual.clientWidth > 0 && visual.clientHeight > 0;
+  const shown = {
+    x: zoomed && Number.isFinite(visual.offsetX) ? visual.offsetX : 0,
+    y: zoomed && Number.isFinite(visual.offsetY) ? visual.offsetY : 0,
+    width: zoomed ? visual.clientWidth : layout.clientWidth,
+    height: zoomed ? visual.clientHeight : layout.clientHeight,
+  };
+  return { cssWidth: layout.clientWidth, cssHeight: layout.clientHeight, shown, metrics };
+}
+
+/**
+ * The point of `{ x, y }` (fractions of what the viewport shows, as a screenshot
+ * pictures it) in the layout viewport's CSS pixels, which mouse events take; null
+ * when the viewport has no size.
+ */
+export function pointIn({ x, y }, { cssWidth, cssHeight, shown }) {
+  if (!(cssWidth > 0) || !(cssHeight > 0) || !(shown?.width > 0) || !(shown.height > 0))
+    return null;
+  const within = (value, size) => Math.min(size - 1, Math.max(0, Math.round(value)));
+  return {
+    x: within(shown.x + x * shown.width, cssWidth),
+    y: within(shown.y + y * shown.height, cssHeight),
+  };
 }
 
 /** Resolves after `ms`, or as soon as `signal` aborts. */

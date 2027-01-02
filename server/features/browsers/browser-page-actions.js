@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { keyEvent, toViewport } from "../assistants/browser-input.js";
+import { keyEvent } from "../assistants/browser-input.js";
 import { locate } from "../devices/host-area.js";
+import { describedNode, hitAt } from "./browser-hit.js";
 import { SNAPSHOT_LIMITS, snapshotOf } from "./browser-snapshot.js";
 import { MODIFIERS, SCREENSHOT_LIMITS, WAIT_LIMITS } from "./browser-tool-schemas.js";
 import {
@@ -9,6 +10,7 @@ import {
   nodeGone,
   onElement,
   onNode,
+  pointIn,
   poll,
   refusal,
   viewportOf,
@@ -167,7 +169,13 @@ const isFileInput = (node) =>
 const isFolderInput = (node) => attributeOf(node, "webkitdirectory") !== undefined;
 
 async function screenshot(page, limits) {
-  const { metrics } = await viewportOf(page);
+  let { metrics } = await viewportOf(page);
+  // Chromium's capture of a clip undoes a pinch zoom. It is undone first, so that
+  // the picture shows the page as it is afterwards and a point read off it holds.
+  if (metrics?.cssVisualViewport?.scale > 1) {
+    await page.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+    ({ metrics } = await viewportOf(page));
+  }
   const visual = metrics?.cssVisualViewport ?? {};
   const width = visual.clientWidth,
     height = visual.clientHeight;
@@ -194,15 +202,25 @@ async function screenshot(page, limits) {
   throw refusal("BROWSER_CDP_FAILED");
 }
 
-// The page and viewport point of an element number or of x and y (both, as fractions).
+/**
+ * The page and viewport point of an element number or of x and y (both, as fractions
+ * of what the viewport shows), and what lies at that point (`hit`, browser-hit.js;
+ * null when it cannot be told): `hit.own` is the element's own role and name, and
+ * `hit.other` is set when the point is not on the element named but on something else.
+ */
 export async function target(input, call) {
   if (input.element !== undefined) {
     const { page, backendNodeId } = await call.element(input.element);
+    const point = await centreOf(page, backendNodeId);
+    const at = await hitAt(page, point);
+    const onIt = at?.nodes.includes(backendNodeId);
+    const own = at && (onIt ? at.text : await describedNode(page, backendNodeId));
     return {
       page,
       backendNodeId,
-      point: await centreOf(page, backendNodeId),
+      point,
       label: input.element,
+      hit: at && { text: at.text, own, other: !onIt },
     };
   }
   if (input.x === undefined || input.y === undefined)
@@ -210,9 +228,24 @@ export async function target(input, call) {
       detail: "Name an element number, or both x and y.",
     });
   const page = await call.page(await call.tab());
-  const point = toViewport(input, await viewportOf(page));
+  const point = pointIn(input, await viewportOf(page));
   if (!point) throw refusal("BROWSER_CDP_FAILED");
-  return { page, point, label: point };
+  const at = await hitAt(page, point);
+  return { page, point, label: point, hit: at && { text: at.text } };
+}
+
+const NO_DIALOG_NEXT =
+  "Take a new snapshot and name the button or link that opens the page's file dialog, or the file field itself; for a button inside a frame, use x and y from a screenshot.";
+// Why an upload's click got no file dialog, with what the click landed on.
+function noDialog(input, hit) {
+  const within = "no file dialog opened within 5 seconds";
+  if (!hit)
+    return `That element is not a file input, and clicking it opened no file dialog within 5 seconds (the click itself went through). ${NO_DIALOG_NEXT}`;
+  if (input.element === undefined)
+    return `The click at x ${input.x}, y ${input.y} landed on ${hit.text}, and ${within}. ${NO_DIALOG_NEXT}`;
+  if (hit.other)
+    return `The click on element ${input.element} landed on ${hit.text} instead of ${hit.own ?? "that element"}, which it seems to cover, and ${within}. Close or scroll away what covers the element, or name what opens the page's file dialog.`;
+  return `Element ${input.element} (${hit.text}) is not a file input, and clicking it opened no file dialog within 5 seconds (the click itself went through). ${NO_DIALOG_NEXT}`;
 }
 
 // Sets `files` on the file input `backendNodeId` through `send` (a page's or frame's).
@@ -262,7 +295,7 @@ export const pageActions = Object.freeze({
   },
 
   async click(input, call) {
-    const { page, point, label } = await target(input, call);
+    const { page, point, label, hit } = await target(input, call);
     const dialogs = call.fileDialogs(page.targetId);
     try {
       const at = Date.now();
@@ -272,6 +305,8 @@ export const pageActions = Object.freeze({
       if (!dialog) call.quietClick(page.targetId, at);
       return {
         clicked: label,
+        // What the click landed on, when that can be told.
+        ...(hit && { hit: hit.text }),
         ...(dialog && {
           fileDialog:
             "This click opened a file dialog; it was not shown and nothing was chosen. To pick files, call browser_upload with this same element (or x and y) and the paths.",
@@ -349,7 +384,7 @@ export const pageActions = Object.freeze({
       }
     }
     // Not a file input: click it and answer the file dialog the click opens.
-    const { page, point } = await target(input, call);
+    const { page, point, hit } = await target(input, call);
     const limits = call.limits.fileDialog ?? FILE_DIALOG_LIMITS;
     const earlier = call.lastQuietClick(page.targetId);
     const dialogs = call.fileDialogs(page.targetId);
@@ -364,9 +399,7 @@ export const pageActions = Object.freeze({
     if (call.signal?.aborted) throw refusal("BROWSER_CALL_CANCELLED");
     if (!dialog) {
       call.quietClick(page.targetId, at);
-      throw notFileInput(
-        "That element is not a file input, and clicking it opened no file dialog within 5 seconds (the click itself went through). Take a new snapshot and name the button or link that opens the page's file dialog, or the file field itself; for a button inside a frame, use x and y from a screenshot.",
-      );
+      throw notFileInput(noDialog(input, hit));
     }
     if (dialog.at - at > limits.promptMs && at - earlier < limits.earlierMs)
       throw notFileInput(

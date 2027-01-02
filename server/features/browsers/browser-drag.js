@@ -1,6 +1,5 @@
-import { toViewport } from "../assistants/browser-input.js";
 import { target } from "./browser-page-actions.js";
-import { centreOf, pause, refusal, viewportOf } from "./browser-page.js";
+import { centreOf, pause, pointIn, refusal, viewportOf } from "./browser-page.js";
 import { DRAG_LIMITS } from "./browser-tool-schemas.js";
 
 /*
@@ -73,15 +72,15 @@ async function destination(kind, input, call, page, from) {
   const { cssWidth: width, cssHeight: height } = viewport;
   if (!(width > 0) || !(height > 0)) throw refusal("BROWSER_CDP_FAILED");
   if (kind === "point") {
-    const point = toViewport({ x: input.toX, y: input.toY }, viewport);
+    const point = pointIn({ x: input.toX, y: input.toY }, viewport);
     if (!point) throw refusal("BROWSER_CDP_FAILED");
     return point;
   }
   if (kind === "offset") {
     const clamp = (value, size) => Math.min(size - 1, Math.max(0, Math.round(value)));
     return {
-      x: clamp(from.x + (input.dx ?? 0) * width, width),
-      y: clamp(from.y + (input.dy ?? 0) * height, height),
+      x: clamp(from.x + (input.dx ?? 0) * viewport.shown.width, width),
+      y: clamp(from.y + (input.dy ?? 0) * viewport.shown.height, height),
     };
   }
   const found = await call.element(input.toElement);

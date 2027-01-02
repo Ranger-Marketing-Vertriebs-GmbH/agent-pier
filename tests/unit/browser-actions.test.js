@@ -169,6 +169,110 @@ test("click at a point takes fractions of the viewport", async (t) => {
   await assert.rejects(run("click", {}), { code: "BROWSER_INPUT_INVALID" });
 });
 
+test("a point is a place in the part of the viewport that is shown", async (t) => {
+  // Zoomed in by a pinch: the visual viewport is a part of the layout viewport.
+  const { pages, run } = fixture(t, {
+    pages: {
+      override(message) {
+        if (message.method !== "Page.getLayoutMetrics") return undefined;
+        const layout = { pageX: 0, pageY: 300, clientWidth: 1000, clientHeight: 800 };
+        return {
+          cssLayoutViewport: layout,
+          cssVisualViewport: {
+            offsetX: 200,
+            offsetY: 100,
+            pageX: 200,
+            pageY: 400,
+            clientWidth: 500,
+            clientHeight: 400,
+            scale: 2,
+          },
+        };
+      },
+    },
+  });
+  await run("click", { x: 0.5, y: 0.25 });
+  const [moved] = mine(pages, "Input.dispatchMouseEvent").map((i) => i.params);
+  assert.deepEqual([moved.x, moved.y], [450, 200]);
+  // A screenshot undoes the zoom before it is taken.
+  await run("screenshot");
+  assert.deepEqual(pages.state.scaled, [1]);
+});
+
+// A page whose accessibility tree knows what lies at a point: the button of node 6
+// at the centre of its box, a dialog of node 50 everywhere else.
+function hitPage(extra = {}) {
+  const part = (id, role, name, parentId) => ({
+    nodeId: `a${id}`,
+    backendDOMNodeId: id,
+    ignored: false,
+    role: { value: role },
+    name: { value: name },
+    ...(parentId && { parentId: `a${parentId}` }),
+  });
+  const trees = {
+    6: [part(6, "button", "Continue", 1), part(1, "RootWebArea", "Shop")],
+    50: [part(50, "dialog", "Cookie notice", 1), part(1, "RootWebArea", "Shop")],
+  };
+  return {
+    override(message, state, child) {
+      const { method, params } = message;
+      if (method === "DOM.getNodeForLocation")
+        return { backendNodeId: params.x === 140 && params.y === 215 ? 6 : 50 };
+      if (method === "Accessibility.getPartialAXTree")
+        return { nodes: trees[params.backendNodeId] ?? [] };
+      return extra.override?.(message, state, child);
+    },
+  };
+}
+
+test("a click says what it landed on", async (t) => {
+  const { run } = fixture(t, { pages: hitPage() });
+  await run("snapshot");
+  assert.deepEqual(await run("click", { element: 5 }), {
+    clicked: 5,
+    hit: 'button "Continue"',
+  });
+  assert.deepEqual(await run("click", { x: 0.5, y: 0.5 }), {
+    clicked: { x: 500, y: 400 },
+    hit: 'dialog "Cookie notice"',
+  });
+});
+
+test("an upload that opens no file dialog says what its click landed on", async (t) => {
+  const { work, run } = fixture(t, { pages: hitPage(), limits: quick });
+  fs.writeFileSync(path.join(work, "logo.png"), "png");
+  await run("snapshot");
+  const refused = (input) =>
+    run("upload", { ...input, paths: ["logo.png"] }).then(
+      () => assert.fail("not refused"),
+      (error) => {
+        assert.equal(error.code, "BROWSER_NOT_FILE_INPUT");
+        return error.detail;
+      },
+    );
+  assert.match(await refused({ element: 5 }), /^Element 5 \(button "Continue"\) is not/);
+  assert.match(
+    await refused({ x: 0.5, y: 0.5 }),
+    /^The click at x 0\.5, y 0\.5 landed on dialog "Cookie notice", and no file dialog/,
+  );
+  // Something else lies over the element's centre.
+  const { run: covered, work: other } = fixture(t, {
+    pages: {
+      ...hitPage(),
+      nodes: { ...formNodes(), 6: { nodeName: "BUTTON", box: [0, 0, 10, 10] } },
+    },
+    limits: quick,
+  });
+  fs.writeFileSync(path.join(other, "logo.png"), "png");
+  await covered("snapshot");
+  await assert.rejects(covered("upload", { element: 5, paths: ["logo.png"] }), {
+    code: "BROWSER_NOT_FILE_INPUT",
+    detail:
+      /^The click on element 5 landed on dialog "Cookie notice" instead of button "Continue", which it seems to cover/,
+  });
+});
+
 // A page that records drag interception and drag events, and with `intercept` hands
 // over an HTML5 drag on the first move with the button down (from `from`, its own
 // session by default) or fails the second one with `failMove`.

@@ -35,8 +35,8 @@ const describe = {
   offset:
     "How many to skip, for the next part of what was cut: elements in browser_snapshot, characters in browser_text.",
   contains: "Text to look for (1 to 200 characters).",
-  x: "Point: fraction of the viewport's width.",
-  y: "Point: fraction of the viewport's height.",
+  x: "Point: fraction of the width a screenshot shows.",
+  y: "Point: fraction of the height a screenshot shows.",
   toElement: "Target element number from the same snapshot.",
   toX: "Target point: fraction of the viewport's width.",
   toY: "Target point: fraction of the viewport's height.",
@@ -99,7 +99,7 @@ export const browserTools = {
   ),
   browser_click: tool(
     "click",
-    "Click an element by its number from the last browser_snapshot, or a point (x, y). To pick files use browser_upload on the element that opens the file dialog: a file dialog a click opens is not shown, and the result says so.",
+    "Click an element by its number from the last browser_snapshot, or a point (x, y: fractions of a screenshot's width and height). The answer's hit names what the click landed on (role and name), which may be something that covers the element. To pick files use browser_upload on the element that opens the file dialog: a file dialog a click opens is not shown, and the result says so.",
   ),
   browser_drag: tool(
     "drag",

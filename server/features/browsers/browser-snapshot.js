@@ -22,7 +22,7 @@
 export const SNAPSHOT_LIMITS = Object.freeze({ entries: 150, bytes: 16000, text: 120 });
 
 // Roles one acts on even without a name or focus.
-const actionable = new Set([
+export const actionable = new Set([
   "button",
   "checkbox",
   "combobox",
@@ -46,7 +46,7 @@ const dropped = new Set(["InlineTextBox", "LineBreak", "RootWebArea", "WebArea"]
 const fields = new Set(["textbox", "searchbox", "combobox", "spinbutton"]);
 const FLAGS = ["focused", "checked", "disabled", "expanded", "selected", "required"];
 
-function line(value, max) {
+export function line(value, max) {
   const flat = String(value ?? "")
     .replace(/\s+/g, " ")
     .trim();

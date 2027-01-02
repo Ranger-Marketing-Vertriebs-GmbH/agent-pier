@@ -261,6 +261,9 @@ export function fakePages({
           cssContentSize: { x: 0, y: 0, width: 1000, height: 2400 },
         };
       }
+      case "Emulation.setPageScaleFactor":
+        (state.scaled ??= []).push(params.pageScaleFactor);
+        return {};
       case "Page.navigate": {
         state.navigations.push({ url: params.url, sessionId: message.sessionId });
         const targetId = /-(\w+)$/.exec(message.sessionId || "")?.[1];

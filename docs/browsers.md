@@ -206,8 +206,15 @@ short:
   or a point by `x` and `y`: `browser_upload` clicks it and gives the files to the
   file dialog the click opens in the same tab (its page or one of its frames), within
   5 seconds; a dialog for one file takes one file. A click that opens no file dialog
-  answers `BROWSER_NOT_FILE_INPUT` (the click itself happened). Named directly, a file
-  input gets the files without a click.
+  answers `BROWSER_NOT_FILE_INPUT` (the click itself happened) and says what the click
+  landed on, by role and name as a snapshot words it (`button "Publish"`, or a banner
+  that covers the element named), so the session sees when that was something else.
+  `browser_click` answers the same as `hit`. Named directly, a file input gets the
+  files without a click.
+- A point (`x`, `y`) is a place in what a screenshot shows, as fractions of its width
+  and height. On a page zoomed in by a pinch that is a part of the viewport only, and
+  a screenshot undoes such a zoom before it is taken, so that the picture and the page
+  agree afterwards.
 - A page may open a file dialog late, from a timer of an earlier click. A dialog that
   opens more than 300 ms after the upload's click, less than 5 seconds after another
   click in that tab that opened none, may be that earlier click's: it gets no files,

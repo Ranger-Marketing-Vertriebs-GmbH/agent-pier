@@ -1,5 +1,4 @@
-import { toViewport } from "../assistants/browser-input.js";
-import { centreOf, onNode, pause, refusal, viewportOf } from "./browser-page.js";
+import { centreOf, onNode, pause, pointIn, refusal, viewportOf } from "./browser-page.js";
 
 /*
  * `scroll`: by the mouse wheel in a direction (`amount` of the viewport, 0.8 when not
@@ -206,7 +205,7 @@ export const scrollActions = Object.freeze({
     const viewport = await viewportOf(page);
     const { cssWidth, cssHeight } = viewport;
     if (!(cssWidth > 0) || !(cssHeight > 0)) throw refusal("BROWSER_CDP_FAILED");
-    if (hasPoint) point = toViewport(input, viewport);
+    if (hasPoint) point = pointIn(input, viewport);
     if (direction)
       point ??= { x: Math.round(cssWidth / 2), y: Math.round(cssHeight / 2) };
 
