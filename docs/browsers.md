@@ -294,7 +294,11 @@ navigation guard and the upload folder on every call.
   like a tab that hangs. AgentPier knows that a dialog is open: `browser_tabs` marks
   the tab (`state: "dialog"`, with the dialog's kind and text), every other tool on
   that tab answers `BROWSER_DIALOG_OPEN` at once with the same, and `browser_dialog`
-  accepts or dismisses it. `browser_reload` does not replace such a tab. When a session
+  accepts or dismisses it. A dialog that a press opens (on mouse down or key down)
+  ends the click, key or drag with `BROWSER_DIALOG_OPEN` while the button or key is
+  still down; Chromium takes no input for a page that shows a dialog, so the release
+  follows as soon as the dialog is gone, and the page then sees the release and the
+  click once. `browser_reload` does not replace such a tab. When a session
   itself navigates (`browser_open`, `browser_back`, `browser_forward`,
   `browser_reload`), the page's question before leaving is accepted without being
   asked, because leaving is what the session asked for; any other dialog, and a

@@ -193,8 +193,19 @@ const BACKSPACE = { key: "Backspace", code: "Backspace", text: "", modifiers: 0 
 const DELETE = { key: "Delete", code: "Delete", text: "", modifiers: 0 };
 
 async function press(page, command) {
-  await page.send("Input.dispatchKeyEvent", keyEvent({ ...command, action: "down" }));
-  await page.send("Input.dispatchKeyEvent", keyEvent({ ...command, action: "up" }));
+  const key = (send, action) =>
+    send("Input.dispatchKeyEvent", keyEvent({ ...command, action }));
+  let down = true;
+  try {
+    await key(page.send, "down");
+    await key(page.send, "up");
+    down = false;
+  } finally {
+    // A call that ended with the key down (a dialog the key opened, the call's time):
+    // the key is let go all the same, after the dialog when there is one, so that no
+    // key stays held in the page.
+    if (down) key(page.after.input, "up");
+  }
 }
 
 // Whether the field shows itself empty within the time an editor takes to render.

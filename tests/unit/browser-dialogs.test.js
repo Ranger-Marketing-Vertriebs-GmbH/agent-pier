@@ -118,3 +118,32 @@ test("accepts the question before leaving only during a navigation asked for", (
   assert.equal(t.sent.length, 2);
   assert.equal(t.dialogs.open("T1").kind, "beforeunload");
 });
+
+test("what lets go of a button waits for the dialog to be gone, bounded", async () => {
+  const t = tracker();
+  const ran = [];
+  // No dialog: at once.
+  t.dialogs.afterwards("T1", () => ran.push("now"));
+  assert.deepEqual(ran, ["now"]);
+  // A dialog: once it is closed, by whoever closed it, and only for its tab.
+  t.opening("G1", "alert", "x");
+  for (let i = 0; i < DIALOG_LIMITS.pending + 5; i++)
+    t.dialogs.afterwards("T1", () => ran.push(`late ${i}`));
+  t.dialogs.afterwards("T9", () => ran.push("other tab"));
+  assert.deepEqual(ran, ["now", "other tab"]);
+  t.pipe.emit("event", "Page.javascriptDialogClosed", { result: true }, "G2");
+  assert.equal(ran.length, 2 + DIALOG_LIMITS.pending);
+  assert.equal(ran.at(-1), `late ${DIALOG_LIMITS.pending - 1}`);
+  // Answered by the session: the same, and once.
+  t.opening("G1", "confirm", "y");
+  t.dialogs.afterwards("T1", () => ran.push("answered"));
+  await t.dialogs.answer("T1", true);
+  t.pipe.emit("event", "Page.javascriptDialogClosed", { result: true }, "G1");
+  assert.equal(ran.filter((entry) => entry === "answered").length, 1);
+  // A tab that is gone takes nothing any more.
+  t.opening("G1", "alert", "z");
+  t.dialogs.afterwards("T1", () => ran.push("gone"));
+  t.pipe.emit("event", "Target.targetDestroyed", { targetId: "T1" });
+  t.pipe.emit("event", "Page.javascriptDialogClosed", { result: true }, "G1");
+  assert.equal(ran.includes("gone"), false);
+});

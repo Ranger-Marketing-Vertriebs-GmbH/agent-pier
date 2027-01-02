@@ -121,7 +121,14 @@ async function dragOnce(kind, input, call) {
   };
   try {
     await mouse("mouseMoved", from, { button: "none", buttons: 0 });
-    await mouse("mousePressed", from, { clickCount: 1 });
+    try {
+      await mouse("mousePressed", from, { clickCount: 1 });
+    } catch (error) {
+      // A press that ended the call (a dialog it opened, the call's time) is held
+      // all the same; one the browser refused is not.
+      if (error?.code !== "BROWSER_CDP_FAILED") held = from;
+      throw error;
+    }
     held = from;
     if (input.holdMs) await pause(input.holdMs, call.signal);
     for (const point of points) {
@@ -144,7 +151,19 @@ async function dragOnce(kind, input, call) {
     await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
     held = null;
   } finally {
-    await drags.stop({ at: held ?? to, release: held !== null, dropped });
+    // Chromium drops a release sent to a page that shows a dialog (one the press
+    // opened): the button is then let go once the dialog is gone.
+    const late = held !== null && page.after.late();
+    await drags.stop({ at: held ?? to, release: held !== null && !late, dropped });
+    if (late)
+      page.after.input("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        ...held,
+        modifiers: 0,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+      });
   }
   return { dragged: { from, to }, html5Drag: dropped };
 }

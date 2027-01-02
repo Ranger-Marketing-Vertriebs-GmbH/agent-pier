@@ -22,7 +22,7 @@ import { refusal } from "./browser-page.js";
  * Nothing here answers a dialog by itself otherwise: while the owner holds the browser
  * the tools are refused, and a dialog stays for the owner.
  */
-export const DIALOG_LIMITS = Object.freeze({ message: 300, text: 1000 });
+export const DIALOG_LIMITS = Object.freeze({ message: 300, text: 1000, pending: 8 });
 
 const kinds = new Set(["alert", "confirm", "prompt", "beforeunload"]);
 const cut = (text, most) => {
@@ -40,6 +40,8 @@ export class TabDialogs {
     this.leaves = new Map();
     // tab -> Set of functions to call when a dialog opens
     this.watchers = new Map();
+    // tab -> functions to call once its dialog is gone
+    this.pending = new Map();
     this.onEvent = (method, params, sessionId) => this.event(method, params, sessionId);
     pipe.on("event", this.onEvent);
     pipe.once("close", () => this.close());
@@ -50,15 +52,39 @@ export class TabDialogs {
     this.dialogs.clear();
     this.leaves.clear();
     this.watchers.clear();
+    this.pending.clear();
+  }
+
+  // The tab's dialog is gone: what waited for that runs now.
+  #gone(tab, dialog) {
+    if (dialog && this.dialogs.get(tab) !== dialog) return;
+    this.dialogs.delete(tab);
+    const waiting = this.pending.get(tab) ?? [];
+    this.pending.delete(tab);
+    for (const run of waiting) run();
+  }
+
+  /**
+   * Runs `run` once the tab shows no dialog: now when it shows none. For input that
+   * lets go of what a call still holds (a mouse button, a key): Chromium drops input
+   * sent to a page that shows a dialog, and the page would keep the button down.
+   */
+  afterwards(tab, run) {
+    if (!this.dialogs.has(tab)) return void run();
+    const waiting = this.pending.get(tab) ?? [];
+    if (waiting.length < DIALOG_LIMITS.pending) waiting.push(run);
+    this.pending.set(tab, waiting);
   }
 
   event(method, params, sessionId) {
-    if (method === "Target.targetDestroyed" || method === "Target.targetCrashed")
+    if (method === "Target.targetDestroyed" || method === "Target.targetCrashed") {
+      this.pending.delete(params?.targetId);
       return void this.dialogs.delete(params?.targetId);
+    }
     if (!sessionId) return;
     if (method === "Page.javascriptDialogClosed") {
       const tab = this.tabOf(sessionId);
-      if (tab) this.dialogs.delete(tab);
+      if (tab) this.#gone(tab);
       return;
     }
     if (method !== "Page.javascriptDialogOpening") return;
@@ -125,7 +151,7 @@ export class TabDialogs {
       { accept, ...(accept && typeof text === "string" && { promptText: text }) },
       dialog.session,
     );
-    if (this.dialogs.get(tab) === dialog) this.dialogs.delete(tab);
+    this.#gone(tab, dialog);
     return { kind: dialog.kind, message: dialog.message };
   }
 }

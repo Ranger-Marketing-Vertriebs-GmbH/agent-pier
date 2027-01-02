@@ -59,15 +59,27 @@ const FOLDER_INPUT =
   "That file input asks for a folder (webkitdirectory); folders cannot be uploaded.";
 async function clickAt(page, { x, y }) {
   const base = { x, y, modifiers: 0 };
-  await page.send("Input.dispatchMouseEvent", { ...base, type: "mouseMoved" });
-  for (const type of ["mousePressed", "mouseReleased"])
-    await page.send("Input.dispatchMouseEvent", {
+  const mouse = (send, type, buttons) =>
+    send("Input.dispatchMouseEvent", {
       ...base,
       type,
       button: "left",
-      buttons: type === "mousePressed" ? 1 : 0,
+      buttons,
       clickCount: 1,
     });
+  await page.send("Input.dispatchMouseEvent", { ...base, type: "mouseMoved" });
+  let down = false;
+  try {
+    down = true;
+    await mouse(page.send, "mousePressed", 1);
+    await mouse(page.send, "mouseReleased", 0);
+    down = false;
+  } finally {
+    // A call that ended with the button down (a dialog the press opened, the call's
+    // time): the button is let go all the same, after the dialog when there is one.
+    // The page then sees the release and the click, once.
+    if (down) mouse(page.after.input, "mouseReleased", 0);
+  }
 }
 
 const CHOOSE = `function (wanted) {

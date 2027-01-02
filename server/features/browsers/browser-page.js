@@ -192,7 +192,9 @@ class PageTabs {
    * `scope`: `{ signal, until }` of the call it is for: no command waits past the
    * call's deadline (`until`, a time), and once the call ended nothing more is sent.
    * `after.send` is the exception, for giving back what the call took from the page
-   * (its remote objects), which has to happen also when the call ended meanwhile.
+   * (its remote objects), which has to happen also when the call ended meanwhile;
+   * `after.input` lets go of a button or key the call still holds, once the page shows
+   * no dialog (`after.late()`: it shows one), since Chromium drops input until then.
    */
   async page(targetId, scope) {
     let attaching = this.attached.get(targetId);
@@ -247,7 +249,15 @@ class PageTabs {
           sent.catch(() => {});
         }
       },
-      after: { send: (method, params = {}) => this.pipe.send(method, params, sessionId) },
+      after: {
+        send: (method, params = {}) => this.pipe.send(method, params, sessionId),
+        late: () => !!this.dialogs?.open(targetId),
+        input: (method, params) => {
+          const send = () => this.pipe.send(method, params, sessionId).catch(() => {});
+          if (this.dialogs) this.dialogs.afterwards(targetId, send);
+          else send();
+        },
+      },
     };
   }
 }
