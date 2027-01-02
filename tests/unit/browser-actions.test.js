@@ -1219,13 +1219,42 @@ test("type with clear empties the field by selecting and Backspace, then types",
 test("a field that stays full is emptied another way, or not typed into", async (t) => {
   // A plain field that ignores the keys: its value is set.
   const stubborn = { text: "old", stubborn: true };
-  const first = fixture(t, { pages: fieldPage(stubborn), limits: quickClear });
+  const first = fixture(t, {
+    pages: fieldPage(stubborn),
+    limits: quickClear,
+    platform: "darwin",
+  });
   await first.run("snapshot");
   assert.deepEqual(await first.run("type", { element: 2, text: "new", clear: true }), {
     typed: 3,
     cleared: true,
   });
   assert.deepEqual(keysOf(first.pages), ["Backspace", "a:selectAll", "Delete"]);
+  // The select all is the platform's shortcut, its modifier held: on no platform can
+  // the key type a character where the editing command is not taken.
+  for (const [platform, modifiers, command] of [
+    ["darwin", 4, "selectAll"],
+    ["linux", 2, undefined],
+    ["win32", 2, undefined],
+  ]) {
+    const field = { text: "old", stubborn: true };
+    const { pages, run } = fixture(t, {
+      pages: fieldPage(field),
+      limits: quickClear,
+      platform,
+    });
+    await run("snapshot");
+    await run("type", { element: 2, text: "new", clear: true });
+    const keys = mine(pages, "Input.dispatchKeyEvent").map((i) => i.params);
+    const a = keys.filter((params) => params.key === "a");
+    assert.equal(a.length, 2, platform);
+    assert.deepEqual(
+      [a[0].type, a[0].modifiers, a[0].commands?.[0]],
+      ["rawKeyDown", modifiers, command],
+      platform,
+    );
+    for (const params of keys) assert.equal("text" in params, false, platform);
+  }
   // One that nothing empties: the answer says so and nothing is typed.
   const locked = { text: "old", stubborn: true, locked: true };
   const second = fixture(t, { pages: fieldPage(locked), limits: quickClear });
@@ -1234,6 +1263,15 @@ test("a field that stays full is emptied another way, or not typed into", async 
   assert.deepEqual([answer.typed, answer.cleared], [0, false]);
   assert.match(answer.note, /still holds text/);
   assert.deepEqual(mine(second.pages, "Input.insertText"), []);
+  // A field that did not take the focus gets no key at all: it would go elsewhere.
+  const away = { text: "old", stubborn: true, kind: "unfocused" };
+  const fourth = fixture(t, { pages: fieldPage(away), limits: quickClear });
+  await fourth.run("snapshot");
+  const unfocused = await fourth.run("type", { element: 2, text: "new", clear: true });
+  assert.deepEqual([unfocused.typed, unfocused.cleared], [0, false]);
+  assert.match(unfocused.note, /did not take the focus/);
+  assert.deepEqual(keysOf(fourth.pages), []);
+  assert.deepEqual(mine(fourth.pages, "Input.insertText"), []);
   // An editor has no value to set.
   const editor = { text: "old", stubborn: true, kind: "editor" };
   const third = fixture(t, { pages: fieldPage(editor), limits: quickClear });

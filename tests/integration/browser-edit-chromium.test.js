@@ -179,3 +179,84 @@ test(
     assert.equal(await textOf("Title"), "");
   },
 );
+
+// Fields that are not what they seem: an editable list item (which has a `value` of
+// its own), an editor that refuses Backspace, one that refuses every deletion, and
+// fields that take no focus, in a page with keyboard shortcuts of its own.
+const odd = `<!doctype html><html><head><title>Odd</title></head><body>
+<ul><li id="item" contenteditable="true" role="textbox" aria-label="Item">Old item</li></ul>
+<div id="forward" contenteditable="true" role="textbox" aria-label="Forward">Old forward</div>
+<div id="stubborn" contenteditable="true" role="textbox" aria-label="Stubborn">Old stubborn</div>
+<div tabindex="0" role="group" aria-label="Disabled card"><input value="Off" disabled></div>
+<div tabindex="0" role="group" aria-label="Hidden card"><input value="Unseen" style="display:none"></div>
+<div tabindex="0" role="group" aria-label="Inert card"><div inert><input value="Inert text"></div></div>
+<label>Ready <input id="ready" value="Ready text"></label>
+<script>
+document.getElementById("forward").addEventListener("beforeinput", (event) => {
+  if (event.inputType === "deleteContentBackward") event.preventDefault();
+});
+document.getElementById("stubborn").addEventListener("beforeinput", (event) => {
+  if (event.inputType.startsWith("delete")) event.preventDefault();
+});
+// The app's own shortcuts: a key pressed outside a field acts on the page.
+document.addEventListener("keydown", (event) => {
+  if (!event.target.matches("input, [contenteditable]")) document.title += " " + event.key;
+});
+</script></body></html>`;
+
+test(
+  "clear sends keys only into the field it names, and never a character",
+  { skip, timeout: 120000 },
+  async (t) => {
+    const { base, run } = await sessionBrowserPages(t, {
+      browser,
+      routes: { "/": odd },
+    });
+    await run("open", { url: `${base}/` });
+    const snapshot = await run("snapshot");
+    const field = (name) => numberOf(snapshot, new RegExp(`textbox "${name}"`));
+    const holds = async (name) =>
+      (await run("text", { element: field(name) })).text.trim();
+
+    // An editable list item is an editor, not a field with a value.
+    assert.deepEqual(
+      await run("type", { element: field("Item"), text: "New item", clear: true }),
+      {
+        typed: 8,
+        cleared: true,
+      },
+    );
+    assert.equal(await holds("Item"), "New item");
+
+    // An editor that refuses Backspace is emptied the other way, by select all and
+    // Delete: no character is typed on the way.
+    assert.deepEqual(
+      await run("type", { element: field("Forward"), text: "New forward", clear: true }),
+      { typed: 11, cleared: true },
+    );
+    assert.equal(await holds("Forward"), "New forward");
+    // One that refuses every deletion keeps exactly what it held.
+    const stubborn = await run("type", {
+      element: field("Stubborn"),
+      text: "x",
+      clear: true,
+    });
+    assert.deepEqual([stubborn.typed, stubborn.cleared], [0, false]);
+    assert.equal(await holds("Stubborn"), "Old stubborn");
+
+    // A field that takes no focus gets no keys: they would go to what has the focus
+    // instead, here a card of the page with shortcuts of its own.
+    for (const name of ["Disabled card", "Hidden card", "Inert card"]) {
+      const answer = await run("type", {
+        element: numberOf(snapshot, new RegExp(`group "${name}"`)),
+        text: "x",
+        clear: true,
+      });
+      assert.deepEqual([answer.typed, answer.cleared], [0, false], name);
+      assert.match(answer.note, /focus/, name);
+    }
+    // The page's own shortcuts saw no key.
+    assert.equal((await run("tabs")).tabs[0].title, "Odd");
+    assert.equal(await holds("Ready"), "Ready text");
+  },
+);

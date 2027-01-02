@@ -20,6 +20,9 @@ import { MODIFIERS } from "./browser-tool-schemas.js";
  * holds text, the same is tried by the editing commands (select all, delete), and for
  * a plain input by setting its value. A field that is still not empty is not typed
  * into, and the answer says so (`cleared: false`) instead of reporting success.
+ * Keys go to whatever has the focus: they are sent only when that is the field, and
+ * the select all of the second try is the platform's shortcut, with its modifier
+ * held, which cannot type a character where the command is not taken.
  *
  * `key` presses one key. The platform's editing shortcuts (select all, undo, redo:
  * with Meta on macOS, Control elsewhere) are sent with the editing command they stand
@@ -56,12 +59,20 @@ const FIELD = `function field() {
   const fields = [...inner].filter((entry) => typed(entry) || entry.isContentEditable);
   return fields.length === 1 ? fields[0] : null;
 }`;
+// Whether a node is a field with a value of its own (an input, a textarea). Other
+// elements have a value too (a list item, a button, custom elements) and are none.
+const PLAIN = `(node) => node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement`;
 // Selects all that the field holds; answers what kind of field it is.
 const SELECT = `function () {
   const node = (${FIELD}).call(this);
   if (!node) return "none";
   node.focus();
-  if ("value" in node) {
+  // The keys that follow go to whatever has the focus: it must be this field.
+  let active = document.activeElement;
+  while (active && active.shadowRoot && active.shadowRoot.activeElement)
+    active = active.shadowRoot.activeElement;
+  if (!active || (active !== node && !node.contains(active))) return "unfocused";
+  if ((${PLAIN})(node)) {
     node.select();
     return "field";
   }
@@ -72,13 +83,13 @@ const SELECT = `function () {
 const EMPTY = `function () {
   const node = (${FIELD}).call(this);
   if (!node) return false;
-  if ("value" in node) return node.value === "";
+  if ((${PLAIN})(node)) return node.value === "";
   return (node.innerText ?? node.textContent ?? "").replace(/[\\s\\u200b\\ufeff]/g, "") === "";
 }`;
 // Empties a plain field by its own value, as the browser sets it, and tells the page.
 const SET_EMPTY = `function () {
   const node = (${FIELD}).call(this);
-  if (!node || !("value" in node) || node.readOnly || node.disabled) return;
+  if (!node || !(${PLAIN})(node) || node.readOnly || node.disabled) return;
   const kind = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
   Object.getOwnPropertyDescriptor(kind.prototype, "value").set.call(node, "");
   node.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
@@ -105,28 +116,41 @@ async function empties(page, backendNodeId, limits, signal) {
   }
 }
 
-// Empties the field of node `backendNodeId`; resolves whether it is empty afterwards.
-async function clear(page, backendNodeId, limits, signal) {
+// The platform's shortcut for select all: with a modifier held, so that no character
+// can come of it where the editing command is not taken.
+const selectAll = (platform) => {
+  const modifiers = platform === "darwin" ? 4 : 2;
+  const commands = editCommands("a", modifiers, platform);
+  return { key: "a", code: "KeyA", text: "", modifiers, ...(commands && { commands }) };
+};
+
+/*
+ * Empties the field of node `backendNodeId`; resolves "empty", "unfocused" (the field
+ * did not take the focus, so no key was sent: it would have gone elsewhere) or "full".
+ */
+async function clear(page, backendNodeId, { limits, signal, platform }) {
   const kind = await onElement(page, backendNodeId, SELECT);
-  if (kind === "none") return false;
-  if (await empties(page, backendNodeId, { ...limits, emptyMs: 0 }, signal)) return true;
+  if (kind === "none") return "full";
+  if (await empties(page, backendNodeId, { ...limits, emptyMs: 0 }, signal))
+    return "empty";
+  if (kind === "unfocused") return "unfocused";
   await press(page, BACKSPACE);
-  if (await empties(page, backendNodeId, limits, signal)) return true;
+  if (await empties(page, backendNodeId, limits, signal)) return "empty";
   // The editing commands, for an editor that did not take the selection made for it.
-  await onElement(page, backendNodeId, SELECT);
-  await press(page, {
-    key: "a",
-    code: "KeyA",
-    text: "",
-    modifiers: 0,
-    commands: ["selectAll"],
-  });
+  if ((await onElement(page, backendNodeId, SELECT)) === "unfocused") return "unfocused";
+  await press(page, selectAll(platform));
   await press(page, DELETE);
-  if (await empties(page, backendNodeId, limits, signal)) return true;
-  if (kind !== "field") return false;
+  if (await empties(page, backendNodeId, limits, signal)) return "empty";
+  if (kind !== "field") return "full";
   await onElement(page, backendNodeId, SET_EMPTY);
-  return empties(page, backendNodeId, limits, signal);
+  return (await empties(page, backendNodeId, limits, signal)) ? "empty" : "full";
 }
+
+const NOT_CLEARED = {
+  full: "The field still holds text after emptying it (it may be read-only, or not a field one types into), so nothing was typed. Look at it with browser_snapshot or browser_text.",
+  unfocused:
+    "The field did not take the focus (it may be disabled or hidden), so no key was sent and nothing was typed. Look at it with browser_snapshot.",
+};
 
 export const editActions = Object.freeze({
   async type(input, call) {
@@ -140,13 +164,13 @@ export const editActions = Object.freeze({
       page = found.page;
       await onNode(page, "DOM.focus", { backendNodeId: found.backendNodeId });
       if (input.clear) {
-        const limits = call.limits.clear ?? CLEAR_LIMITS;
-        if (!(await clear(page, found.backendNodeId, limits, call.signal)))
-          return {
-            typed: 0,
-            cleared: false,
-            note: "The field still holds text after emptying it (it may be read-only, or not a field one types into), so nothing was typed. Look at it with browser_snapshot or browser_text.",
-          };
+        const state = await clear(page, found.backendNodeId, {
+          limits: call.limits.clear ?? CLEAR_LIMITS,
+          signal: call.signal,
+          platform: call.platform,
+        });
+        if (state !== "empty")
+          return { typed: 0, cleared: false, note: NOT_CLEARED[state] };
       }
     } else page = await call.page(await call.tab());
     await page.send("Input.insertText", { text: input.text });
