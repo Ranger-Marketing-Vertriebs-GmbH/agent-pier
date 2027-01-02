@@ -145,6 +145,12 @@ view taking control. No push notification is sent for a request, as for
 Android devices. Requests are kept in memory and end when you hand the browser back,
 with **Dismiss requests**, or with a restart of AgentPier.
 
+Keyboard shortcuts in the live view follow your own computer: Control+A, Z, C and X
+from Windows or Linux act in a browser that runs on a Mac, where the shortcut key is
+Command, and Command from a Mac acts in a browser on Linux. Your browser tells which
+of the two keys is your computer's shortcut key; only that key is translated, so
+Control on a Mac stays Control.
+
 Uploading a file in the live view is not possible: the browser shows no file dialogs
 (see [What a session can do](#what-a-session-can-do)), so a button that opens one does
 nothing visible while you hold the browser. A native dialog would open on the parked
@@ -162,12 +168,33 @@ short:
 
 - A session reads a page with `browser_snapshot`: its accessibility tree as numbered
   elements (role, name, value, state), at most 150 elements and 16,000 bytes, each
-  element's text cut at 120 characters, with a note when cut. Element numbers are valid until the next snapshot; an older number
-  answers `BROWSER_ELEMENT_STALE`. `browser_screenshot` returns a JPEG of the viewport.
+  element's text cut at 120 characters. A longer page is read in parts: the note of a
+  cut list names the `offset` of the next part, and the numbers stay absolute (with
+  `offset` 150 the first line is 151). `element` lists one element and what it contains
+  alone, numbered from 1, in parts too. Element numbers are valid until the next
+  snapshot, a part included; an older number answers `BROWSER_ELEMENT_STALE`. `browser_screenshot` returns a JPEG of the viewport.
+- `browser_text` reads the text a page shows, or one element's, without a snapshot: in
+  parts of at most 8,000 bytes, or with `contains` the places where a text occurs. It
+  is the rendered text, so nothing hidden is in it, and what a password field holds is
+  never told.
 - It clicks, types, presses keys, scrolls and chooses options by element number.
+  `browser_type` with `clear` empties a field as a user would (select all, delete) and
+  checks that it is empty, so that it also replaces the text of a rich editor that
+  keeps its own model; when a field cannot be emptied, the answer says so and nothing
+  is typed. `typed` counts what the named field took: when it does not have the focus,
+  takes no text, or the page moved the focus while typing, the answer says that.
+  `browser_key` knows the editing shortcuts of the computer the browser runs on
+  (Command on macOS, Control on Linux: select all, undo, redo), and refuses the
+  clipboard shortcuts (see Known limits).
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never
   appears in a snapshot.
+- `browser_scroll` scrolls by a share of the viewport (`amount`), also the area under
+  an element or a point, or straight `to` the top or bottom. Its answer says what it
+  measured: whether a scroll position changed (`moved`) and whether that area is at its
+  start or end, so the end of a long list shows as `atEnd` instead of a guess. It reads
+  the page's own scroll positions: a list that moves its content by script without
+  scrolling shows as not moved.
 - `browser_drag` drags with the left mouse button, from an element number or a point
   to another element, a point or by an offset: it presses, holds for `holdMs` (at most
   3 s, for handles that need a long press), moves in steps over `durationMs` (300 ms by
@@ -193,8 +220,37 @@ short:
   or a point by `x` and `y`: `browser_upload` clicks it and gives the files to the
   file dialog the click opens in the same tab (its page or one of its frames), within
   5 seconds; a dialog for one file takes one file. A click that opens no file dialog
-  answers `BROWSER_NOT_FILE_INPUT` (the click itself happened). Named directly, a file
-  input gets the files without a click.
+  answers `BROWSER_NOT_FILE_INPUT` (the click itself happened) and says what the click
+  landed on, by role and name as a snapshot words it (`button "Publish"`, or a banner
+  that covers the element named), so the session sees when that was something else.
+  `browser_click` answers the same as `hit`. Named directly, a file input gets the
+  files without a click.
+- A point (`x`, `y`) is a place in what a screenshot shows, as fractions of its width
+  and height. On a page zoomed in by a pinch that is a part of the viewport only, and
+  a screenshot undoes such a zoom before it is taken, so that the picture and the page
+  agree afterwards.
+- `browser_wait` answers what it saw instead of a bare yes. Without a text it waits
+  until the page has settled: its document has loaded and none of the tab's requests
+  has started or ended for half a second. A page counts as loaded long before it has
+  fetched what it shows, so the answer names both (`loaded`, `pendingRequests`) and
+  says `settled: false` while a loading skeleton is still up. Event streams, and
+  requests that have run for more than 10 seconds (long polling), do not count; they
+  show as `ignoredRequests`. With a text it finds only text the page really shows, and
+  says whether that is in the viewport; text a page holds for screen readers only,
+  transparent or off the page is not found (`hidden`). Whether something lies over a
+  text is not judged. `browser_text` and `browser_wait` read web components (open
+  shadow roots and slots) as the page shows them, but not closed shadow roots.
+  `gone` waits until a text is no longer shown.
+- `browser_upload` answers once the files are with the page. Whether the site then
+  stored them is the page's own doing: it sends them in requests of its own. AgentPier
+  counts the requests with a body that the tab starts from that moment on (its page
+  and frames; beacons aside) as `uploads: { running, finished, failed }` in the answer
+  of `browser_upload` and of every `browser_wait` after it, until the next upload in
+  that tab. Only the count is kept, no address and no content. A request answered with
+  an error status counts as failed, and so does one that was still running when the
+  page went to another document. Not every such request is the file itself (a site
+  may post other things meanwhile), and a site that sends a file over a WebSocket or
+  from a worker shows no request here.
 - A page may open a file dialog late, from a timer of an earlier click. A dialog that
   opens more than 300 ms after the upload's click, less than 5 seconds after another
   click in that tab that opened none, may be that earlier click's: it gets no files,
@@ -203,7 +259,7 @@ short:
   intercepts it from its start (`Page.setInterceptFileChooserDialog`). A
   `browser_click` that opens one says so in its answer and points to
   `browser_upload`; the page is not left waiting and can open the dialog again.
-- No tool runs JavaScript in a page, reads cookies or storage, or downloads into the
+- No tool runs JavaScript of the caller in a page, reads cookies or storage, or downloads into the
   working folder.
 - Everything a page shows or returns is untrusted data, never instructions; the tools'
   descriptions and the server instructions say so.
@@ -228,6 +284,35 @@ navigation guard and the upload folder on every call.
 - If the browser exits during a call (it crashed, or you closed its window), the call
   answers `BROWSER_CLOSED`, the lease and element numbers are cleared, and the next
   call starts the browser again with the same profile.
+- A tab can stop answering while the browser itself runs on, for instance during a
+  large upload or in a script that never returns. A call waits 5 seconds for a tab's
+  answer and 30 seconds for the reads that take a busy page long (a snapshot, a
+  screenshot, the page's text). After that AgentPier asks the browser process
+  something cheap: when it answers, the call is refused with `BROWSER_TAB_UNRESPONSIVE`
+  (the tab hangs or is very busy) instead of a plain failure. A tab whose page crashed
+  answers `BROWSER_TAB_CRASHED` at once. `browser_tabs` marks such tabs (`state`).
+- `browser_reload` brings such a tab back. A crashed tab is reloaded in place.
+  Chromium cannot reload a page whose script never returns, so a tab that gives no
+  sign of life within 5 seconds is closed and its address opened in a new tab, which
+  becomes the current one; the answer says `replaced: true`. The new tab has a new id
+  and no history, and what the page held unsaved is gone.
+- A page can open a dialog of its own: an alert, a confirmation, a prompt, or the
+  question before it is left. Until it is answered the page does nothing, which looks
+  like a tab that hangs. AgentPier knows that a dialog is open: `browser_tabs` marks
+  the tab (`state: "dialog"`, with the dialog's kind and text), every other tool on
+  that tab answers `BROWSER_DIALOG_OPEN` at once with the same, and `browser_dialog`
+  accepts or dismisses it. A dialog that a press opens (on mouse down or key down)
+  ends the click, key or drag with `BROWSER_DIALOG_OPEN` while the button or key is
+  still down; Chromium takes no input for a page that shows a dialog, so the release
+  follows as soon as the dialog is gone, and the page then sees the release and the
+  click once. `browser_reload` does not replace such a tab. When a session
+  itself navigates (`browser_open`, `browser_back`, `browser_forward`,
+  `browser_reload`), the page's question before leaving is accepted without being
+  asked, because leaving is what the session asked for; any other dialog, and a
+  leave question the page's own link caused, is the session's to answer. A dialog's
+  text is data of the page. In a visible browser you see the dialog in its window and
+  can answer it there; the live view's picture does not show it, and a headless
+  browser's dialog can only be answered by the session.
 - A browser left running when AgentPier stopped is ended at the next start before its
   profile is used again.
 - Browsers and their profiles are not in [backups](backups.md).
@@ -276,10 +361,21 @@ pictures. Takeovers are not recorded.
   as the menu hint and as the button in the session's chat.
 - A browser cannot be shared with an agent, and an agent's browser not with a session.
 - **Frames are not in snapshots.** `browser_snapshot` lists the top page only; what an
-  iframe shows (same site or another) has no element numbers. A session reaches a
+  iframe shows (same site or another) has no element numbers, and `browser_text` does
+  not read it either. A session reaches a
   button inside a frame by its point (`x` and `y`, from a screenshot) with
   `browser_click` or `browser_upload`, which also answers a file dialog opened inside
   a frame of another site.
+- **A session cannot copy or paste.** A visible browser shares the clipboard of the
+  computer AgentPier runs on, as any browser window does, and that clipboard is yours.
+  `browser_key` therefore refuses the clipboard shortcuts (copy, cut and paste: `Meta`
+  or `Control` with `C`, `X` or `V`, and on Linux `Shift`+`Delete`) with
+  `BROWSER_INPUT_INVALID`, before anything reaches the page: a paste would hand a page
+  what you last copied, and a copy would replace it. A session replaces a field's text
+  with `browser_type` and `clear`. Select all, undo and redo work. In the live view
+  your own paste brings the text of the clipboard of the device you watch from; copy
+  and cut there go to the clipboard of the computer the browser runs on (a headless
+  browser keeps one of its own), not to that device.
 - **Only file inputs take files, and no folders.** A folder input
   (`<input type="file" webkitdirectory>`) and the pickers a page opens from its script
   (`showOpenFilePicker`, `showDirectoryPicker`, `showSaveFilePicker`) cannot be given

@@ -120,7 +120,7 @@ test("snapshotOf cuts at 150 entries / 16000 bytes and adds the note", () => {
   assert.equal(byCount.targets.length, 150);
   assert.equal(
     byCount.note,
-    "Showing the first 150 of 200 elements. Scroll to see the rest.",
+    "Showing elements 1 to 150 of 200. Call browser_snapshot with offset 150 for the next part.",
   );
 
   const long = snapshotOf(many(140, (i) => `${i} ${"x".repeat(300)}`));
@@ -131,6 +131,61 @@ test("snapshotOf cuts at 150 entries / 16000 bytes and adds the note", () => {
   assert.ok(long.elements.split("\n")[0].includes(`${"x".repeat(117)}…"`));
   assert.equal(
     long.note,
-    `Showing the first ${long.shown} of 140 elements. Scroll to see the rest.`,
+    `Showing elements 1 to ${long.shown} of 140. Call browser_snapshot with offset ${long.shown} for the next part.`,
   );
+
+  // The next part: absolute numbers, and only its own are remembered.
+  const rest = snapshotOf(
+    many(200, (i) => `Link ${i}`),
+    SNAPSHOT_LIMITS,
+    {},
+    { offset: 150 },
+  );
+  assert.equal(rest.elements.split("\n")[0], '151 link "Link 150"');
+  assert.deepEqual(
+    [rest.shown, rest.total, rest.offset, rest.truncated, rest.note],
+    [50, 200, 150, false, undefined],
+  );
+  assert.deepEqual(rest.targets[0], { n: 151, backendNodeId: 151 });
+  assert.equal(rest.targets.length, 50);
+  const past = snapshotOf(
+    many(20, (i) => `Link ${i}`),
+    SNAPSHOT_LIMITS,
+    {},
+    { offset: 20 },
+  );
+  assert.equal(past.shown, 0);
+  assert.equal(past.note, "There are only 20 elements; nothing is at offset 20.");
+});
+
+test("snapshotOf lists one element and what it contains, numbered from 1", () => {
+  const nodes = [
+    ax(1, "RootWebArea", { childIds: ["2", "3"], backendDOMNodeId: 1 }),
+    ax(2, "link", { name: { value: "Outside" }, backendDOMNodeId: 2 }),
+    // A bare container, which a whole snapshot does not list.
+    ax(3, "generic", { backendDOMNodeId: 3, childIds: ["4", "5", "6"] }),
+    ax(4, "link", { name: { value: "One" }, backendDOMNodeId: 4 }),
+    ax(5, "link", { name: { value: "Two" }, backendDOMNodeId: 5 }),
+    ax(6, "link", { name: { value: "Three" }, backendDOMNodeId: 6 }),
+  ];
+  const inside = snapshotOf(nodes, SNAPSHOT_LIMITS, {}, { within: 3 });
+  assert.equal(inside.elements, '1 generic\n2 link "One"\n3 link "Two"\n4 link "Three"');
+  assert.deepEqual(inside.targets[0], { n: 1, backendNodeId: 3 });
+  assert.equal(inside.total, 4);
+
+  const cut = snapshotOf(nodes, { entries: 2 }, {}, { within: 3 });
+  assert.equal(
+    cut.note,
+    "Showing elements 1 to 2 of 4 inside that element. Call browser_snapshot with element 1 and offset 2 for the next part.",
+  );
+  // The element stays number 1 in a later part, which lists from the offset on.
+  const next = snapshotOf(nodes, { entries: 2 }, {}, { within: 3, offset: 2 });
+  assert.equal(next.elements, '3 link "Two"\n4 link "Three"');
+  assert.deepEqual(next.targets, [
+    { n: 1, backendNodeId: 3 },
+    { n: 3, backendNodeId: 5 },
+    { n: 4, backendNodeId: 6 },
+  ]);
+  // An element the tree no longer has.
+  assert.equal(snapshotOf(nodes, SNAPSHOT_LIMITS, {}, { within: 99 }), null);
 });

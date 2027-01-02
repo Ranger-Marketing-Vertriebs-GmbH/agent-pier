@@ -1,14 +1,13 @@
-import { toViewport } from "../assistants/browser-input.js";
 import { target } from "./browser-page-actions.js";
-import { centreOf, pause, refusal, viewportOf } from "./browser-page.js";
+import { centreOf, pause, pointIn, refusal, viewportOf } from "./browser-page.js";
 import { DRAG_LIMITS } from "./browser-tool-schemas.js";
 
 /*
  * `drag`: presses the left mouse button on an element (by its number from the last
- * snapshot) or a point (x and y, fractions of the viewport), holds it `holdMs`, moves
- * it in even steps over `durationMs` to another element (toElement), a point (toX and
- * toY) or by an offset (dx and dy, fractions of the viewport's width and height), and
- * releases it there. Chromium derives pointer events from these mouse events, so
+ * snapshot) or a point (x and y, fractions of what a screenshot shows), holds it
+ * `holdMs`, moves it in even steps over `durationMs` to another element (toElement),
+ * a point (toX and toY) or by an offset (dx and dy, fractions of the width and height
+ * shown), and releases it there. Chromium derives pointer events from these mouse events, so
  * editors and canvases that follow pointerdown, pointermove and pointerup move with
  * it.
  *
@@ -73,15 +72,15 @@ async function destination(kind, input, call, page, from) {
   const { cssWidth: width, cssHeight: height } = viewport;
   if (!(width > 0) || !(height > 0)) throw refusal("BROWSER_CDP_FAILED");
   if (kind === "point") {
-    const point = toViewport({ x: input.toX, y: input.toY }, viewport);
+    const point = pointIn({ x: input.toX, y: input.toY }, viewport);
     if (!point) throw refusal("BROWSER_CDP_FAILED");
     return point;
   }
   if (kind === "offset") {
     const clamp = (value, size) => Math.min(size - 1, Math.max(0, Math.round(value)));
     return {
-      x: clamp(from.x + (input.dx ?? 0) * width, width),
-      y: clamp(from.y + (input.dy ?? 0) * height, height),
+      x: clamp(from.x + (input.dx ?? 0) * viewport.shown.width, width),
+      y: clamp(from.y + (input.dy ?? 0) * viewport.shown.height, height),
     };
   }
   const found = await call.element(input.toElement);
@@ -122,7 +121,14 @@ async function dragOnce(kind, input, call) {
   };
   try {
     await mouse("mouseMoved", from, { button: "none", buttons: 0 });
-    await mouse("mousePressed", from, { clickCount: 1 });
+    try {
+      await mouse("mousePressed", from, { clickCount: 1 });
+    } catch (error) {
+      // A press that ended the call (a dialog it opened, the call's time) is held
+      // all the same; one the browser refused is not.
+      if (error?.code !== "BROWSER_CDP_FAILED") held = from;
+      throw error;
+    }
     held = from;
     if (input.holdMs) await pause(input.holdMs, call.signal);
     for (const point of points) {
@@ -142,10 +148,27 @@ async function dragOnce(kind, input, call) {
       await drag(to, "drop");
       dropped = true;
     }
-    await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
-    held = null;
+    const sent = page.sent;
+    try {
+      await mouse("mouseReleased", to, { buttons: 0, clickCount: 1 });
+    } finally {
+      // A release that went to the page (and opened a dialog there) is not sent twice.
+      if (page.sent > sent) held = null;
+    }
   } finally {
-    await drags.stop({ at: held ?? to, release: held !== null, dropped });
+    // Chromium drops a release sent to a page that shows a dialog (one the press
+    // opened): the button is then let go once the dialog is gone.
+    const late = held !== null && page.after.late();
+    await drags.stop({ at: held ?? to, release: held !== null && !late, dropped });
+    if (late)
+      page.after.input("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        ...held,
+        modifiers: 0,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+      });
   }
   return { dragged: { from, to }, html5Drag: dropped };
 }

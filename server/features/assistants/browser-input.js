@@ -75,6 +75,9 @@ export function validateInput(command) {
       code: command.code ?? "",
       text: command.text ?? "",
       modifiers,
+      // The owner held the shortcut modifier of their own computer, and only that.
+      ...(command.primary === true &&
+        [2, 4].includes(modifiers & 6) && { primary: true }),
     };
   }
   if (command.type === "text" || command.type === "paste") {
@@ -125,8 +128,57 @@ const virtualKeys = {
   Delete: 46,
   Meta: 91,
 };
-/** The CDP Input.dispatchKeyEvent parameters for a key command. */
-export function keyEvent({ action, key, code, text, modifiers }) {
+// The editing commands the platform's shortcuts stand for on macOS, by key; with
+// Shift, Z is redo. Those of `macClipboard` put text on the host's clipboard.
+const macEditing = { a: "selectAll", z: "undo" };
+const macClipboard = { c: "copy", x: "cut" };
+/**
+ * The editing commands Chromium must be told with a key event for the shortcut `key`
+ * with `modifiers` to do its work, or null. On macOS the system turns Command+A and
+ * its like into commands before a page sees the key, which a key sent over CDP skips:
+ * without `commands` it selects, copies and undoes nothing. Elsewhere Chromium's own
+ * key bindings act on the key (Control+A), and naming the command too would run it
+ * twice.
+ *
+ * `clipboard`: copy and cut too, which write the clipboard of the browser's host: for
+ * the owner's own keys in the live view only, never for a session's (`clipboardShortcut`).
+ * Paste is never a command: it would hand a page what the host's clipboard holds. The
+ * live view brings the owner's clipboard text itself, as text.
+ */
+export function editCommands(
+  key,
+  modifiers,
+  platform = process.platform,
+  { clipboard = false } = {},
+) {
+  if (platform !== "darwin" || typeof key !== "string") return null;
+  const letter = key.toLowerCase();
+  if (modifiers === 12 && letter === "z") return ["redo"];
+  if (modifiers !== 4) return null;
+  if (Object.hasOwn(macEditing, letter)) return [macEditing[letter]];
+  return clipboard && Object.hasOwn(macClipboard, letter) ? [macClipboard[letter]] : null;
+}
+
+/**
+ * Whether `key` with `modifiers` is a shortcut that reads or writes the clipboard on
+ * some platform: copy, cut or paste with Control or Meta (whatever else is held, so
+ * paste as plain text too), and where Chromium's own key bindings act (`platform`
+ * other than macOS) Shift+Delete (cut) and Shift+Insert, Control+Insert.
+ */
+export function clipboardShortcut(key, modifiers, platform = process.platform) {
+  if (typeof key !== "string") return false;
+  if (modifiers & 6 && ["c", "x", "v"].includes(key.toLowerCase())) return true;
+  if (platform === "darwin") return false;
+  return (
+    (key === "Delete" && !!(modifiers & 8)) || (key === "Insert" && !!(modifiers & 10))
+  );
+}
+
+/**
+ * The CDP Input.dispatchKeyEvent parameters for a key command. `commands`: editing
+ * commands to run with the key's press (`editCommands`).
+ */
+export function keyEvent({ action, key, code, text, modifiers, commands }) {
   const single = key.length === 1;
   const keyCode =
     virtualKeys[key] ??
@@ -146,13 +198,28 @@ export function keyEvent({ action, key, code, text, modifiers }) {
     modifiers,
     windowsVirtualKeyCode: keyCode,
     ...(typed ? { text: typed, unmodifiedText: typed } : {}),
+    ...(action === "down" && commands?.length ? { commands } : {}),
   };
 }
 
-/** The CDP calls for one validated command; empty when it cannot be placed. */
-export function inputCalls(command, metrics) {
+/**
+ * The CDP calls for one validated command; empty when it cannot be placed. The owner's
+ * editing shortcuts go with their editing command where the browser's host
+ * (`platform`) needs it (`editCommands`), copy and cut included: the clipboard there is
+ * the owner's own. A paste arrives as text (`type: "paste"`), never as a key.
+ */
+export function inputCalls(command, metrics, platform = process.platform) {
   if (command.type === "text") return [["Input.insertText", { text: command.text }]];
-  if (command.type === "key") return [["Input.dispatchKeyEvent", keyEvent(command)]];
+  if (command.type === "key") {
+    // The shortcut modifier of the owner's computer (Control, or Command on a Mac)
+    // becomes the one of the browser's host: Control+A from Windows selects all in a
+    // browser on a Mac, where the shortcut is Command+A.
+    const modifiers = command.primary
+      ? (command.modifiers & ~6) | (platform === "darwin" ? 4 : 2)
+      : command.modifiers;
+    const commands = editCommands(command.key, modifiers, platform, { clipboard: true });
+    return [["Input.dispatchKeyEvent", keyEvent({ ...command, modifiers, commands })]];
+  }
   const point = toViewport(command, metrics);
   if (!point) return [];
   if (command.type === "wheel")

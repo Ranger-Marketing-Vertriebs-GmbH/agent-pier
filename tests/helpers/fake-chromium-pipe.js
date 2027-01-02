@@ -112,7 +112,8 @@ const attr = (node, name) => {
  * A page model for `fakeChromium({ answer })`: tabs (Target.*), the accessibility
  * tree (`axNodes`), DOM nodes by backendNodeId (`nodes`: `{ nodeName, attributes,
  * box: [x, y, width, height] }`), input, file inputs, screenshots and the page's
- * text (`text`, for waits). Everything the page received is recorded in `state`.
+ * text (`text`, for waits) and one scroll area (`state.scroll`). Everything the page received is recorded in `state`.
+ * `state.onNavigate` is called when the page is told to navigate or reload.
  * `override(message, state, child)` may answer first (a result, `{ error }`,
  * NO_REPLY), else undefined.
  */
@@ -137,6 +138,7 @@ export function fakePages({
     activated: [],
     sessions: 0,
     created: 0,
+    scroll: [0, 0, 0, 1600],
   };
   const node = (params) => state.nodes[params?.backendNodeId];
   function answer(message, child) {
@@ -203,25 +205,86 @@ export function fakePages({
         state.files.push({ backendNodeId: params.backendNodeId, files: params.files });
         return {};
       }
-      case "Input.insertText":
-      case "Input.dispatchKeyEvent":
       case "Input.dispatchMouseEvent":
+        // A wheel scrolls the one area, within its range.
+        // `state.wheel`: "grow" when the content only gets longer (a list that loads
+        // more) and nothing scrolls.
+        if (params.type === "mouseWheel" && state.wheel === "grow")
+          state.scroll[3] += 500;
+        else if (params.type === "mouseWheel" && state.wheel !== false) {
+          const within = (value, max) => Math.max(0, Math.min(max, value));
+          state.scroll[0] = within(state.scroll[0] + params.deltaX, state.scroll[2]);
+          state.scroll[1] = within(state.scroll[1] + params.deltaY, state.scroll[3]);
+        }
         state.inputs.push({ method, params, sessionId: message.sessionId });
         return {};
-      case "Runtime.callFunctionOn":
+      case "Input.insertText":
+      case "Input.dispatchKeyEvent":
         state.inputs.push({ method, params, sessionId: message.sessionId });
+        return {};
+      case "Runtime.callFunctionOn": {
+        state.inputs.push({ method, params, sessionId: message.sessionId });
+        // Where typed text goes (`type`): the watcher of a field, and what it saw.
+        // `state.focus === false` is a field without the focus, `state.typedInto`
+        // where the text went ("field" unless said).
+        if (/beforeinput/.test(params.functionDeclaration ?? ""))
+          return state.focus === false
+            ? { result: { type: "string", value: "unfocused" } }
+            : { result: { type: "object", objectId: "watch" } };
+        if (params.objectId === "watch")
+          return { result: { type: "string", value: state.typedInto ?? "field" } };
+        // Whether a field has the focus.
+        if (/activeElement/.test(params.functionDeclaration ?? ""))
+          return { result: { type: "boolean", value: state.focus !== false } };
+        // A function that answers an object of the page (the scroll areas of a place).
+        if (!params.returnByValue)
+          return { result: { type: "object", objectId: "areas" } };
+        // Where the scroll areas stand: `state.scroll` is [left, top, max left, max top].
+        if (params.objectId === "areas" && !params.arguments?.length)
+          return {
+            result: {
+              type: "object",
+              value: { frame: state.frame === true, areas: [[...state.scroll]] },
+            },
+          };
+        if (params.objectId === "areas") {
+          state.scroll[1] = params.arguments[0].value === "top" ? 0 : state.scroll[3];
+          return { result: { type: "undefined" } };
+        }
+        // Where the page shows a text (`wait`): `state.text` is what it shows, and
+        // `state.unseen` what it holds without showing it.
+        if (
+          params.objectId === "document" &&
+          typeof params.arguments?.[0]?.value === "string"
+        ) {
+          const flat = (value) => String(value).replace(/\s+/g, " ").trim().toLowerCase();
+          const wanted = flat(params.arguments[0].value);
+          const found = flat(state.text).includes(wanted);
+          const hidden = !found && flat(state.unseen ?? "").includes(wanted);
+          return {
+            result: {
+              type: "object",
+              value: found
+                ? { found, inViewport: true, snippet: state.text }
+                : { found, ...(hidden && { hidden }) },
+            },
+          };
+        }
         return { result: { type: "object", value: { ok: true } } };
+      }
+      case "Runtime.releaseObject":
+      case "Runtime.releaseObjectGroup":
+        return {};
       case "Runtime.evaluate": {
         const expression = String(params.expression || "");
+        if (expression === "document")
+          return { result: { type: "object", objectId: "document" } };
         if (expression.includes("readyState"))
           return { result: { type: "boolean", value: state.loaded !== false } };
-        const wanted = /includes\((".*")\)/.exec(expression)?.[1];
-        return {
-          result: {
-            type: "boolean",
-            value: wanted ? state.text.includes(JSON.parse(wanted)) : false,
-          },
-        };
+        // Which document the page shows: another one after every reload.
+        if (expression.includes("timeOrigin"))
+          return { result: { type: "number", value: state.origin ?? 1 } };
+        return { result: { type: "boolean", value: false } };
       }
       case "Page.getLayoutMetrics": {
         const viewport = { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 800 };
@@ -231,8 +294,12 @@ export function fakePages({
           cssContentSize: { x: 0, y: 0, width: 1000, height: 2400 },
         };
       }
+      case "Emulation.setPageScaleFactor":
+        (state.scaled ??= []).push(params.pageScaleFactor);
+        return {};
       case "Page.navigate": {
         state.navigations.push({ url: params.url, sessionId: message.sessionId });
+        state.onNavigate?.();
         const targetId = /-(\w+)$/.exec(message.sessionId || "")?.[1];
         const target = state.targets.find((t) => t.targetId === targetId);
         if (target) target.url = params.url;
@@ -240,7 +307,7 @@ export function fakePages({
       }
       case "Page.getNavigationHistory":
         return {
-          currentIndex: 1,
+          currentIndex: state.historyIndex ?? 1,
           entries: [
             { id: 1, url: "https://example.com/a" },
             { id: 2, url: "https://example.com/b" },
@@ -249,6 +316,9 @@ export function fakePages({
       case "Page.navigateToHistoryEntry":
       case "Page.reload":
         state.navigations.push({ method, params, sessionId: message.sessionId });
+        state.onNavigate?.();
+        if (method === "Page.reload") state.origin = (state.origin ?? 1) + 1;
+        else state.historyIndex = params.entryId - 1;
         return {};
       case "Page.captureScreenshot":
         state.screenshots = (state.screenshots || 0) + 1;

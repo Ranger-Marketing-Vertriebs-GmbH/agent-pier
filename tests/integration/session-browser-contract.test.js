@@ -196,7 +196,7 @@ test(
     const thumbnail = numberOf(snapshot, /button "Thumbnail"/);
     assert.deepEqual(
       await ok("browser_upload", { element: thumbnail, paths: ["thumbnail.txt"] }),
-      { files: ["thumbnail.txt"] },
+      { files: ["thumbnail.txt"], uploads: { running: 0, finished: 0, failed: 0 } },
     );
     assert.equal(
       (await ok("browser_wait", { text: "File thumbnail.txt", timeoutMs: 10000 })).found,

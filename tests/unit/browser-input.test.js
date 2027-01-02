@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CdpInput,
+  clipboardShortcut,
+  editCommands,
   inputCalls,
   keyEvent,
   toViewport,
@@ -126,6 +128,90 @@ test("keys become CDP key events: characters with text, shortcuts and special ke
   );
 });
 
+test("editing shortcuts name their command on macOS, on the key's press only", () => {
+  assert.deepEqual(editCommands("a", 4, "darwin"), ["selectAll"]);
+  assert.deepEqual(editCommands("Z", 12, "darwin"), ["redo"]);
+  assert.deepEqual(editCommands("z", 4, "darwin"), ["undo"]);
+  assert.equal(editCommands("a", 2, "darwin"), null);
+  assert.equal(editCommands("a", 12, "darwin"), null);
+  assert.equal(editCommands("a", 2, "linux"), null);
+  assert.equal(editCommands("a", 4, "linux"), null);
+  // No clipboard command, and paste never: it would hand a page the host's clipboard.
+  for (const key of ["c", "x", "v", "C", "X", "V"])
+    for (const modifiers of [2, 4, 6, 10, 12])
+      for (const platform of ["darwin", "linux"])
+        assert.equal(editCommands(key, modifiers, platform), null, `${key} ${modifiers}`);
+  assert.equal(editCommands("v", 4, "darwin", { clipboard: true }), null);
+  assert.deepEqual(editCommands("c", 4, "darwin", { clipboard: true }), ["copy"]);
+  assert.deepEqual(editCommands("X", 4, "darwin", { clipboard: true }), ["cut"]);
+  assert.equal(editCommands("c", 4, "linux", { clipboard: true }), null);
+  const command = { key: "a", code: "KeyA", text: "", modifiers: 4 };
+  const commands = ["selectAll"];
+  assert.deepEqual(keyEvent({ ...command, action: "down", commands }).commands, commands);
+  assert.equal("commands" in keyEvent({ ...command, action: "up", commands }), false);
+  assert.equal("commands" in keyEvent({ ...command, action: "down" }), false);
+});
+
+test("the shortcuts that use a clipboard are known on every platform", () => {
+  for (const platform of ["darwin", "linux", "win32"]) {
+    for (const key of ["c", "x", "v", "C", "X", "V"])
+      for (const modifiers of [2, 4, 6, 10, 12, 3, 5, 15])
+        assert.equal(
+          clipboardShortcut(key, modifiers, platform),
+          true,
+          `${key} ${modifiers}`,
+        );
+    for (const [key, modifiers] of [
+      ["c", 0],
+      ["v", 8],
+      ["x", 1],
+      ["a", 4],
+      ["z", 12],
+      ["Delete", 0],
+      ["Enter", 2],
+    ])
+      assert.equal(
+        clipboardShortcut(key, modifiers, platform),
+        false,
+        `${key} ${modifiers}`,
+      );
+  }
+  // Chromium's own bindings outside macOS: Shift+Delete cuts, Insert copies and pastes.
+  assert.equal(clipboardShortcut("Delete", 8, "linux"), true);
+  assert.equal(clipboardShortcut("Insert", 8, "linux"), true);
+  assert.equal(clipboardShortcut("Insert", 2, "win32"), true);
+  assert.equal(clipboardShortcut("Delete", 8, "darwin"), false);
+});
+
+test("the owner's editing shortcuts carry their command where the host needs it", () => {
+  const commandsOf = (key, modifiers, action, platform) =>
+    inputCalls(
+      validateInput({ type: "key", action, key, code: "", modifiers }),
+      metrics,
+      platform,
+    )[0][1].commands?.[0];
+  for (const [key, modifiers, command] of [
+    ["a", 4, "selectAll"],
+    ["z", 4, "undo"],
+    ["Z", 12, "redo"],
+    // The clipboard there is the owner's own.
+    ["c", 4, "copy"],
+    ["x", 4, "cut"],
+    // A paste comes as text from the owner's browser, never as a command.
+    ["v", 4, undefined],
+    ["a", 2, undefined],
+    ["a", 0, undefined],
+  ]) {
+    assert.equal(commandsOf(key, modifiers, "down", "darwin"), command, key);
+    assert.equal(commandsOf(key, modifiers, "up", "darwin"), undefined, key);
+    // Elsewhere Chromium's own key bindings act.
+    assert.equal(commandsOf(key, modifiers, "down", "linux"), undefined, key);
+  }
+  assert.deepEqual(inputCalls(validateInput({ type: "paste", text: "p" }), metrics), [
+    ["Input.insertText", { text: "p" }],
+  ]);
+});
+
 test("commands become the CDP calls for the shown tab", () => {
   const click = validateInput({
     type: "pointer",
@@ -188,4 +274,52 @@ test("the CDP channel connects only to its own loopback browser endpoint", async
     message: "closed",
   });
   await assert.rejects(channel.connect(), { message: "closed" });
+});
+
+test("the shortcut key of the owner's computer becomes the one of the browser's", () => {
+  // `primary`: the owner held the shortcut modifier of their own computer (Control on
+  // Windows and Linux, Command on a Mac), as their browser says.
+  const sent = (
+    modifiers,
+    platform,
+    { key = "a", primary = true, action = "down" } = {},
+  ) =>
+    inputCalls(
+      validateInput({ type: "key", action, key, code: "KeyA", modifiers, primary }),
+      metrics,
+      platform,
+    )[0][1];
+  // Control+A from Windows or Linux, in a browser on a Mac: Command+A, with its command.
+  assert.deepEqual(
+    [sent(2, "darwin").modifiers, sent(2, "darwin").commands],
+    [4, ["selectAll"]],
+  );
+  assert.deepEqual([sent(2, "darwin", { action: "up" }).modifiers], [4]);
+  assert.deepEqual(sent(10, "darwin", { key: "Z" }).commands, ["redo"]);
+  assert.equal(sent(10, "darwin", { key: "Z" }).modifiers, 12);
+  assert.deepEqual(sent(2, "darwin", { key: "c" }).commands, ["copy"]);
+  assert.deepEqual(sent(2, "darwin", { key: "x" }).commands, ["cut"]);
+  // Alt stays held.
+  assert.equal(sent(3, "darwin").modifiers, 5);
+  // Command+A from a Mac, in a browser on Linux: Control+A.
+  assert.deepEqual(
+    [sent(4, "linux").modifiers, sent(4, "linux").commands],
+    [2, undefined],
+  );
+  // The same computer on both sides: as it was.
+  assert.deepEqual(
+    [sent(4, "darwin").modifiers, sent(4, "darwin").commands],
+    [4, ["selectAll"]],
+  );
+  assert.equal(sent(2, "linux").modifiers, 2);
+  // Not the owner's shortcut modifier (Control on a Mac): the key as it was pressed.
+  const plain = sent(2, "darwin", { primary: false });
+  assert.deepEqual([plain.modifiers, plain.commands], [2, undefined]);
+  // Only a boolean, only with Control or Meta, and never both at once.
+  const kept = (command) => validateInput({ type: "key", action: "down", ...command });
+  assert.equal(kept({ key: "a", modifiers: 2, primary: true }).primary, true);
+  assert.equal("primary" in kept({ key: "a", modifiers: 2 }), false);
+  assert.equal("primary" in kept({ key: "a", modifiers: 2, primary: "yes" }), false);
+  assert.equal("primary" in kept({ key: "a", modifiers: 8, primary: true }), false);
+  assert.equal("primary" in kept({ key: "a", modifiers: 6, primary: true }), false);
 });

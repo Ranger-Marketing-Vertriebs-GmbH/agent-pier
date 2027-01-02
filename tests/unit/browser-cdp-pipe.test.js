@@ -59,6 +59,17 @@ test("rejects with BROWSER_CDP_TIMEOUT after timeoutMs", async () => {
   await assert.rejects(pipe.send("A"), { code: "BROWSER_CDP_TIMEOUT" });
 });
 
+test("a call may name its own wait", async () => {
+  const { pipe, output } = make({ timeoutMs: 20 });
+  const slow = pipe.send("A", {}, undefined, { timeoutMs: 500 });
+  setTimeout(() => output.write('{"id":1,"result":{"late":true}}\0'), 80);
+  assert.deepEqual(await slow, { late: true });
+  const { pipe: patient } = make({ timeoutMs: 5000 });
+  await assert.rejects(patient.send("A", {}, "S1", { timeoutMs: 20 }), {
+    code: "BROWSER_CDP_TIMEOUT",
+  });
+});
+
 test("maps CDP errors to BROWSER_CDP_FAILED", async () => {
   const { pipe, output } = make();
   const call = pipe.send("A");

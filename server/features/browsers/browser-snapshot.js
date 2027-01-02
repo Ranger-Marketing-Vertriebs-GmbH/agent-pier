@@ -9,6 +9,12 @@
  * text boxes, a text that only repeats its parent's name and nodes without a DOM node
  * are dropped. The tree is walked from its root in document order.
  *
+ * One call lists at most `entries` elements and `bytes`. The rest is read in parts:
+ * `offset` skips that many elements and the numbers stay absolute (with offset 150 the
+ * first line is 151). `within` (a DOM node of the tree) lists only that element and
+ * what it contains, numbered from 1 with the element itself as 1; it stays number 1 in
+ * every part, so that the next part can name it.
+ *
  * Everything in the tree is what the page says, so every name and value is one line
  * of bounded length, quoted as JSON. A password field (the `password` property, which
  * browser-page-actions.js adds from the field's DOM type) shows no value.
@@ -16,7 +22,7 @@
 export const SNAPSHOT_LIMITS = Object.freeze({ entries: 150, bytes: 16000, text: 120 });
 
 // Roles one acts on even without a name or focus.
-const actionable = new Set([
+export const actionable = new Set([
   "button",
   "checkbox",
   "combobox",
@@ -40,7 +46,7 @@ const dropped = new Set(["InlineTextBox", "LineBreak", "RootWebArea", "WebArea"]
 const fields = new Set(["textbox", "searchbox", "combobox", "spinbutton"]);
 const FLAGS = ["focused", "checked", "disabled", "expanded", "selected", "required"];
 
-function line(value, max) {
+export function line(value, max) {
   const flat = String(value ?? "")
     .replace(/\s+/g, " ")
     .trim();
@@ -84,7 +90,26 @@ function ordered(nodes) {
   };
   for (const node of list) if (!parents.has(String(node.nodeId))) walk(node);
   for (const node of list) walk(node);
-  return { result, parents };
+  return { result, parents, byId };
+}
+
+// `start` and what it contains, in document order.
+function subtree(start, byId) {
+  const seen = new Set();
+  const result = [];
+  const stack = [start];
+  while (stack.length) {
+    const node = stack.pop();
+    const id = String(node.nodeId);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(node);
+    const children = (Array.isArray(node.childIds) ? node.childIds : [])
+      .map((child) => byId.get(String(child)))
+      .filter(Boolean);
+    for (let at = children.length - 1; at >= 0; at--) stack.push(children[at]);
+  }
+  return result;
 }
 
 // Whether a field (fields) holds `node`, a few levels up at most.
@@ -102,36 +127,52 @@ function insideField(node, parents) {
  *
  * - `elements`: the lines, one per element, `<n> <role> "<name>" [value="…"] <flags>`
  *   with flags of `focused checked disabled expanded selected required password`
- * - `targets`: `[{ n, backendNodeId }]` of the listed elements
+ * - `targets`: `[{ n, backendNodeId }]` of the listed elements (and of `within`, as 1)
  * - `url` (from `page`) and `title` (`page.title`, else the root's name), `total`
- *   elements found, `shown`, and `truncated` with a `note` when the list was cut
+ *   elements found, `shown`, `offset` when one was given, and `truncated` with a
+ *   `note` that names the range and the offset of the next part when the list was cut
+ *
+ * `part`: `{ offset, within }`. Null when `within` is not a node of the tree.
  */
-export function snapshotOf(axNodes, given = SNAPSHOT_LIMITS, page = {}) {
+export function snapshotOf(axNodes, given = SNAPSHOT_LIMITS, page = {}, part = {}) {
   const limits = { ...SNAPSHOT_LIMITS, ...given };
-  const { result, parents } = ordered(axNodes);
+  const offset = Number.isInteger(part.offset) && part.offset > 0 ? part.offset : 0;
+  const { result, parents, byId } = ordered(axNodes);
   const root = result.find((node) => node.role?.value === "RootWebArea");
+  let walked = result;
+  let top = null;
+  if (part.within !== undefined) {
+    top = result.find((node) => !node.ignored && node.backendDOMNodeId === part.within);
+    if (!top) return null;
+    walked = subtree(top, byId);
+  }
   const lines = [];
   const targets = [];
   let total = 0,
     size = 0,
     truncated = false;
-  for (const node of result) {
+  for (const node of walked) {
     const role = text(node.role);
-    if (node.ignored || dropped.has(role) || !Number.isInteger(node.backendDOMNodeId))
-      continue;
+    if (node.ignored || !Number.isInteger(node.backendDOMNodeId)) continue;
+    if (node !== top && dropped.has(role)) continue;
     const props = properties(node);
     const name = line(text(node.name), limits.text);
     const password = yes(props.password);
     const value = password ? "" : line(text(node.value), limits.text);
-    if (role === "StaticText") {
-      const parent = parents.get(String(node.nodeId));
-      if (!name || line(text(parent?.name), limits.text) === name) continue;
-      if (insideField(node, parents)) continue;
+    if (node !== top) {
+      if (role === "StaticText") {
+        const parent = parents.get(String(node.nodeId));
+        if (!name || line(text(parent?.name), limits.text) === name) continue;
+        if (insideField(node, parents)) continue;
+      }
+      if (!name && !value && !yes(props.focusable) && !actionable.has(role)) continue;
     }
-    if (!name && !value && !yes(props.focusable) && !actionable.has(role)) continue;
     total++;
-    if (truncated) continue;
-    const n = lines.length + 1;
+    const n = total;
+    // The element a part is of stays reachable as number 1 in every part.
+    if (node === top && offset > 0)
+      targets.push({ n, backendNodeId: node.backendDOMNodeId });
+    if (n <= offset || truncated) continue;
     const entry = [
       `${n} ${line(role, 40) || "generic"}`,
       name && JSON.stringify(name),
@@ -150,6 +191,14 @@ export function snapshotOf(axNodes, given = SNAPSHOT_LIMITS, page = {}) {
     lines.push(entry);
     targets.push({ n, backendNodeId: node.backendDOMNodeId });
   }
+  const last = offset + lines.length;
+  const inside = top ? " inside that element" : "";
+  const next = top ? `element 1 and offset ${last}` : `offset ${last}`;
+  const note = truncated
+    ? `Showing elements ${offset + 1} to ${last} of ${total}${inside}. Call browser_snapshot with ${next} for the next part.`
+    : offset >= total && offset > 0
+      ? `There are only ${total} elements${inside}; nothing is at offset ${offset}.`
+      : "";
   return {
     url: typeof page.url === "string" ? page.url : "",
     title: line(page.title ?? text(root?.name), limits.text),
@@ -157,9 +206,8 @@ export function snapshotOf(axNodes, given = SNAPSHOT_LIMITS, page = {}) {
     targets,
     shown: lines.length,
     total,
+    ...(offset > 0 && { offset }),
     truncated,
-    ...(truncated && {
-      note: `Showing the first ${lines.length} of ${total} elements. Scroll to see the rest.`,
-    }),
+    ...(note && { note }),
   };
 }

@@ -2,8 +2,11 @@
  * What a browser tool tells a coding session when it refuses: one English sentence
  * per stable code that says what happened and what to do next. Coding agents read
  * English; the owner's texts for the same codes are in the web catalogs. A sentence
- * never repeats what Chromium or a page said (a CDP error's message), only the code's
- * own words and the few values AgentPier itself put on the refusal.
+ * never repeats what Chromium said (a CDP error's message), only the code's own words
+ * and the `detail` AgentPier itself put on the refusal. A detail is AgentPier's own
+ * wording; two of them quote a bounded piece of the page, as JSON and named as page
+ * data: what a click landed on (BROWSER_NOT_FILE_INPUT) and the text of a dialog the
+ * page shows (BROWSER_DIALOG_OPEN).
  */
 const messages = Object.freeze({
   BROWSER_UNAVAILABLE:
@@ -40,6 +43,12 @@ const messages = Object.freeze({
   BROWSER_CALL_TIMEOUT:
     "The call took too long and was ended. The page may still be loading: take a snapshot to see where it is.",
   BROWSER_CALL_CANCELLED: "The call was cancelled.",
+  BROWSER_TAB_UNRESPONSIVE:
+    "The tab did not answer in time while the browser itself runs: its page hangs or is very busy (a long script, a large upload). What was sent may still take effect when the page answers again. Wait and try again; if it stays so, browser_reload reloads the tab (a tab that answers nothing is replaced by a new one at the same address), or browser_open with newTab opens another.",
+  BROWSER_TAB_CRASHED:
+    "The tab's page crashed (the browser itself runs): nothing can be read or done in it. Call browser_reload to load it again, or browser_open with newTab for another tab. Take a new snapshot afterwards.",
+  BROWSER_DIALOG_OPEN:
+    "The page shows a dialog of its own (an alert, a confirmation, a prompt or the question before leaving the page), and does nothing until it is answered; what this call did may be what opened it. Answer it with browser_dialog (accept true or false, text for a prompt), then go on.",
   BROWSER_CDP_FAILED:
     "The browser refused this or did not answer. Take a new snapshot and try again.",
 });

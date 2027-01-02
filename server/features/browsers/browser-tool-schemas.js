@@ -14,6 +14,7 @@ export const BROWSER_ACTIONS = Object.freeze([
   "tab_select",
   "tab_close",
   "snapshot",
+  "text",
   "screenshot",
   "click",
   "drag",
@@ -23,6 +24,7 @@ export const BROWSER_ACTIONS = Object.freeze([
   "select",
   "upload",
   "wait",
+  "dialog",
   "back",
   "forward",
   "reload",
@@ -82,6 +84,8 @@ export const browserFields = Object.freeze({
   // A point as fractions of the viewport's width and height.
   x: fraction,
   y: fraction,
+  // How many elements of a list, or characters of a text, to skip.
+  skip: z.number().int().min(0).max(100_000_000),
   // A distance as a fraction of the viewport's width or height, either way.
   offset: z.number().min(-1).max(1),
   durationMs: z.number().int().min(DRAG_LIMITS.minMs).max(DRAG_LIMITS.maxMs),
@@ -94,11 +98,23 @@ export const browserFields = Object.freeze({
   key,
   modifiers: z.array(z.enum(Object.keys(MODIFIERS))).max(4),
   direction: z.enum(["up", "down", "left", "right"]),
+  // How far to scroll, as a fraction of the viewport's width or height.
+  amount: z.number().min(0.05).max(10),
+  // The end of a scroll area to go to.
+  edge: z.enum(["top", "bottom"]),
   // The option's value or its visible label.
   option: z.string().min(1).max(1000),
   // Paths on the AgentPier host, inside the session's working folder.
   paths: z.array(z.string().min(1).max(4096)).min(1).max(10),
   waitText: z.string().min(1).max(200),
+  // A text to look for in a page's text.
+  contains: z.string().min(1).max(200),
+  // Accept a page's dialog (OK), or dismiss it (Cancel).
+  accept: z.boolean(),
+  // What a prompt dialog gets as its answer.
+  answer: z.string().max(1000),
+  // Wait until the text is no longer shown.
+  gone: z.boolean(),
   timeoutMs: z.number().int().min(100).max(WAIT_LIMITS.maxMs),
   // Why the owner should take the browser over, in a few words.
   reason: z.string().min(1).max(300),
@@ -112,7 +128,8 @@ const takes = {
   tabs: [["browser"], []],
   tab_select: [["browser", "tab"], []],
   tab_close: [["browser", "tab"], []],
-  snapshot: [["browser"], []],
+  snapshot: [["browser"], ["offset:skip", "element"]],
+  text: [["browser"], ["element", "contains", "offset:skip"]],
   screenshot: [["browser"], []],
   click: [["browser"], ["element", "x", "y"]],
   drag: [
@@ -135,13 +152,14 @@ const takes = {
     ["element", "clear", "submit"],
   ],
   key: [["browser", "key"], ["modifiers"]],
-  scroll: [["browser"], ["direction", "element"]],
+  scroll: [["browser"], ["direction", "amount", "element", "x", "y", "to:edge"]],
   select: [["browser", "element", "option"], []],
   upload: [
     ["browser", "paths"],
     ["element", "x", "y"],
   ],
-  wait: [["browser"], ["text:waitText", "timeoutMs"]],
+  wait: [["browser"], ["text:waitText", "element", "gone", "timeoutMs"]],
+  dialog: [["browser", "accept"], ["text:answer"]],
   back: [["browser"], []],
   forward: [["browser"], []],
   reload: [["browser"], []],
@@ -200,6 +218,7 @@ export const readOnlyActions = Object.freeze([
   "list",
   "tabs",
   "snapshot",
+  "text",
   "screenshot",
   "wait",
 ]);

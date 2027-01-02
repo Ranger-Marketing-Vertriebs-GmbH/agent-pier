@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import useMobileLayout from "../../../lib/useMobileLayout.js";
+import { primaryShortcut } from "./browser-keys.js";
 
 const buttonNames = ["left", "middle", "right"];
 // Keys the page needs as key events; characters arrive as text instead.
@@ -231,6 +232,8 @@ export default function BrowserScreen({
       key: event.key,
       code: event.code,
       modifiers: modifierBits(event),
+      // The shortcut modifier of this computer; the browser's may be the other one.
+      ...(shortcut && primaryShortcut(event) && { primary: true }),
     });
   };
   const flush = (element) => {
