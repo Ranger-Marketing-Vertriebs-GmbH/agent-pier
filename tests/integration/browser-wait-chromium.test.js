@@ -155,3 +155,70 @@ test(
       await assert.rejects(run("wait", input), { code: "BROWSER_INPUT_INVALID" });
   },
 );
+
+// Text that is positioned out of a clipping box that is not its containing block (a
+// menu, a popover) is painted; text inside a box that does clip it is not. And a page
+// too long to walk whole is judged by the text's own place, never by a guess.
+const layouts = `<!doctype html><html><head><title>Layouts</title>
+<style>body{margin:0} .clip{overflow:hidden;height:20px;width:300px}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+li{height:20px}</style></head><body>
+<div class="clip"><div style="position:absolute;top:150px;left:10px">Gespeichert popup</div></div>
+<div class="clip"><div style="position:fixed;top:200px;left:10px">Fixed toast</div></div>
+<div class="clip" style="position:relative"><div style="position:absolute;top:150px">Clipped away</div></div>
+<div class="clip"><p style="margin-top:100px">Flow clipped</p></div>
+<div class="clip" style="transform:translateX(0)"><div style="position:fixed;top:150px">Fixed but clipped</div></div>
+<div style="position:relative;height:40px"><div class="clip"><span style="position:absolute;top:10px;left:200px">Menu entry</span></div></div>
+<ul id="rows"></ul>
+<script>
+const rows = document.getElementById("rows");
+const parts = [];
+for (let i = 0; i < 7000; i++) {
+  if (i === 6000) parts.push("<li>Needle row</li>");
+  else if (i === 6100) parts.push('<li>x <span class="sr">Secret row</span></li>');
+  else if (i === 6200) parts.push("<li>Split <b>match</b> here</li>");
+  else parts.push("<li>Row " + i + "</li>");
+}
+rows.innerHTML = parts.join("");
+</script></body></html>`;
+
+test(
+  "wait judges text by what is painted, and does not guess on a long page",
+  { skip, timeout: 120000 },
+  async (t) => {
+    const { base, run } = await sessionBrowserPages(t, {
+      browser,
+      routes: { "/": layouts },
+    });
+    await run("open", { url: `${base}/` });
+    const shown = (text) => run("wait", { text, timeoutMs: 300 });
+    for (const text of ["Gespeichert popup", "Fixed toast", "Menu entry"]) {
+      assert.deepEqual(
+        await shown(text),
+        { found: true, inViewport: true, snippet: text },
+        text,
+      );
+      const gone = await run("wait", { text, gone: true, timeoutMs: 300 });
+      assert.deepEqual([gone.gone, gone.found], [false, true], text);
+    }
+    for (const text of ["Clipped away", "Flow clipped", "Fixed but clipped"])
+      assert.deepEqual(await shown(text), { found: false, hidden: true }, text);
+
+    // Row 6000 of a list: found where it is, far below the viewport.
+    assert.deepEqual(await shown("Needle row"), {
+      found: true,
+      inViewport: false,
+      snippet: "Needle row",
+    });
+    // Held for screen readers only, deep in the list: not found.
+    assert.deepEqual(await shown("Secret row"), { found: false, hidden: true });
+    // Text that runs across elements that deep cannot be placed: said, not guessed.
+    assert.deepEqual(await shown("Split match here"), { found: false, unjudged: true });
+    const gone = await run("wait", {
+      text: "Split match here",
+      gone: true,
+      timeoutMs: 300,
+    });
+    assert.deepEqual(gone, { gone: false, found: false, unjudged: true });
+  },
+);

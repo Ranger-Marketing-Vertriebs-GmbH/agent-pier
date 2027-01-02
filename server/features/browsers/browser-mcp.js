@@ -130,7 +130,7 @@ export const browserTools = {
   ),
   browser_wait: tool(
     "wait",
-    `Wait, at most timeoutMs, and answer what was seen. Without text: until the page has settled (document loaded, no request for 500 ms); answers settled, loaded, quietMs, pendingRequests (streams and requests older than 10 s do not count: ignoredRequests). With text: until the page shows it (whitespace and case aside), or with gone until it no longer does; answers found, inViewport, a snippet, and covered when something lies over it. Text the page holds without showing it (screen readers only, transparent, off the page) is not found: hidden. element looks inside one element. After browser_upload the answer has uploads too. ${untrusted}`,
+    `Wait, at most timeoutMs, and answer what was seen. Without text: until the page has settled (document loaded, no request for 500 ms); answers settled, loaded, quietMs, pendingRequests (streams and requests over 10 s old: ignoredRequests). With text: until the page shows it (whitespace and case aside), or with gone until it no longer does; answers found, inViewport, a snippet, and covered when something lies over it. Text the page holds unseen (screen readers only, transparent, off the page) is not found: hidden, or unjudged on a page too large to tell. element looks inside one element. After browser_upload the answer has uploads too. ${untrusted}`,
   ),
   browser_back: tool("back", "Go back one page in the current tab's history."),
   browser_forward: tool("forward", "Go forward one page in the current tab's history."),
