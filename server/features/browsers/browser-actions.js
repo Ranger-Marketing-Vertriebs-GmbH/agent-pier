@@ -12,6 +12,7 @@ import {
 } from "./browser-page.js";
 import { SNAPSHOT_LIMITS } from "./browser-snapshot.js";
 import { tabActions } from "./browser-tab-actions.js";
+import { TEXT_LIMITS, textActions } from "./browser-text.js";
 import { BROWSER_CODES } from "./browser-tool-messages.js";
 import {
   BROWSER_ACTIONS,
@@ -59,10 +60,16 @@ export { BROWSER_ACTIONS };
 export const ACTION_LIMITS = Object.freeze({
   snapshot: SNAPSHOT_LIMITS,
   screenshot: SCREENSHOT_LIMITS,
+  text: TEXT_LIMITS,
   fileDialog: FILE_DIALOG_LIMITS,
   snapshots: 200,
 });
-const handlers = Object.freeze({ ...pageActions, ...dragActions, ...tabActions });
+const handlers = Object.freeze({
+  ...pageActions,
+  ...textActions,
+  ...dragActions,
+  ...tabActions,
+});
 const known = new Set(BROWSER_CODES);
 const takeoverLink = (id) => ({
   link: `/browsers/${id}/live?take=1`,

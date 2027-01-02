@@ -136,6 +136,36 @@ export async function onNode(page, method, params) {
   }
 }
 
+// Calls `fn` (its source, AgentPier's own) on the object `objectId` with `args`.
+async function callOn(page, objectId, fn, args) {
+  try {
+    const { result, exceptionDetails } = await page.send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: fn,
+      arguments: args.map((value) => ({ value })),
+      returnByValue: true,
+    });
+    if (exceptionDetails) throw refusal("BROWSER_CDP_FAILED");
+    return result?.value;
+  } finally {
+    page.send("Runtime.releaseObject", { objectId }).catch(() => {});
+  }
+}
+
+/** Runs `fn` (its source) on node `backendNodeId` with `args`; resolves its value. */
+export async function onElement(page, backendNodeId, fn, args = []) {
+  const { object } = await onNode(page, "DOM.resolveNode", { backendNodeId });
+  if (!object?.objectId) throw refusal("BROWSER_ELEMENT_STALE");
+  return callOn(page, object.objectId, fn, args);
+}
+
+/** Runs `fn` (its source) on the page's document with `args`; resolves its value. */
+export async function onDocument(page, fn, args = []) {
+  const { result } = await page.send("Runtime.evaluate", { expression: "document" });
+  if (!result?.objectId) throw refusal("BROWSER_CDP_FAILED");
+  return callOn(page, result.objectId, fn, args);
+}
+
 /**
  * The centre of node `backendNodeId` in viewport CSS pixels, scrolled into view first
  * unless `scroll` is false.

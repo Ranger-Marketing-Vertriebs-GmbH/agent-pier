@@ -119,6 +119,7 @@ test("BROWSER_ACTIONS lists every action", () => {
     "tab_select",
     "tab_close",
     "snapshot",
+    "text",
     "screenshot",
     "click",
     "drag",

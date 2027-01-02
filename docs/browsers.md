@@ -167,6 +167,10 @@ short:
   `offset` 150 the first line is 151). `element` lists one element and what it contains
   alone, numbered from 1, in parts too. Element numbers are valid until the next
   snapshot, a part included; an older number answers `BROWSER_ELEMENT_STALE`. `browser_screenshot` returns a JPEG of the viewport.
+- `browser_text` reads the text a page shows, or one element's, without a snapshot: in
+  parts of at most 8,000 bytes, or with `contains` the places where a text occurs. It
+  is the rendered text, so nothing hidden is in it, and what a password field holds is
+  never told.
 - It clicks, types, presses keys, scrolls and chooses options by element number.
   Typing into password fields is allowed; you usually sign in through a takeover, but
   a session is not stopped from filling a field. What a password field holds never
@@ -279,7 +283,8 @@ pictures. Takeovers are not recorded.
   as the menu hint and as the button in the session's chat.
 - A browser cannot be shared with an agent, and an agent's browser not with a session.
 - **Frames are not in snapshots.** `browser_snapshot` lists the top page only; what an
-  iframe shows (same site or another) has no element numbers. A session reaches a
+  iframe shows (same site or another) has no element numbers, and `browser_text` does
+  not read it either. A session reaches a
   button inside a frame by its point (`x` and `y`, from a screenshot) with
   `browser_click` or `browser_upload`, which also answers a file dialog opened inside
   a frame of another site.

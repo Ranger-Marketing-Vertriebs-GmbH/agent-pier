@@ -32,7 +32,9 @@ const describe = {
   newTab: "Open in a new tab instead of the current one.",
   tab: "Tab id (browser_tabs).",
   element: "Element number from the last browser_snapshot.",
-  offset: "How many elements to skip (the next part of a list that was cut).",
+  offset:
+    "How many to skip, for the next part of what was cut: elements in browser_snapshot, characters in browser_text.",
+  contains: "Text to look for (1 to 200 characters).",
   x: "Point: fraction of the viewport's width.",
   y: "Point: fraction of the viewport's height.",
   toElement: "Target element number from the same snapshot.",
@@ -84,6 +86,10 @@ export const browserTools = {
   browser_snapshot: tool(
     "snapshot",
     `List what the current tab shows as numbered elements (role, name, value, state), from its accessibility tree: at most 150 per call, with a note when cut that names the offset of the next part. offset skips that many elements (numbers stay absolute: with offset 150 the first is 151); element lists only that element and what it contains, numbered from 1, with the element itself as 1. Every snapshot, a part too, replaces the numbers of the one before. Use an element's number with browser_click, browser_drag, browser_type, browser_select or browser_upload. Take a new snapshot after the page changed: numbers of an earlier one are refused. ${untrusted}`,
+  ),
+  browser_text: tool(
+    "text",
+    `Read the text the current tab's page shows, or the text of one element (its number from the last browser_snapshot), without a snapshot: the rendered text only, nothing hidden and nothing of a frame. Answers at most 8000 bytes per call with total and shown in characters; when cut, the note names the offset of the next part. With contains it answers instead whether and how often that text occurs (runs of whitespace count as one space, case is ignored) and up to 5 snippets around the places. A text field named as element answers its value; a password field never does. ${untrusted}`,
   ),
   browser_screenshot: tool(
     "screenshot",

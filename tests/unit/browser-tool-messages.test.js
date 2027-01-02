@@ -5,6 +5,7 @@ import {
   browserToolMessage,
 } from "../../server/features/browsers/browser-tool-messages.js";
 import { actionSchemas } from "../../server/features/browsers/browser-tool-schemas.js";
+import { cutToBytes } from "../../server/features/browsers/browser-text.js";
 import { BROWSER_ACTIONS } from "../../server/features/browsers/browser-actions.js";
 
 const required = [
@@ -89,4 +90,34 @@ test("every action has a strict schema", () => {
     false,
   );
   assert.equal(actionSchemas.list.safeParse({ extra: 1 }).success, false);
+});
+
+test("a text is cut to its byte limit between characters", () => {
+  assert.equal(cutToBytes("abc", 8), "abc");
+  assert.equal(cutToBytes("ääää", 5), "ää");
+  // A pair is never split: four bytes each.
+  assert.equal(cutToBytes("a😀😀", 6), "a😀");
+  assert.equal(cutToBytes("😀", 3), "");
+  const long = cutToBytes("größer ".repeat(5000), 8000);
+  assert.ok(Buffer.byteLength(long) <= 8000 && Buffer.byteLength(long) > 7900);
+});
+
+test("text takes an element, a text to look for and an offset", () => {
+  const { text, snapshot } = actionSchemas;
+  assert.equal(text.safeParse({ browser: "a" }).success, true);
+  assert.equal(
+    text.safeParse({ browser: "a", element: 3, contains: "x", offset: 0 }).success,
+    true,
+  );
+  assert.equal(text.safeParse({ browser: "a", contains: "" }).success, false);
+  assert.equal(
+    text.safeParse({ browser: "a", contains: "x".repeat(201) }).success,
+    false,
+  );
+  assert.equal(text.safeParse({ browser: "a", offset: -1 }).success, false);
+  assert.equal(
+    snapshot.safeParse({ browser: "a", offset: 150, element: 2 }).success,
+    true,
+  );
+  assert.equal(snapshot.safeParse({ browser: "a", offset: 1.5 }).success, false);
 });

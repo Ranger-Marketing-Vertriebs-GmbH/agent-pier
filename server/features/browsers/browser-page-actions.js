@@ -4,7 +4,15 @@ import { keyEvent, toViewport } from "../assistants/browser-input.js";
 import { locate } from "../devices/host-area.js";
 import { SNAPSHOT_LIMITS, snapshotOf } from "./browser-snapshot.js";
 import { MODIFIERS, SCREENSHOT_LIMITS, WAIT_LIMITS } from "./browser-tool-schemas.js";
-import { centreOf, nodeGone, onNode, poll, refusal, viewportOf } from "./browser-page.js";
+import {
+  centreOf,
+  nodeGone,
+  onElement,
+  onNode,
+  poll,
+  refusal,
+  viewportOf,
+} from "./browser-page.js";
 
 /*
  * The actions on the page of a session browser's current tab: snapshot, screenshot,
@@ -60,24 +68,6 @@ async function clickAt(page, { x, y }) {
       buttons: type === "mousePressed" ? 1 : 0,
       clickCount: 1,
     });
-}
-
-// Runs `fn` (its source) on node `backendNodeId` with `args`; resolves its value.
-async function onElement(page, backendNodeId, fn, args = []) {
-  const { object } = await onNode(page, "DOM.resolveNode", { backendNodeId });
-  if (!object?.objectId) throw refusal("BROWSER_ELEMENT_STALE");
-  try {
-    const { result, exceptionDetails } = await page.send("Runtime.callFunctionOn", {
-      objectId: object.objectId,
-      functionDeclaration: fn,
-      arguments: args.map((value) => ({ value })),
-      returnByValue: true,
-    });
-    if (exceptionDetails) throw refusal("BROWSER_CDP_FAILED");
-    return result?.value;
-  } finally {
-    page.send("Runtime.releaseObject", { objectId: object.objectId }).catch(() => {});
-  }
 }
 
 const CLEAR = `function () {

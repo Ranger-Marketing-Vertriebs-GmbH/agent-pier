@@ -92,6 +92,7 @@ test(
         "browser_tab_select",
         "browser_tab_close",
         "browser_snapshot",
+        "browser_text",
         "browser_screenshot",
         "browser_click",
         "browser_drag",
@@ -118,6 +119,7 @@ test(
       offered.map((tool) => [tool.name, tool.annotations]),
     );
     assert.equal(hints.browser_snapshot.readOnlyHint, true);
+    assert.equal(hints.browser_text.readOnlyHint, true);
     assert.equal(hints.browsers_list.readOnlyHint, true);
     assert.deepEqual(
       [hints.browser_upload.readOnlyHint, hints.browser_upload.destructiveHint],
