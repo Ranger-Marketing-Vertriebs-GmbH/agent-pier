@@ -169,6 +169,7 @@ li{height:20px}</style></head><body>
 <div class="clip"><p style="margin-top:100px">Flow clipped</p></div>
 <div class="clip" style="transform:translateX(0)"><div style="position:fixed;top:150px">Fixed but clipped</div></div>
 <div style="position:relative;height:40px"><div class="clip"><span style="position:absolute;top:10px;left:200px">Menu entry</span></div></div>
+<form><textarea>Draft words</textarea><input type="submit" value="Send form"><button>Save form</button></form>
 <ul id="rows"></ul>
 <script>
 const rows = document.getElementById("rows");
@@ -203,6 +204,14 @@ test(
     }
     for (const text of ["Clipped away", "Flow clipped", "Fixed but clipped"])
       assert.deepEqual(await shown(text), { found: false, hidden: true }, text);
+
+    // A page's text leaves out what its fields hold: a textarea's content and the
+    // label of a submit input are no text of the page; a button's label is.
+    for (const text of ["Draft words", "Send form"]) {
+      assert.deepEqual(await shown(text), { found: false }, text);
+      assert.equal((await run("text", { contains: text })).found, false, text);
+    }
+    assert.equal((await shown("Save form")).found, true);
 
     // Row 6000 of a list: found where it is, far below the viewport.
     assert.deepEqual(await shown("Needle row"), {

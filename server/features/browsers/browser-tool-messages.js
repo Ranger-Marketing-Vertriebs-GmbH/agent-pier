@@ -2,8 +2,11 @@
  * What a browser tool tells a coding session when it refuses: one English sentence
  * per stable code that says what happened and what to do next. Coding agents read
  * English; the owner's texts for the same codes are in the web catalogs. A sentence
- * never repeats what Chromium or a page said (a CDP error's message), only the code's
- * own words and the few values AgentPier itself put on the refusal.
+ * never repeats what Chromium said (a CDP error's message), only the code's own words
+ * and the `detail` AgentPier itself put on the refusal. A detail is AgentPier's own
+ * wording; two of them quote a bounded piece of the page, as JSON and named as page
+ * data: what a click landed on (BROWSER_NOT_FILE_INPUT) and the text of a dialog the
+ * page shows (BROWSER_DIALOG_OPEN).
  */
 const messages = Object.freeze({
   BROWSER_UNAVAILABLE:

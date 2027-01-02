@@ -40,10 +40,10 @@ const describe = {
   x: "Point: fraction of the width a screenshot shows.",
   y: "Point: fraction of the height a screenshot shows.",
   toElement: "Target element number from the same snapshot.",
-  toX: "Target point: fraction of the viewport's width.",
-  toY: "Target point: fraction of the viewport's height.",
-  dx: "Offset right (negative: left), fraction of the viewport's width.",
-  dy: "Offset down (negative: up), fraction of the viewport's height.",
+  toX: "Target point: fraction of the width a screenshot shows.",
+  toY: "Target point: fraction of the height a screenshot shows.",
+  dx: "Offset right (negative: left), fraction of the width a screenshot shows.",
+  dy: "Offset down (negative: up), fraction of the height a screenshot shows.",
   durationMs: "Duration of the move in ms (default 300).",
   holdMs: "Hold the button this many ms before moving (long-press handles).",
   clear: "Empty the field before typing (needs element).",
@@ -95,7 +95,7 @@ export const browserTools = {
   ),
   browser_text: tool(
     "text",
-    `Read the text the current tab's page shows, or the text of one element (its number from the last browser_snapshot), without a snapshot: the rendered text only, nothing hidden and nothing of a frame. Answers at most 8000 bytes per call with total and shown in characters; when cut, the note names the offset of the next part. With contains it answers instead whether and how often that text occurs (runs of whitespace count as one space, case is ignored) and up to 5 snippets around the places. A text field named as element answers its value; a password field never does. ${untrusted}`,
+    `Read the text the current tab's page shows, or of one element (its number from the last browser_snapshot): the rendered text only, nothing hidden, nothing of a frame. Answers at most 8000 bytes with total and shown in characters; when cut, the note names the next offset. With contains it answers instead whether and how often that text occurs (whitespace and case aside) and up to 5 snippets. What fields hold is no page text (an input's value, a textarea's content, a submit input's label): a text field named as element answers its value, a password field never. ${untrusted}`,
   ),
   browser_screenshot: tool(
     "screenshot",
@@ -103,7 +103,7 @@ export const browserTools = {
   ),
   browser_click: tool(
     "click",
-    "Click an element by its number from the last browser_snapshot, or a point (x, y: fractions of a screenshot's width and height). The answer's hit names what the click landed on (role and name), which may be something that covers the element. To pick files use browser_upload on the element that opens the file dialog: a file dialog a click opens is not shown, and the result says so.",
+    `Click an element by its number from the last browser_snapshot, or a point (x, y: fractions of a screenshot's width and height). The answer's hit names what the click landed on (role and name), which may be something that covers the element. To pick files use browser_upload on the element that opens the file dialog: a file dialog a click opens is not shown, and the result says so. ${untrusted}`,
   ),
   browser_drag: tool(
     "drag",
@@ -127,7 +127,7 @@ export const browserTools = {
   ),
   browser_upload: tool(
     "upload",
-    "Upload up to 10 files from this session's working folder to the page. Name the file input, or the button or link that opens the file dialog (most sites hide the input), by its number from the last snapshot, or a point (x, y; for a button inside a frame, which snapshots do not list). A button is clicked and its file dialog gets the files without being shown; a dialog for one file takes one file only. The answer means the files were handed to the page, not that the site stored them: uploads counts the requests with a body the tab started since (running, finished, failed), and browser_wait reports them again until the next upload.",
+    `Upload up to 10 files from this session's working folder to the page. Name the file input, or the button or link that opens the file dialog (most sites hide the input), by its number from the last snapshot, or a point (x, y; for a button inside a frame, which snapshots do not list). A button is clicked and its file dialog gets the files unshown; a dialog for one file takes one only. The answer means the files were handed to the page, not that the site stored them: uploads counts the requests with a body the tab started since (running, finished, failed); browser_wait reports them again. ${untrusted}`,
   ),
   browser_wait: tool(
     "wait",

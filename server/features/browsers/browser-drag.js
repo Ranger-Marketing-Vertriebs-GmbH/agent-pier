@@ -4,10 +4,10 @@ import { DRAG_LIMITS } from "./browser-tool-schemas.js";
 
 /*
  * `drag`: presses the left mouse button on an element (by its number from the last
- * snapshot) or a point (x and y, fractions of the viewport), holds it `holdMs`, moves
- * it in even steps over `durationMs` to another element (toElement), a point (toX and
- * toY) or by an offset (dx and dy, fractions of the viewport's width and height), and
- * releases it there. Chromium derives pointer events from these mouse events, so
+ * snapshot) or a point (x and y, fractions of what a screenshot shows), holds it
+ * `holdMs`, moves it in even steps over `durationMs` to another element (toElement),
+ * a point (toX and toY) or by an offset (dx and dy, fractions of the width and height
+ * shown), and releases it there. Chromium derives pointer events from these mouse events, so
  * editors and canvases that follow pointerdown, pointermove and pointerup move with
  * it.
  *

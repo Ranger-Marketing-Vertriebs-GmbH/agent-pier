@@ -61,8 +61,11 @@ export { BROWSER_ACTIONS };
  * not in the last snapshot.
  *
  * A refusal carries a stable code, its status and at most `retryAfterMs` or a short
- * `detail` of AgentPier's own; what Chromium or a page said is never passed on.
- * Nothing of a page is logged.
+ * `detail` of AgentPier's own; what Chromium said is never passed on. Of what a page
+ * said, a detail carries two bounded things only, quoted and named as page data: the
+ * role and name of the element a click landed on when no file dialog opened
+ * (BROWSER_NOT_FILE_INPUT, browser-hit.js), and the text of a dialog the page shows
+ * (BROWSER_DIALOG_OPEN, browser-dialogs.js). Nothing of a page is logged.
  */
 export const ACTION_LIMITS = Object.freeze({
   snapshot: SNAPSHOT_LIMITS,

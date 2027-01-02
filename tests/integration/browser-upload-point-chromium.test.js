@@ -68,7 +68,6 @@ test(
       {
         files: ["thumb.png"],
         uploads: { running: 0, finished: 0, failed: 0 },
-        uploads: { running: 0, finished: 0, failed: 0 },
       },
     );
     await becomes("got thumb.png");
