@@ -703,6 +703,35 @@ test("type focuses the element, inserts the text and submits", async (t) => {
   assert.equal(shortcut.type, "rawKeyDown");
 });
 
+test("type answers what the named field took, never what it sent", async (t) => {
+  // The field does not have the focus: nothing is sent at all.
+  const away = fixture(t);
+  away.pages.state.focus = false;
+  await away.run("snapshot");
+  const none = await away.run("type", { element: 3, text: "abc", submit: true });
+  assert.equal(none.typed, 0);
+  assert.match(none.note, /does not have the focus/);
+  assert.deepEqual(mine(away.pages, "Input.insertText"), []);
+  assert.deepEqual(mine(away.pages, "Input.dispatchKeyEvent"), []);
+  // The text went elsewhere, or nowhere: said, and no Enter after it.
+  for (const [typedInto, words] of [
+    ["elsewhere", /went to another element/],
+    ["none", /took no text/],
+  ]) {
+    const { pages, run } = fixture(t);
+    pages.state.typedInto = typedInto;
+    await run("snapshot");
+    const answer = await run("type", { element: 3, text: "abc", submit: true });
+    assert.equal(answer.typed, 0, typedInto);
+    assert.match(answer.note, words);
+    assert.deepEqual(mine(pages, "Input.dispatchKeyEvent"), [], typedInto);
+  }
+  // Without an element the text goes to whatever has the focus, as asked.
+  const free = fixture(t);
+  free.pages.state.focus = false;
+  assert.deepEqual(await free.run("type", { text: "abc" }), { typed: 3 });
+});
+
 test("tabs, open in a new tab, select and close", async (t) => {
   const { pages, run } = fixture(t);
   assert.deepEqual((await run("tabs")).tabs, [
@@ -1390,6 +1419,8 @@ function fieldPage(field) {
         if (!field.locked) field.text = "";
         return { result: { type: "undefined" } };
       }
+      // Where the text goes, and whether the field has the focus: the fake's own.
+      if (!/u200b/.test(source)) return undefined;
       return { result: { type: "boolean", value: field.text === "" } };
     },
   };
@@ -1468,7 +1499,7 @@ test("a field that stays full is emptied another way, or not typed into", async 
   await fourth.run("snapshot");
   const unfocused = await fourth.run("type", { element: 2, text: "new", clear: true });
   assert.deepEqual([unfocused.typed, unfocused.cleared], [0, false]);
-  assert.match(unfocused.note, /did not take the focus/);
+  assert.match(unfocused.note, /does not have the focus/);
   assert.deepEqual(keysOf(fourth.pages), []);
   assert.deepEqual(mine(fourth.pages, "Input.insertText"), []);
   // An editor has no value to set.

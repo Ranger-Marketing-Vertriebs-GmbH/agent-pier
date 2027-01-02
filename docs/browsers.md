@@ -175,7 +175,8 @@ short:
   `browser_type` with `clear` empties a field as a user would (select all, delete) and
   checks that it is empty, so that it also replaces the text of a rich editor that
   keeps its own model; when a field cannot be emptied, the answer says so and nothing
-  is typed. `browser_key` knows the editing shortcuts of the computer the browser runs
+  is typed. `typed` counts what the named field took: when it does not have the focus,
+  takes no text, or the page moved the focus while typing, the answer says that. `browser_key` knows the editing shortcuts of the computer the browser runs
   on (Command on macOS, Control on Linux: select all, undo, redo), and refuses the
   clipboard shortcuts (see Known limits).
   Typing into password fields is allowed; you usually sign in through a takeover, but

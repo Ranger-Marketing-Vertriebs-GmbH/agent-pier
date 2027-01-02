@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sessionTestBrowser } from "../helpers/session-test-browser.js";
 import { numberOf, sessionBrowserPages } from "../helpers/session-browser-pages.js";
+import { pagesOf } from "../../server/features/browsers/browser-page.js";
 
 // Emptying and replacing what a field holds, in the fields real sites use: a plain
 // input, a textarea, a contenteditable, and an editor that keeps its own model and
@@ -258,5 +259,132 @@ test(
     // The page's own shortcuts saw no key.
     assert.equal((await run("tabs")).tabs[0].title, "Odd");
     assert.equal(await holds("Ready"), "Ready text");
+  },
+);
+
+// Pages that move the focus: a field that hands it on as soon as it gets it, fields
+// that take none, a read-only field, and a field inside a web component.
+const moving = `<!doctype html><html><head><title>Moving</title></head><body>
+<label>Jumpy <input id="jumpy" value="Jumpy old" onfocus="queueMicrotask(() => document.getElementById('other').focus())"></label>
+<label>Later <input id="later" value="Later old" onfocus="setTimeout(() => document.getElementById('other').focus(), 0)"></label>
+<label>Other <input id="other" value="Keep me"></label>
+<div tabindex="0" role="group" aria-label="Empty card"><input disabled></div>
+<label>Fixed <input value="Fixed text" readonly></label>
+<label>Plain <input id="plain" value="Plain old"></label>
+<button>Just a button</button>
+<x-field></x-field>
+<script>
+customElements.define("x-field", class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: "open", delegatesFocus: true }).innerHTML =
+      '<input aria-label="Shadow field" value="Shadow old">';
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (!event.composedPath()[0].matches("input")) document.title += " " + event.key;
+});
+</script></body></html>`;
+
+test(
+  "type puts text only into the field it names, and says when it could not",
+  { skip, timeout: 120000 },
+  async (t) => {
+    const { base, run, process } = await sessionBrowserPages(t, {
+      browser,
+      routes: { "/": moving },
+    });
+    await run("open", { url: `${base}/` });
+    // A page tells its fields of the focus only while it has the focus itself; a
+    // browser in the background does not. The test's page is told that it has it.
+    const tabs = pagesOf(process.pipe());
+    const tab = await tabs.currentTab();
+    await (
+      await tabs.page(tab.targetId)
+    ).send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const snapshot = await run("snapshot");
+    const numbered = (pattern) => numberOf(snapshot, pattern);
+    const field = (name) => numbered(new RegExp(`textbox "${name}"`));
+    const holds = async (name) => (await run("text", { element: field(name) })).text;
+    // A field that hands the focus on: nothing is deleted or typed anywhere else.
+    // (It may be emptied while it still has the focus; the answer then says so.)
+    let jumpy = "Jumpy old";
+    const untouched = async (label) => {
+      assert.equal(await holds("Other"), "Keep me", label);
+      assert.equal(await holds("Jumpy"), jumpy, label);
+      assert.equal((await run("tabs")).tabs[0].title, "Moving", label);
+    };
+    for (const clear of [true, false]) {
+      const answer = await run("type", {
+        element: field("Jumpy"),
+        text: "abc",
+        ...(clear && { clear }),
+      });
+      assert.equal(answer.typed, 0, `clear ${clear}: ${JSON.stringify(answer)}`);
+      assert.match(answer.note, /focus/, `clear ${clear}`);
+      if (answer.cleared) jumpy = "";
+      await untouched(`clear ${clear}`);
+    }
+    // A field that hands the focus on a moment later: whatever the moment, the answer
+    // is true, and no other field is emptied.
+    for (const clear of [true, false]) {
+      const answer = await run("type", {
+        element: field("Later"),
+        text: "xyz",
+        ...(clear && { clear }),
+      });
+      const later = await holds("Later");
+      const other = await holds("Other");
+      const label = `later, clear ${clear}: ${JSON.stringify(answer)} ${later} ${other}`;
+      assert.equal(later.includes("xyz"), answer.typed === 3, label);
+      assert.ok(answer.typed === 3 || typeof answer.note === "string", label);
+      if (/another element/.test(answer.note ?? "")) {
+        assert.match(other, /^(xyz)?Keep me(xyz)?$/, label);
+        await run("type", { element: field("Other"), text: "Keep me", clear: true });
+      } else assert.equal(other, "Keep me", label);
+    }
+    // An empty field that takes no focus, a read-only field and a button take no
+    // text: nothing was typed, and the answer says so.
+    for (const [name, element] of [
+      ["Empty card", numbered(/group "Empty card"/)],
+      ["Fixed", field("Fixed")],
+      ["Just a button", numbered(/button "Just a button"/)],
+    ])
+      for (const clear of [true, false]) {
+        const answer = await run("type", {
+          element,
+          text: "abc",
+          ...(clear && { clear }),
+        });
+        assert.equal(
+          answer.typed,
+          0,
+          `${name}, clear ${clear}: ${JSON.stringify(answer)}`,
+        );
+        assert.equal(typeof answer.note, "string", name);
+        assert.notEqual(answer.cleared, true, name);
+      }
+    assert.equal(await holds("Fixed"), "Fixed text");
+    await untouched("fields that take no text");
+
+    // Fields that do take it: a plain one, and one inside a web component.
+    assert.deepEqual(await run("type", { element: field("Plain"), text: "!" }), {
+      typed: 1,
+    });
+    assert.match(await holds("Plain"), /^!?Plain old!?$/);
+    assert.deepEqual(
+      await run("type", { element: field("Plain"), text: "Plain new", clear: true }),
+      { typed: 9, cleared: true },
+    );
+    assert.equal(await holds("Plain"), "Plain new");
+    assert.deepEqual(
+      await run("type", {
+        element: field("Shadow field"),
+        text: "Shadow new",
+        clear: true,
+      }),
+      { typed: 10, cleared: true },
+    );
+    assert.equal(await holds("Shadow field"), "Shadow new");
+    await untouched("the end");
   },
 );

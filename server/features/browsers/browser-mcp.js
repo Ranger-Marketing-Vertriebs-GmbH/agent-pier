@@ -111,7 +111,7 @@ export const browserTools = {
   ),
   browser_type: tool(
     "type",
-    "Type text (up to 10000 characters) into an element by its number, or into the focused field; submit presses Enter afterwards. clear empties the field first, as a user would (select all, delete), also in rich editors; the answer then has cleared: true, or cleared: false with a note and typed: 0 when the field could not be emptied (nothing is typed then).",
+    "Type text (up to 10000 characters) into an element by its number, or into the focused field; submit presses Enter afterwards. clear empties the field first, as a user would (select all, delete), also in rich editors; the answer then has cleared: true, or cleared: false with a note and typed: 0 when the field could not be emptied (nothing is typed then). With an element, typed counts what that field took: typed: 0 with a note says it did not have the focus, took no text, or lost the focus while typing.",
   ),
   browser_key: tool(
     "key",

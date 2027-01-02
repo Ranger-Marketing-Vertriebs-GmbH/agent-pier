@@ -224,6 +224,18 @@ export function fakePages({
         return {};
       case "Runtime.callFunctionOn": {
         state.inputs.push({ method, params, sessionId: message.sessionId });
+        // Where typed text goes (`type`): the watcher of a field, and what it saw.
+        // `state.focus === false` is a field without the focus, `state.typedInto`
+        // where the text went ("field" unless said).
+        if (/beforeinput/.test(params.functionDeclaration ?? ""))
+          return state.focus === false
+            ? { result: { type: "string", value: "unfocused" } }
+            : { result: { type: "object", objectId: "watch" } };
+        if (params.objectId === "watch")
+          return { result: { type: "string", value: state.typedInto ?? "field" } };
+        // Whether a field has the focus.
+        if (/activeElement/.test(params.functionDeclaration ?? ""))
+          return { result: { type: "boolean", value: state.focus !== false } };
         // A function that answers an object of the page (the scroll areas of a place).
         if (!params.returnByValue)
           return { result: { type: "object", objectId: "areas" } };
